@@ -92,12 +92,16 @@ ladder — the same shape, highest first:
 | 5 | `MAILCTL_PASSWORD` |
 | 6 | `password_file` in the config file |
 | 7 | `password_cmd` in the config file |
-| 8 | an interactive prompt |
+| 8 | an interactive prompt, only where there is a terminal to ask on |
 
 A flag typed for this run beats a variable that merely happens to be
 exported, and a literal value never beats an instruction about where to
 fetch one. The config file never holds the password itself — only
 `password_file` or `password_cmd`.
+
+With no terminal to ask on — a cron job, a systemd timer, a plain `docker
+run` — mailctl never prompts. A run that reaches the bottom of the ladder
+there is refused as `no_password` (see [*Error codes*][codes]).
 
 A password command gets nothing on its standard input; only its first line
 of output is read. mailctl's own input is never passed to it: that may be
@@ -210,3 +214,4 @@ mailctl config migrate
 
 [api]: API.md
 [changelog]: ../CHANGELOG.md
+[codes]: ERROR-CODES.md

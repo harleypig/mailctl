@@ -1436,6 +1436,16 @@ SCENARIOS = {
         ["folder", "list", "--json"],
         {"unset": ("MAILCTL_PASSWORD",), "prompt_eof": True},
     ),
+    # #485: with no terminal nothing is asked, so the refusal is the plain
+    # no_password, the only line on stderr.
+    "folders-no-terminal": (
+        ["folder", "list"],
+        {"unset": ("MAILCTL_PASSWORD",), "no_terminal": True},
+    ),
+    "folders-no-terminal-json": (
+        ["folder", "list", "--json"],
+        {"unset": ("MAILCTL_PASSWORD",), "no_terminal": True},
+    ),
     "test": (["server", "test"], {}),
     # #440: the settings, the mail half, and one line on the filter half;
     # each half failing in turn, the mail half first since it is probed
@@ -2932,12 +2942,17 @@ def run_scenario(argv, options, imap, script, monkeypatch, tmp_path) -> str:
     for name in options.get("unset", ()):
         monkeypatch.delenv(name)
 
+    # Ctrl-D at a terminal: the prompt is shown, so one must be there.
     if options.get("prompt_eof"):
 
         def ended(prompt):
             raise EOFError
 
+        monkeypatch.setattr(cli, "terminal_available", lambda: True)
         monkeypatch.setattr("getpass.getpass", ended)
+
+    if options.get("no_terminal"):
+        monkeypatch.setattr(cli, "terminal_available", lambda: False)
 
     monkeypatch.setattr(sys, "stdin", io.StringIO(options.get("stdin", "")))
 

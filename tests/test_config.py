@@ -221,6 +221,19 @@ def test_a_missing_source_does_not_say_the_prompt_ended():
 
 
 # ----------------------------------------------------------------------------
+def test_a_prompter_with_nobody_to_ask_is_no_password():
+    """#485: a prompter that answers None asked nobody, so the refusal is
+    the plain one -- no prompt was shown, so none ended."""
+    config = Config(prompter=lambda _prompt: None)
+
+    with pytest.raises(MailctlError) as caught:
+        config.password()
+
+    assert caught.value.code == "no_password"
+    assert "prompt_ended" not in caught.value.fields
+
+
+# ----------------------------------------------------------------------------
 def test_an_empty_secret_from_the_prompter_is_refused():
     config = Config(prompter=lambda _prompt: Secret(""))
 
