@@ -87,5 +87,21 @@ docker run --rm -it \
   one JSON-RPC message per line on stdin and answers on stdout until
   `shutdown` or the end of its input.
 
+**To uninstall, remove the image.** Every `docker run` above uses `--rm`
+and mounts only directories from your host, so no container or volume is
+left behind:
+
+```bash
+docker image rm mailctl:dev
+```
+
+Your config directory, backups, and password file were on the host all
+along, so they stay; the README's [Uninstalling][uninstall] says what they
+hold and how to remove them. Docker also keeps the cache from the build;
+`docker builder prune` clears it, for every image you have built, not only
+this one.
+
 A checkout stays the way to develop and test; the image is another way to
 run it.
+
+[uninstall]: ../README.md#uninstalling
