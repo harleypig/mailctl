@@ -98,6 +98,12 @@ NOTES:
 * **docs/CONFIGURATION.md lists the connection options** ([#465]) and
   points at `mailctl help connection`, the page each command's help
   folds them into.
+* **The README, docs/TUI.md, and docs/DOCKER.md say how to uninstall**
+  ([#482]): `pipx uninstall mailctl` or `uv tool uninstall mailctl` for
+  mailctl, `uv tool uninstall mailctl-tui` for the TUI, and `docker image
+  rm mailctl:dev` for the image. The README says what stays behind: the
+  config directory with its backups and baselines, and any password or
+  env file.
 
 ## 1.0.1
 
@@ -2103,6 +2109,7 @@ NOTES:
 [#433]: https://github.com/harleypig/mailctl/issues/433
 [#463]: https://github.com/harleypig/mailctl/issues/463
 [#465]: https://github.com/harleypig/mailctl/issues/465
+[#482]: https://github.com/harleypig/mailctl/issues/482
 [#388]: https://github.com/harleypig/mailctl/issues/388
 [codes]: docs/ERROR-CODES.md
 [docs-index]: docs/README.md
