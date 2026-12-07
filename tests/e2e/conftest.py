@@ -338,9 +338,9 @@ class Installed:
         if config is not None:
             env["SSL_CERT_FILE"] = str(config.cert_file)
 
-        # A new session has no controlling terminal, so a password prompt
-        # reads the empty stdin and ends rather than waiting on the tty of
-        # whoever ran pytest.
+        # A new session has no controlling terminal and stdin is empty, so
+        # mailctl has nobody to ask for a password, rather than waiting on
+        # the tty of whoever ran pytest.
         done = subprocess.run(
             [command, *args],
             env=env,

@@ -18,12 +18,11 @@ FEATURES:
 ENHANCEMENTS:
 
 * **A password prompt that gets no input says so** ([#466]). Ctrl-D at
-  the prompt, or stdin from `/dev/null`, is refused as "the password
-  prompt got no input (end of input)" rather than as if no password
-  source were set; the code stays `no_password`, and its `fields` carry
-  `prompt_ended` true. A refused command line's usage block now leaves
-  out the connection options, as each command's `--help` already does;
-  they still parse.
+  the prompt is refused as "the password prompt got no input (end of
+  input)" rather than as if no password source were set; the code
+  stays `no_password`, and its `fields` carry `prompt_ended` true. A
+  refused command line's usage block now leaves out the connection
+  options, as each command's `--help` already does; they still parse.
 
 * **`server test` prints the mail server first and the filter server
   last** ([#439]). The settings come first, then the mail server's
@@ -60,6 +59,15 @@ BUG FIXES:
   missing settings before asking for a password, rather than after, and
   a password prompt whose input ends is refused as `no_password` rather
   than failing with an unexpected `EOFError`.
+* **With no terminal, mailctl no longer asks for the password** ([#485]).
+  A run under cron, a systemd timer, or a plain `docker run`, with no
+  password setting, used to fall back to a prompt on stderr: Python's
+  warning that the input may be echoed, then `Password for …:`. The
+  error, or under `--json` its JSON line, then started on the prompt's
+  line. It is now refused as `no_password` at once, the error alone on
+  stderr, and its `fields` carry no `prompt_ended`, since nothing was
+  asked. With a terminal, mailctl asks as before, even with a
+  `--filter -` document on stdin. The exit status is unchanged.
 
 NOTES:
 
@@ -2091,6 +2099,7 @@ NOTES:
 [#439]: https://github.com/harleypig/mailctl/issues/439
 [#440]: https://github.com/harleypig/mailctl/issues/440
 [#466]: https://github.com/harleypig/mailctl/issues/466
+[#485]: https://github.com/harleypig/mailctl/issues/485
 [#455]: https://github.com/harleypig/mailctl/issues/455
 [#445]: https://github.com/harleypig/mailctl/issues/445
 [#456]: https://github.com/harleypig/mailctl/issues/456

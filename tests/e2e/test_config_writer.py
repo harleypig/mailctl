@@ -56,10 +56,11 @@ def test_config_variant(installed, mail_config, dovecot, variant):
     else:
         assert listed.code != 0, listed.out
 
-        # Under --json a refusal is a JSON document ending stderr. With no
-        # password, getpass's warning and prompt come first, the prompt on
-        # the same line, so the document is read from its opening brace.
-        last = listed.err.splitlines()[-1]
-        error = json.loads(last[last.index("{") :])["error"]
+        # Under --json a refusal is one JSON line, and here nothing else is
+        # on stderr: with no terminal, no password is asked for (#485).
+        assert len(listed.err.splitlines()) == 1, listed.err
+
+        error = json.loads(listed.err)["error"]
 
         assert error["code"] == REFUSALS[variant], error
+        assert "prompt_ended" not in error.get("fields", {}), error

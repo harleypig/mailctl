@@ -1,5 +1,12 @@
 """The CLI's own presentation of failures, apart from any one command."""
 
+import errno
+import io
+import json
+import os
+import sys
+import warnings
+
 import pytest
 
 from mailctl import MailctlError, cli
@@ -80,6 +87,107 @@ def test_an_unusable_password_is_reported_and_handed_back():
 
     assert state == "not usable"
     assert isinstance(failure, MailctlError)
+
+
+# ----------------------------------------------------------------------------
+def no_terminal(monkeypatch):
+    """Take away every terminal getpass could prompt on: ``/dev/tty`` fails
+    to open, as it does in a session with no controlling terminal, and
+    stdin is not a terminal."""
+    real_open = os.open
+
+    def open_without_tty(path, *args, **kwargs):
+        if path == "/dev/tty":
+            raise OSError(errno.ENXIO, "No such device or address", path)
+
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", open_without_tty)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("json_flag", [["--json"], []], ids=["json", "text"])
+def test_no_terminal_means_no_prompt(
+    json_flag, fake_imap, monkeypatch, capsys
+):
+    """#485: with nobody to ask, the run never prompts. getpass would fall
+    back to stdin and stderr, warn, and leave its prompt on the line the
+    error is written to; instead the refusal is the only thing on stderr,
+    and it is the plain no_password, since no prompt was shown."""
+    no_terminal(monkeypatch)
+    monkeypatch.setenv("MAILCTL_HOST", "mail.example.com")
+    monkeypatch.setenv("MAILCTL_USER", "user@example.com")
+
+    with warnings.catch_warnings(record=True) as warned:
+        warnings.simplefilter("always")
+
+        assert cli.main(["folder", "list", *json_flag]) == 1
+
+    err = capsys.readouterr().err
+
+    assert [str(w.message) for w in warned] == []
+    assert len(err.splitlines()) == 1, err
+    assert "Password for" not in err
+    assert "echoed" not in err
+
+    if json_flag:
+        error = json.loads(err)["error"]
+
+        assert error["code"] == "no_password"
+        assert "prompt_ended" not in error["fields"]
+
+    else:
+        assert err.startswith("mailctl: no password available -- ")
+
+
+# ----------------------------------------------------------------------------
+def test_a_controlling_terminal_is_prompted_on(monkeypatch):
+    """#485: with ``/dev/tty`` there, getpass prompts on it whatever stdin
+    is -- so a ``--filter -`` document on stdin still gets its prompt."""
+    controller, terminal = os.openpty()
+    real_open = os.open
+
+    def open_tty(path, *args, **kwargs):
+        if path == "/dev/tty":
+            return os.dup(terminal)
+
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", open_tty)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("a filter document"))
+
+    try:
+        assert cli.terminal_available()
+
+    finally:
+        os.close(controller)
+        os.close(terminal)
+
+
+# ----------------------------------------------------------------------------
+def test_a_terminal_on_stdin_is_prompted_on(monkeypatch):
+    """Without ``/dev/tty`` getpass turns echo off on stdin, so a terminal
+    there is someone to ask, and the prompt is getpass's."""
+    no_terminal(monkeypatch)
+
+    class TerminalStdin(io.StringIO):
+        def isatty(self):
+            return True
+
+    monkeypatch.setattr(sys, "stdin", TerminalStdin())
+    monkeypatch.setattr("getpass.getpass", lambda prompt: f"typed at {prompt}")
+
+    assert cli.ask_password("the prompt") == "typed at the prompt"
+
+
+# ----------------------------------------------------------------------------
+def test_no_stdin_at_all_is_no_terminal(monkeypatch):
+    """A process started with fd 0 closed has ``sys.stdin`` None."""
+    no_terminal(monkeypatch)
+    monkeypatch.setattr(sys, "stdin", None)
+
+    assert cli.ask_password("the prompt") is None
 
 
 # ----------------------------------------------------------------------------

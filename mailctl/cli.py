@@ -13,6 +13,7 @@ validation -- change it. ``--dry-run`` stops after the "show it" step.
 
 import argparse
 import contextlib
+import os
 import re
 import shlex
 import shutil
@@ -408,18 +409,53 @@ def print_activation(plan) -> None:
 
 
 # ----------------------------------------------------------------------------
+def terminal_available() -> bool:
+    """Whether getpass has a terminal to prompt on.
+
+    getpass prompts on ``/dev/tty``, and failing that on stdin if stdin is
+    a terminal. With neither it falls back to stdin and stderr, warns that
+    the input may be echoed, and leaves its prompt on the line an error is
+    written to. That last case is the one with nobody to ask (#485).
+    """
+    try:
+        fd = os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY)
+
+    except OSError:
+        # If fd 0 was closed at startup, sys.stdin is None.
+        return sys.stdin is not None and sys.stdin.isatty()
+
+    try:
+        return os.isatty(fd)
+
+    finally:
+        os.close(fd)
+
+
+# ----------------------------------------------------------------------------
+def ask_password(prompt: str) -> str | None:
+    """``Config.prompter``: ask on the terminal, or say there is none.
+
+    None tells the core nobody could be asked, so the run is refused as
+    no password rather than prompting where no one will answer.
+    """
+    if not terminal_available():
+        return None
+
+    from getpass import getpass
+
+    return getpass(prompt)
+
+
+# ----------------------------------------------------------------------------
 def configure(args):
     """Load the config and give it a way to ask for a password.
 
     ``config.py`` deliberately cannot prompt -- a core module owning a
     terminal interaction is what stops a non-terminal front-end reusing it
-    -- so the front-end supplies the prompt. ``getpass`` is imported here,
-    at the one place a terminal is assumed.
+    -- so the front-end supplies the prompt.
     """
-    from getpass import getpass
-
     config = load_config(args)
-    config.prompter = getpass
+    config.prompter = ask_password
 
     warn_about_legacy_settings(
         utilities.migration.check_legacy_settings(config)

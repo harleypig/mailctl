@@ -119,8 +119,8 @@ NO_PASSWORD_SETTINGS = (
 )
 NO_PASSWORD_MESSAGE = f"no password available -- {NO_PASSWORD_SETTINGS}"
 
-# The same refusal when the prompt was asked and its input ended (Ctrl-D,
-# or stdin from /dev/null), so it does not read as no source being set.
+# The same refusal when the prompt was asked and its input ended (Ctrl-D
+# at the terminal), so it does not read as no source being set.
 PROMPT_ENDED = "the password prompt got no input (end of input)"
 PROMPT_ENDED_MESSAGE = f"{PROMPT_ENDED} -- {NO_PASSWORD_SETTINGS}"
 
@@ -301,12 +301,14 @@ class Config:
     toml_password_file: str = ""
     toml_password_cmd: str = ""
 
-    # Supplied by the front-end (the CLI passes getpass). Left None by
-    # anything that cannot prompt, which then gets a clean error instead of
-    # a process blocked on a terminal read that will never be answered. One
-    # that reads the answer off a wire returns it already wrapped, so the
-    # plain value never leaves the parser.
-    prompter: Callable[[str], str | Secret] | None = field(
+    # Supplied by the front-end (the CLI's prompter wraps getpass). Left
+    # None by anything that cannot prompt, which then gets a clean error
+    # instead of a process blocked on a terminal read that will never be
+    # answered. One that reads the answer off a wire returns it already
+    # wrapped, so the plain value never leaves the parser. One that finds,
+    # when asked, that it has nobody to ask returns None: no source, not an
+    # ended prompt.
+    prompter: Callable[[str], str | Secret | None] | None = field(
         default=None, repr=False
     )
 
@@ -504,8 +506,9 @@ class Config:
         The interactive prompt itself is *not* implemented here: a core
         module must not own a terminal interaction, or a non-terminal
         front-end could never reuse it. The caller supplies ``prompter``
-        (the CLI passes ``getpass``); with none set, the absence of a
-        credential is simply an error.
+        (the CLI's prompter asks through ``getpass`` where there is a
+        terminal); with none set, or one that answers None, the absence
+        of a credential is simply an error.
         """
         if self._password is not None:
             return self._password
@@ -526,6 +529,9 @@ class Config:
 
             except EOFError:
                 raise _no_password(prompt_ended=True) from None
+
+            if answer is None:
+                raise _no_password()
 
             self._password = (
                 answer if isinstance(answer, Secret) else Secret(answer)

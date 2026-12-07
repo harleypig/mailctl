@@ -84,6 +84,11 @@ carries one, the command line's own included; an interrupted run and an
 unexpected failure do not. [docs/ERROR-CODES.md][codes] lists every code,
 what it means, and the `fields` that come with it.
 
+**With no terminal, mailctl never asks for the password.** Under cron, a
+systemd timer, or a plain `docker run`, a run with no password setting is
+refused as `no_password`, and no prompt or warning shares stderr with
+the error line.
+
 **Exit status**, on every command:
 
 | Status | Means |
