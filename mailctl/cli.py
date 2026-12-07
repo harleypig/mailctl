@@ -415,13 +415,13 @@ def terminal_available() -> bool:
     getpass prompts on ``/dev/tty``, and failing that on stdin if stdin is
     a terminal. With neither it falls back to stdin and stderr, warns that
     the input may be echoed, and leaves its prompt on the line an error is
-    written to, so that case is the one with nobody to ask (#485).
+    written to. That last case is the one with nobody to ask (#485).
     """
     try:
         fd = os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY)
 
     except OSError:
-        # fd 0 closed at start leaves sys.stdin None.
+        # If fd 0 was closed at startup, sys.stdin is None.
         return sys.stdin is not None and sys.stdin.isatty()
 
     try:

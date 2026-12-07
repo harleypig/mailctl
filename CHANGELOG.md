@@ -62,12 +62,12 @@ BUG FIXES:
 * **With no terminal, mailctl no longer asks for the password** ([#485]).
   A run under cron, a systemd timer, or a plain `docker run`, with no
   password setting, used to fall back to a prompt on stderr: Python's
-  warning that the input may be echoed, then `Password for …:`, with the
-  error, or under `--json` its JSON line, starting on the prompt's line.
-  It is now refused as `no_password` at once, the error alone on stderr,
-  and its `fields` carry no `prompt_ended`, since nothing was asked. A
-  run with a terminal is asked as before, even with a `--filter -`
-  document on stdin. The exit status is unchanged.
+  warning that the input may be echoed, then `Password for …:`. The
+  error, or under `--json` its JSON line, then started on the prompt's
+  line. It is now refused as `no_password` at once, the error alone on
+  stderr, and its `fields` carry no `prompt_ended`, since nothing was
+  asked. With a terminal, mailctl asks as before, even with a
+  `--filter -` document on stdin. The exit status is unchanged.
 
 NOTES:
 
