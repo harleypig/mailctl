@@ -97,8 +97,8 @@ docker image rm mailctl:dev
 
 Your config directory, backups, and password file were on the host all
 along, so they stay; the README's [Uninstalling][uninstall] says what they
-hold and how to remove them. Docker also keeps the cache from the build;
-`docker builder prune` clears it, for every image you have built, not only
+hold and how to remove them. Docker also keeps the build cache. `docker
+builder prune` clears it, but for every image you have built, not only
 this one.
 
 A checkout stays the way to develop and test; the image is another way to

@@ -91,9 +91,9 @@ NOTES:
   points at `mailctl help connection`, the page each command's help
   folds them into.
 * **The README, docs/TUI.md, and docs/DOCKER.md say how to uninstall**
-  ([#482]): `pipx uninstall mailctl` or `uv tool uninstall mailctl`, `uv
-  tool uninstall mailctl-tui` for the TUI, and `docker image rm
-  mailctl:dev` for the image. The README says what stays behind: the
+  ([#482]): `pipx uninstall mailctl` or `uv tool uninstall mailctl` for
+  mailctl, `uv tool uninstall mailctl-tui` for the TUI, and `docker image
+  rm mailctl:dev` for the image. The README says what stays behind: the
   config directory with its backups and baselines, and any password or
   env file.
 

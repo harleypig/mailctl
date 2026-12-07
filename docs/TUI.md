@@ -43,14 +43,14 @@ argument it does not know itself is passed on to `mailctl-api`, as
 `--env-file` is above. `--api COMMAND` starts another command in place of
 `mailctl-api`.
 
-To uninstall the TUI, and mailctl with it:
+To uninstall the TUI, and mailctl too if you no longer use it:
 
 ```bash
 uv tool uninstall mailctl-tui       # the TUI
 uv tool uninstall mailctl           # mailctl, unless you still use it
 ```
 
-Your settings and backups stay where they were; the README's
+Your config directory and backups stay where they were; the README's
 [Uninstalling][uninstall] says what is left and how to remove it.
 
 Installing it for development, and `make testtui`, which type-checks it

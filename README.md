@@ -56,11 +56,11 @@ pipx uninstall mailctl    # or, with uv: uv tool uninstall mailctl
 That removes the `mailctl` and `mailctl-api` commands and nothing else.
 Your config directory stays: `~/.config/mailctl/`, or
 `$XDG_CONFIG_HOME/mailctl/`. It holds `config.toml`, your saved baselines,
-and the backup mailctl writes before every change to a filter set, in
-`backups/`. A backup may be the only copy of a filter set you once had, so
-keep the directory unless you are sure. A password file or env file you
-made stays too, and so does a backup directory you set elsewhere with
-`backup_dir` or `MAILCTL_BACKUP_DIR`.
+and, in `backups/`, the backups mailctl writes before every change to a
+filter set. A backup may be the only copy of a filter set you once had, so
+keep the directory unless you are sure you no longer need it. A password
+file or env file you made stays too, and so does a backup directory you
+set elsewhere with `backup_dir` or `MAILCTL_BACKUP_DIR`.
 
 To remove the config directory anyway, and everything in it:
 
