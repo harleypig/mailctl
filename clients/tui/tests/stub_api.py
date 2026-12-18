@@ -29,8 +29,10 @@ API says. ``STUB_SCENE`` names a JSON file holding:
 
 What happened is written back to the file under ``seen``: the methods
 called, each request's parameters by method, and whether a password was
-given and matched. The password itself is never written, printed, or
-kept: no method takes one.
+given and matched. The file is replaced whole, never rewritten in place,
+since the test reads it while this process writes it, and the reverse.
+The password itself is never written, printed, or kept: no method takes
+one.
 """
 
 import hashlib
@@ -50,10 +52,19 @@ def send(message: dict) -> None:
 
 
 # ----------------------------------------------------------------------------
+def replace(scene: dict) -> None:
+    """Write the scene whole: a file rewritten in place is empty, then
+    partial, while it is written, and a read then fails to parse."""
+    staged = SCENE.with_name(f"{SCENE.name}.{os.getpid()}")
+    staged.write_text(json.dumps(scene), encoding="utf-8")
+    os.replace(staged, SCENE)
+
+
+# ----------------------------------------------------------------------------
 def record(**seen) -> None:
     scene = json.loads(SCENE.read_text(encoding="utf-8"))
     scene.setdefault("seen", {}).update(seen)
-    SCENE.write_text(json.dumps(scene), encoding="utf-8")
+    replace(scene)
 
 
 # ----------------------------------------------------------------------------

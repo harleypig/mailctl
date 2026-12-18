@@ -255,7 +255,13 @@ class Scene:
 
     # ------------------------------------------------------------------------
     def write(self, **scene) -> None:
-        self.path.write_text(json.dumps(scene), encoding="utf-8")
+        """Write the scene whole, as the stub does: the stub reads it while
+        the test writes it, and a file rewritten in place is empty, then
+        partial, while it is written. A read of that kills the stub, and
+        the request it was holding is never answered."""
+        staged = self.path.with_name(f"{self.path.name}.{os.getpid()}")
+        staged.write_text(json.dumps(scene), encoding="utf-8")
+        os.replace(staged, self.path)
 
     # ------------------------------------------------------------------------
     def flow(self, **changes) -> None:
@@ -284,7 +290,7 @@ class Scene:
         """Let the stub answer the request its ``hold`` is holding."""
         scene = json.loads(self.path.read_text(encoding="utf-8"))
         scene["release"] = True
-        self.path.write_text(json.dumps(scene), encoding="utf-8")
+        self.write(**scene)
 
     # ------------------------------------------------------------------------
     def seen(self) -> dict:
