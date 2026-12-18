@@ -26,6 +26,9 @@ LINE_LIMIT = 64 * 1024 * 1024
 # The stderr lines kept to explain an API that ended unexpectedly.
 STDERR_KEPT = 20
 
+# The notification that asks the API to stop a request it has in hand.
+CANCEL_METHOD = "$/cancelRequest"
+
 Notification = Callable[[str, dict], None]
 ServerRequest = Callable[[str, dict], Awaitable[dict]]
 
@@ -104,7 +107,10 @@ class ApiClient:
     # ------------------------------------------------------------------------
     async def request(self, method: str, params: dict | None = None) -> Any:
         """Send a request and return its result; raise ``ApiError`` for
-        an error answer and ``ApiGone`` once the process has ended."""
+        an error answer and ``ApiGone`` once the process has ended.
+
+        Cancelling the task that waits asks the API to stop the request,
+        and its answer, should one still come, is dropped."""
         self._next += 1
         ident = self._next
         future = asyncio.get_running_loop().create_future()
@@ -117,7 +123,14 @@ class ApiClient:
 
         await self._send(message)
 
-        return await future
+        try:
+            return await future
+
+        except asyncio.CancelledError:
+            self._pending.pop(ident, None)
+            self._cancel(ident)
+
+            raise
 
     # ------------------------------------------------------------------------
     async def close(self) -> None:
@@ -156,6 +169,24 @@ class ApiClient:
 
         except (BrokenPipeError, ConnectionResetError) as exc:
             raise ApiGone(self._ended()) from exc
+
+    # ------------------------------------------------------------------------
+    def _cancel(self, ident: int) -> None:
+        """Ask the API to stop request ``ident``, without waiting: the
+        task asking is being cancelled, and an API gone has nothing to
+        stop."""
+        process = self._process
+        message = {
+            "jsonrpc": "2.0",
+            "method": CANCEL_METHOD,
+            "params": {"id": ident},
+        }
+
+        if process is None or process.stdin is None:
+            return
+
+        with contextlib.suppress(OSError, RuntimeError):
+            process.stdin.write(json.dumps(message).encode("ascii") + b"\n")
 
     # ------------------------------------------------------------------------
     async def _read_stdout(self) -> None:

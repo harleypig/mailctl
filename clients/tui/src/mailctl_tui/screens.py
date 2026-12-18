@@ -163,6 +163,7 @@ class SearchScreen(Gated):
         super().__init__()
         self.listing: dict = {}
         self.opening = False
+        self.opening_uid: int | None = None
 
     # ------------------------------------------------------------------------
     def compose(self) -> ComposeResult:
@@ -204,8 +205,21 @@ class SearchScreen(Gated):
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
         # While ``mail.view`` is on its way, a key would leave the screen
-        # the message is about to be pushed over (#401).
-        return not self.opening
+        # the message is about to be pushed over (#401); Escape stops the
+        # wait instead (#502).
+        return not self.opening or action == "back"
+
+    # ------------------------------------------------------------------------
+    def action_back(self) -> None:
+        if not self.opening:
+            self.dismiss()
+
+            return
+
+        self.workers.cancel_group(self, "view")
+        self.opening = False
+        self.refresh_bindings()
+        self.show_status(f"Stopped opening message {self.opening_uid}.")
 
     # ------------------------------------------------------------------------
     def params(self) -> dict:
@@ -256,7 +270,6 @@ class SearchScreen(Gated):
         the API searched, which may be spelt otherwise than typed."""
         self.listing = listing
         messages = listing.get("messages", [])
-        folder = render.quoted(listing.get("folder", ""))
         table = self.query_one("#messages", DataTable)
         table.clear()
 
@@ -270,20 +283,27 @@ class SearchScreen(Gated):
                 key=str(item.get("uid")),
             )
 
-        if not messages:
-            self.show_status(f"No messages found in {folder}.")
+        self.show_status(self.listing_words())
 
-        elif listing.get("more"):
-            self.show_status(
+        if messages:
+            table.focus()
+
+    # ------------------------------------------------------------------------
+    def listing_words(self) -> str:
+        """The status line for the listing shown."""
+        messages = self.listing.get("messages", [])
+        folder = render.quoted(self.listing.get("folder", ""))
+
+        if not messages:
+            return f"No messages found in {folder}."
+
+        if self.listing.get("more"):
+            return (
                 f"The {len(messages)} newest message(s) in {folder}; there "
                 "may be more."
             )
 
-        else:
-            self.show_status(f"{len(messages)} message(s) in {folder}.")
-
-        if messages:
-            table.focus()
+        return f"{len(messages)} message(s) in {folder}."
 
     # ------------------------------------------------------------------------
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
@@ -291,8 +311,12 @@ class SearchScreen(Gated):
 
         if event.row_key.value is not None and not self.opening:
             self.opening = True
+            self.opening_uid = int(event.row_key.value)
             self.refresh_bindings()
-            self.view(int(event.row_key.value))
+            self.show_status(
+                f"Opening message {self.opening_uid} ... Escape stops waiting."
+            )
+            self.view(self.opening_uid)
 
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="view")
@@ -317,6 +341,7 @@ class SearchScreen(Gated):
             self.opening = False
             self.refresh_bindings()
 
+        self.show_status(self.listing_words())
         self.app.push_screen(MessageScreen(document))
 
 
@@ -413,8 +438,21 @@ class MessageScreen(Gated):
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
         # While ``like`` is on its way, a key would ask again or leave the
-        # screen the form is about to be pushed over (#381).
-        return not self.asking
+        # screen the form is about to be pushed over (#381); Escape stops
+        # the wait instead (#502).
+        return not self.asking or action == "back"
+
+    # ------------------------------------------------------------------------
+    def action_back(self) -> None:
+        if not self.asking:
+            self.dismiss()
+
+            return
+
+        self.workers.cancel_group(self, "like")
+        self.asking = False
+        self.refresh_bindings()
+        self.query_one("#message-status", Static).update(self.heading())
 
     # ------------------------------------------------------------------------
     def action_add_like(self) -> None:
@@ -426,7 +464,12 @@ class MessageScreen(Gated):
     @work(exclusive=True, group="like")
     async def add_like(self) -> None:
         status = self.query_one("#message-status", Static)
-        status.update(Text("Reading what makes mail like this one ..."))
+        status.update(
+            Text(
+                "Reading what makes mail like this one ... Escape stops "
+                "waiting."
+            )
+        )
 
         try:
             document, note = await like_filter(self.mailctl, self.message)

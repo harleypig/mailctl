@@ -32,7 +32,7 @@ from textual.widgets import (
 )
 
 from .client import ApiClient, ApiError, ApiGone, Declined
-from .offer import COMMANDS, FILTERS, bindings, offered
+from .offer import ANYWHERE, COMMANDS, FILTERS, bindings, offered
 from .render import alert_line, condition, failure, findings, marks, steps
 from .screens import SearchScreen
 from .text import one_line
@@ -113,7 +113,10 @@ class MailctlApp(App[None]):
     # command reaches the user through offer.COMMANDS.
     ENABLE_COMMAND_PALETTE = False
 
-    BINDINGS: ClassVar[list[BindingType]] = [*bindings(FILTERS)]
+    BINDINGS: ClassVar[list[BindingType]] = [
+        *bindings(FILTERS),
+        *bindings(ANYWHERE),
+    ]
 
     DEFAULT_CSS = """
     #status {
@@ -175,8 +178,12 @@ class MailctlApp(App[None]):
         self, action: str, parameters: tuple[object, ...]
     ) -> bool | None:
         """Hide a command the provider's capabilities do not allow, and the
-        filter list's own commands while another screen is over it."""
+        filter list's own commands while another screen is over it; the
+        way out is on every screen, whatever is waiting."""
         for command in COMMANDS:
+            if command.screen == ANYWHERE and command.action == action:
+                return offered(command, self.capabilities)
+
             if command.screen == FILTERS and command.action == action:
                 return offered(command, self.capabilities) and (
                     len(self.screen_stack) == 1
@@ -280,8 +287,16 @@ class MailctlApp(App[None]):
 
     # ------------------------------------------------------------------------
     async def action_quit(self) -> None:
+        # A request still waiting is cancelled first, so its answer opens
+        # no screen while the app ends, and the API is asked to stop it.
+        self.workers.cancel_all()
         await self.client.close()
         self.exit()
+
+    # ------------------------------------------------------------------------
+    async def action_quit_now(self) -> None:
+        """Quit from any screen, while a request waits too (#502)."""
+        await self.action_quit()
 
     # ------------------------------------------------------------------------
     def on_api_notification(self, method: str, params: dict) -> None:

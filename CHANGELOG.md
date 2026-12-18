@@ -4,6 +4,17 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 `FEATURES:`, `ENHANCEMENTS:`, `BUG FIXES:`, `NOTES:` — and move under a
 `## X.Y.Z` heading when a tag is cut.
 
+BUG FIXES:
+
+* **The TUI's keys work while a message or a filter like it opens,
+  quitting included** ([#502]). While mailctl was reading a message, or
+  working out a filter like one, every key on that screen did nothing,
+  Escape and quitting too, so a mail server that never answered left
+  only killing the terminal. Now the status line says what is being
+  waited on, Escape stops waiting and asks mailctl to stop the request,
+  and `Ctrl+Q` quits from any screen, as does `Ctrl+C` outside a text
+  field. Other keys still do nothing until the answer comes.
+
 NOTES:
 
 * **Documentation only; no change to the tool. The README and
@@ -2162,3 +2173,4 @@ NOTES:
 [codes]: docs/ERROR-CODES.md
 [docs-index]: docs/README.md
 [#499]: https://github.com/harleypig/mailctl/issues/499
+[#502]: https://github.com/harleypig/mailctl/issues/502

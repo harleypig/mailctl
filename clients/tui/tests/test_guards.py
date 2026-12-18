@@ -20,7 +20,7 @@ import mailctl_tui
 from conftest import FILTERS, SIZE, settle
 from mailctl_tui import app as app_module
 from mailctl_tui.app import MailctlApp, PasswordScreen
-from mailctl_tui.offer import COMMANDS, Command, offered
+from mailctl_tui.offer import ANYWHERE, COMMANDS, Command, offered
 from mailctl_tui.offer import FILTERS as FILTER_LIST
 from mailctl_tui.screens import (
     AddScreen,
@@ -151,8 +151,13 @@ SCREENS = (SearchScreen, MessageScreen, AddScreen, PlanScreen)
 
 
 # ----------------------------------------------------------------------------
-def screen_of(widget) -> str:
-    return FILTER_LIST if issubclass(widget, MailctlApp) else widget.SCREEN
+def screens_of(widget) -> set[str]:
+    """The screens whose commands ``widget`` binds: the app binds the
+    filter list's and the ones offered anywhere."""
+    if issubclass(widget, MailctlApp):
+        return {FILTER_LIST, ANYWHERE}
+
+    return {widget.SCREEN}
 
 
 # ----------------------------------------------------------------------------
@@ -162,11 +167,11 @@ def stray_bindings(*classes) -> list[str]:
     stray = []
 
     for widget in classes:
-        screen = screen_of(widget)
+        screens = screens_of(widget)
         commands = {
             (command.key, command.action)
             for command in COMMANDS
-            if command.screen == screen
+            if command.screen in screens
         }
 
         for binding in widget.BINDINGS:
@@ -189,7 +194,10 @@ def test_every_screen_is_gated_and_named():
     screens = {widget.SCREEN for widget in SCREENS}
 
     assert all(issubclass(widget, Gated) for widget in SCREENS)
-    assert {command.screen for command in COMMANDS} == screens | {FILTER_LIST}
+    assert {command.screen for command in COMMANDS} == screens | {
+        FILTER_LIST,
+        ANYWHERE,
+    }
 
 
 # ----------------------------------------------------------------------------
@@ -204,6 +212,21 @@ def test_the_binding_guard_catches_another_screens_command():
         ]
 
     assert stray_bindings(Planted) == ["Planted: s"]
+
+
+# ----------------------------------------------------------------------------
+def test_the_binding_guard_catches_a_quit_key_on_a_screen():
+    """The way out offered anywhere is the app's to bind; a screen binding
+    it is stray. Break: let a screen bind the commands offered anywhere
+    and this goes red."""
+
+    class Planted(SearchScreen):
+        BINDINGS = [  # noqa: RUF012 -- a class built to break the guard
+            *SearchScreen.BINDINGS,
+            Binding("ctrl+q", "quit_now", "Quit"),
+        ]
+
+    assert stray_bindings(Planted) == ["Planted: ctrl+q"]
 
 
 # ----------------------------------------------------------------------------
