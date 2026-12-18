@@ -10,7 +10,8 @@
 #   Gate     the tag is the version in pyproject.toml, the commit is on
 #            master, and its Lint and Test checks succeeded
 #   Push     one build of both platforms, pushed by digest with no tag
-#   Run      that digest, on each platform, prints the tag's version
+#   Run      that digest, on each platform, prints the tag's version, and
+#            trivy scans it, report only
 #   Promote  X.Y.Z, X.Y and, for the highest release, latest attached to
 #            that same digest
 # A refused or failed run leaves no tag behind. Once the cause is fixed on
@@ -232,6 +233,34 @@ jobs:
           fi
 
           echo "$PLATFORM: $out"
+      # The digest Promote tags is the one scanned, as pulled for this
+      # platform (#497). Report only, as Image scan is (#238): the base
+      # image carries HIGH findings with no fix released. A scan that
+      # cannot run is reported too, never a reason to hold the release.
+      # No cache: a publish restores nothing a lower-trust run could
+      # have written, so the database is downloaded each time.
+      - name: Scan the digest with trivy (report only)
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          DIGEST: ${{ needs.push.outputs.digest }}
+          # The pin Image scan uses; see the comment there.
+          TRIVY_IMAGE: aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            "$TRIVY_IMAGE" image --image-src docker --platform "$PLATFORM" \
+            --severity HIGH,CRITICAL --exit-code 0 \
+            --no-progress "$IMAGE@$DIGEST" | tee trivy-report.txt
+          {
+            echo "## Trivy: $PLATFORM, $DIGEST (report only)"
+            echo
+            echo '```text'
+            cat trivy-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   promote:
     name: Promote
