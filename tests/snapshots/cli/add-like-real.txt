@@ -13,6 +13,7 @@ Folder 'Lists' resolves to 'INBOX.Lists' (delimiter '.')
 Filter 'list-id-dev-lists-example-com' in filter set 'managesieve':
   when:  List-Id contains 'dev.lists.example.com'
   then:  files the message into 'INBOX.Lists'; stops
+  later: filters after it do not see the message -- usual for this server after a move
 
 Note: the filter set on the server is not in mailctl's formatting, so uploading re-indents the whole file. The diff below shows only the filter change; no filter body is altered.
 

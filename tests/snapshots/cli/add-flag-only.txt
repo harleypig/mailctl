@@ -5,6 +5,7 @@ exit: 0
 Filter 'from-noreply-github-com' in filter set 'managesieve':
   when:  From contains 'noreply@github.com'
   then:  adds the flag \Flagged; stops
+  later: filters after it do not see the message -- not usual for this server after a filter that only marks or flags; --no-stop lets them
 
 Note: the filter set on the server is not in mailctl's formatting, so uploading re-indents the whole file. The diff below shows only the filter change; no filter body is altered.
 

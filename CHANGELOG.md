@@ -12,6 +12,18 @@ FEATURES:
   restore` takes; `--json` prints them as a document, and the API's
   `filterset.backups` returns the same. With none it says so. It reads
   the backup directory only and connects to nothing.
+* **`filter add --stop`, and the plan says whether later filters see the
+  message** ([#510]). A filter that moves, copies or deletes mail usually
+  stops the filters after it on this server, and one that only marks or
+  flags usually does not, since stopping there keeps a later filter from
+  filing the message. The plan's new `later:` line says which applies and
+  whether it is the usual, and names `--stop` or `--no-stop` for the
+  other; `--stop` with `--no-stop` is refused, exit 2. Without either
+  flag, `filter add` writes exactly what it wrote before. `filter add
+  --json` and the API's `filter.add.plan` gain `stops` and `usual_stop`,
+  and `initialize`'s `capabilities` gains `usual_stop`, by what a filter
+  does with the message.
+
 * **`filter apply` acts on several folders, or all of them** ([#511]).
   Give `--folder` once for each folder, or `--all-folders` for every
   folder but the destination and those holding deleted mail, junk mail,
@@ -61,6 +73,23 @@ ENHANCEMENTS:
   names the headers a filter like a message is built from, as `mail
   search --derive` does, comma separated; unless given it is `auto`, the
   message's List-Id, else its From, as before.
+* **`filter list` names the folder each filter files into and the flag
+  it sets** ([#504]). Read back from the server, a filter's steps said
+  only *files the message into a folder* and *adds a flag*, and the
+  steps' `argument` in `filter list --json` and the API's `filter.list`
+  was always `null`. Each step now carries what it acts with, for a
+  filter another client such as Roundcube wrote as much as for one
+  mailctl added, and `creates` says whether a `file` step also creates
+  its folder. Several flags in one step are separated by spaces. The
+  fields are the ones there already; only their values are filled in.
+
+* **A refused login names no protocol or provider, and advises the full
+  email address only where the user setting is not one** ([#505]). It
+  reads *the mail server refused the login* or *the filter server refused
+  the login*, with the user and whether a password was set; the advice to
+  use the full address is given only when the user setting has no `@`.
+  The error code stays `auth_failed`.
+
 * **The image's `latest` tag moves only to the highest release** ([#497]).
   A release published after a higher one, such as a fix to an older minor
   line, gets its `X.Y.Z` and `X.Y` tags and leaves `latest` on the higher
@@ -81,6 +110,14 @@ ENHANCEMENTS:
   now quits from a text field too, where it used to copy.
 
 BUG FIXES:
+
+* **`config test` and `server test` with no terminal no longer name the
+  prompt as the password's source** ([#489]). Since [#485] a run with no
+  terminal is never asked for a password, yet the two reports still said
+  the password would be asked for, from an interactive prompt. With no
+  terminal and no password setting they now say `unset`, followed by the
+  same `no_password` refusal the run gives; where the account is not
+  named yet, the missing setting is still refused first.
 
 * **The TUI's keys work while a message or a filter like it opens,
   quitting included** ([#502]). While mailctl was reading a message, or
@@ -2270,6 +2307,9 @@ NOTES:
 [#507]: https://github.com/harleypig/mailctl/issues/507
 [#508]: https://github.com/harleypig/mailctl/issues/508
 [#506]: https://github.com/harleypig/mailctl/issues/506
+[#505]: https://github.com/harleypig/mailctl/issues/505
+[#504]: https://github.com/harleypig/mailctl/issues/504
+[#510]: https://github.com/harleypig/mailctl/issues/510
 [#498]: https://github.com/harleypig/mailctl/issues/498
 [#511]: https://github.com/harleypig/mailctl/issues/511
 [#512]: https://github.com/harleypig/mailctl/issues/512

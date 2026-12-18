@@ -6,6 +6,7 @@ Folder 'Lists' resolves to 'INBOX.Lists' (delimiter '.')
 Filter 'from-noreply-github-com' in filter set 'managesieve':
   when:  From contains 'noreply@github.com' OR body contains 'merged'
   then:  files the message into 'INBOX.Lists'; stops
+  later: filters after it do not see the message -- usual for this server after a move
 
 Before this filter is reached:
   ? 'from-noreply-github-com' may never run -- 'keep-boss' carries stop and one of the two uses a condition this check does not model, so overlap cannot be ruled out

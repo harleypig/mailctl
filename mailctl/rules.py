@@ -136,6 +136,13 @@ class Rule:
     # ``fileinto "Junk"``).
     effects: tuple[str, ...] = ()
 
+    # Each action as its name and then its arguments, tags such as
+    # ``:create`` included, in the host's source form less the quotes: what
+    # the dialect needs to say which folder or flag a step acts with
+    # (#504). Empty for a rule not read from a filter set, whose
+    # ``actions`` stand in.
+    commands: tuple[tuple[str, ...], ...] = ()
+
     # ------------------------------------------------------------------------
     @property
     def modelled(self) -> bool:
@@ -361,6 +368,30 @@ def _read_actions(children, render) -> tuple[list[str], bool, list[str]]:
 
 
 # ----------------------------------------------------------------------------
+def _command(child) -> tuple[str, ...]:
+    """One action as its name and its arguments, in the order written.
+
+    A list argument, such as a flag action's list of flags, gives each of
+    its values. The quotes come off a string, and its escaping stays: the
+    dialect undoes that when it says what the action does.
+    """
+    values = []
+
+    for argument in (getattr(child, "arguments", {}) or {}).values():
+        parts = argument if isinstance(argument, (list, tuple)) else [argument]
+
+        for part in parts:
+            text = str(part).strip()
+
+            if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+                text = text[1:-1]
+
+            values.append(text)
+
+    return (getattr(child, "name", "?"), *values)
+
+
+# ----------------------------------------------------------------------------
 def read_rules(filters) -> list[Rule]:
     """Reduce a parsed filter set to Rules, in evaluation order.
 
@@ -393,8 +424,9 @@ def read_rules(filters) -> list[Rule]:
         if disabled and test is None:
             leftovers = ["a test kept in a form mailctl cannot read"]
 
+        children = getattr(content, "children", []) or []
         actions, stops, effects = _read_actions(
-            getattr(content, "children", []) or [], filters.render_command
+            children, filters.render_command
         )
 
         rules.append(
@@ -408,6 +440,7 @@ def read_rules(filters) -> list[Rule]:
                 unmodelled=tuple(leftovers),
                 disabled=disabled,
                 effects=tuple(effects),
+                commands=tuple(_command(child) for child in children),
             )
         )
 

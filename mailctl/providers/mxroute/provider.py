@@ -11,10 +11,14 @@ semantics. It moves to the Sieve interpreter of ADR 0004 once that exists.
 
 from ...config import DEFAULT_IMAP_PORT, DEFAULT_SIEVE_PORT, DEFAULT_SIEVE_TLS
 from ..base import (
+    COPY,
+    DELETE,
     DISCARD,
     FILEINTO,
     FLAG,
     KEEP,
+    LEAVE,
+    MOVE,
     Provider,
     ProviderCapabilities,
 )
@@ -59,6 +63,11 @@ MXROUTE = Provider(
             "STARTTLS, implicit TLS (ssl), or none; default "
             f"{DEFAULT_SIEVE_TLS}",
         },
+        # Sieve runs every rule unless one stops (RFC 5228 section 3.3):
+        # two moves file two copies, and a deleted message is still filed
+        # by a later move, so those stop; a rule that only marks or flags
+        # and stops keeps the rule that files the message from seeing it.
+        usual_stop={MOVE: True, COPY: True, LEAVE: False, DELETE: True},
     ),
     dialect=MxrouteDialect,
     transport=MxrouteTransport,

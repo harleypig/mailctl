@@ -21,10 +21,15 @@ from typing import Literal
 from ..config import Source
 
 __all__ = [
+    "COPY",
+    "DELETE",
     "DISCARD",
+    "DISPOSITIONS",
     "FILEINTO",
     "FLAG",
     "KEEP",
+    "LEAVE",
+    "MOVE",
     "NAMESPACE_KINDS",
     "OTHER",
     "PLACE_AFTER",
@@ -63,6 +68,7 @@ __all__ = [
     "Wording",
     "action_names",
     "decode_header_value",
+    "disposition",
     "same_folder",
 ]
 
@@ -78,6 +84,16 @@ KEEP = "keep"
 STOP = "stop"
 UNFLAG = "unflag"
 OTHER = "other"
+
+# What a rule does with the message, the kinds a provider declares by
+# whether a rule usually stops later rules (``usual_stop``): files it into
+# a folder, files a copy and keeps it where it lands, leaves it where it
+# lands (marking or flagging it at most), or deletes it.
+MOVE = "move"
+COPY = "copy"
+LEAVE = "leave"
+DELETE = "delete"
+DISPOSITIONS = (MOVE, COPY, LEAVE, DELETE)
 
 # Where a rule goes in evaluation order, for a provider that declares
 # ``ordering``. Position is part of what a rule means there, so appending
@@ -205,6 +221,20 @@ class ActionStep:
     kind: str
     argument: str | None = None
     creates: bool = False
+
+
+# ----------------------------------------------------------------------------
+def disposition(spec: ActionSpec, folder: str) -> str:
+    """What a spec does with the message, given its resolved folder: one of
+    ``DISPOSITIONS``. A discard deletes it whatever else is asked, as it
+    files nothing (:func:`action_names`)."""
+    if spec.discard:
+        return DELETE
+
+    if folder:
+        return COPY if spec.keep else MOVE
+
+    return LEAVE
 
 
 # ----------------------------------------------------------------------------

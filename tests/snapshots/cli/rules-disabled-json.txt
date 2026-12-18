@@ -29,12 +29,12 @@ exit: 0
       "steps": [
         {
           "kind": "file",
-          "argument": null,
+          "argument": "INBOX.Boss",
           "creates": false
         },
         {
           "kind": "flag",
-          "argument": null,
+          "argument": "\\Flagged",
           "creates": false
         },
         {
@@ -73,7 +73,7 @@ exit: 0
       "steps": [
         {
           "kind": "file",
-          "argument": null,
+          "argument": "INBOX.Noise",
           "creates": false
         },
         {

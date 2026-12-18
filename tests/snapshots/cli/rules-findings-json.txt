@@ -28,7 +28,7 @@ exit: 0
       "steps": [
         {
           "kind": "file",
-          "argument": null,
+          "argument": "INBOX.Lists",
           "creates": false
         },
         {
@@ -82,7 +82,7 @@ exit: 0
       "steps": [
         {
           "kind": "file",
-          "argument": null,
+          "argument": "INBOX.Announce",
           "creates": false
         },
         {

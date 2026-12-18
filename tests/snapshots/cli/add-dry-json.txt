@@ -46,7 +46,9 @@ exit: 0
     },
     "filterset": "managesieve",
     "active": "managesieve",
-    "activate": true
+    "activate": true,
+    "stops": true,
+    "usual_stop": true
   }
 }
 

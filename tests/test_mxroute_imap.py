@@ -11,6 +11,7 @@ import ssl
 
 import pytest
 from imapclient.exceptions import LoginError
+from test_neutral_wording import PROVIDER_WORDS
 
 from mailctl import MailctlError
 from mailctl.cli import error_text
@@ -79,25 +80,43 @@ def test_imap_host_alone_is_enough_for_the_mail_half(fake_imap):
 
 
 # ----------------------------------------------------------------------------
-def test_a_login_failure_names_the_full_address_convention(
-    fake_imap, imap_config
-):
-    """MXroute wants the whole email address; the wrong guess looks generic.
-
-    The message also has to report the credential *state* and never the
-    credential.
-    """
+def test_a_refused_login_names_no_protocol_or_provider(fake_imap, imap_config):
+    """The user setting is a full address, so the advice about one would
+    send the user looking in the wrong place (#505). The message reports
+    the credential *state* and never the credential, and keeps its code.
+    Red if the protocol or the provider is named, or the advice given."""
     fake_imap.failures["login"] = LoginError("no")
 
-    with pytest.raises(MailctlError, match="FULL email address") as caught:
+    with pytest.raises(MailctlError) as caught:
         open_and_close(imap_config)
 
+    assert caught.value.code == "auth_failed"
     assert str(caught.value) == (
-        "IMAP authentication failed for 'user@example.com' (password set). "
-        "MXroute expects the FULL email address as the username, e.g. "
-        "you@yourdomain.com. [no]"
+        "the mail server refused the login for 'user@example.com' "
+        "(password set). [no]"
     )
+    assert not PROVIDER_WORDS.findall(str(caught.value))
     assert "not-a-real-password" not in str(caught.value)
+
+
+# ----------------------------------------------------------------------------
+def test_a_refused_login_without_an_at_advises_the_full_address(
+    fake_imap, imap_config
+):
+    """MXroute wants the whole email address; a user setting with no
+    ``@`` is the likely mistake, so it is the one case advised."""
+    fake_imap.failures["login"] = LoginError("no")
+    imap_config.user = "user"
+
+    with pytest.raises(MailctlError) as caught:
+        open_and_close(imap_config)
+
+    assert caught.value.code == "auth_failed"
+    assert str(caught.value) == (
+        "the mail server refused the login for 'user' (password set). The "
+        "user has to be the full email address, e.g. you@yourdomain.com. "
+        "[no]"
+    )
 
 
 # ----------------------------------------------------------------------------
