@@ -483,9 +483,13 @@ What it has to get right:
 ### Open
 
 - Where the credentials for **two** accounts come from, in a config built
-  around one.
+  around one. [#545][i545], a send-only login for another domain, asks
+  the same question for sending: a second mailbox and its own password
+  source on the existing password ladder. Whatever settles one is the
+  first answer to try for the other.
 
 [i23]: https://github.com/harleypig/mailctl/issues/23
+[i545]: https://github.com/harleypig/mailctl/issues/545
 
 ## argparse's "maybe you meant" default on Python 3.15
 
