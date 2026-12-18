@@ -1,11 +1,12 @@
-"""The TUI: mailctl's filters, its mail, and a filter added like a
+"""The TUI: mailctl's mail, its filters, and a filter added like a
 message, read and changed through its API.
 
 Presentation only (ADR 0008, ADR 0009). It starts ``mailctl-api`` with
 whatever arguments it was given beyond its own, calls ``initialize``, and
-shows the document ``filter.list`` returns; the other screens are in
-:mod:`.screens`. Every fact on the screen is one of the API's documents
-rendered, never worked out here.
+reads ``filter.list``; the frame is in :mod:`.frame`, the sections' first
+screens in :mod:`.sections`, and Mail's screens in :mod:`.screens`. Every
+fact on the screen is one of the API's documents rendered, never worked
+out here.
 """
 
 import argparse
@@ -19,22 +20,18 @@ from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
+from textual.command import Provider
 from textual.containers import Vertical
-from textual.screen import ModalScreen
-from textual.widgets import (
-    DataTable,
-    Footer,
-    Header,
-    Input,
-    Label,
-    RichLog,
-    Static,
-)
+from textual.reactive import reactive
+from textual.screen import ModalScreen, Screen
+from textual.widgets import Input, Label
 
 from .client import ApiClient, ApiError, ApiGone, Declined
-from .offer import ANYWHERE, COMMANDS, FILTERS, bindings, offered
-from .render import alert_line, condition, failure, findings, marks, steps
-from .screens import SearchScreen
+from .frame import Framed, Gated, GatedCommands, KeyMapScreen, action_name
+from .offer import ANYWHERE, COMMANDS, bindings, offered
+from .render import alert_line, failure, old_name_line
+from .screens import AddScreen, PlanScreen, SearchScreen
+from .sections import AccountScreen, FiltersScreen, FoldersScreen
 from .text import one_line
 
 __all__ = ["MailctlApp", "PasswordScreen", "main"]
@@ -105,49 +102,41 @@ class PasswordScreen(ModalScreen[str | None]):
 
 
 class MailctlApp(App[None]):
-    """The filter list, the server's alerts, and a password prompt; the
-    search, the message, and adding a filter are screens over it."""
+    """Four sections, each its own stack of screens (Textual's modes):
+    Mail, Filters, Folders, Account. The app holds what more than one
+    screen shows: the capabilities, the filter list, the alerts, and the
+    notice line."""
 
     TITLE = "mailctl"
-    # The palette's own commands are not ours to gate, so it is off: every
-    # command reaches the user through offer.COMMANDS.
-    ENABLE_COMMAND_PALETTE = False
+    # The command list's one provider: the gated commands, never Textual's
+    # own system commands (D4, amending ADR 0009).
+    COMMANDS: ClassVar[set[type[Provider] | Callable[[], type[Provider]]]] = {
+        GatedCommands
+    }
+    MODES: ClassVar[dict[str, str | Callable[[], Screen]]] = {
+        "mail": SearchScreen,
+        "filters": FiltersScreen,
+        "folders": FoldersScreen,
+        "account": AccountScreen,
+    }
 
-    BINDINGS: ClassVar[list[BindingType]] = [
-        *bindings(FILTERS),
-        *bindings(ANYWHERE),
-    ]
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(ANYWHERE)]
 
-    DEFAULT_CSS = """
-    #status {
-        padding: 0 1;
-        color: $text-muted;
-    }
-    #filters {
-        height: 1fr;
-    }
-    #findings {
-        padding: 0 1;
-        height: auto;
-        max-height: 8;
-        color: $warning;
-    }
-    #alerts {
-        height: auto;
-        max-height: 6;
-        border-top: solid $warning;
-        display: none;
-    }
-    #alerts.shown {
-        display: block;
-    }
-    """
+    # The header's account, and the notice line's words, on every screen.
+    account: reactive[str] = reactive("")
+    notice: reactive[str] = reactive("")
 
     # ------------------------------------------------------------------------
     def __init__(self, command: list[str], env: dict[str, str] | None = None):
         super().__init__()
         self.capabilities: dict = {}
+        self.filters: dict | None = None
         self.filter_names: list[str] = []
+        self.filters_screen: FiltersScreen | None = None
+        self.filters_words = ""
+        self.alerts: list[str] = []
+        self.old_name = ""
+        self.start_failure = ""
         # Where an ``event`` notification goes: the screen carrying a plan
         # out, while it does.
         self.event_sink: Callable[[dict], None] | None = None
@@ -159,35 +148,26 @@ class MailctlApp(App[None]):
         )
 
     # ------------------------------------------------------------------------
-    def compose(self) -> ComposeResult:
-        yield Header()
-        yield Static("Starting mailctl ...", id="status", markup=False)
-        yield DataTable(id="filters", cursor_type="row", zebra_stripes=True)
-        yield Static("", id="findings", markup=False)
-        yield RichLog(id="alerts", markup=False, wrap=True)
-        yield Footer()
-
-    # ------------------------------------------------------------------------
-    def on_mount(self) -> None:
-        table = self.query_one("#filters", DataTable)
-        table.add_columns("#", "Filter", "When", "Does", "Marks")
+    async def on_mount(self) -> None:
+        # Mail opens first (D18). Switched to here, not named Textual's
+        # DEFAULT_MODE: a first mode's screen mounts before it is on the
+        # stack, and an Input mounting then asks for a screen there is
+        # none of, in a real terminal though not under Pilot.
+        await self.switch_mode("mail")
         self.start()
 
     # ------------------------------------------------------------------------
     def check_action(
         self, action: str, parameters: tuple[object, ...]
     ) -> bool | None:
-        """Hide a command the provider's capabilities do not allow, and the
-        filter list's own commands while another screen is over it; the
-        way out is on every screen, whatever is waiting."""
+        """Hide a global command the provider's capabilities do not allow;
+        the way out, the sections, and help are on every screen, whatever
+        is waiting (D14)."""
         for command in COMMANDS:
-            if command.screen == ANYWHERE and command.action == action:
+            if command.screen == ANYWHERE and action_name(command.action) == (
+                action
+            ):
                 return offered(command, self.capabilities)
-
-            if command.screen == FILTERS and command.action == action:
-                return offered(command, self.capabilities) and (
-                    len(self.screen_stack) == 1
-                )
 
         return True
 
@@ -199,73 +179,48 @@ class MailctlApp(App[None]):
             reply = await self.client.request("initialize")
 
         except (ApiError, ApiGone) as exc:
-            self.show_status(failure(exc))
+            self.start_failure = failure(exc)
+
+            if isinstance(self.screen, Framed):
+                self.screen.show_status(self.start_failure)
 
             return
 
         self.capabilities = reply.get("capabilities", {})
-        self.sub_title = one_line(str(reply.get("provider", "")))
+        self.account = one_line(str(reply.get("provider", "")))
+        self.old_name = old_name_line(reply.get("old_name"))
+        self.notice = self.old_name
         self.refresh_bindings()
 
         await self.load_filters()
 
     # ------------------------------------------------------------------------
+    def filters_status(self, words: str) -> None:
+        """The Filters status line, kept for a screen not yet shown."""
+        self.filters_words = words
+
+        if self.filters_screen is not None:
+            self.filters_screen.show_status(words)
+
+    # ------------------------------------------------------------------------
     async def load_filters(self) -> None:
-        self.show_status("Reading the filters ...")
+        self.filters_status("Reading the filters ...")
 
         try:
             document = await self.client.request("filter.list")
 
         except (ApiError, ApiGone) as exc:
-            self.show_status(failure(exc))
+            self.filters_status(failure(exc))
 
             return
 
-        self.show_filters(document)
+        self.filters = document
+        self.filter_names = [
+            str(item.get("name", "")) for item in document.get("filters", [])
+        ]
 
-    # ------------------------------------------------------------------------
-    def show_status(self, words: str) -> None:
-        self.query_one("#status", Static).update(Text(words))
-
-    # ------------------------------------------------------------------------
-    def show_filters(self, document: dict) -> None:
-        """Lay out ``filter.list``'s document, as it is."""
-        filters = document.get("filters", [])
-        self.filter_names = [str(item.get("name", "")) for item in filters]
-        name = one_line(str(document.get("filterset") or ""))
-        table = self.query_one("#filters", DataTable)
-        table.clear()
-
-        for item in filters:
-            table.add_row(
-                Text(str(item.get("position", ""))),
-                Text(one_line(str(item.get("name", "")))),
-                Text(condition(item)),
-                Text(steps(item)),
-                Text(marks(item)),
-            )
-
-        if not filters:
-            self.show_status(f"Filter set {name!r} has no filters.")
-
-        else:
-            self.show_status(
-                f"Filter set {name!r}: {len(filters)} filter(s), in the "
-                "order they run."
-            )
-
-        self.query_one("#findings", Static).update(
-            Text(
-                findings(
-                    document.get("findings", []),
-                    "Filters that cannot fire where they are:",
-                )
-            )
-        )
-
-    # ------------------------------------------------------------------------
-    def action_reload(self) -> None:
-        self.reload()
+        if self.filters_screen is not None:
+            self.filters_screen.show_filters(document)
 
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="reload")
@@ -273,17 +228,30 @@ class MailctlApp(App[None]):
         await self.load_filters()
 
     # ------------------------------------------------------------------------
-    def action_search(self) -> None:
-        self.push_screen(SearchScreen())
+    async def action_section(self, name: str) -> None:
+        """Go to a section, as it was left; the screen left stops waiting
+        for what it was reading."""
+        if name == self.current_mode:
+            return
+
+        if isinstance(self.screen, Gated):
+            self.screen.leave()
+
+        await self.switch_mode(name)
 
     # ------------------------------------------------------------------------
-    def back_to_filters(self) -> None:
-        """Close every screen over the filter list and read it again, as a
-        change has just been saved."""
-        while len(self.screen_stack) > 1:
-            self.pop_screen()
+    def action_keys(self) -> None:
+        self.push_screen(KeyMapScreen(self.screen))
+
+    # ------------------------------------------------------------------------
+    async def saved(self) -> None:
+        """A filter has been saved from Mail: close the form and its plan,
+        leaving Mail on the message, and show the filters read again."""
+        while isinstance(self.screen, AddScreen | PlanScreen):
+            await self.pop_screen()
 
         self.reload()
+        await self.switch_mode("filters")
 
     # ------------------------------------------------------------------------
     async def action_quit(self) -> None:
@@ -300,9 +268,10 @@ class MailctlApp(App[None]):
 
     # ------------------------------------------------------------------------
     def on_api_notification(self, method: str, params: dict) -> None:
-        """``server.alert`` is shown as it arrives, whichever screen is
-        up; the API sends each once per session, so each is shown once. An
-        ``event`` goes to the screen carrying a plan out."""
+        """``server.alert`` is shown as it arrives on the notice line of
+        every screen, and kept under the filters; the API sends each once
+        per session, so each is shown once. An ``event`` goes to the screen
+        carrying a plan out."""
         document = params.get("document", {})
 
         if method == "event" and self.event_sink is not None:
@@ -312,9 +281,12 @@ class MailctlApp(App[None]):
             return
 
         words = alert_line(document.get("alert", {}))
-        log = self.query_one("#alerts", RichLog)
-        log.add_class("shown")
-        log.write(Text(words))
+        self.alerts.append(words)
+        self.notice = words
+
+        if self.filters_screen is not None:
+            self.filters_screen.add_alert(words)
+
         self.notify(words, severity="warning", markup=False)
 
     # ------------------------------------------------------------------------

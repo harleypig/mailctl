@@ -1,0 +1,190 @@
+"""The first screen of the Filters, Folders and Account sections.
+
+Filters is today's filter list, as ``filter.list``'s document has it. The
+redesign gives each section its own content later; until then, Folders
+and Account say they are not built yet, and where the command line does
+what they will (#513).
+"""
+
+from typing import ClassVar
+
+from rich.text import Text
+from textual.app import ComposeResult
+from textual.binding import BindingType
+from textual.widgets import DataTable, RichLog, Static
+
+from .frame import Framed
+from .offer import ACCOUNT, FILTERS, FOLDERS, bindings
+from .render import condition, findings, marks, steps
+from .text import one_line
+
+__all__ = ["AccountScreen", "FiltersScreen", "FoldersScreen", "NotBuilt"]
+
+
+class FiltersScreen(Framed):
+    """The filters in the filter set, in the order they run, what each
+    does, which cannot fire, and the server's alerts so far."""
+
+    SCREEN = FILTERS
+    SECTION = "filters"
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(FILTERS)]
+
+    DEFAULT_CSS = """
+    FiltersScreen #filters {
+        height: 1fr;
+    }
+    FiltersScreen #findings {
+        padding: 0 1;
+        height: auto;
+        max-height: 8;
+        color: $warning;
+    }
+    FiltersScreen #alerts {
+        height: auto;
+        max-height: 6;
+        border-top: solid $warning;
+        display: none;
+    }
+    FiltersScreen #alerts.shown {
+        display: block;
+    }
+    """
+
+    # ------------------------------------------------------------------------
+    def compose_body(self) -> ComposeResult:
+        yield DataTable(id="filters", cursor_type="row", zebra_stripes=True)
+        yield Static("", id="findings", markup=False)
+        yield RichLog(id="alerts", markup=False, wrap=True)
+
+    # ------------------------------------------------------------------------
+    def on_mount(self) -> None:
+        table = self.query_one("#filters", DataTable)
+        table.add_columns("#", "Filter", "When", "Does", "Marks")
+        table.focus()
+        self.mailctl.filters_screen = self
+
+        for words in self.mailctl.alerts:
+            self.add_alert(words)
+
+        if self.mailctl.filters is not None:
+            self.show_filters(self.mailctl.filters)
+
+        elif self.mailctl.filters_words:
+            self.show_status(self.mailctl.filters_words)
+
+    # ------------------------------------------------------------------------
+    def wanted(self, action: str) -> bool:
+        return action != "back"
+
+    # ------------------------------------------------------------------------
+    def why(self, action: str) -> str | None:
+        if action == "back":
+            return (
+                "this is the first screen of Filters; 1 to 4 go to a section."
+            )
+
+        return None
+
+    # ------------------------------------------------------------------------
+    def show_filters(self, document: dict) -> None:
+        """Lay out ``filter.list``'s document, as it is."""
+        filters = document.get("filters", [])
+        name = one_line(str(document.get("filterset") or ""))
+        table = self.query_one("#filters", DataTable)
+        table.clear()
+
+        for item in filters:
+            table.add_row(
+                Text(str(item.get("position", ""))),
+                Text(one_line(str(item.get("name", "")))),
+                Text(condition(item)),
+                Text(steps(item)),
+                Text(marks(item)),
+            )
+
+        if not filters:
+            self.show_status(f"Filter set {name!r} has no filters.")
+
+        else:
+            self.show_status(
+                f"Filter set {name!r}: {len(filters)} filter(s), in the "
+                "order they run."
+            )
+
+        self.query_one("#findings", Static).update(
+            Text(
+                findings(
+                    document.get("findings", []),
+                    "Filters that cannot fire where they are:",
+                )
+            )
+        )
+
+    # ------------------------------------------------------------------------
+    def add_alert(self, words: str) -> None:
+        log = self.query_one("#alerts", RichLog)
+        log.add_class("shown")
+        log.write(Text(words))
+
+    # ------------------------------------------------------------------------
+    def action_reload(self) -> None:
+        self.mailctl.reload()
+
+
+class NotBuilt(Framed):
+    """A section the redesign has not built yet: what it will hold, and
+    what does it until then."""
+
+    WORDS: ClassVar[str]
+
+    DEFAULT_CSS = """
+    NotBuilt #not-built {
+        height: 1fr;
+        padding: 1 2;
+    }
+    """
+
+    # ------------------------------------------------------------------------
+    def compose_body(self) -> ComposeResult:
+        yield Static(self.WORDS, id="not-built", markup=False)
+
+    # ------------------------------------------------------------------------
+    def wanted(self, action: str) -> bool:
+        return action != "back"
+
+    # ------------------------------------------------------------------------
+    def why(self, action: str) -> str | None:
+        if action == "back":
+            return (
+                "this is the first screen of its section; 1 to 4 go to a "
+                "section."
+            )
+
+        return None
+
+
+class FoldersScreen(NotBuilt):
+    SCREEN = FOLDERS
+    SECTION = "folders"
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(FOLDERS)]
+    WORDS = (
+        "Folders are not in the TUI yet. They will be listed here, with how "
+        "many messages each holds, to open, create, rename, and show or "
+        "hide in webmail.\n\n"
+        "Until then, the command line does it: mailctl folder list, and "
+        "mailctl help folder for the rest."
+    )
+
+
+class AccountScreen(NotBuilt):
+    SCREEN = ACCOUNT
+    SECTION = "account"
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(ACCOUNT)]
+    WORDS = (
+        "The account is not in the TUI yet. Its settings, the checks of "
+        "the connection and the mail servers, and every server alert will "
+        "be here. Until then, an alert shows above and on the Filters "
+        "screen.\n\n"
+        "The command line has the checks: mailctl config test, mailctl "
+        "server test, and mailctl help server for the rest."
+    )

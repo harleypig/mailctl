@@ -61,17 +61,22 @@ mailctl-tui --env-file ~/.config/mailctl/work.env
 
 | Screen | Key | Does |
 |--------|-----|------|
-| Filters | `r` | Reads the filters again |
-| Filters | `s` | Searches mail |
-| Filters | `q` | Quits |
-| Search | `Enter` | Searches, or reads the chosen message |
+| Any, outside a text field | `1` to `4` | Goes to Mail, Filters, Folders or Account |
+| Any, outside a text field | `?` | Lists the screen's keys and the global ones |
+| Any | `Ctrl+P` | Lists what can be done here, searchable |
+| Any | `Escape` | Goes back; leaves a text field; while a message or a filter like it opens, stops waiting |
+| Any, outside a text field | `q` | Quits |
+| Any | `Ctrl+Q`, `Ctrl+C` | Quits, while waiting too |
+| Mail | `s` | Goes to the search fields |
+| Mail | `Enter` | Searches, or reads the chosen message |
+| Mail | `Ctrl+R` | Searches again |
 | Message | `a` | Adds a filter for mail like this one |
 | Add a filter | `Ctrl+S` | Shows what would change |
 | What would change | `y` | Saves it |
-| What would change | `Enter` | Goes back to the filters once saved |
-| Any but the filters | `Escape` | Goes back, or cancels; while a message or a filter like it opens, stops waiting |
-| Any | `Ctrl+Q` | Quits, while waiting too |
-| Any, outside a text field | `Ctrl+C` | Quits, while waiting too |
+| What would change | `Enter` | Goes to the filters once saved |
+| Filters | `Ctrl+R` | Reads the filters again |
+
+A key shown dimmed cannot be used yet; pressing it says why.
 
 ## Test
 
