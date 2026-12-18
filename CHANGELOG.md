@@ -34,6 +34,10 @@ NOTES:
   attachment is named, never saved or opened. The requirements list marks
   these `[planned]`, a new mark, where they were `[out]`. Read receipts
   and syncing the address book with a server stay `[out]`.
+* **The image's name and its three tags join the v1 promise** ([#498]).
+  RELEASING.md's *What v1 promises* now holds `ghcr.io/harleypig/mailctl`,
+  and what each tag names: `X.Y.Z` never moves, `X.Y` is the newest
+  release of its minor line, and `latest` the highest release.
 
 ## 1.1.0
 
@@ -2185,3 +2189,4 @@ NOTES:
 [#499]: https://github.com/harleypig/mailctl/issues/499
 [#497]: https://github.com/harleypig/mailctl/issues/497
 [#502]: https://github.com/harleypig/mailctl/issues/502
+[#498]: https://github.com/harleypig/mailctl/issues/498

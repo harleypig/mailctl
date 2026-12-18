@@ -107,6 +107,16 @@ with no deprecation period.
    the first word that picks what runs: `api` for the API, `tui` for the
    terminal UI, and anything else passed to `mailctl`. This holds alike
    for the published image and for one built from a checkout.
+2. **Its name.** A release is published as `ghcr.io/harleypig/mailctl`.
+3. **Its tags, and what each one names.** There are three, and a
+   release `vX.Y.Z` sets each as follows:
+   - `X.Y.Z`, such as `1.1.0`: that release. It never moves once
+     published.
+   - `X.Y`, such as `1.1`: the newest release of that minor line. Each
+     release of the line moves it on.
+   - `latest`: the highest version released. It moves to a release only
+     when no higher version has been tagged, so a fix to an older minor
+     line, released after a newer one, leaves `latest` where it is.
 
 ### Additive, so allowed in any 1.x release
 
@@ -214,16 +224,20 @@ it has passed:
 1. **Gate** refuses the tag unless all three of these hold, and names
    each one that does not: the tag is `v` followed by the `version` in
    `pyproject.toml` at the tagged commit; the commit is on `master`; and
-   that commit's `Lint` and `Test` checks from GitHub Actions concluded
-   success. A check that was cancelled, skipped, still running, or never
-   ran is a refusal.
+   that commit's `Lint` and `Test` checks, from a run of the *Tests*
+   workflow, concluded success. A check that was cancelled, skipped,
+   still running, or never ran is a refusal, and so is a check of either
+   name from any other workflow. On a pass it also decides whether
+   `latest` moves: only when the tag is the highest `vX.Y.Z` tagged.
 2. **Push** builds the image once, for `linux/amd64` and `linux/arm64`,
    and pushes it to `ghcr.io/harleypig/mailctl` by digest, with no tag on
    it.
 3. **Run** pulls that digest on each platform, and requires `--version`
-   to print `mailctl X.Y.Z`.
-4. **Promote** attaches three tags to that same digest, `X.Y.Z`, `X.Y`,
-   and `latest`, and reads each one back to check it points there.
+   to print `mailctl X.Y.Z`. It also scans that digest with trivy and
+   reports what it finds, which never holds the release back.
+4. **Promote** attaches `X.Y.Z` and `X.Y` to that same digest, and
+   `latest` too where Gate decided it moves, then reads each tag back to
+   check it points there.
 
 **A refused or failed run attaches no tag**, so no user is offered what it
 pushed. Where the commit can still earn the release, make the failing
