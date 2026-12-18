@@ -306,10 +306,11 @@ and it is enforced by construction rather than by care:
   Two rules produce that order, and both are load-bearing:
   - **A flag beats an ambient variable.** It was typed for *this* run; the
     variable merely happens to be exported. The inverse silently
-    authenticates as the wrong account when `MAILCTL_PASSWORD` is exported for one mailbox and
-    `--password-cmd` names another. An env file was named for this run too,
-    so **all three** of its rungs sit above all three ambient ones rather
-    than interleaving by variable — otherwise an exported
+    authenticates as the wrong account when `MAILCTL_PASSWORD` is
+    exported for one mailbox and `--password-cmd` names another. An env
+    file was named for this run too, so **all three** of its rungs sit
+    above all three ambient ones rather than interleaving by variable —
+    otherwise an exported
     `MAILCTL_PASSWORD_FILE` for one mailbox would beat the file's
     `MAILCTL_PASSWORD` for another.
   - **A literal value never beats an instruction about where to fetch one.**
