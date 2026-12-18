@@ -10,8 +10,10 @@ default: fmt lint typecheck test
 venv:
 	@test -d .venv || uv venv
 
+# The TUI (clients/tui/) with its own dev extra, beside mailctl, since
+# `make testtui` runs both from this .venv (#497).
 install: venv
-	uv pip install -e '.[dev]'
+	uv pip install -e '.[dev]' -e './clients/tui[dev]'
 
 # Format and lint go through pre-commit rather than calling ruff directly, so
 # the configs stay the single source of truth for tool version and flags
@@ -61,8 +63,8 @@ test: pytest-venv
 
 # The TUI (clients/tui/, ADR 0009): its type check and its tests, from its
 # own directory, so its pyproject.toml is the configuration both read. It
-# needs the TUI installed into .venv beside mailctl:
-#   uv pip install -e './clients/tui[dev]'
+# needs the TUI installed into .venv beside mailctl, which `make install`
+# does.
 testtui: pytest-venv
 	cd clients/tui && ../../.venv/bin/pyright && ../../$(PYTEST) $(TESTARGS)
 
