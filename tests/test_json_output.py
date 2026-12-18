@@ -877,7 +877,7 @@ def test_every_event_type_is_mapped():
         and value is not events.ServerAlert
     ]
 
-    assert len(kinds) == 5
+    assert len(kinds) == 6
 
     for kind in kinds:
         record = kind(*(None for _ in fields(kind)))

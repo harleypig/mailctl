@@ -1311,6 +1311,68 @@ def filterset_restore_plan(
 
 
 # ----------------------------------------------------------------------------
+def filterset_activate_plan(
+    server: Server, params: Params, _ident: object
+) -> dict:
+    """Plan ``filterset activate``: the stored filter set ``name`` made
+    the one that runs, in place of the one active now."""
+    session, _config = server._open()
+    name = params.take("name", str)
+    params.done()
+
+    plan = utilities.scripts.plan_activate(session, name)
+
+    return {
+        "plan_id": server._keep("filterset activate", plan),
+        "document": json_output.activation_plan(plan),
+    }
+
+
+# ----------------------------------------------------------------------------
+def filterset_deactivate_plan(
+    server: Server, params: Params, _ident: object
+) -> dict:
+    """Plan ``filterset deactivate``: no filter set left active, so no
+    filter runs on new mail."""
+    session, _config = server._open()
+    params.done()
+
+    plan = utilities.scripts.plan_deactivate(session)
+
+    return {
+        "plan_id": server._keep("filterset deactivate", plan),
+        "document": json_output.activation_plan(plan),
+    }
+
+
+# ----------------------------------------------------------------------------
+def switch_execute(command: str) -> Callable[[Server, Params, object], dict]:
+    """Carry out a ``filterset.activate.plan`` or
+    ``filterset.deactivate.plan``: the filter set active now backed up,
+    then the switch, each sent as an ``event``. Refused, changing nothing,
+    where the plan changes nothing or another filter set was made active
+    since it was made."""
+
+    def method(server: Server, params: Params, ident: object) -> dict:
+        session, config = server._open()
+        plan_id = params.take("plan_id", str)
+        params.done()
+        entry = server._take_plan(plan_id, command)
+
+        record = entry.record
+        utilities.events.require_changes(record.changes, command)
+        backup = utilities.scripts.execute_activation(
+            session, config, record, server._events(ident)
+        )
+
+        return json_output.activation_result(record, backup)
+
+    method.__doc__ = switch_execute.__doc__
+
+    return method
+
+
+# ----------------------------------------------------------------------------
 def folder_list(server: Server, params: Params, _ident: object) -> dict:
     """``folder list``: every folder and whether it is subscribed; with
     ``counts`` true, each folder's messages, unread, and size too."""
@@ -1874,6 +1936,10 @@ METHODS: dict[str, Callable[[Server, Params, object], Any]] = {
         lambda plan: None,
         utilities.backup.execute_restore,
     ),
+    "filterset.activate.plan": filterset_activate_plan,
+    "filterset.activate.execute": switch_execute("filterset activate"),
+    "filterset.deactivate.plan": filterset_deactivate_plan,
+    "filterset.deactivate.execute": switch_execute("filterset deactivate"),
     "folder.list": folder_list,
     "folder.create.plan": folder_create_plan,
     "folder.create.execute": folder_create_execute,

@@ -25,6 +25,7 @@ __all__ = [
     "EventSink",
     "FolderCreated",
     "FolderRenamed",
+    "ScriptActivated",
     "ScriptBackedUp",
     "ScriptUploaded",
     "ServerAlert",
@@ -51,6 +52,14 @@ class ScriptUploaded:
 
     script: str
     activated: bool
+
+
+@dataclass(frozen=True)
+class ScriptActivated:
+    """The script the server runs was switched, with nothing uploaded;
+    ``script`` is None where none runs now."""
+
+    script: str | None
 
 
 @dataclass(frozen=True)

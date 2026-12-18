@@ -1,0 +1,13 @@
+$ mailctl filterset deactivate
+exit: 1
+--- stdout
+Filter set 'managesieve' will stop being the active one. It is kept as it is, but the account will have no active filter set: no filter will run on new mail until a filter set is activated.
+
+--- stderr
+mailctl: Deactivate filter set 'managesieve', so that no filter will run on new mail until a filter set is activated? It is backed up first -- refusing to continue without a terminal to ask. Re-run with --yes to confirm, or --dry-run to preview.
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('logout',)
+--- imap calls

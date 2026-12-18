@@ -1,0 +1,12 @@
+$ mailctl filterset deactivate --yes
+exit: 0
+--- stdout
+The account has no active filter set; nothing to change.
+
+--- stderr
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('logout',)
+--- imap calls

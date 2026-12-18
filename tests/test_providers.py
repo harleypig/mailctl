@@ -502,6 +502,9 @@ class FakeTransport(Transport):
     def activate_rule_set(self, name):
         self.active = name
 
+    def deactivate_rule_sets(self):
+        self.active = None
+
     def describe_rules_server(self):
         return ServerDescription(
             (("name", "fake rules"),), (Capability("JSON"),), True
@@ -2037,6 +2040,8 @@ def test_filterset_is_listed_only_where_rule_sets_are(capsys, monkeypatch):
         "backup",
         "backups",
         "restore",
+        "activate",
+        "deactivate",
     }
     assert "usage: mailctl filterset list" in help_text(
         capsys, "filterset", "list"
@@ -2059,6 +2064,11 @@ def test_filterset_is_listed_only_where_rule_sets_are(capsys, monkeypatch):
             ),
             id="restore",
         ),
+        pytest.param(
+            lambda session: utilities.scripts.plan_activate(session, "x"),
+            id="activate",
+        ),
+        pytest.param(utilities.scripts.plan_deactivate, id="deactivate"),
     ],
 )
 def test_filterset_work_is_refused_where_rule_sets_are_not(work):
@@ -2075,8 +2085,9 @@ def test_filterset_work_is_refused_where_rule_sets_are_not(work):
         work(session)
 
     assert str(refused.value) == (
-        "the single provider cannot list, show, back up, or restore one of "
-        "several filter sets: it does not declare the 'rule_sets' capability"
+        "the single provider cannot list, show, back up, restore, or "
+        "activate one of several filter sets: it does not declare the "
+        "'rule_sets' capability"
     )
     assert session.opened == ()
 

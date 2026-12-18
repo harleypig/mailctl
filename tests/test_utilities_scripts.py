@@ -325,3 +325,152 @@ def test_an_upload_stopped_before_its_first_write_stores_nothing(
     assert fake_sieve.names() == ["get_script", "check_script"]
     assert fake_sieve.script == before
     assert len(list((tmp_path / "backups").iterdir())) == 1
+
+
+# ############################################################################
+# Switching the filter set that runs (#551)
+# ############################################################################
+
+STORED = "# rule:[keep-boss]\nkeep;\n"
+
+
+# ----------------------------------------------------------------------------
+def _switching(active: str | None = "managesieve", others=("spare",)):
+    fake = FakeSieveSession(script=STORED, active=active, others=others)
+
+    return fake, mxroute(sieve=fake)
+
+
+# ----------------------------------------------------------------------------
+def test_activate_backs_up_the_set_it_stands_down_then_switches(
+    imap_config, tmp_path
+):
+    """Red if the plan writes, if the set running now is not copied
+    before the switch, or if anything is uploaded."""
+    imap_config.backup_dir = tmp_path / "backups"
+    fake, session = _switching()
+    plan = utilities.scripts.plan_activate(session, "spare")
+
+    assert (plan.command, plan.script, plan.active) == (
+        "filterset activate",
+        "spare",
+        "managesieve",
+    )
+    assert plan.changes
+    assert fake.calls == []
+
+    seen = []
+    path = utilities.scripts.execute_activation(
+        session, imap_config, plan, seen.append
+    )
+
+    assert fake.calls == [
+        ("get_script", "managesieve"),
+        ("set_active", "spare"),
+    ]
+    assert path is not None
+    assert path.read_text(encoding="utf-8") == STORED
+    assert path.name.startswith("managesieve-")
+    assert seen == [
+        utilities.events.ScriptBackedUp("managesieve", path),
+        utilities.events.ScriptActivated("spare"),
+    ]
+
+
+# ----------------------------------------------------------------------------
+def test_activate_with_nothing_running_copies_nothing(imap_config, tmp_path):
+    imap_config.backup_dir = tmp_path / "backups"
+    fake, session = _switching(active=None)
+    plan = utilities.scripts.plan_activate(session, "spare")
+
+    path = utilities.scripts.execute_activation(session, imap_config, plan)
+
+    assert path is None
+    assert fake.calls == [("set_active", "spare")]
+    assert not (tmp_path / "backups").exists()
+
+
+# ----------------------------------------------------------------------------
+def test_activating_the_active_set_changes_nothing():
+    _fake, session = _switching()
+
+    assert not utilities.scripts.plan_activate(session, "managesieve").changes
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("name", ["phantom", ""])
+def test_activating_a_set_the_server_does_not_hold_is_refused(name):
+    """Red if a name the listing lacks reaches SETACTIVE, which would leave
+    the account running nothing it can show."""
+    fake, session = _switching()
+
+    with pytest.raises(MailctlError) as caught:
+        utilities.scripts.plan_activate(session, name)
+
+    assert caught.value.code == "no_such_filterset"
+    assert caught.value.fields["filterset"] == name
+    assert fake.calls == []
+    assert error_text(caught.value) == (
+        f"no filter set {name!r} on the server. 'mailctl filterset list' "
+        f"lists what the account has."
+    )
+
+
+# ----------------------------------------------------------------------------
+def test_deactivate_backs_up_the_active_set_then_leaves_none(
+    imap_config, tmp_path
+):
+    """Red if SETACTIVE "" is not sent, or the set is not copied first."""
+    imap_config.backup_dir = tmp_path / "backups"
+    fake, session = _switching()
+    plan = utilities.scripts.plan_deactivate(session)
+
+    assert (plan.command, plan.script, plan.active) == (
+        "filterset deactivate",
+        None,
+        "managesieve",
+    )
+    assert plan.changes
+
+    seen = []
+    path = utilities.scripts.execute_activation(
+        session, imap_config, plan, seen.append
+    )
+
+    assert fake.calls == [("get_script", "managesieve"), ("clear_active",)]
+    assert path is not None
+    assert path.read_text(encoding="utf-8") == STORED
+    assert seen[-1] == utilities.events.ScriptActivated(None)
+
+
+# ----------------------------------------------------------------------------
+def test_deactivating_with_nothing_active_changes_nothing():
+    _fake, session = _switching(active=None)
+
+    assert not utilities.scripts.plan_deactivate(session).changes
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("deactivate", [False, True], ids=["activate", "de"])
+def test_a_switch_made_since_the_plan_is_refused_and_kept(
+    imap_config, tmp_path, deactivate
+):
+    """Red if execute switches over another client's switch (#308), or
+    writes a backup on the way to refusing."""
+    imap_config.backup_dir = tmp_path / "backups"
+    fake, session = _switching(others=("spare", "elsewhere"))
+    plan = (
+        utilities.scripts.plan_deactivate(session)
+        if deactivate
+        else utilities.scripts.plan_activate(session, "spare")
+    )
+
+    fake.active = "elsewhere"
+    fake.others = ["spare", "managesieve"]
+
+    with pytest.raises(MailctlError) as caught:
+        utilities.scripts.execute_activation(session, imap_config, plan)
+
+    assert caught.value.code == "filterset_changed"
+    assert fake.calls == []
+    assert not (tmp_path / "backups").exists()

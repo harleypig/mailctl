@@ -1,0 +1,12 @@
+$ mailctl filterset activate managesieve
+exit: 0
+--- stdout
+Filter set 'managesieve' is already the active one; nothing to change.
+
+--- stderr
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('logout',)
+--- imap calls

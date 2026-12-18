@@ -814,6 +814,11 @@ class Transport(ABC):
         """Make ``name`` the rule set that runs."""
 
     @abstractmethod
+    @classified(Operation(WRITE, RULES))
+    def deactivate_rule_sets(self) -> None:
+        """Leave no rule set running, each one kept as it is stored."""
+
+    @abstractmethod
     @classified(Operation(READ, RULES))
     def describe_rules_server(self) -> ServerDescription:
         """What the rule half's server says about itself: its identity and

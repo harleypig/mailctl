@@ -171,6 +171,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `filterset_unnamed` | no filter set is active, and none was named |
 | `filterset_empty` | the filter set is empty |
 | `no_active_script` | no filter set is active on the server |
+| `no_such_filterset` | no filter set by that name on the server, so it cannot be activated; `fields.filterset` names it |
 | `restore_needs_script` | no filter set is active to restore over, and none was named |
 | `filterset_changed` | the filter set changed, or another was made active, since the plan |
 | `nothing_to_change` | the plan changes nothing, so there is nothing to carry out |
@@ -239,7 +240,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `filterset_rejected` | the server's check refused the filter set; nothing was uploaded |
 | `filterset_check_failed` | the connection was lost while the server checked the filter set; nothing was uploaded |
 | `filterset_upload_failed` | storing a filter set failed |
-| `filterset_activate_failed` | activating a filter set failed |
+| `filterset_activate_failed` | activating a filter set, or leaving none active, failed |
 | `internal_error` | a guard on mailctl's own use of itself; only a bug reaches it |
 
 `connection_failed` and the ManageSieve half's `tls_failed` and

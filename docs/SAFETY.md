@@ -111,6 +111,15 @@
   unopened, since its contents would come back as the diff. If the account has
   no active filter set, restore refuses rather than guess, and `--filterset
   NAME` is the way back: NAME is restored and made active.
+* **`mailctl filterset activate NAME` and `mailctl filterset deactivate`
+  switch which filter set runs, and upload nothing.** Each shows the switch
+  and asks first, and backs up the filter set active now before it stops
+  running; `filterset activate` with its name makes it run again, and the
+  backup is there should its text be lost meanwhile. `deactivate` leaves the
+  account with no active filter set, so no filter runs on new mail until one
+  is activated; it says so in its plan and its prompt. Either is refused,
+  changing nothing, where another client switched the active filter set
+  after the plan was shown.
 * Filters are merged into the parsed existing filter set, never appended
   blindly, so other filters survive. If the existing filter set cannot be
   parsed, mailctl stops rather than overwrite it.

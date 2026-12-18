@@ -40,6 +40,10 @@ exit status. `server probe --json` prints its own versioned document (see
   the folder, and the filter set is then left alone.
 * A plan that uploads a filter set names it as `filterset`, beside `active`
   and `activate`, and a plan for one filter names it as `filter`. A
+  `filterset activate` or `filterset deactivate` plan uploads nothing: it
+  holds `active`, the filter set that runs now, and `filterset`, the one
+  that runs once the change is made, each `null` where none does, so a
+  deactivate's `filterset` is `null` and no filter runs on new mail. A
   `filterset restore` plan counts `filters_before` and `filters_after`; a
   `folder rename` plan lists the filters it repoints as `filters`
   (`{"filter", "old", "new"}`). A plan's folder `status` is `none`, `exists`, `missing`,

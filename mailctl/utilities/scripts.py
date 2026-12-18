@@ -15,7 +15,12 @@ from ..config import Config, check_backup_location
 from ..engine import Session
 from ..providers.base import Provider
 from .backup_files import write_backup
-from .events import EventSink, ScriptBackedUp, ScriptUploaded
+from .events import (
+    EventSink,
+    ScriptActivated,
+    ScriptBackedUp,
+    ScriptUploaded,
+)
 
 DEFAULT_SCRIPT_NAME = "mailctl"
 
@@ -25,7 +30,9 @@ DEFAULT_SCRIPT_NAME = "mailctl"
 LEGACY_SCRIPT_NAME = "mxfilter"
 
 # What the filterset commands need, in words, when a provider cannot.
-FILTER_SETS = "list, show, back up, or restore one of several filter sets"
+FILTER_SETS = (
+    "list, show, back up, restore, or activate one of several filter sets"
+)
 
 
 # ############################################################################
@@ -274,5 +281,115 @@ def upload_script(
         transport.activate_rule_set(name)
 
     emit(ScriptUploaded(name, activate))
+
+    return path
+
+
+# ############################################################################
+# Switching the script that runs
+# ############################################################################
+
+
+@dataclass(frozen=True)
+class ActivationPlan:
+    """A switch of the script the server runs, with nothing uploaded.
+
+    ``script`` runs once the switch is made, None where none will;
+    ``active`` runs now, None where none does. ``command`` is the
+    command's path, ``filterset activate`` or ``filterset deactivate``.
+    """
+
+    command: str
+    script: str | None
+    active: str | None
+
+    # ------------------------------------------------------------------------
+    @property
+    def changes(self) -> bool:
+        return self.script != self.active
+
+
+# ----------------------------------------------------------------------------
+def plan_activate(session: Session, name: str) -> ActivationPlan:
+    """Work out making the stored script ``name`` the one that runs,
+    without doing it. A name the server does not hold is refused, coded
+    ``no_such_filterset``: activating it would run nothing it shows."""
+    require_filter_sets(session)
+
+    active, others = session.transport.list_rule_sets()
+
+    if name != active and name not in others:
+        raise MailctlError(
+            f"no filter set {name!r} on the server.",
+            code="no_such_filterset",
+            fields={
+                "filterset": name,
+                "operation": "filterset list",
+                "arguments": (),
+            },
+        )
+
+    return ActivationPlan("filterset activate", name, active)
+
+
+# ----------------------------------------------------------------------------
+def plan_deactivate(session: Session) -> ActivationPlan:
+    """Work out leaving no script running, without doing it; with none
+    running there is nothing to change."""
+    require_filter_sets(session)
+
+    active, _others = session.transport.list_rule_sets()
+
+    return ActivationPlan("filterset deactivate", None, active)
+
+
+# ----------------------------------------------------------------------------
+def execute_activation(
+    session: Session,
+    config: Config,
+    plan: ActivationPlan,
+    on_event: EventSink | None = None,
+) -> Path | None:
+    """Back up the script that runs now, then switch to ``plan.script``.
+
+    Refused, coded ``filterset_changed``, where the server runs another
+    script than the plan was made against: the switch made since is kept
+    (#308). Nothing is uploaded and no script's text changes; the copy is
+    of the script being stood down, kept should it be lost once it no
+    longer runs. Returns its path, or None where no script was running
+    and there was nothing to copy.
+    """
+    emit = on_event or (lambda event: None)
+    transport = session.transport
+    now, _others = transport.list_rule_sets()
+
+    if now != plan.active:
+        raise MailctlError(
+            f"the active filter set changed on the server after this "
+            f"change was planned (it was {_named(plan.active)} then and is "
+            f"{_named(now)} now), so nothing was changed and the switch "
+            f"made there is kept. Plan the change again against what it "
+            f"runs now.",
+            code="filterset_changed",
+            fields={"operation": "filterset list", "arguments": ()},
+        )
+
+    path = None
+
+    if plan.active is not None:
+        target = session.dialect.backup_path(plan.active, config.backup_dir)
+        check_backup_location(config, target, "backup_dir")
+
+        source = transport.read_rule_set(plan.active)
+        path = write_backup(source, target, numbered=True)
+        emit(ScriptBackedUp(plan.active, path))
+
+    if plan.script is None:
+        transport.deactivate_rule_sets()
+
+    else:
+        transport.activate_rule_set(plan.script)
+
+    emit(ScriptActivated(plan.script))
 
     return path
