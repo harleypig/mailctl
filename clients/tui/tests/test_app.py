@@ -6,9 +6,21 @@ its reader, and its answers to the API's requests are the ones a user
 runs.
 """
 
+import fcntl
 import gc
+import os
+import pty
+import select
+import shlex
+import struct
+import subprocess
+import sys
+import termios
+import time
+from pathlib import Path
 
-from conftest import FILTERS, SIZE, digest, reach, settle
+import pytest
+from conftest import FILTERS, SIZE, STUB, digest, reach, settle
 from mailctl_tui.app import MailctlApp, PasswordScreen
 from mailctl_tui.sections import FiltersScreen
 from rich.text import Text
@@ -268,3 +280,108 @@ async def test_an_api_that_will_not_start_is_reported(tmp_path):
 
     async with app.run_test(size=SIZE) as pilot:
         await settle(pilot, lambda: "could not start" in shown(app, "#status"))
+
+
+# ----------------------------------------------------------------------------
+async def test_settle_on_an_api_that_has_ended_fails_fast_saying_why(scene):
+    """A stub that dies fails the wait at once, with its exit status and
+    its stderr, not as ``settle``'s timeout (#497): a scene that does not
+    parse kills the stub as it starts."""
+    scene.path.write_text("{not json", encoding="utf-8")
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        started = time.monotonic()
+
+        with pytest.raises(AssertionError) as failed:
+            await settle(pilot, lambda: bool(app.capabilities))
+
+        took = time.monotonic() - started
+
+    assert "exit 1" in str(failed.value)
+    assert "JSONDecodeError" in str(failed.value)
+    # The timeout is 200 tries of 0.05 s; the grace after an exit is one
+    # second of them.
+    assert took < 5, took
+
+
+# ----------------------------------------------------------------------------
+def drain(terminal: int, until: bytes, seconds: float) -> bytes:
+    """What the app wrote to the terminal, read until ``until`` has been
+    seen, the app has closed the terminal, or ``seconds`` have passed."""
+    seen = b""
+    deadline = time.monotonic() + seconds
+
+    while (left := deadline - time.monotonic()) > 0:
+        if until and until in seen:
+            break
+
+        ready, _, _ = select.select([terminal], [], [], left)
+
+        if not ready:
+            break
+
+        try:
+            chunk = os.read(terminal, 65536)
+
+        except OSError:  # EIO: every process holding the terminal ended
+            break
+
+        if not chunk:
+            break
+
+        seen += chunk
+
+    return seen
+
+
+# ----------------------------------------------------------------------------
+def test_starts_in_a_real_terminal_and_quits(scene):
+    """``mailctl-tui`` as a user starts it: its own entry point, in a
+    terminal, not under Pilot. Pilot never hit the startup crash a real
+    terminal did (#569), a first screen mounting before it was on the
+    stack, so this is the one test of that path: the first screen is
+    drawn, Ctrl+Q quits, and the exit status is 0."""
+    scene.flow()
+
+    terminal, attached = pty.openpty()
+    columns, rows = SIZE
+    fcntl.ioctl(
+        attached, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0)
+    )
+
+    # The entry point installed beside this Python, as a user runs it.
+    entry = Path(sys.executable).with_name("mailctl-tui")
+    api = shlex.join([sys.executable, str(STUB)])
+    env = {**os.environ, "STUB_SCENE": str(scene.path), "TERM": "xterm"}
+
+    process = subprocess.Popen(
+        [str(entry), "--api", api],
+        stdin=attached,
+        stdout=attached,
+        stderr=attached,
+        env=env,
+        start_new_session=True,
+    )
+
+    os.close(attached)
+
+    try:
+        shown = drain(terminal, b"Filters", 30)
+        started = "initialize" in scene.seen().get("methods", [])
+        os.write(terminal, b"\x11")  # Ctrl+Q
+        shown += drain(terminal, b"", 10)
+        status = process.wait(timeout=10)
+
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+        os.close(terminal)
+
+    said = shown.decode("utf-8", "replace")[-2000:]
+
+    assert b"Filters" in shown, said
+    assert started, said
+    assert status == 0, said
