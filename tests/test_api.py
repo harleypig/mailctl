@@ -639,6 +639,152 @@ def test_mail_search_refuses_what_the_utility_refuses_and_a_wrong_type(start):
 
 
 # ----------------------------------------------------------------------------
+def criteria_document(match: str, compare: str, **given) -> dict:
+    return {
+        "version": 1,
+        "criteria": {"match": match, "compare": compare, **given},
+    }
+
+
+FROM_BOSS = [{"header": "From", "value": "boss@example.com"}]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("document", "actions"),
+    [
+        pytest.param(
+            criteria_document("any", "contains", terms=FROM_BOSS),
+            {"move_to": "INBOX.Boss", "stop": True},
+            id="move",
+        ),
+        pytest.param(
+            criteria_document("any", "contains", terms=FROM_BOSS),
+            {"move_to": "INBOX.Boss", "keep": True, "stop": False},
+            id="copy",
+        ),
+        pytest.param(
+            criteria_document("all", "is", terms=FROM_BOSS),
+            {"discard": True, "stop": True},
+            id="delete",
+        ),
+        pytest.param(
+            criteria_document(
+                "all",
+                "matches",
+                terms=[
+                    *FROM_BOSS,
+                    {"header": "Subject", "value": 'Q* "draft"'},
+                ],
+            ),
+            {"flags": ["\\Seen", "$Work"], "stop": False},
+            id="flags",
+        ),
+        pytest.param(
+            criteria_document("any", "contains", body=["invoice"]),
+            {"keep": True, "stop": False},
+            id="keep-body",
+        ),
+        pytest.param(
+            criteria_document("any", "contains", terms=FROM_BOSS),
+            {"flags": ["\\Flagged"], "move_to": "INBOX.Boss", "stop": True},
+            id="flag-and-move",
+        ),
+    ],
+)
+def test_a_filters_document_writes_it_again_unchanged(
+    start, document, actions
+):
+    """Each kind of action, saved, listed, and planned again with
+    ``replace`` from its own ``document``: the plan changes nothing, and
+    the document is what was saved. Red if a document drops or alters a
+    criterion or an action, or is not one ``filter.add.plan`` takes."""
+    client = initialized(
+        start,
+        scripts={"managesieve": ""},
+        sieve_caps="fileinto imap4flags mailbox body",
+    )
+    saved = client.request(
+        "filter.add.plan",
+        {"filter": document, "actions": actions, "name": "it"},
+    )["result"]
+    client.request("filter.add.execute", {"plan_id": saved["plan_id"]})
+
+    (listed,) = client.request("filter.list")["result"]["filters"]
+
+    assert listed["document_error"] is None
+    assert listed["document"]["filter"] == document
+    assert listed["document"]["actions"] == actions
+
+    again = client.request(
+        "filter.add.plan",
+        {**listed["document"], "name": "it", "replace": True},
+    )["result"]["document"]["plan"]
+
+    assert again["changes"] is False, again
+
+
+# ----------------------------------------------------------------------------
+def test_a_filter_mailctl_cannot_write_has_no_document_and_says_why(start):
+    """A test or an action mailctl does not write, and a filter switched
+    off, each carry no document and a ``filter_not_modelled`` refusal
+    naming the reason; a Roundcube filter it can write has one, and so
+    does one that files with ``:create``. Red if a partial document is
+    given."""
+    script = (
+        ROUNDCUBE.replace('"imap4flags"]', '"imap4flags","copy","mailbox"]')
+        + """# rule:[reordered]
+if header :contains "from" "late@example.com"
+{
+\tfileinto "INBOX.Boss";
+\taddflag "\\\\Seen";
+}
+# rule:[made]
+if header :contains "from" "new@example.com"
+{
+\tfileinto :create "INBOX.New";
+}
+# rule:[big]
+if size :over 100K
+{
+\tfileinto "INBOX.Big";
+}
+# rule:[copied]
+if header :contains "from" "x@example.com"
+{
+\tfileinto :copy "INBOX.Boss";
+}
+"""
+    )
+    client = initialized(start, scripts={"managesieve": script})
+    listed = {
+        item["name"]: item
+        for item in client.request("filter.list")["result"]["filters"]
+    }
+
+    assert listed["keep-boss"]["document"] == {
+        "filter": criteria_document("any", "contains", terms=FROM_BOSS),
+        "actions": {"move_to": "INBOX.Boss", "stop": True},
+    }
+
+    # :create is written only for a folder filter add creates, so it is
+    # the one difference a document leaves out.
+    assert listed["made"]["document"]["actions"] == {
+        "move_to": "INBOX.New",
+        "stop": False,
+    }
+
+    for name in ("big", "copied", "reordered"):
+        assert listed[name]["document"] is None
+        assert listed[name]["document_error"]["code"] == (
+            "filter_not_modelled"
+        )
+
+    assert "size" in listed["big"]["document_error"]["message"]
+    assert "differently" in listed["reordered"]["document_error"]["message"]
+
+
+# ----------------------------------------------------------------------------
 def test_mail_search_like_finds_mail_like_a_message(start):
     """Red if ``like`` is not taken, or derives nothing from the message."""
     client = initialized(start)

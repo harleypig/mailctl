@@ -454,6 +454,175 @@ ROUNDCUBE_DIALECT = NameDialect(
 
 
 # ############################################################################
+# Reading a rule back as the request that would write it
+# ############################################################################
+
+# The tests and actions sieve_actions and the component's rule builder
+# write; a rule holding anything else is not one mailctl can write again.
+_HEADER_KEYS = {"match-type", "header-names", "key-list"}
+_BODY_KEYS = {"match-type", "body-transform", "key-list"}
+
+
+# ----------------------------------------------------------------------------
+def rule_document(source: str, name: str) -> tuple[Criteria, ActionSpec]:
+    """The criteria and actions that write the rule ``name`` in
+    ``source``, as ``filter add`` takes them; refused, coded
+    ``filter_not_modelled``, where it holds a test or an action mailctl
+    does not write, or is switched off.
+
+    Reads the rule's shape only. Whether writing it back gives the same
+    rule is the caller's check, by writing it.
+    """
+    entry = next(
+        (
+            item
+            for item in parse_script(source).filters
+            if item["name"] == name
+        ),
+        None,
+    )
+
+    if entry is None:
+        raise MailctlError(
+            f"no filter named {name!r} in the filter set",
+            code="no_such_filter",
+            fields={"filter": name},
+        )
+
+    written = {
+        found["name"] for found in ROUNDCUBE_NAME_MARKER.finditer(source)
+    }
+    written |= {
+        line.strip()[len(SIEVELIB_NAME_MARKER) :]
+        for line in source.splitlines()
+        if line.strip().startswith(SIEVELIB_NAME_MARKER)
+    }
+
+    if name not in written:
+        raise _not_modelled(name, "it has no name written in the filter set")
+
+    content = entry["content"]
+    test = (getattr(content, "arguments", {}) or {}).get("test")
+
+    if getattr(test, "name", None) == "false":
+        raise _not_modelled(name, "it is switched off")
+
+    if getattr(test, "name", None) in ("anyof", "allof"):
+        match = "any" if test.name == "anyof" else "all"
+        tests = test.arguments.get("tests") or []
+
+    else:
+        match, tests = "any", [test]
+
+    compares, terms, bodies = set(), [], []
+
+    for child in tests:
+        kind = getattr(child, "name", None)
+        arguments = getattr(child, "arguments", {}) or {}
+        extra = getattr(child, "extra_arguments", {}) or {}
+        compare = str(arguments.get("match-type", "")).lstrip(":")
+        keys = arguments.get("key-list")
+
+        if extra or isinstance(keys, list) or not compare:
+            raise _not_modelled(name, f"its {kind} test is not one it writes")
+
+        if kind == "header" and set(arguments) == _HEADER_KEYS:
+            headers = arguments["header-names"]
+
+            if isinstance(headers, list):
+                raise _not_modelled(name, "a test names several headers")
+
+            terms.append((_value(headers), _value(keys)))
+
+        elif (
+            kind == "body"
+            and set(arguments) == _BODY_KEYS
+            and arguments["body-transform"] == ":text"
+        ):
+            bodies.append(_value(keys))
+
+        else:
+            raise _not_modelled(name, f"it has a {kind} test")
+
+        compares.add(compare)
+
+    if len(compares) != 1:
+        raise _not_modelled(name, "its tests compare in different ways")
+
+    try:
+        criteria = Criteria(match=match, compare=compares.pop())
+
+        for header, value in terms:
+            criteria.add(header, value)
+
+        for value in bodies:
+            criteria.add_body(value)
+
+    except MailctlError as exc:
+        raise _not_modelled(name, str(exc)) from exc
+
+    return criteria, _rule_actions(name, content.children or [])
+
+
+# ----------------------------------------------------------------------------
+def _rule_actions(name: str, children: list) -> ActionSpec:
+    """The actions a rule's commands are, in the order sieve_actions
+    writes them; anything else is not modelled."""
+    flags: list[str] = []
+    fileinto, discard, keep, stop = None, False, False, False
+
+    for child in children:
+        kind = getattr(child, "name", None)
+        arguments = getattr(child, "arguments", {}) or {}
+
+        if (
+            kind == "addflag"
+            and set(arguments) == {"list-of-flags"}
+            and not isinstance(arguments["list-of-flags"], list)
+        ):
+            flags.append(_value(arguments["list-of-flags"]))
+
+        elif kind == "fileinto" and set(arguments) <= {"mailbox", "create"}:
+            fileinto = _value(arguments["mailbox"])
+
+        elif kind in ("discard", "keep", "stop") and not arguments:
+            discard = discard or kind == "discard"
+            keep = keep or kind == "keep"
+            stop = stop or kind == "stop"
+
+        else:
+            raise _not_modelled(name, f"it has a {kind} action it does not")
+
+    return ActionSpec(
+        fileinto=fileinto,
+        discard=discard,
+        flags=tuple(flags),
+        keep=keep,
+        stop=stop,
+    )
+
+
+# ----------------------------------------------------------------------------
+def _value(argument) -> str:
+    """A quoted Sieve string argument as the value it holds."""
+    text = str(argument)
+
+    if len(text) >= 2 and text[0] == text[-1] == '"':
+        text = text[1:-1]
+
+    return _unescape_sieve_string(text)
+
+
+# ----------------------------------------------------------------------------
+def _not_modelled(name: str, reason: str) -> MailctlError:
+    return MailctlError(
+        f"filter {name!r} cannot be opened for editing: {reason}",
+        code="filter_not_modelled",
+        fields={"filter": name, "reason": reason},
+    )
+
+
+# ############################################################################
 # Script handling in MXroute's dialect
 # ############################################################################
 

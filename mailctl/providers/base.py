@@ -444,6 +444,16 @@ class Dialect(ABC):
 
     @classmethod
     @abstractmethod
+    def rule_document(
+        cls, source: str, name: str
+    ) -> tuple[Criteria, ActionSpec]:
+        """The criteria and actions that would write the rule ``name`` in
+        a stored rule set, as a new rule takes them. Raises
+        ``MailctlError`` coded ``filter_not_modelled`` where it holds what
+        a new rule cannot, and ``no_such_filter`` where there is none."""
+
+    @classmethod
+    @abstractmethod
     def rule_set_requires(cls, source: str) -> list[str]:
         """The host features a stored rule set declares it needs, sorted.
 

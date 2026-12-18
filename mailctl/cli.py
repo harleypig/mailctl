@@ -1361,8 +1361,11 @@ def cmd_rules(args) -> int:
 
         if args.json:
             steps = utilities.rules.describe_rules(sessions, report.rules)
+            documents = utilities.rules.filter_documents(sessions, report)
 
-            return emit_json(args, json_output.rules_report(report, steps))
+            return emit_json(
+                args, json_output.rules_report(report, steps, documents)
+            )
 
         print(f"Filter set {report.script!r}:\n")
         print_rules(sessions, report.rules)
@@ -5807,6 +5810,7 @@ ERROR_TEXT = {
     "filter_invalid": lambda message, _: message,
     "filter_name_empty": lambda message, _: message,
     "filter_name_invalid": lambda message, _: message,
+    "filter_not_modelled": lambda message, _: message,
     "filter_unnamed": lambda message, _: message,
     "filter_version_unsupported": lambda message, _: message,
     "filters_not_mergeable": lambda message, _: message,

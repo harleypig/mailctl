@@ -20,7 +20,9 @@ from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
+from . import MailctlError
 from .config import CONNECTION_SETTINGS, Secret
+from .criteria import dump_filter
 from .utilities import events, migration, rules
 from .utilities.reports import TIME_FORMAT
 
@@ -722,18 +724,61 @@ def message(content) -> dict:
 
 
 # ----------------------------------------------------------------------------
-def rules_report(report, steps) -> dict:
+def rules_report(report, steps, documents) -> dict:
     """``rules``: the rules in evaluation order, and which cannot fire.
-    ``steps`` is what each rule does, one entry per rule in the same
-    order, as ``utilities.rules.describe_rules`` returns it."""
+    ``steps`` is what each rule does, and ``documents`` each rule's
+    filter document or why it has none, one entry per rule in the same
+    order, as ``utilities.rules`` returns them."""
     return _document(
         filterset=report.script,
         filters=[
-            _rule(rule, steps)
-            for rule, steps in zip(report.rules, steps, strict=True)
+            {**_rule(rule, steps), **_rule_document(document)}
+            for rule, steps, document in zip(
+                report.rules, steps, documents, strict=True
+            )
         ],
         findings=[_shadow(finding) for finding in report.findings],
     )
+
+
+# ----------------------------------------------------------------------------
+def _rule_document(document) -> dict:
+    """``document``: the filter as ``filter.add.plan`` takes it, its
+    ``filter`` and ``actions``, which with ``replace`` write it again;
+    null with ``document_error`` saying why where mailctl cannot."""
+    if isinstance(document, MailctlError):
+        return {
+            "document": None,
+            "document_error": {
+                "code": document.code,
+                "message": str(document),
+            },
+        }
+
+    spec = document.actions
+    actions: dict = {}
+
+    if spec.fileinto:
+        actions["move_to"] = spec.fileinto
+
+    if spec.discard:
+        actions["discard"] = True
+
+    if spec.flags:
+        actions["flags"] = list(spec.flags)
+
+    if spec.keep:
+        actions["keep"] = True
+
+    actions["stop"] = bool(spec.stop)
+
+    return {
+        "document": {
+            "filter": json.loads(dump_filter(document.criteria)),
+            "actions": actions,
+        },
+        "document_error": None,
+    }
 
 
 # ############################################################################

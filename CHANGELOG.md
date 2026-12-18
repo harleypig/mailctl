@@ -15,6 +15,13 @@ FEATURES:
 
 ENHANCEMENTS:
 
+* **Each filter in `filter list --json` and the API's `filter.list`
+  carries its own filter document** ([#506]). `document` holds the
+  filter's criteria and actions in the shape `filter.add.plan` takes, so
+  a client opens a filter for editing and sends it back with `replace`
+  to write the same filter. mailctl writes each one back before giving
+  it; a filter it cannot write the same way has none, and
+  `document_error` says why, coded `filter_not_modelled`.
 * **The API names the account, shows a message's raw source, and gives
   each listed message its opening line** ([#508]). `initialize` carries
   `account`, the user and host, and no credential. `mail.view` with
@@ -2211,3 +2218,4 @@ NOTES:
 [#509]: https://github.com/harleypig/mailctl/issues/509
 [#507]: https://github.com/harleypig/mailctl/issues/507
 [#508]: https://github.com/harleypig/mailctl/issues/508
+[#506]: https://github.com/harleypig/mailctl/issues/506

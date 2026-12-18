@@ -693,7 +693,9 @@ def filter_list(server: Server, params: Params, _ident: object) -> dict:
     report = utilities.rules.read_rules(session, filterset)
 
     return json_output.rules_report(
-        report, utilities.rules.describe_rules(session, report.rules)
+        report,
+        utilities.rules.describe_rules(session, report.rules),
+        utilities.rules.filter_documents(session, report),
     )
 
 

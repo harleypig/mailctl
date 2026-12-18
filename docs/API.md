@@ -195,6 +195,19 @@ line, so theirs are the API's own:
   unless given; `max_messages` is the ceiling, 5000 unless given, above
   which it is refused whole with `senders_ceiling`. A `top`, `minimum`,
   or `max_messages` below 1 is refused with `at_least_one`.
+* **Each filter `filter.list` returns carries `document`**: the filter
+  as `filter.add.plan` takes it, `{"filter", "actions"}`, a filter
+  document and `actions` in that method's shape, with `stop` always
+  given. Sent back with the filter's `name` and `replace: true`, it
+  writes the same filter: mailctl writes each document back before
+  giving it, and gives none it cannot. A filter it cannot write, one
+  with a test or an action it does not write, one switched off, or one
+  with no name of its own, has `document: null` and `document_error`,
+  `{"code": "filter_not_modelled", "message"}`, saying why; never part of
+  one. `document_error` is `null` otherwise. Two notes: the first write
+  re-lays the whole filter set as mailctl writes it, as every change
+  does; and a filter filing with `:create` gets a document without it,
+  since `filter.add.plan` writes `:create` only for a folder it creates.
 * **`filterset.backups`** lists the backups in the backup directory on
   the API's host, newest first, and connects nothing. Each `path` is one
   `filterset.restore.plan` takes as `file` as it is; with none, `backups`

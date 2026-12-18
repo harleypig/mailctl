@@ -378,6 +378,10 @@ class FakeDialect(Dialect):
     def backup_taken(cls, path):
         return None
 
+    @classmethod
+    def rule_document(cls, source, name):
+        raise MailctlError("not modelled", code="filter_not_modelled")
+
     # -- folders -------------------------------------------------------------
 
     @classmethod

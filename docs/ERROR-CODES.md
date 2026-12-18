@@ -154,6 +154,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `rule_name_taken` | a rename's new name is already a filter's |
 | `filter_name_empty` | a filter's new name is empty |
 | `filter_name_invalid` | a name that cannot be written as a filter name and read back the same |
+| `filter_not_modelled` | a filter holds a test or an action mailctl does not write, or is switched off, so `filter list --json` gives it no `document`; `fields.filter` names it and `fields.reason` says why. Carried in `document_error`, never raised as a refusal |
 | `filter_unnamed` | the filter has no name written in the filter set to change |
 | `filter_cannot_disable` | the filter's shape does not let it be switched off |
 | `filter_cannot_enable` | the filter's shape does not let it be switched back on |
