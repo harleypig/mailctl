@@ -110,9 +110,10 @@ the shared test helpers, the `Makefile`, or the workflow. The
 workflow's own comment says why each is listed. uv comes from
 `astral-sh/setup-uv`, pinned to one uv version that is bumped by hand,
 since Dependabot reads only `uses:` lines; the runner has pipx and
-Docker. A scheduled run that
-fails opens an issue titled *E2E weekly run failed*, or comments on the
-one already open. It is not required, for the container tier's reason:
+Docker. It sets no `MAILCTL_E2E_PULL`, so `test_published_image.py` is
+run by hand only, with the command its docstring gives. A scheduled run
+that fails opens an issue titled *E2E weekly run failed*, or comments on
+the one already open. It is not required, for the container tier's reason:
 it downloads Debian packages, a base image, and Python packages.
 
 [i418]: https://github.com/harleypig/mailctl/issues/418
