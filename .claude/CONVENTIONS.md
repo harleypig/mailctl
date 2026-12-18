@@ -118,9 +118,9 @@ rules as one ordered list, so it cannot judge a nested rule.
   message that is not a reply, and saved drafts.
 - **Later:** forwarding a message — mailctl sending one message on, which
   is not the server-side forwarder the sibling repository owns (*The
-  sibling repository*); an address book; and saving attachments. Until
-  then an attachment is named, never saved.
-- **Out:** opening an attachment; account provisioning, which the sibling
+  sibling repository*); an address book; and saving and opening
+  attachments. Today an attachment is named, never saved or opened.
+- **Out:** account provisioning, which the sibling
   [terraform-provider-mxroute][provider] owns as code; and a daemon, since
   a scheduler runs mailctl.
 
