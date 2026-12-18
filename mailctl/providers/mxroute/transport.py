@@ -202,6 +202,10 @@ class MxrouteTransport(Transport):
         self._sieve().set_active(name)
 
     # ------------------------------------------------------------------------
+    def deactivate_rule_sets(self) -> None:
+        self._sieve().clear_active()
+
+    # ------------------------------------------------------------------------
     def describe_rules_server(self) -> ServerDescription:
         return records.rules_server(self._sieve().server_capabilities())
 

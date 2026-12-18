@@ -2139,6 +2139,125 @@ def test_filterset_restore_of_what_the_server_holds_is_not_carried_out(
     assert "stored" not in client.read_state()
 
 
+# ----------------------------------------------------------------------------
+def test_filterset_activate_plans_then_switches_backing_up_the_old_one(start):
+    """Red if the plan switches anything, if the set stood down is not
+    copied before the switch, if anything is uploaded, or if the id can
+    be used twice."""
+    client = initialized(
+        start, scripts={"managesieve": ROUNDCUBE, "spare": TWO_FILTERS}
+    )
+    result = client.request("filterset.activate.plan", {"name": "spare"})[
+        "result"
+    ]
+
+    assert result["document"]["plan"] == {
+        "command": "filterset activate",
+        "changes": True,
+        "active": "managesieve",
+        "filterset": "spare",
+    }
+    assert client.read_state()["active"] == "managesieve"
+
+    response = client.request(
+        "filterset.activate.execute", {"plan_id": result["plan_id"]}
+    )
+    done = response["result"]["result"]
+
+    assert [event["kind"] for event in events(response)] == [
+        "filterset_backed_up",
+        "filterset_activated",
+    ]
+    assert events(response)[1]["filterset"] == "spare"
+    assert done["command"] == "filterset activate"
+    assert done["filterset"] == "spare"
+    assert Path(done["backup"]).read_text(encoding="utf-8") == ROUNDCUBE
+    assert client.read_state()["active"] == "spare"
+    assert "stored" not in client.read_state()
+    assert "imap_connects" not in client.read_state()
+
+    again = client.request(
+        "filterset.activate.execute", {"plan_id": result["plan_id"]}
+    )
+
+    assert refusal(again)["code"] == "plan_unknown"
+
+
+# ----------------------------------------------------------------------------
+def test_filterset_deactivate_leaves_none_active_and_says_so(start):
+    """Red if the plan does not say no filter set will run, or execute
+    leaves one active."""
+    client = initialized(start)
+    result = client.request("filterset.deactivate.plan")["result"]
+
+    assert result["document"]["plan"] == {
+        "command": "filterset deactivate",
+        "changes": True,
+        "active": "managesieve",
+        "filterset": None,
+    }
+
+    response = client.request(
+        "filterset.deactivate.execute", {"plan_id": result["plan_id"]}
+    )
+    done = response["result"]["result"]
+
+    assert events(response)[-1] == {
+        "kind": "filterset_activated",
+        "filterset": None,
+    }
+    assert done["filterset"] is None
+    assert Path(done["backup"]).read_text(encoding="utf-8") == ROUNDCUBE
+    assert client.request("filterset.list")["result"]["filtersets"] == [
+        {"name": "managesieve", "active": False}
+    ]
+    assert "stored" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+def test_filterset_switches_refuse_what_the_cli_refuses(start):
+    """An unknown set, a switch that changes nothing carried out, and a
+    switch another client made since the plan: each refused, the server
+    as it was."""
+    client = initialized(
+        start, scripts={"managesieve": ROUNDCUBE, "spare": TWO_FILTERS}
+    )
+
+    unknown = refusal(
+        client.request("filterset.activate.plan", {"name": "phantom"})
+    )
+
+    assert unknown["code"] == "no_such_filterset"
+    assert unknown["fields"]["filterset"] == "phantom"
+
+    same = client.request("filterset.activate.plan", {"name": "managesieve"})[
+        "result"
+    ]
+
+    assert same["document"]["plan"]["changes"] is False
+    assert (
+        refusal(
+            client.request(
+                "filterset.activate.execute", {"plan_id": same["plan_id"]}
+            )
+        )["code"]
+        == "nothing_to_change"
+    )
+
+    plan_id = client.request("filterset.deactivate.plan")["result"]["plan_id"]
+    state = client.read_state()
+    state["active"] = "spare"
+    client.write_state(state)
+
+    changed = refusal(
+        client.request("filterset.deactivate.execute", {"plan_id": plan_id})
+    )
+
+    assert changed["code"] == "filterset_changed"
+    assert client.read_state()["active"] == "spare"
+    assert not (client.state.parent / "backups").exists()
+
+
 # ############################################################################
 # The folder group
 # ############################################################################
@@ -2555,6 +2674,8 @@ def test_a_group_write_refuses_an_active_set_switched_since_the_plan(
         ("rule_sets", "filterset.show", {}),
         ("rule_sets", "filterset.backup", {}),
         ("rule_sets", "filterset.restore.plan", {"file": "restore.sieve"}),
+        ("rule_sets", "filterset.activate.plan", {"name": "managesieve"}),
+        ("rule_sets", "filterset.deactivate.plan", {}),
         ("folder_visibility", "folder.subscribe.plan", {"folder": "INBOX"}),
         ("folder_visibility", "folder.unsubscribe.plan", {"folder": "INBOX"}),
         (
@@ -2598,6 +2719,9 @@ def test_group_parameters_are_refused_as_parameters(start):
         ("filterset.show", {"name": 1}),
         ("filterset.backup", {"dry_run": "yes"}),
         ("filterset.restore.plan", {}),
+        ("filterset.activate.plan", {}),
+        ("filterset.activate.plan", {"name": 1}),
+        ("filterset.deactivate.plan", {"name": "x"}),
         ("folder.list", {"counts": 1}),
         ("folder.create.plan", {}),
         ("folder.rename.plan", {"old": "INBOX.Lists"}),
@@ -2634,6 +2758,7 @@ GROUP_EXECUTES = {
     "folder.unsubscribe": {"folder": "INBOX.Lists"},
     "folder.rename": {"old": "INBOX.Lists", "new": "INBOX.Feeds"},
     "filterset.restore": {"file": "restore.sieve"},
+    "filterset.deactivate": {},
     "mail.mark": {"uids": [1], "read": True},
     "server.baseline.save": {},
 }

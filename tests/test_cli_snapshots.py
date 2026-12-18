@@ -1023,6 +1023,19 @@ JSON_SCENARIOS = {
         ["filterset", "restore", "<FILE>", "--yes", "--json"],
         {"file": ONE_RULE},
     ),
+    # #551: the switch's plan, and the deactivate that leaves none.
+    "activate-dry-json": (
+        ["filterset", "activate", "spare", "--dry-run", "--json"],
+        {"others": {"spare": "# nothing yet\n"}},
+    ),
+    "deactivate-dry-json": (
+        ["filterset", "deactivate", "--dry-run", "--json"],
+        {},
+    ),
+    "deactivate-json-nodry": (
+        ["filterset", "deactivate", "--yes", "--json"],
+        {},
+    ),
 }
 
 # For 'rename-folder' (#5): a rule filing into INBOX.Lists, a disabled one
@@ -1679,6 +1692,32 @@ SCENARIOS = {
     "restore-empty-allowed": (
         ["filterset", "restore", "<FILE>", "--allow-empty", "--dry-run"],
         {"file": ""},
+    ),
+    # #551: switching the filter set that runs, uploading nothing.
+    "activate-dry": (
+        ["filterset", "activate", "spare", "--dry-run"],
+        {"others": {"spare": "# nothing yet\n"}},
+    ),
+    "activate-yes": (
+        ["filterset", "activate", "spare", "--yes"],
+        {"others": {"spare": "# nothing yet\n"}},
+    ),
+    "activate-notty": (
+        ["filterset", "activate", "spare"],
+        {"others": {"spare": "# nothing yet\n"}},
+    ),
+    "activate-already": (["filterset", "activate", "managesieve"], {}),
+    "activate-unknown": (["filterset", "activate", "phantom"], {}),
+    "activate-noactive": (
+        ["filterset", "activate", "managesieve", "--yes"],
+        {"active": None, "others": {"managesieve": "x\n"}},
+    ),
+    "deactivate-dry": (["filterset", "deactivate", "--dry-run"], {}),
+    "deactivate-yes": (["filterset", "deactivate", "--yes"], {}),
+    "deactivate-notty": (["filterset", "deactivate"], {}),
+    "deactivate-none": (
+        ["filterset", "deactivate", "--yes"],
+        {"active": None, "others": {"managesieve": "x\n"}},
     ),
     "add-dry-missing": (
         ["filter", "add", *GITHUB, "--move-to", "Lists/GitHub", "--dry-run"],

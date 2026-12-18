@@ -1133,6 +1133,34 @@ def restore_plan(
 
 
 # ----------------------------------------------------------------------------
+def activation_plan(record) -> dict:
+    """``filterset activate`` or ``filterset deactivate``: the filter set
+    that runs now, and the one that runs once the change is made. Either
+    is null where none does, and after a deactivate no filter runs on new
+    mail."""
+    return plan(
+        record.command,
+        changes=record.changes,
+        active=record.active,
+        filterset=record.script,
+    )
+
+
+# ----------------------------------------------------------------------------
+def activation_result(record, backup: Path | None) -> dict:
+    """What ``filterset activate`` or ``filterset deactivate`` did: the
+    filter set that runs now, null where none does, and where the copy of
+    the one stood down was written, null where none ran."""
+    return _document(
+        result={
+            "command": record.command,
+            "filterset": record.script,
+            "backup": None if backup is None else str(backup),
+        }
+    )
+
+
+# ----------------------------------------------------------------------------
 def subscription_plan(command: str, record) -> dict:
     """``folder subscribe`` or ``folder unsubscribe``: the folder as asked
     for and as the server names it, and its subscription now."""
@@ -1425,6 +1453,9 @@ def event(record) -> dict:
             "filterset": record.script,
             "activated": record.activated,
         }
+
+    elif isinstance(record, events.ScriptActivated):
+        body = {"kind": "filterset_activated", "filterset": record.script}
 
     elif isinstance(record, events.FolderCreated):
         result = record.result

@@ -1,0 +1,14 @@
+$ mailctl filterset activate spare --dry-run
+exit: 0
+--- stdout
+Filter set 'spare' will become the active one, in place of 'managesieve', which is kept as it is but no longer runs.
+
+[dry-run] the active filter set was NOT changed.
+
+--- stderr
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('logout',)
+--- imap calls

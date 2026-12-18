@@ -81,6 +81,10 @@ class FakeSieveSession:
         self.calls.append(("set_active", name))
 
     # ------------------------------------------------------------------------
+    def clear_active(self):
+        self.calls.append(("clear_active",))
+
+    # ------------------------------------------------------------------------
     def names(self):
         return [call[0] for call in self.calls]
 

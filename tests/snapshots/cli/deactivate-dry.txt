@@ -1,0 +1,14 @@
+$ mailctl filterset deactivate --dry-run
+exit: 0
+--- stdout
+Filter set 'managesieve' will stop being the active one. It is kept as it is, but the account will have no active filter set: no filter will run on new mail until a filter set is activated.
+
+[dry-run] the active filter set was NOT changed.
+
+--- stderr
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('logout',)
+--- imap calls

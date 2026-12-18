@@ -12,6 +12,18 @@ FEATURES:
   restore` takes; `--json` prints them as a document, and the API's
   `filterset.backups` returns the same. With none it says so. It reads
   the backup directory only and connects to nothing.
+* **`mailctl filterset activate NAME` and `mailctl filterset deactivate`
+  choose which filter set runs** ([#551]). `activate` makes a stored
+  filter set the active one in place of the one running now;
+  `deactivate` leaves none active, and its plan and prompt say that no
+  filter will then run on new mail. Neither uploads anything or changes a
+  filter set's text. Each shows the switch, asks, and backs up the filter
+  set it stands down first; `--dry-run`, `--yes` and `--json` work as on
+  every change. An unknown name is refused, coded `no_such_filterset`, and
+  a switch another client made after the plan is refused as
+  `filterset_changed`. The API gains the pairs `filterset.activate` and
+  `filterset.deactivate`, and the event `filterset_activated`. Both are
+  hidden where the provider has no filter sets.
 * **`filter add --stop`, and the plan says whether later filters see the
   message** ([#510]). A filter that moves, copies or deletes mail usually
   stops the filters after it on this server, and one that only marks or
@@ -2313,6 +2325,7 @@ NOTES:
 [#502]: https://github.com/harleypig/mailctl/issues/502
 [#497]: https://github.com/harleypig/mailctl/issues/497
 [#509]: https://github.com/harleypig/mailctl/issues/509
+[#551]: https://github.com/harleypig/mailctl/issues/551
 [#507]: https://github.com/harleypig/mailctl/issues/507
 [#508]: https://github.com/harleypig/mailctl/issues/508
 [#506]: https://github.com/harleypig/mailctl/issues/506

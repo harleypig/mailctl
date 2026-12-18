@@ -100,6 +100,8 @@ The pairs. Every `.plan` returns `{"plan_id", "document"}`, and every
 | `filter.enable`, `filter.disable` | `name`, `filterset?`, `activate?` | a filter set change |
 | `filter.optimize` | `filterset?`, `activate?`, `skip?` | a filter set change; `filter` is `null` |
 | `filterset.restore` | `file`, `filterset?`, `activate?`, `allow_empty?` | a filter set change; `filter` is `null` |
+| `filterset.activate` | `name` | `{"command", "filterset", "backup"}`: the filter set that runs now, and the copy of the one it stood down, `null` where none ran |
+| `filterset.deactivate` | | the same, `filterset` `null`: none runs, so no filter runs on new mail |
 | `folder.create` | `folder`, `subscribe?` | `{"command", "folder", "subscribed", "subscribe_error", "by_subscription"}` |
 | `folder.rename` | `old`, `new` | `{"command", "old", "new", "filterset", "backup", "subscribed", "unsubscribed", "subscription_errors", "ok", "checks"}` |
 | `folder.subscribe`, `folder.unsubscribe` | `folder` | `{"command", "folder", "subscribed"}` |
@@ -328,6 +330,13 @@ was shown is what runs.
   uploads what the plan showed. A file the session reads the password
   from, a password file or the env file, is refused unopened with
   `credential_file`.
+* **`filterset.activate.plan`** takes `name`, a filter set the server
+  holds; one it does not is refused with `no_such_filterset`.
+  **`filterset.deactivate.plan`** takes nothing. Each plan's `document`
+  holds `active`, the filter set that runs now, and `filterset`, the one
+  that runs once it is carried out; a deactivate's is `null`. Neither
+  execute uploads anything, and each is refused with `filterset_changed`
+  where another client switched the active filter set after the plan.
 * **`filterset.backup` is one method, not a pair**: nothing on the server
   changes. `output` is a file or a directory, as `filterset backup
   --output` takes it, and the backup directory unless given; a file that
@@ -429,8 +438,9 @@ it came from: `filter` or `mail`.
 
 | Event `kind` | Keys beside it | Sent by |
 |--------------|----------------|---------|
-| `filterset_backed_up` | `filterset`, `path` | every execute that uploads a filter set, before it uploads |
+| `filterset_backed_up` | `filterset`, `path` | every execute that uploads a filter set, before it uploads, and `filterset.activate` and `filterset.deactivate` before they switch |
 | `filterset_uploaded` | `filterset`, `activated` | the same, once it has uploaded |
+| `filterset_activated` | `filterset` | `filterset.activate` and `filterset.deactivate`, once the switch is made; `filterset` is `null` where none runs |
 | `folder_created` | `folder`, `subscribed`, `subscribe_error`, `by_subscription` | `filter.add`, and `filter.apply` before it touches a message |
 | `folder_renamed` | `old`, `new`, `children` | `folder.rename` |
 | `subscription_changed` | `folder`, `subscribed` | `folder.rename` |

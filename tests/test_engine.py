@@ -756,6 +756,7 @@ EXPECTED_KINDS = {
     "check_rule_set": (READ, RULES),
     "store_rule_set": (WRITE, RULES),
     "activate_rule_set": (WRITE, RULES),
+    "deactivate_rule_sets": (WRITE, RULES),
     "describe_rules_server": (READ, RULES),
     "mail_capabilities": (READ, MAIL),
     "list_folders": (READ, MAIL),

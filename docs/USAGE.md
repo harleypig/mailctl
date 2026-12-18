@@ -7,7 +7,7 @@ Commands are grouped by what they act on, noun first — `mailctl filter add`,
 mailctl mail      search · view · mark · senders
 mailctl folder    list · create · rename · subscribe · unsubscribe
 mailctl filter    list · add · apply · remove · move · rename · enable · disable · optimize
-mailctl filterset list · show · backup · backups · restore
+mailctl filterset list · show · backup · backups · restore · activate · deactivate
 mailctl server    test · probe · baseline save|show|check
 mailctl config    test · migrate
 mailctl help [group [action]]
@@ -463,6 +463,29 @@ mailctl filterset restore ~/mailctl-before-first-run.sieve
 
 Where backups go, and what `restore` does and refuses, are in
 [*Safety*][safety].
+
+## Choose the filter set that runs
+
+The server runs one filter set on new mail. Making another one active
+uploads nothing and changes no filter set's text: the one active now is
+kept, backed up first, and simply stops running.
+
+```bash
+# Make another stored filter set the one that runs.
+mailctl filterset activate spare --dry-run
+mailctl filterset activate spare
+
+# Leave no filter set active. No filter runs on new mail until one is
+# activated again; every filter set is kept as it is.
+mailctl filterset deactivate --dry-run
+mailctl filterset deactivate
+```
+
+`activate` refuses a name the server does not hold, coded
+`no_such_filterset`; `mailctl filterset list` lists what it holds. Each asks
+before it switches, as every change does, and is refused, changing
+nothing, where another client switched the active set after the plan was
+shown.
 
 ## Watch the servers for change
 

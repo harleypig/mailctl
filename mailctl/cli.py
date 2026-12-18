@@ -359,6 +359,13 @@ def render_event(event) -> None:
     elif isinstance(event, utilities.events.ScriptUploaded):
         print(f"Uploaded filter set {event.script!r}; it was not activated")
 
+    elif isinstance(event, utilities.events.ScriptActivated):
+        if event.script is None:
+            print(NOTHING_RUNS_NOW)
+
+        else:
+            print(f"Filter set {event.script!r} is now the active one")
+
     elif isinstance(event, utilities.events.FolderCreated):
         report_folder_creation(event.result)
 
@@ -1664,6 +1671,118 @@ def cmd_restore(args) -> int:
             return 0
 
         utilities.backup.execute_restore(sessions, config, plan, render_event)
+
+    return 0
+
+
+# What a deactivate leaves, said in its plan, its prompt, and once done.
+NO_FILTER_RUNS = (
+    "no filter will run on new mail until a filter set is activated"
+)
+NOTHING_RUNS_NOW = (
+    "No filter set is active now; no filter runs on new mail until one is "
+    "activated"
+)
+
+
+# ----------------------------------------------------------------------------
+def cmd_activate(args) -> int:
+    """Make a stored filter set the one the server runs, after showing it."""
+    config = configure(args)
+
+    with connect(config, args) as sessions:
+        plan = utilities.scripts.plan_activate(sessions, args.name)
+
+        if args.json:
+            return emit_json(args, json_output.activation_plan(plan))
+
+        if not plan.changes:
+            print(
+                f"Filter set {plan.script!r} is already the active one; "
+                f"nothing to change."
+            )
+
+            return 0
+
+        if plan.active is None:
+            print(
+                f"The account has no active filter set; {plan.script!r} "
+                f"will become the active filter set."
+            )
+
+        else:
+            print(
+                f"Filter set {plan.script!r} will become the active one, in "
+                f"place of {plan.active!r}, which is kept as it is but no "
+                f"longer runs."
+            )
+
+        if args.dry_run:
+            print("\n[dry-run] the active filter set was NOT changed.")
+
+            return 0
+
+        backed_up = (
+            ""
+            if plan.active is None
+            else " The current one is backed up first"
+        )
+
+        if not confirm(
+            f"Make filter set {plan.script!r} the active one?{backed_up}",
+            args.yes,
+        ):
+            print("Aborted; nothing was changed.")
+
+            return 0
+
+        utilities.scripts.execute_activation(
+            sessions, config, plan, render_event
+        )
+
+    return 0
+
+
+# ----------------------------------------------------------------------------
+def cmd_deactivate(args) -> int:
+    """Leave the account with no active filter set, after saying what that
+    means."""
+    config = configure(args)
+
+    with connect(config, args) as sessions:
+        plan = utilities.scripts.plan_deactivate(sessions)
+
+        if args.json:
+            return emit_json(args, json_output.activation_plan(plan))
+
+        if not plan.changes:
+            print("The account has no active filter set; nothing to change.")
+
+            return 0
+
+        print(
+            f"Filter set {plan.active!r} will stop being the active one. It "
+            f"is kept as it is, but the account will have no active filter "
+            f"set: {NO_FILTER_RUNS}."
+        )
+
+        if args.dry_run:
+            print("\n[dry-run] the active filter set was NOT changed.")
+
+            return 0
+
+        if not confirm(
+            f"Deactivate filter set {plan.active!r}, so that "
+            f"{NO_FILTER_RUNS}? It is backed up first",
+            args.yes,
+        ):
+            print("Aborted; nothing was changed.")
+
+            return 0
+
+        utilities.scripts.execute_activation(
+            sessions, config, plan, render_event
+        )
 
     return 0
 
@@ -5087,7 +5206,7 @@ def build_parser(
     # #219; hidden, each still parses and runs.
     branch(
         "filterset",
-        "list, show, back up, and restore sets of filters",
+        "list, show, back up, restore, and activate sets of filters",
     )
 
     listing = command(
@@ -5189,6 +5308,37 @@ def build_parser(
         "refused without this",
     )
     restore.set_defaults(handler=cmd_restore)
+
+    activate = command(
+        "filterset activate",
+        offer.rule_sets,
+        parents=[common, connection, safety],
+        help="make a filter set the active one",
+        description="Make the stored filter set NAME the one the server "
+        "runs on new mail. Only one runs at a time, so the one active now "
+        "stops running; it is kept as it is, and backed up before the "
+        "switch. Nothing is uploaded and no filter set's text changes. "
+        "You are asked to confirm.",
+    )
+    activate.add_argument(
+        "name",
+        metavar="NAME",
+        help="the filter set to run; 'mailctl filterset list' lists them",
+    )
+    activate.set_defaults(handler=cmd_activate)
+
+    deactivate = command(
+        "filterset deactivate",
+        offer.rule_sets,
+        parents=[common, connection, safety],
+        help="leave no filter set active, so no filter runs on new mail",
+        description="Stop the active filter set running, leaving the "
+        "account with none active: no filter runs on new mail until "
+        "'mailctl filterset activate NAME' makes one active again. The "
+        "filter set is kept as it is, and backed up first. You are asked "
+        "to confirm.",
+    )
+    deactivate.set_defaults(handler=cmd_deactivate)
 
     branch(
         "server",
@@ -6269,6 +6419,10 @@ ERROR_TEXT = {
     ),
     "no_such_folder": lambda message, fields: (
         f"{message} '{command_for(fields['operation'])}' lists what exists."
+    ),
+    "no_such_filterset": lambda message, fields: (
+        f"{message} '{command_for(fields['operation'])}' lists what the "
+        f"account has."
     ),
     "folder_unopenable": lambda message, fields: (
         f"{message} Run '{command_for(fields['operation'])}' to see the exact "
