@@ -255,7 +255,10 @@ was shown is what runs.
   unless `create_folder` is true; one it creates is sent as a
   `folder_created` event before any message is touched. `--like` has no
   counterpart: `mail.search` with `like` and `build_filter` makes the
-  filter document.
+  filter document. Nor has `--move-threshold`: it changes only how the
+  command line words its question before a large move, and the API asks
+  none, since calling `.execute` is the confirmation. A client words its
+  own review from the plan's `count` and `moves`.
 * **`filter.apply.plan` over several folders** takes `folders`, a list of
   folder names, or `all_folders` true, as `--folder` given more than once
   and `--all-folders` are; give one of `folder`, `folders`, and
