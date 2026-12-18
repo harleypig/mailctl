@@ -36,11 +36,13 @@ uv tool install .
 uv tool install ./clients/tui
 ```
 
-Or, for development, into the repository's `.venv` beside mailctl:
+`pipx install .` then `pipx install ./clients/tui` works as well.
+
+Or, for development, into the repository's `.venv` beside mailctl, each
+with its dev tools:
 
 ```sh
 make install
-uv pip install -e './clients/tui[dev]'
 ```
 
 ## Run

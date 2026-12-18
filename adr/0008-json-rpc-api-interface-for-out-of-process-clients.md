@@ -617,7 +617,7 @@ Fetched 2026-10-28.
 [i279]: https://github.com/harleypig/mailctl/issues/279
 [i280]: https://github.com/harleypig/mailctl/issues/280
 [i346]: https://github.com/harleypig/mailctl/issues/346
-[ice-tui]: ../ICEBOX.md#tui-front-end
+[ice-tui]: https://github.com/harleypig/mailctl/blob/716b256/ICEBOX.md#tui-front-end
 [jsonrpc]: https://www.jsonrpc.org/specification
 [mcp]: https://modelcontextprotocol.io/specification/2026-07-28/basic/transports
 [lsp]: https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/

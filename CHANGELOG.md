@@ -112,6 +112,13 @@ NOTES:
   attachment is named, never saved or opened. The requirements list marks
   these `[planned]`, a new mark, where they were `[out]`. Read receipts
   and syncing the address book with a server stay `[out]`.
+* **The image's name and its three tags join the v1 promise** ([#498]).
+  RELEASING.md's *What v1 promises* now holds `ghcr.io/harleypig/mailctl`,
+  and what each tag names: `X.Y.Z` never moves, `X.Y` is the newest
+  release of its minor line, and `latest` the highest release.
+* **docs/CI.md says what CI runs** ([#489]): each workflow, its jobs and
+  what starts them, the two checks a merge needs, how each time limit was
+  set, and what gates a published image.
 
 ## 1.1.0
 
@@ -792,10 +799,11 @@ BREAKING CHANGES:
   filters and filter sets, not rules, Sieve scripts, ManageSieve, or IMAP:
   `Filter 'x' in filter set 'y'`, `2 filter(s), in evaluation order`, and
   `no filter named 'x' in the active filter set`; the diff's heading is
-  `--- diff ---` rather than `--- sieve diff ---`; a filter's actions read `files the message into 'INBOX.Lists'; stops`
-  rather than `fileinto INBOX.Lists; stop`, in a plan and in `filter
-  list`; `filterset show` frames the source as `--- filter set 'NAME'
-  ---` and `--- N filter(s): ... ---` rather than `# ---- NAME ----`; and
+  `--- diff ---` rather than `--- sieve diff ---`; a filter's actions read
+  `files the message into 'INBOX.Lists'; stops` rather than `fileinto
+  INBOX.Lists; stop`, in a plan and in `filter list`; `filterset show`
+  frames the source as `--- filter set 'NAME' ---` and `--- N filter(s):
+  ... ---` rather than `# ---- NAME ----`; and
   `Rule 'x' on script 'y'`, `Backed up current script`, `Created IMAP
   folder`, and the rest now say `filter set` and `folder`. A server's
   alert or warning is introduced as `mailctl: alert from the mail server:`
@@ -1219,8 +1227,8 @@ ENHANCEMENTS:
   adds its own flags (`--max-messages`, `--replace`, ...) when it prints
   it, so what `mailctl` says is unchanged. One sentence goes: `apply`'s
   `--max-messages` refusal no longer ends by saying a rule in the command
-  was already uploaded, which since [#149] `apply` never does. Under `--json` the error
-  document carries that code beside the message, as
+  was already uploaded, which since [#149] `apply` never does. Under
+  `--json` the error document carries that code beside the message, as
   `{"version", "error": {"message", "code"}}`, so a script can tell one
   refusal from another without reading the text. `move-rule --before
   NAME` naming the rule being moved now says "the rule being moved"
@@ -1646,10 +1654,11 @@ BREAKING CHANGES:
 
 FEATURES:
 
-* **`mailctl migrate-config`** moves everything in `$XDG_CONFIG_HOME/mxfilter/`
-  into `$XDG_CONFIG_HOME/mailctl/` ([#45]). It lists what would move with each
-  file's mode, honours `--dry-run` and `--yes`, and moves by rename, so a
-  `0600` backup stays `0600` and a directory keeps `0700`. A new directory
+* **`mailctl migrate-config`** moves everything in
+  `$XDG_CONFIG_HOME/mxfilter/` into `$XDG_CONFIG_HOME/mailctl/` ([#45]). It
+  lists what would move with each file's mode, honours `--dry-run` and
+  `--yes`, and moves by rename, so a `0600` backup stays `0600` and a
+  directory keeps `0700`. A new directory
   that already exists is merged into; anything that would be overwritten
   stops the whole move before any file is touched. A `password_file` or
   `backup_dir` in `config.toml` that named the old directory is pointed at
@@ -2025,7 +2034,8 @@ ENHANCEMENTS:
 * **Still no restore command.** The file is the server's exact bytes, and
   putting one back needs another ManageSieve client (`sieve-connect`, or a
   panel filter UI that exposes a raw import). `backup --help` says so, and a
-  `restore` subcommand is tracked in [#13](https://github.com/harleypig/mailctl/issues/13): it is a write path
+  `restore` subcommand is tracked in
+  [#13](https://github.com/harleypig/mailctl/issues/13): it is a write path
   against a live account and deserves its own confirmation flow and tests.
 * **A password file source.** `--password-file PATH`,
   `MXROUTE_PASSWORD_FILE`, and `password_file` in the config file read the
@@ -2263,6 +2273,7 @@ NOTES:
 [#505]: https://github.com/harleypig/mailctl/issues/505
 [#504]: https://github.com/harleypig/mailctl/issues/504
 [#510]: https://github.com/harleypig/mailctl/issues/510
+[#498]: https://github.com/harleypig/mailctl/issues/498
 [#511]: https://github.com/harleypig/mailctl/issues/511
 [#512]: https://github.com/harleypig/mailctl/issues/512
 [#513]: https://github.com/harleypig/mailctl/issues/513
