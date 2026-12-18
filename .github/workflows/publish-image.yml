@@ -55,7 +55,10 @@ jobs:
     runs-on: ubuntu-24.04
     # Measured 2026-12-18: 0.20 minutes at worst over 4 runs.
     timeout-minutes: 5
+    # actions: read lets the gate list the Tests workflow's runs, so it can
+    # tell that workflow's Lint and Test checks from any other's.
     permissions:
+      actions: read
       contents: read
       checks: read
     steps:

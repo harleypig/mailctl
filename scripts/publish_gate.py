@@ -8,12 +8,14 @@ three hold, and every one that does not is named:
 1. the tag is ``vX.Y.Z`` and ``X.Y.Z`` is ``version`` in ``pyproject.toml``
    at the tagged commit;
 2. the tagged commit is on the default branch;
-3. that commit's ``Lint`` and ``Test`` checks, from GitHub Actions,
-   concluded ``success``. Cancelled, skipped, still running, or absent is a
-   refusal.
+3. that commit's ``Lint`` and ``Test`` checks, from a run of the
+   ``Tests`` workflow (``.github/workflows/test.yml``), concluded
+   ``success``. Cancelled, skipped, still running, or absent is a refusal,
+   and so is a check of that name from any other workflow or app.
 
 Needs ``git``, with the default branch fetched, and ``gh`` with a token
-that can read check runs (``GH_TOKEN``; ``checks: read`` in a workflow).
+that can read check runs and workflow runs (``GH_TOKEN``; ``checks: read``
+and ``actions: read`` in a workflow).
 ``--advisory`` reports the refusals and exits 0: the dry run's mode.
 
 Exit status: 0 pass (or advisory), 1 refused, 2 could not be evaluated.
@@ -28,6 +30,9 @@ import tomllib
 
 REQUIRED_CHECKS = ("Lint", "Test")
 CHECKS_APP = "github-actions"
+# The workflow the required checks must come from, by file: a workflow's
+# name can be copied by another, its path cannot.
+TESTS_WORKFLOW = "test.yml"
 TAG = re.compile(r"v(\d+\.\d+\.\d+)")
 
 
@@ -97,12 +102,27 @@ def check_runs(repo, sha, name):
 
 
 # ----------------------------------------------------------------------------
-def refusals(tag, version, on_default, runs_by_name, branch):
+def workflow_suites(repo, sha):
+    """Return the check-suite ids of the Tests workflow's runs on ``sha``."""
+
+    path = (
+        f"repos/{repo}/actions/workflows/{TESTS_WORKFLOW}/runs"
+        f"?head_sha={sha}&per_page=100"
+    )
+    runs = json.loads(run(["gh", "api", path]))["workflow_runs"]
+
+    return {r["check_suite_id"] for r in runs}
+
+
+# ----------------------------------------------------------------------------
+def refusals(tag, version, on_default, runs_by_name, branch, suites):
     """Return one message per condition that does not hold.
 
     ``runs_by_name`` maps each required check's name to its check runs as
-    the REST API returns them. Only runs GitHub Actions created count, so a
-    check another app posts under the same name proves nothing here.
+    the REST API returns them. Only runs GitHub Actions created in one of
+    ``suites``, the Tests workflow's check suites on this commit, count: a
+    check another app or another workflow posts under the same name proves
+    nothing here.
     """
 
     found = []
@@ -125,15 +145,16 @@ def refusals(tag, version, on_default, runs_by_name, branch):
             r
             for r in runs_by_name.get(name, [])
             if (r.get("app") or {}).get("slug") == CHECKS_APP
+            and (r.get("check_suite") or {}).get("id") in suites
         ]
 
         # Right after a merge an aggregate check such as Test has no run
         # yet: it starts only when its matrix jobs finish.
         if not runs:
             found.append(
-                f"checks: no {name} check on this commit yet, so it may "
-                "not have finished; when it has passed on this commit, "
-                "re-run this workflow"
+                f"checks: no {name} check from the Tests workflow on this "
+                "commit yet, so it may not have finished; when it has "
+                "passed on this commit, re-run this workflow"
             )
             continue
 
@@ -176,12 +197,13 @@ def main(argv=None):
         version = version_at(sha)
         on_default = on_branch(sha, branch_ref)
         runs = {n: check_runs(args.repo, sha, n) for n in REQUIRED_CHECKS}
+        suites = workflow_suites(args.repo, sha)
 
     except GateError as error:
         print(f"publish gate: cannot evaluate: {error}", file=sys.stderr)
         return 2
 
-    found = refusals(args.tag, version, on_default, runs, args.branch)
+    found = refusals(args.tag, version, on_default, runs, args.branch, suites)
     subject = f"{args.tag} at {sha[:12]}"
 
     if not found:
