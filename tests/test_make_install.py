@@ -30,6 +30,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MAKE = shutil.which("make")
 
+# mailctl and the TUI, each with its dev extra, in one uv call: `make
+# testtui` needs the TUI in .venv (#497). Red if either is dropped.
+INSTALL = "pip install -e .[dev] -e ./clients/tui[dev]"
+
 # The stand-in's refusal mirrors uv 0.13.6's own wording and exit status.
 UV_STUB = """#!/bin/sh
 echo "$*" >> "{log}"
@@ -87,7 +91,7 @@ def test_install_over_an_existing_venv(tmp_path: Path) -> None:
     result, calls = _install(work, tmp_path)
 
     assert result.returncode == 0, result.stderr
-    assert "pip install -e .[dev]" in calls
+    assert INSTALL in calls
     assert not any(call.startswith("venv") for call in calls)
 
 
@@ -99,7 +103,7 @@ def test_install_in_a_fresh_checkout(tmp_path: Path) -> None:
     result, calls = _install(work, tmp_path)
 
     assert result.returncode == 0, result.stderr
-    assert calls == ["venv", "pip install -e .[dev]"]
+    assert calls == ["venv", INSTALL]
     assert (work / ".venv").is_dir()
 
 
@@ -111,4 +115,4 @@ def test_install_failure_fails_the_target(tmp_path: Path) -> None:
     result, calls = _install(work, tmp_path, pip_status=1)
 
     assert result.returncode != 0
-    assert "pip install -e .[dev]" in calls
+    assert INSTALL in calls

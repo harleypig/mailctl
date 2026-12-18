@@ -22,6 +22,10 @@ mailctl; this tier installs it from the checkout by each route — **pipx**,
 subprocesses. Each test runs once per route and walks a use case from
 start to finish, stopping only at a failed step; the other routes and use
 cases still run. Stepping through one step at a time stays a manual job.
+The one test that is not per route is `test_published_image.py`
+([#497][i497]): it pulls `ghcr.io/harleypig/mailctl` at `pyproject.toml`'s
+version, through the conftest's `published` fixture, and runs it once,
+only under `MAILCTL_E2E_PULL=1`, because a release is not the checkout.
 
 - **The gate.** `MAILCTL_E2E` must equal exactly `1` and Docker must
   answer, as the container tier's gate works; anything else is a skip, so
@@ -115,3 +119,4 @@ it downloads Debian packages, a base image, and Python packages.
 [i482]: https://github.com/harleypig/mailctl/issues/482
 [i483]: https://github.com/harleypig/mailctl/issues/483
 [i485]: https://github.com/harleypig/mailctl/issues/485
+[i497]: https://github.com/harleypig/mailctl/issues/497

@@ -6,6 +6,11 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 
 ENHANCEMENTS:
 
+* **The image's `latest` tag moves only to the highest release** ([#497]).
+  A release published after a higher one, such as a fix to an older minor
+  line, gets its `X.Y.Z` and `X.Y` tags and leaves `latest` on the higher
+  release. Before this, every release moved `latest`.
+
 * **The TUI has four sections, a key map and a command list** ([#513]).
   `1` Mail, `2` Filters, `3` Folders and `4` Account are named on every
   screen, and each keeps its place when you go to another. It opens on
@@ -2190,5 +2195,6 @@ NOTES:
 [codes]: docs/ERROR-CODES.md
 [docs-index]: docs/README.md
 [#499]: https://github.com/harleypig/mailctl/issues/499
+[#497]: https://github.com/harleypig/mailctl/issues/497
 [#502]: https://github.com/harleypig/mailctl/issues/502
 [#513]: https://github.com/harleypig/mailctl/issues/513
