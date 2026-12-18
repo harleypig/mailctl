@@ -26,6 +26,7 @@ __all__ = [
     "marks",
     "message_marks",
     "missing_extensions",
+    "old_name_line",
     "placement",
     "quoted",
     "received",
@@ -448,6 +449,42 @@ def alert_line(alert: dict) -> str:
     text = one_line(str(alert.get("text", "")))
 
     return f"{kind.capitalize()} from the {channel} server: {text}"
+
+
+# ----------------------------------------------------------------------------
+def old_name_line(document: object) -> str:
+    """What the rename from mxfilter left behind, as ``initialize``'s
+    ``old_name`` names it, on one line; empty where nothing was left."""
+    if not isinstance(document, dict):
+        return ""
+
+    settings = [
+        item
+        for item in document.get("settings") or []
+        if isinstance(item, dict)
+    ]
+    folder = document.get("config_dir")
+    parts = []
+
+    if settings:
+        first = settings[0]
+        more = f" (and {len(settings) - 1} more)" if len(settings) > 1 else ""
+        parts.append(
+            f"{one_line(str(first.get('old', '')))} is no longer read; "
+            f"rename it to {one_line(str(first.get('new', '')))}{more}"
+        )
+
+    if isinstance(folder, dict):
+        parts.append(
+            "The old settings directory "
+            f"{one_line(str(folder.get('old', '')))} is still there; "
+            "mailctl config migrate moves it"
+        )
+
+    if not parts:
+        return ""
+
+    return "Old name: " + ". ".join(parts) + "."
 
 
 # ----------------------------------------------------------------------------

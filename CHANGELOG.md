@@ -11,6 +11,21 @@ ENHANCEMENTS:
   line, gets its `X.Y.Z` and `X.Y` tags and leaves `latest` on the higher
   release. Before this, every release moved `latest`.
 
+* **The TUI has four sections, a key map and a command list** ([#513]).
+  `1` Mail, `2` Filters, `3` Folders and `4` Account are named on every
+  screen, and each keeps its place when you go to another. It opens on
+  Mail, where the search is; the filter list is under Filters. Folders
+  and Account are not built yet, and say which `mailctl` commands do
+  their work meanwhile. `?` lists the keys of the screen you are on,
+  `Ctrl+P` lists what you can do there, by name or by the `mailctl`
+  command that does the same, and a key you cannot use yet is shown
+  dimmed and says why when pressed. The header names the provider until
+  the API names the account; a server's alert, or a setting still under
+  the old name, shows on a line under the sections on every screen.
+  Reload is now `Ctrl+R`, Escape is Back everywhere and leaves a text
+  field, and `q` quits from any screen outside a text field. `Ctrl+C`
+  now quits from a text field too, where it used to copy.
+
 BUG FIXES:
 
 * **The TUI's keys work while a message or a filter like it opens,
@@ -2193,3 +2208,4 @@ NOTES:
 [#497]: https://github.com/harleypig/mailctl/issues/497
 [#502]: https://github.com/harleypig/mailctl/issues/502
 [#498]: https://github.com/harleypig/mailctl/issues/498
+[#513]: https://github.com/harleypig/mailctl/issues/513

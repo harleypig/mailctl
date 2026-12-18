@@ -5,12 +5,18 @@ starts `mailctl-api` and shows only what the API returns. It is a package
 of its own, in `clients/tui/`, so installing mailctl never pulls in its
 terminal library; why it is built this way is [ADR 0009][adr9].
 
-It shows **the filters** in the active filter set, in the order they run,
-what each one does, and the ones that cannot fire where they are. From
-there it can find a message and make a filter for mail like it:
+It has four sections, named with their number keys on every screen:
+**1 Mail**, **2 Filters**, **3 Folders** and **4 Account**. It opens on
+Mail, and each section stays where you left it when you go to another.
+**Filters** lists the filters in the active filter set, in the order they
+run, what each one does, and the ones that cannot fire where they are.
+Folders and Account are not built in the TUI yet, and each says which
+`mailctl` commands do their work meanwhile. **Mail** finds a message and
+makes a filter for mail like it:
 
-* **Search** (`s`) a folder, or your default one when the field is left
-  empty, optionally for mail whose From or Subject holds some text.
+* **Search** (`s` goes to the fields) a folder, or your default one when
+  the field is left empty, optionally for mail whose From or Subject holds
+  some text.
 * **Read** a message by choosing it with Enter. It stays unread, and an
   attachment is named, never saved.
 * **Add a filter like it** (`a`). mailctl fills the criteria in from the
@@ -24,12 +30,18 @@ there it can find a message and make a filter for mail like it:
   where; Escape cancels, and nothing is saved. The mail already
   delivered is left alone; `mailctl filter apply` acts on that.
 
-`r` reads the filters again, Escape goes back a screen, and `q` quits;
-`Ctrl+Q` quits from any screen, and so does `Ctrl+C` outside a text
-field, which it copies from. While a message or a filter like it is
-opening, the status line says so and Escape stops waiting. The keys on
+`?` lists every key of the screen you are on, and `Ctrl+P` lists what you
+can do there, searchable by its name or by the `mailctl` command that does
+the same (`filter list`, say). `Ctrl+R` reads the screen's data again,
+Escape goes back a screen, or out of a text field, and `q` quits outside
+a text field; `Ctrl+Q` and `Ctrl+C` quit from any screen. A key that
+cannot be used yet is shown dimmed, and pressing it says why. While a
+message or a filter like it is opening, the status line says so and
+Escape stops waiting; going to another section stops it too. The keys on
 each screen are in [clients/tui/README.md][tui]. An alert from the mail
-server is shown as it arrives, whichever screen is up. Where mailctl
+server is shown as it arrives on the line under the sections, whichever
+screen is up, and kept on the Filters screen; so is a setting still under
+mailctl's old name. Where mailctl
 has no password configured, the TUI asks for it in a masked field, hands
 it to mailctl, and keeps no copy.
 
