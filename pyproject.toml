@@ -21,6 +21,13 @@ dev = [
   # The build backend, importable, so tests/test_packaging.py can build a
   # wheel offline; the floor matches [build-system] requires.
   "setuptools>=68",
+  # tests/test_workflows.py reads the workflows as YAML, to pin the order
+  # Publish image's jobs run in and what gates them.
+  "PyYAML>=6.0",
+  # Runs the hooks in .pre-commit-config*.yaml: `make fmt`, `make lint`,
+  # and the Lint job's actionlint and zizmor, so each hook's version is
+  # pinned in one place.
+  "pre-commit>=4.0",
   # Exact, unlike the rest: each pyright release adds checks, so a newer
   # one can fail CI with no change to the code. Bump it deliberately.
   "pyright[nodejs]==1.1.414",
@@ -54,8 +61,8 @@ select = ["E4", "E7", "E9", "E501", "F", "I", "B", "C4", "SIM", "UP", "RUF"]
 [tool.pyright]
 # The tests are in scope: pytest is a dev dependency, so its imports resolve
 # from the same .venv, and a fixture typed wrong is a test checking the
-# wrong thing.
-include = ["mailctl", "tests"]
+# wrong thing. So are the scripts CI runs, the publish gate among them.
+include = ["mailctl", "tests", "scripts"]
 typeCheckingMode = "standard"
 venvPath = "."
 venv = ".venv"
@@ -65,7 +72,7 @@ testpaths = ["tests"]
 # No root test is async. pytest-asyncio is here only when the TUI's dev
 # extra shares this .venv, and loaded it warns on every run; blocking it by
 # name is a no-op when it is absent, where its ini key would warn instead.
-addopts = "-ra -p no:asyncio"
+addopts = "-ra --strict-markers -p no:asyncio"
 markers = [
   "live: hits a real MXroute account and mutates real state; also gated on MAILCTL_LIVE=1",
   "container: runs against a throwaway local Dovecot in Docker; gated on MAILCTL_CONTAINER=1",
