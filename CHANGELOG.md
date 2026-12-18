@@ -4,6 +4,15 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 `FEATURES:`, `ENHANCEMENTS:`, `BUG FIXES:`, `NOTES:` — and move under a
 `## X.Y.Z` heading when a tag is cut.
 
+ENHANCEMENTS:
+
+* **A refused login names no protocol or provider, and advises the full
+  email address only where the user setting is not one** ([#505]). It
+  reads *the mail server refused the login* or *the filter server refused
+  the login*, with the user and whether a password was set; the advice to
+  use the full address is given only when the user setting has no `@`.
+  The error code stays `auth_failed`.
+
 BUG FIXES:
 
 * **The TUI's keys work while a message or a filter like it opens,
@@ -2174,3 +2183,4 @@ NOTES:
 [docs-index]: docs/README.md
 [#499]: https://github.com/harleypig/mailctl/issues/499
 [#502]: https://github.com/harleypig/mailctl/issues/502
+[#505]: https://github.com/harleypig/mailctl/issues/505
