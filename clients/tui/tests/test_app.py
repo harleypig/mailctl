@@ -26,6 +26,9 @@ from mailctl_tui.sections import FiltersScreen
 from rich.text import Text
 from textual.widgets import DataTable, Input, RichLog, Static
 
+# The account ``initialize`` names, which the header shows once answered.
+ACCOUNT = "pty-account"
+
 ALERT = {
     "version": 2,
     "alert": {
@@ -341,8 +344,9 @@ def test_starts_in_a_real_terminal_and_quits(scene):
     terminal, not under Pilot. Pilot never hit the startup crash a real
     terminal did (#569), a first screen mounting before it was on the
     stack, so this is the one test of that path: the first screen is
-    drawn, Ctrl+Q quits, and the exit status is 0."""
-    scene.flow()
+    drawn and shows the API's answer, Ctrl+Q quits, and the exit status
+    is 0."""
+    scene.flow(provider=ACCOUNT)
 
     terminal, attached = pty.openpty()
     columns, rows = SIZE
@@ -367,8 +371,9 @@ def test_starts_in_a_real_terminal_and_quits(scene):
     os.close(attached)
 
     try:
-        shown = drain(terminal, b"Filters", 30)
-        started = "initialize" in scene.seen().get("methods", [])
+        # The section bar is drawn as the screen mounts, before the API
+        # has answered; the account in the header only once it has.
+        shown = drain(terminal, ACCOUNT.encode(), 30)
         os.write(terminal, b"\x11")  # Ctrl+Q
         shown += drain(terminal, b"", 10)
         status = process.wait(timeout=10)
@@ -382,6 +387,5 @@ def test_starts_in_a_real_terminal_and_quits(scene):
 
     said = shown.decode("utf-8", "replace")[-2000:]
 
-    assert b"Filters" in shown, said
-    assert started, said
+    assert ACCOUNT.encode() in shown, said
     assert status == 0, said
