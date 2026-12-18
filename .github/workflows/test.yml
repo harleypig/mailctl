@@ -31,6 +31,7 @@ jobs:
   lint:
     name: Lint
     runs-on: ubuntu-24.04
+    # Measured 2026-12-18: 0.53 minutes at worst over 15 runs.
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
@@ -39,13 +40,26 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: '3.12'
-          cache: pip
+      # pip's download cache, for reuse: the key changes with what the two
+      # pyproject.toml files declare. Every run restores it; only a run on
+      # master saves it, so a pull request cannot write what master reads.
+      - id: pip-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-lint-3.12-${{ hashFiles('pyproject.toml', 'clients/tui/pyproject.toml') }}
+          restore-keys: pip-lint-3.12-
       # pyright resolves imports from .venv ([tool.pyright] in
       # pyproject.toml), so this job installs there rather than into the
       # runner's Python, and puts it first on PATH for every later step.
       - run: python -m venv .venv
       - run: echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - run: pip install -e '.[dev]'
+      - if: github.event_name != 'pull_request' && steps.pip-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: ${{ steps.pip-cache.outputs.cache-primary-key }}
       - name: Lint
         run: ruff check .
       # --check, never a rewrite: CI gates, it does not mutate. The
@@ -80,16 +94,29 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: ${{ matrix.python }}
-          cache: pip
-      - run: pip install -e '.[dev]'
+      # As the Lint job's: restored by every run, saved only on master.
+      - id: pip-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-tests-${{ matrix.python }}-${{ hashFiles('pyproject.toml') }}
+          restore-keys: pip-tests-${{ matrix.python }}-
+      # make test runs .venv/bin/pytest, as it does for a person.
+      - run: python -m venv .venv
+      - run: .venv/bin/pip install -e '.[dev]'
+      - if: github.event_name != 'pull_request' && steps.pip-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: ${{ steps.pip-cache.outputs.cache-primary-key }}
       - name: Test
-        run: pytest -q
+        run: make test TESTARGS=-q
       # The floor of the sievelib bound, which the install above never
       # picks: SieveClient overrides its privates, so both ends run.
       - name: Test on the oldest sievelib allowed
         run: |
-          pip install 'sievelib==1.5.0'
-          pytest -q
+          .venv/bin/pip install 'sievelib==1.5.0'
+          make test TESTARGS=-q
 
   # The TUI (clients/tui/, ADR 0009), on the oldest and newest Python the
   # package supports. mailctl is installed beside it because one of its
@@ -97,6 +124,7 @@ jobs:
   tui:
     name: TUI (${{ matrix.python }})
     runs-on: ubuntu-24.04
+    # Measured 2026-12-18: 1.50 minutes at worst over 15 runs.
     timeout-minutes: 5
     strategy:
       fail-fast: false
@@ -109,32 +137,48 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: ${{ matrix.python }}
-          cache: pip
-      # Its pyright configuration resolves imports from the root .venv, as
-      # the Lint job's does.
+      # As the Lint job's: restored by every run, saved only on master.
+      - id: pip-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-tui-${{ matrix.python }}-${{ hashFiles('pyproject.toml', 'clients/tui/pyproject.toml') }}
+          restore-keys: pip-tui-${{ matrix.python }}-
+      # make testtui runs .venv's pyright and pytest from clients/tui/,
+      # whose pyright configuration resolves imports from the root .venv.
       - run: python -m venv .venv
-      - run: echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-      - run: pip install -e '.[dev]' -e './clients/tui[dev]'
-      - name: Type check
-        working-directory: clients/tui
-        run: pyright
-      - name: Test
-        working-directory: clients/tui
-        run: pytest -q
+      - run: .venv/bin/pip install -e '.[dev]' -e './clients/tui[dev]'
+      - if: github.event_name != 'pull_request' && steps.pip-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: ${{ steps.pip-cache.outputs.cache-primary-key }}
+      - name: Type check and test
+        run: make testtui TESTARGS=-q
 
   # The branch ruleset requires a check named exactly "Test", and a matrix
   # job reports one check per version under its own name. This job is that
-  # one check, for the unit tier and the TUI alike. always() keeps it from
-  # being skipped when a version fails, since a skipped required check
-  # counts as passed.
+  # one check, for the unit tier, the TUI, and Lint alike, so a commit whose
+  # Test passed passed everything here. always() keeps it from being
+  # skipped when a job fails, since a skipped required check counts as
+  # passed.
   test:
     name: Test
-    needs: [tests, tui]
+    needs: [lint, tests, tui]
     if: always()
     runs-on: ubuntu-24.04
+    # Measured 2026-12-18: 0.10 minutes at worst over 15 runs.
     timeout-minutes: 1
     steps:
+      - name: Lint passed
+        env:
+          RESULT: ${{ needs.lint.result }}
+        run: test "$RESULT" = success
       - name: Every Python version passed
-        run: test "${{ needs.tests.result }}" = success
+        env:
+          RESULT: ${{ needs.tests.result }}
+        run: test "$RESULT" = success
       - name: The TUI passed
-        run: test "${{ needs.tui.result }}" = success
+        env:
+          RESULT: ${{ needs.tui.result }}
+        run: test "$RESULT" = success

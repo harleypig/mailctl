@@ -51,6 +51,8 @@ jobs:
   trivy:
     name: Trivy (report only)
     runs-on: ubuntu-24.04
+    # Measured 2026-12-18: 1.08 minutes at worst over 15 runs since
+    # 2026-11-02.
     timeout-minutes: 10
     env:
       # 0.76.1 by digest: the March 2026 supply-chain compromise pushed
@@ -64,10 +66,13 @@ jobs:
       - name: Build the image
         run: docker build -t mailctl:scan .
       # The vulnerability database is refreshed upstream every few hours;
-      # a cache per day saves the download on later runs that day.
+      # a cache per day, for currency, saves the download on later runs
+      # that day. Every run restores it; only a run that is not a pull
+      # request saves it, so a pull request cannot write what master reads.
       - id: day
         run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      - id: trivy-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/.cache/trivy
           key: trivy-db-${{ steps.day.outputs.day }}
@@ -93,3 +98,8 @@ jobs:
             cat trivy-report.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - if: github.event_name != 'pull_request' && steps.trivy-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/trivy
+          key: ${{ steps.trivy-cache.outputs.cache-primary-key }}

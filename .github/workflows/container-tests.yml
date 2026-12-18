@@ -59,6 +59,9 @@ jobs:
   container:
     name: Container tier
     runs-on: ubuntu-24.04
+    # Measured 2026-12-18: 1.82 minutes at worst over 12 runs since
+    # 2026-11-03. The margin is for building the Dovecot image from a slow
+    # Debian mirror.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
@@ -67,10 +70,24 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: '3.12'
-          cache: pip
+      # pip's download cache, for reuse: the key changes with what
+      # pyproject.toml declares. Every run restores it; only a run that is
+      # not a pull request saves it, so a pull request cannot write what
+      # master reads.
+      - id: pip-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-container-3.12-${{ hashFiles('pyproject.toml') }}
+          restore-keys: pip-container-3.12-
       # make testcontainer runs .venv/bin/pytest, so install there.
       - run: python -m venv .venv
       - run: .venv/bin/pip install -e '.[dev]'
+      - if: github.event_name != 'pull_request' && steps.pip-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: ${{ steps.pip-cache.outputs.cache-primary-key }}
       # The tier skips without Docker; fail here instead, so a runner
       # without a daemon cannot pass by skipping everything.
       - run: docker info --format '{{.ServerVersion}}'

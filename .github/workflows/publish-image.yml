@@ -53,6 +53,7 @@ jobs:
   gate:
     name: Gate
     runs-on: ubuntu-24.04
+    # Measured 2026-12-18: 0.20 minutes at worst over 4 runs.
     timeout-minutes: 5
     permissions:
       contents: read
@@ -98,6 +99,7 @@ jobs:
     if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     # arm64 builds under QEMU, which is several times slower than native.
+    # Measured 2026-12-18: 3.10 minutes at worst over 3 runs.
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
@@ -136,6 +138,7 @@ jobs:
     needs: gate
     runs-on: ubuntu-24.04
     # arm64 builds under QEMU, which is several times slower than native.
+    # Measured 2026-12-18: 2.28 minutes, its one run (v1.1.0).
     timeout-minutes: 60
     permissions:
       contents: read
@@ -174,6 +177,7 @@ jobs:
     name: Run (${{ matrix.platform }})
     needs: push
     runs-on: ubuntu-24.04
+    # Measured 2026-12-18: 0.42 minutes at worst (arm64), its one run.
     timeout-minutes: 20
     permissions:
       packages: read
@@ -220,6 +224,7 @@ jobs:
     name: Promote
     needs: [push, run-digest]
     runs-on: ubuntu-24.04
+    # Measured 2026-12-18: 0.27 minutes, its one run.
     timeout-minutes: 10
     permissions:
       packages: write

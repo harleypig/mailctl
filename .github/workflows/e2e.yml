@@ -55,6 +55,9 @@ jobs:
   e2e:
     name: E2E (${{ matrix.route }})
     runs-on: ubuntu-24.04
+    # Measured 2026-12-18: 1.22 minutes at worst (docker) over 14 runs
+    # since 2026-11-04. The margin is for an install that downloads a base
+    # image, Debian packages and Python packages.
     timeout-minutes: 30
     strategy:
       # One route failing must not cancel the others: past the install, no
@@ -69,7 +72,16 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: '3.12'
-          cache: pip
+      # pip's download cache, for reuse: the key changes with what
+      # pyproject.toml declares. Every run restores it; only a run that is
+      # not a pull request saves it, and only the pipx leg, so the three
+      # legs do not race to write one key.
+      - id: pip-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-e2e-3.12-${{ hashFiles('pyproject.toml') }}
+          restore-keys: pip-e2e-3.12-
       # The runner image carries pipx and Docker, but not uv.
       # uv's own version is pinned, so a uv release changes the uv route only
       # by an edit here; Dependabot does not bump it (.github/dependabot.yml).
@@ -79,6 +91,13 @@ jobs:
       # make teste2e runs .venv/bin/pytest, so install there.
       - run: python -m venv .venv
       - run: .venv/bin/pip install -e '.[dev]'
+      - if: >-
+          github.event_name != 'pull_request' && matrix.route == 'pipx'
+          && steps.pip-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: ${{ steps.pip-cache.outputs.cache-primary-key }}
       # The tier skips without Docker; fail here instead, so a runner
       # without a daemon cannot pass by skipping everything.
       - run: docker info --format '{{.ServerVersion}}'
@@ -91,17 +110,21 @@ jobs:
     needs: e2e
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
+    # Two gh calls, unmeasured: no failed weekly run has needed it yet. Two
+    # minutes is many times what two API calls take.
+    timeout-minutes: 2
     permissions:
       issues: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      TITLE: E2E weekly run failed
-      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       # One issue holds every failure until somebody closes it, so a tier
       # that stays red adds a comment a week rather than an issue a week.
-      - run: |
+      # The token is this step's alone.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: E2E weekly run failed
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
           open=$(gh issue list --state open --search "in:title \"$TITLE\"" \
             --json number,title \
             --jq "map(select(.title == env.TITLE)) | .[0].number // empty")
