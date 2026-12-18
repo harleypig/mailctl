@@ -118,6 +118,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `keyword_system_flag` | a system flag was given as a keyword |
 | `no_mail_action` | the actions leave delivered mail as it is, so there is nothing to apply |
 | `max_messages` | more messages match than the `--max-messages` ceiling; nothing was changed |
+| `apply_stopped` | a pass over several folders stopped at one that failed; `fields` name the folders `done`, the one `failed`, the ones `left`, and the failure's own code as `cause` |
 | `senders_ceiling` | `mail senders` found more messages than its ceiling; no header was read |
 | `at_least_one` | `mail senders`' `--top`, `--min`, or `--max-messages` is below 1 |
 | `unknown_grouping` | `mail senders` cannot group by that |

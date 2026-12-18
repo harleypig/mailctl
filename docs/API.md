@@ -92,7 +92,7 @@ The pairs. Every `.plan` returns `{"plan_id", "document"}`, and every
 | Command | `.plan` takes | `.execute` returns, inside `{"version", "result": …}` |
 |---------|---------------|--------------------------------------------------------|
 | `filter.add` | `filter`, `actions`, `name?`, `filterset?`, `replace?`, `placement?`, `activate?`, `create_folder?`, `subscribe?` | a filter set change |
-| `filter.apply` | `filter`, `actions`, `folder?`, `max_messages?`, `create_folder?`, `subscribe?` | `{"command", "source", "destination", "flagged", "moved", "deleted", "copied"}` |
+| `filter.apply` | `filter`, `actions`, `folder?`, `folders?`, `all_folders?`, `max_messages?`, `create_folder?`, `subscribe?` | `{"command", "source", "destination", "flagged", "moved", "deleted", "copied"}`; over several folders `source` gives way to `sources` |
 | `filter.remove` | `name`, `filterset?`, `activate?` | a filter set change |
 | `filter.move` | `name`, `placement`, `filterset?`, `activate?` | a filter set change |
 | `filter.rename` | `name`, `new_name`, `filterset?`, `activate?` | a filter set change; `filter` is the new name |
@@ -256,6 +256,17 @@ was shown is what runs.
   `folder_created` event before any message is touched. `--like` has no
   counterpart: `mail.search` with `like` and `build_filter` makes the
   filter document.
+* **`filter.apply.plan` over several folders** takes `folders`, a list of
+  folder names, or `all_folders` true, as `--folder` given more than once
+  and `--all-folders` are; give one of `folder`, `folders`, and
+  `all_folders`. The plan is the several-folder document (*Output for
+  scripts*): `sources`, one plan per folder, `count`, their total, which
+  `max_messages` holds over, and `left_out`. Its execute goes folder by
+  folder, after checking every folder's UIDVALIDITY, and returns the
+  totals with `sources`, each `{"source", "flagged", "moved", "deleted",
+  "copied"}`, in place of `source`. A folder that fails stops it, refused
+  with `apply_stopped`, whose `fields` name the folders `done`, the one
+  `failed`, the ones `left`, and the failure's own code as `cause`.
 * **`filter.move.plan`**'s `placement` is required, in
   `filter.add.plan`'s shape. **`filter.optimize.plan`**'s `skip` lists
   the kinds of change not to propose: `redundant`, `reorder`, or

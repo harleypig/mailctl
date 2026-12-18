@@ -192,6 +192,15 @@ mailctl filter apply --flagged --before 2026-01-01 --move-to Archive --dry-run
 # holds (same Message-ID); a message with no Message-ID cannot be looked
 # for, so it is copied each time, and apply says how many.
 mailctl filter apply --list-id news.example.com --move-to Lists/News --keep
+
+# Several folders: --folder once for each, or --all-folders for every folder
+# but the destination and those holding deleted, junk, or draft mail. The
+# preview counts each folder and the total; --max-messages holds over the
+# total, and the folders are done one at a time.
+mailctl filter apply --from newsletter@example.com --move-to Lists/News \
+    --folder INBOX --folder Archive --dry-run
+mailctl filter apply --from newsletter@example.com --move-to Lists/News \
+    --all-folders --dry-run
 ```
 
 The actions are `--move-to FOLDER`, `--discard`, `--keep`, `--mark-read`,

@@ -225,12 +225,24 @@ class MxrouteTransport(Transport):
     # ------------------------------------------------------------------------
     def list_folders(self) -> FolderListing:
         imap = self._imap()
+        attributes = imap.folder_attributes
+        roles = {
+            name: role
+            for name, marks in attributes.items()
+            if (role := imap_component.special_use(marks)) is not None
+        }
 
         return FolderListing(
             imap.delimiter,
             imap.folders,
             imap.subscribed_folders,
             imap.namespace_prefix,
+            roles=roles,
+            unselectable=[
+                name
+                for name, marks in attributes.items()
+                if not imap_component.selectable(marks)
+            ],
         )
 
     # ------------------------------------------------------------------------

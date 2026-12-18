@@ -43,7 +43,11 @@ from ..config import SIEVE_TLS_MODES, Config, Secret, load_config
 from ..criteria import Criteria, dump_filter, load_filter
 from ..utilities.events import ScriptBackedUp, ServerAlert
 from ..utilities.folders import FolderPlan
-from ..utilities.mail import DEFAULT_MAX_MESSAGES, MailActionPlan
+from ..utilities.mail import (
+    DEFAULT_MAX_MESSAGES,
+    MailActionPlan,
+    MailPassPlan,
+)
 from ..utilities.messages import DEFAULT_LIST_LIMIT, SortOrder
 from ..utilities.optimize import KINDS as OPTIMIZE_KINDS
 from ..utilities.rules import (
@@ -202,10 +206,11 @@ class _Plan:
 @dataclass(frozen=True)
 class _MailPass:
     """A ``filter.apply.plan``: the existing-mail plan (None where the
-    actions leave matching mail as it is), the target folder's plan, and
-    the ceiling the execute holds it to."""
+    actions leave matching mail as it is), or the plan over several
+    folders, the target folder's plan, and the ceiling the execute holds
+    it to."""
 
-    mail: MailActionPlan | None
+    mail: MailActionPlan | MailPassPlan | None
     folder: FolderPlan
     max_messages: int
 
@@ -861,7 +866,9 @@ def filter_apply_plan(server: Server, params: Params, _ident: object) -> dict:
     session, config = server._open()
     criteria = filter_criteria(params.take("filter", dict))
     spec, refused = action_spec(params.take("actions", dict), stop=False)
-    folder_name = params.take("folder", str, config.source_folder)
+    folder_name = params.take("folder", str, None)
+    folders = params.take("folders", list, None)
+    all_folders = params.take("all_folders", bool, False)
     max_messages = params.take("max_messages", int, DEFAULT_MAX_MESSAGES)
     create = params.take("create_folder", bool, False)
     subscribe = params.take("subscribe", bool, True)
@@ -869,6 +876,15 @@ def filter_apply_plan(server: Server, params: Params, _ident: object) -> dict:
 
     if max_messages < 0:
         raise RpcError(INVALID_PARAMS, "'max_messages' cannot be negative")
+
+    if folders == []:
+        raise RpcError(INVALID_PARAMS, "'folders' cannot be empty")
+
+    if sum((folder_name is not None, folders is not None, all_folders)) > 1:
+        raise RpcError(
+            INVALID_PARAMS,
+            "give one of 'folder', 'folders', and 'all_folders'",
+        )
 
     utilities.rules.reject_actions(config, refused)
 
@@ -883,7 +899,23 @@ def filter_apply_plan(server: Server, params: Params, _ident: object) -> dict:
     utilities.mail.require_mail_action(folder, spec)
     utilities.mail.require_target_folder(folder)
 
-    source = utilities.mail.source_folder(session, folder_name)
+    if folders is not None or all_folders:
+        mail = _plan_mail_folders(
+            session, config, criteria, spec, folder.folder, folders
+        )
+
+        return {
+            "plan_id": server._keep(
+                "filter apply", _MailPass(mail, folder, max_messages)
+            ),
+            "document": json_output.apply_folders_plan(
+                criteria, spec, folder, max_messages, mail
+            ),
+        }
+
+    source = utilities.mail.source_folder(
+        session, folder_name or config.source_folder
+    )
     mail = (
         None
         if utilities.mail.mail_pass_is_noop(spec, source, folder.folder)
@@ -900,6 +932,34 @@ def filter_apply_plan(server: Server, params: Params, _ident: object) -> dict:
             criteria, spec, folder, max_messages, mail
         ),
     }
+
+
+# ----------------------------------------------------------------------------
+def _plan_mail_folders(
+    session: engine.Session,
+    config: Config,
+    criteria: Criteria,
+    spec: ActionSpec,
+    destination: str,
+    folders: list[str] | None,
+) -> MailPassPlan:
+    """``filter.apply.plan``'s mail plan over ``folders``, or over every
+    folder where None."""
+    if folders is None:
+        sources, left_out = utilities.mail.every_folder(
+            session, config, destination
+        )
+
+    else:
+        sources = utilities.mail.source_folders(session, folders)
+        left_out = []
+
+    if utilities.mail.mail_pass_does_nothing(spec, destination):
+        sources = []
+
+    return utilities.mail.plan_mail_folders(
+        session, criteria, spec, sources, destination, left_out
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -920,6 +980,17 @@ def filter_apply_execute(
 
     # changes is only true where a mail plan was made.
     assert record.mail is not None
+
+    if isinstance(record.mail, MailPassPlan):
+        done = utilities.mail.execute_mail_folders(
+            session,
+            record.mail,
+            record.max_messages,
+            record.folder,
+            server._events(ident),
+        )
+
+        return json_output.mail_folders_result(done, record.mail)
 
     result = utilities.mail.execute_mail(
         session,

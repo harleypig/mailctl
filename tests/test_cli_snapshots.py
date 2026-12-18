@@ -246,6 +246,40 @@ KEEP_RERUN = {
     },
 }
 
+# #511: mail in two folders, and an account whose folders the server marks
+# with their roles (RFC 6154), one of them unable to hold mail.
+TWO_FOLDERS = {
+    "folder_mail": {
+        "INBOX": {
+            1: message("noreply@github.com", "PR opened"),
+            2: message("noreply@github.com", "Issue closed"),
+        },
+        "INBOX.Lists": {
+            7: message("noreply@github.com", "Release published"),
+        },
+    },
+}
+MARKED_FOLDERS = {
+    **TWO_FOLDERS,
+    "folders": [
+        ("Trash", True, b"\\Trash"),
+        ("Junk", True, b"\\Junk"),
+        ("Drafts", True, b"\\Drafts"),
+        ("Archive", True, b"\\Noselect"),
+    ],
+}
+
+# Thirty matching messages in each of two folders.
+THIRTY_EACH = {
+    "folder_mail": {
+        folder: {
+            uid: message("noreply@github.com", f"Note {uid}")
+            for uid in range(1, 31)
+        }
+        for folder in ("INBOX", "INBOX.Lists")
+    },
+}
+
 # A narrow rule ahead of a broad one that covers it. Moving the broad one
 # first is the move that starves the narrow one.
 NARROW_THEN_BROAD = """require ["fileinto"];
@@ -1724,6 +1758,122 @@ SCENARIOS = {
         ["filter", "add", *GITHUB, "--move-to", "Lists"],
         {},
     ),
+    "apply-folders-dry": (
+        [
+            "filter",
+            "apply",
+            *GITHUB,
+            "--folder",
+            "INBOX",
+            "--folder",
+            "Lists",
+            "--move-to",
+            "spam",
+            "--dry-run",
+        ],
+        TWO_FOLDERS,
+    ),
+    "apply-folders-yes": (
+        [
+            "filter",
+            "apply",
+            *GITHUB,
+            "--folder",
+            "INBOX",
+            "--folder",
+            "Lists",
+            "--move-to",
+            "spam",
+            "--yes",
+        ],
+        TWO_FOLDERS,
+    ),
+    "apply-folders-dry-json": (
+        [
+            "filter",
+            "apply",
+            *GITHUB,
+            "--folder",
+            "INBOX",
+            "--folder",
+            "Lists",
+            "--move-to",
+            "spam",
+            "--dry-run",
+            "--json",
+        ],
+        TWO_FOLDERS,
+    ),
+    "apply-all-folders-dry": (
+        [
+            "filter",
+            "apply",
+            *GITHUB,
+            "--all-folders",
+            "--move-to",
+            "Lists",
+            "--dry-run",
+        ],
+        MARKED_FOLDERS,
+    ),
+    "apply-all-folders-settings-dry": (
+        [
+            "filter",
+            "apply",
+            *GITHUB,
+            "--all-folders",
+            "--flag",
+            "\\Flagged",
+            "--dry-run",
+        ],
+        {
+            **TWO_FOLDERS,
+            "folders": [("Trash", True), ("Junk", True)],
+            "config": 'trash_folder = "Trash"\njunk_folder = "Junk"\n',
+        },
+    ),
+    "apply-folders-overcap": (
+        [
+            "filter",
+            "apply",
+            *GITHUB,
+            "--folder",
+            "INBOX",
+            "--folder",
+            "Lists",
+            "--move-to",
+            "spam",
+            "--max-messages",
+            "50",
+            "--yes",
+        ],
+        THIRTY_EACH,
+    ),
+    "apply-folders-and-all-refused": (
+        [
+            "filter",
+            "apply",
+            *GITHUB,
+            "--folder",
+            "INBOX",
+            "--all-folders",
+            "--move-to",
+            "spam",
+        ],
+        {},
+    ),
+    "apply-folders-like-refused": (
+        [
+            "filter",
+            "apply",
+            "--like",
+            "1",
+            "--all-folders",
+            "--move-to",
+            "spam",
+        ],
+        {},
+    ),
     "apply-dry-overcap": (
         [
             "filter",
@@ -2901,8 +3051,9 @@ def run_scenario(argv, options, imap, script, monkeypatch, tmp_path) -> str:
     if "imap_id" in options:
         imap.id_response = options["imap_id"]
 
-    for folder, subscribed in options.get("folders", ()):
-        imap.listing.append(((), b".", folder.encode()))
+    # A third member is the folder's LIST attributes, such as a role.
+    for folder, subscribed, *marks in options.get("folders", ()):
+        imap.listing.append((tuple(marks), b".", folder.encode()))
 
         if subscribed:
             imap.subscriptions.append(((), b".", folder.encode()))

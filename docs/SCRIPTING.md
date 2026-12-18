@@ -57,6 +57,13 @@ exit status. `server probe --json` prints its own versioned document (see
   folder; `held` is the UIDs the folder already has by Message-ID, which
   are not copied again, and `unidentified` the UIDs with no Message-ID,
   which are copied regardless.
+* An `apply` plan over several folders (`--folder` given more than once,
+  or `--all-folders`) holds `sources` in place of `mail`: one plan per
+  folder, in `mail`'s shape, in the order they are done. `count` is their
+  total, which `over_limit` and `--max-messages` hold over, and
+  `left_out` lists the folders not read (`{"folder", "reason"}`), `reason`
+  being `destination`, `trash`, `junk`, or `drafts`. A run naming one
+  folder prints the document above, unchanged.
 * A `search` listing's `sort` is `null` for newest first, else
   `{"key", "reverse"}` as `--sort` and `--reverse` gave them, and
   `messages` are in that order. `more` is `true` when there may be

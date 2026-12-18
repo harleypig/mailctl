@@ -4,6 +4,21 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 `FEATURES:`, `ENHANCEMENTS:`, `BUG FIXES:`, `NOTES:` — and move under a
 `## X.Y.Z` heading when a tag is cut.
 
+FEATURES:
+
+* **`filter apply` acts on several folders, or all of them** ([#511]).
+  Give `--folder` once for each folder, or `--all-folders` for every
+  folder but the destination and those holding deleted mail, junk mail,
+  or drafts, as the server marks them; `trash_folder`, `junk_folder`, and
+  `drafts_folder` name them where it does not. The preview counts each
+  folder and the total, and says which folders were left out.
+  `--max-messages` holds over the total, so thirty matches in each of two
+  folders under a ceiling of 50 refuse the whole pass; the folders are
+  then done one at a time, and one that fails stops the pass, naming
+  what was done and what was not started (`apply_stopped`). The API's
+  `filter.apply.plan` takes the same, as `folders` and `all_folders`. A
+  run naming one folder prints what it printed before, `--json` included.
+
 BUG FIXES:
 
 * **The TUI's keys work while a message or a filter like it opens,
@@ -2174,3 +2189,4 @@ NOTES:
 [docs-index]: docs/README.md
 [#499]: https://github.com/harleypig/mailctl/issues/499
 [#502]: https://github.com/harleypig/mailctl/issues/502
+[#511]: https://github.com/harleypig/mailctl/issues/511
