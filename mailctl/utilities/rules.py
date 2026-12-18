@@ -250,8 +250,8 @@ def filter_documents(
             documents.append(_filter_document(session, report, rule))
 
         except MailctlError as exc:
-            why = (exc.fields or {}).get("why", str(exc))
-            documents.append(_not_modelled(rule.name, why))
+            why = exc.fields.get("why", str(exc))
+            documents.append(_not_modelled(rule.name, str(why)))
 
     return documents
 

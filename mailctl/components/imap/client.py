@@ -905,7 +905,7 @@ class ImapSession:
             ) from exc
 
         return {
-            uid: (data.get(b"BODY[HEADER]") or b"") + _partial_text(data)
+            uid: _bytes(data.get(b"BODY[HEADER]")) + _partial_text(data)
             for uid, data in fetched.items()
             if data
         }
@@ -1364,12 +1364,18 @@ def _partial_text(data: dict) -> bytes:
     server names by its origin alone, ``BODY[TEXT]<0>``."""
     return next(
         (
-            value or b""
+            _bytes(value)
             for key, value in data.items()
             if isinstance(key, bytes) and key.startswith(b"BODY[TEXT]")
         ),
         b"",
     )
+
+
+# ----------------------------------------------------------------------------
+def _bytes(value) -> bytes:
+    """A fetched section's bytes; nothing, where the server sent NIL."""
+    return value if isinstance(value, bytes) else b""
 
 
 # ----------------------------------------------------------------------------
