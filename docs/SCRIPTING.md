@@ -72,11 +72,11 @@ exit status. `server probe --json` prints its own versioned document (see
   words that are the same for every provider, one step per action, in
   order. `kind` is `file`, `discard`, `flag`, `unflag`, `keep`, `stop`, or
   `other`, an action with no such word, whose `argument` is then its name
-  as the filter set writes it. `creates` is whether a `file` step also
-  creates its folder. In a listing `argument` is otherwise `null` and
-  `creates` is `false`, since a filter is read back by its action names
-  alone: the same limit as the text listing's *files the message into a
-  folder*.
+  as the filter set writes it. Otherwise `argument` is the folder a
+  `file` step files into, or the flag a `flag` or `unflag` step adds or
+  removes, several flags separated by spaces, and `null` for a step that
+  acts with neither. `creates` is whether a `file` step also creates its
+  folder.
 
 **An error's `code`** is a short name for the condition, so a script can
 tell one refusal from another without reading the message. Every refusal

@@ -13,6 +13,7 @@ from mailctl import MailctlError, cli
 from mailctl.components.managesieve import client as sieve_client
 from mailctl.config import Config
 from mailctl.criteria import Criteria, load_filter
+from mailctl.providers.model import FILEINTO, FLAG, UNFLAG, ActionStep
 
 
 # ----------------------------------------------------------------------------
@@ -485,3 +486,30 @@ def test_a_bare_env_file_before_a_command_is_refused_naming_it(capsys):
 
     assert stopped.value.code == 2
     assert "'filter' is a command, not a file" in capsys.readouterr().err
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("step", "words"),
+    [
+        pytest.param(
+            ActionStep(FILEINTO, "INBOX.Boss", creates=True),
+            "files the message into 'INBOX.Boss', creating it if it is "
+            "missing",
+            id="file",
+        ),
+        pytest.param(
+            ActionStep(FLAG, "\\Seen"), "adds the flag \\Seen", id="flag"
+        ),
+        pytest.param(
+            ActionStep(UNFLAG, "\\Seen $Work"),
+            "removes the flags \\Seen $Work",
+            id="flags",
+        ),
+        pytest.param(ActionStep(FLAG), "adds a flag", id="flag-unknown"),
+    ],
+)
+def test_filter_list_words_what_each_step_acts_with(step, words):
+    """The folder and the flag a filter read back acts with are named, and
+    several flags are said as several (#504)."""
+    assert cli.describe_steps([step]) == words

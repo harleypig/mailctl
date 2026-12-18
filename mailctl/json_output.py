@@ -1422,10 +1422,10 @@ def _rule(rule, steps) -> dict:
 # ----------------------------------------------------------------------------
 def step(record) -> dict:
     """One thing a filter does: ``kind`` is a ``STEP_KINDS`` value.
-    ``argument`` is the folder filed into or the flag added or removed,
-    null where the host's listing does not carry it; for ``other`` it is
-    the action's name as the host writes it, the filter's own text, since
-    no neutral word exists for it. ``creates`` is whether a ``file`` step
+    ``argument`` is the folder filed into or the flags added or removed,
+    space-separated, null for a step that acts with neither; for ``other``
+    it is the action's name as the host writes it, the filter's own text,
+    since no neutral word exists for it. ``creates`` is whether a ``file`` step
     also creates its folder as mail arrives."""
     return {
         "kind": STEP_KINDS[record.kind],

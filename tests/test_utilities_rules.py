@@ -26,13 +26,17 @@ from mailctl.providers.mxroute.sieve import (
     render_script,
 )
 from mailctl.utilities.rules import (
+    DISCARD,
     FILEINTO,
     FLAG,
+    KEEP,
     PLACE_AFTER,
     PLACE_BEFORE,
     PLACE_FIRST,
     STOP,
+    UNFLAG,
     ActionSpec,
+    ActionStep,
     Placement,
     RuleRequest,
 )
@@ -63,6 +67,64 @@ def test_describe_rules_says_what_each_rule_does_in_neutral_steps(sessions):
     assert [[step.kind for step in steps] for steps in described] == [
         [FILEINTO, FLAG, STOP],
         [FILEINTO, STOP],
+    ]
+
+
+# ----------------------------------------------------------------------------
+def test_a_filter_another_client_wrote_names_its_folder_and_flag(sessions):
+    """The fixture is Roundcube's own script: a filter read back names the
+    folder it files into and the flag it sets, and the steps keep one per
+    action (#504). Red if an argument is dropped on the way, as it was."""
+    report = utilities.rules.read_rules(sessions)
+    described = utilities.rules.describe_rules(sessions, report.rules)
+
+    assert described == [
+        (
+            ActionStep(FILEINTO, "INBOX.Boss"),
+            ActionStep(FLAG, "\\Flagged"),
+            ActionStep(STOP),
+        ),
+        (ActionStep(FILEINTO, "INBOX.Noise"), ActionStep(STOP)),
+    ]
+    assert [len(steps) for steps in described] == [
+        len(rule.actions) for rule in report.rules
+    ]
+
+
+# Every kind of step a filter read back can take, each with what it acts
+# with: a folder created as mail arrives, flags set and removed (one and
+# several), a discard, a keep, a stop, and a folder whose name needs
+# escaping in the filter set's own language.
+EVERY_STEP = """require ["fileinto","imap4flags","mailbox"];
+# rule:[file]
+if header :contains "from" "a" { fileinto :create "Lists.Git\\"Hub"; stop; }
+# rule:[flag]
+if header :contains "from" "b" {
+  addflag ["\\\\Seen", "$Work"];
+  removeflag "\\\\Flagged";
+}
+# rule:[discard]
+if header :contains "from" "c" { discard; stop; }
+# rule:[keep]
+if header :contains "from" "d" { keep; }
+"""
+
+
+# ----------------------------------------------------------------------------
+def test_every_step_names_what_it_acts_with():
+    """File, flag, unflag, discard, keep and stop, each read back from the
+    server with its argument, escaping undone once (#504)."""
+    session = mxroute(sieve=FakeSieveSession(script=EVERY_STEP))
+    report = utilities.rules.read_rules(session)
+
+    assert utilities.rules.describe_rules(session, report.rules) == [
+        (
+            ActionStep(FILEINTO, 'Lists.Git"Hub', creates=True),
+            ActionStep(STOP),
+        ),
+        (ActionStep(FLAG, "\\Seen $Work"), ActionStep(UNFLAG, "\\Flagged")),
+        (ActionStep(DISCARD), ActionStep(STOP)),
+        (ActionStep(KEEP),),
     ]
 
 

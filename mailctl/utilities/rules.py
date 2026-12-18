@@ -229,12 +229,20 @@ def describe_actions(
 
 
 # ----------------------------------------------------------------------------
+def describe_rule(session: Session, rule: Rule) -> tuple[ActionStep, ...]:
+    """What a read rule does, in neutral terms, each step with the folder
+    or flag it acts with (#504): from its ``commands``, or its ``actions``
+    where it has none."""
+    return describe_actions(session, rule.commands or rule.actions)
+
+
+# ----------------------------------------------------------------------------
 def describe_rules(
     session: Session, rules: Iterable[Rule]
 ) -> list[tuple[ActionStep, ...]]:
     """What each read rule does, in neutral terms: one entry per rule, in
-    the order given, as :func:`describe_actions` reads its ``actions``."""
-    return [describe_actions(session, rule.actions) for rule in rules]
+    the order given, as :func:`describe_rule` reads it."""
+    return [describe_rule(session, rule) for rule in rules]
 
 
 # ############################################################################

@@ -6,6 +6,16 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 
 ENHANCEMENTS:
 
+* **`filter list` names the folder each filter files into and the flag
+  it sets** ([#504]). Read back from the server, a filter's steps said
+  only *files the message into a folder* and *adds a flag*, and the
+  steps' `argument` in `filter list --json` and the API's `filter.list`
+  was always `null`. Each step now carries what it acts with, for a
+  filter another client such as Roundcube wrote as much as for one
+  mailctl added, and `creates` says whether a `file` step also creates
+  its folder. Several flags in one step are separated by spaces. The
+  fields are the ones there already; only their values are filled in.
+
 * **A refused login names no protocol or provider, and advises the full
   email address only where the user setting is not one** ([#505]). It
   reads *the mail server refused the login* or *the filter server refused
@@ -2192,3 +2202,4 @@ NOTES:
 [#499]: https://github.com/harleypig/mailctl/issues/499
 [#502]: https://github.com/harleypig/mailctl/issues/502
 [#505]: https://github.com/harleypig/mailctl/issues/505
+[#504]: https://github.com/harleypig/mailctl/issues/504

@@ -13,6 +13,7 @@ Every test names, in its docstring, the break that turns it red.
 """
 
 import datetime
+import json
 import re
 import uuid
 
@@ -209,6 +210,59 @@ def test_listing_commands_show_the_added_rule(account):
     assert "invoices" in rules.out
     assert "# rule:[invoices]" in shown.out
     assert "# rule:[keep-boss]" in shown.out
+
+
+# ----------------------------------------------------------------------------
+def test_a_filter_read_back_names_its_folder_and_flag(account):
+    """``filter list`` names the folder each filter files into and the flag
+    it sets, for the filter another client wrote and for one mailctl
+    added, read back from what the server stored (#504).
+
+    Red if an action's argument is lost between the stored script and the
+    listing: the text saying only "a folder" or "a flag", or ``--json``'s
+    ``argument`` null.
+    """
+    account.seed_script(ROUNDCUBE_NAME, ROUNDCUBE)
+
+    added = account.run(
+        "filter",
+        "add",
+        "--from",
+        GITHUB,
+        "--name",
+        "github",
+        "--move-to",
+        "Lists/GitHub",
+        "--flag",
+        "\\Seen",
+        "--create-folder",
+    )
+
+    assert added.code == 0, added.err
+
+    text = account.run("filter", "list")
+    listed = account.run("filter", "list", "--json")
+
+    assert text.code == listed.code == 0, text.err + listed.err
+    assert "files the message into 'INBOX.Boss'" in text.out
+    assert "adds the flag \\Flagged" in text.out
+    assert "files the message into 'Lists.GitHub'" in text.out
+    assert "adds the flag \\Seen" in text.out
+
+    steps = {
+        item["name"]: [
+            (step["kind"], step["argument"]) for step in item["steps"]
+        ]
+        for item in json.loads(listed.out)["filters"]
+    }
+
+    assert steps["keep-boss"] == [
+        ("file", "INBOX.Boss"),
+        ("flag", "\\Flagged"),
+        ("stop", None),
+    ]
+    assert ("file", "Lists.GitHub") in steps["github"]
+    assert ("flag", "\\Seen") in steps["github"]
 
 
 # ----------------------------------------------------------------------------

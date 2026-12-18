@@ -1283,7 +1283,14 @@ def describe_steps(steps) -> str:
 
         elif step.kind in (utilities.rules.FLAG, utilities.rules.UNFLAG):
             verb = "adds" if step.kind == utilities.rules.FLAG else "removes"
-            flag = f"the flag {argument}" if argument else "a flag"
+            if not argument:
+                flag = "a flag"
+
+            elif " " in argument:
+                flag = f"the flags {argument}"
+
+            else:
+                flag = f"the flag {argument}"
             words.append(f"{verb} {flag}")
 
         elif step.kind == utilities.rules.DISCARD:
@@ -1321,7 +1328,7 @@ def print_rules(sessions, rules) -> None:
         marker = "  [disabled]" if rule.disabled else ""
         marker += "  [stop]" if rule.stops else ""
 
-        steps = utilities.rules.describe_actions(sessions, rule.actions)
+        steps = utilities.rules.describe_rule(sessions, rule)
 
         print(f"  {rule.index + 1}. {safe_line(rule.name)}{marker}")
         print(f"       when:  {describe_rule_condition(rule)}")
