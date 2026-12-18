@@ -58,7 +58,10 @@ jobs:
   tests:
     name: Test (${{ matrix.python }})
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Measured 2026-12-17 over the last 40 Tests runs: 4.82 minutes at
+    # worst (3.14), 3.80 to 3.90 median. No single test explains it; it is
+    # the whole suite run twice, once per end of the sievelib bound (#489).
+    timeout-minutes: 7
     strategy:
       # One version failing says nothing about the others, so let each
       # finish and report.
