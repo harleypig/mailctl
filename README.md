@@ -42,8 +42,8 @@ saving or opening an attachment come later; today an attachment is named,
 never saved or opened. [#499][i499] tracks this.
 
 Forwarding one message is not the server forwarding all mail for an
-address somewhere else. MXroute's own forwarders do that, and mailctl leaves it to them
-([docs/MXROUTE.md][mxroute]).
+address somewhere else. MXroute's own forwarders do that, and mailctl
+leaves it to them ([docs/MXROUTE.md][mxroute]).
 
 ## Installation
 
