@@ -1,0 +1,39 @@
+$ mailctl filter add --from noreply@github.com --move-to INBOX.Boss --no-stop --dry-run
+exit: 0
+--- stdout
+
+Filter 'from-noreply-github-com' in filter set 'managesieve':
+  when:  From contains 'noreply@github.com'
+  then:  files the message into 'INBOX.Boss'
+  later: filters after it still see the message -- not usual for this server after a move; --stop keeps them from it
+
+Note: the filter set on the server is not in mailctl's formatting, so uploading re-indents the whole file. The diff below shows only the filter change; no filter body is altered.
+
+--- diff ---
+--- managesieve (current)
++++ managesieve (proposed)
+@@ -11,3 +11,7 @@
+     fileinto "INBOX.Noise";
+     stop;
+ }
++# rule:[from-noreply-github-com]
++if anyof (header :contains "From" "noreply@github.com") {
++    fileinto "INBOX.Boss";
++}
+
+--- end diff ---
+
+[dry-run] the filter set was NOT uploaded.
+
+--- stderr
+warning: target folder 'INBOX.Boss' does not exist. Mail filed there may be lost; pass --create-folder to create it.
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls
+('login', 'user@example.com')
+('logout',)

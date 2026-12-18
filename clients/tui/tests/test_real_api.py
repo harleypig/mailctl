@@ -93,7 +93,7 @@ async def test_the_filters_come_from_the_real_api(tmp_path):
                 "1",
                 "keep-boss",
                 "From contains 'boss@example.com'",
-                "files the message into a folder; stops",
+                "files the message into 'INBOX.Boss'; stops",
                 "stop",
             ]
         ]

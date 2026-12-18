@@ -1480,6 +1480,24 @@ SCENARIOS = {
         ["folder", "list", "--json"],
         {"unset": ("MAILCTL_PASSWORD",), "no_terminal": True},
     ),
+    # #489: and the two reports name no prompt as the password's source,
+    # since none is offered: unset, with the same refusal as the run, or
+    # the missing setting first where the account is not named (#457).
+    "config-test-no-terminal": (
+        ["config", "test"],
+        {"unset": ("MAILCTL_PASSWORD",), "no_terminal": True},
+    ),
+    "config-test-no-host-no-terminal": (
+        ["config", "test"],
+        {
+            "unset": ("MAILCTL_HOST", "MAILCTL_USER", "MAILCTL_PASSWORD"),
+            "no_terminal": True,
+        },
+    ),
+    "test-no-terminal": (
+        ["server", "test"],
+        {"unset": ("MAILCTL_PASSWORD",), "no_terminal": True},
+    ),
     "test": (["server", "test"], {}),
     # #440: the settings, the mail half, and one line on the filter half;
     # each half failing in turn, the mail half first since it is probed
@@ -1928,6 +1946,12 @@ SCENARIOS = {
         ["filter", "apply", "--name", "keep-boss", *GITHUB, "--dry-run"],
         {},
     ),
+    # #510: --stop is an action flag too, refused beside --name as
+    # --no-stop is.
+    "apply-name-beside-stop": (
+        ["filter", "apply", "--name", "keep-boss", "--stop", "--dry-run"],
+        {},
+    ),
     "apply-dry-overcap": (
         [
             "filter",
@@ -2006,6 +2030,47 @@ SCENARIOS = {
     "add-vacation": (["filter", "add", *GITHUB, "--vacation", "hi"], {}),
     "add-discard": (["filter", "add", *GITHUB, "--discard"], {}),
     "add-flag-only": (["filter", "add", *GITHUB, "--flag", "\\Flagged"], {}),
+    # #510: --stop beside --no-stop. A filter that only flags usually lets
+    # later filters see the message here, so --no-stop is the usual and a
+    # stop is not; a move usually stops, so --no-stop is not the usual.
+    # Both flags at once are refused, exit 2, coded. Without either, every
+    # add above still uploads what it did before: the putscript lines.
+    "add-flag-only-stop": (
+        ["filter", "add", *GITHUB, "--flag", "\\Flagged", "--stop"],
+        {},
+    ),
+    "add-flag-only-no-stop": (
+        ["filter", "add", *GITHUB, "--flag", "\\Flagged", "--no-stop"],
+        {},
+    ),
+    "add-move-no-stop-dry": (
+        [
+            "filter",
+            "add",
+            *GITHUB,
+            "--move-to",
+            "INBOX.Boss",
+            "--no-stop",
+            "--dry-run",
+        ],
+        {},
+    ),
+    "add-stop-and-no-stop": (
+        ["filter", "add", *GITHUB, "--discard", "--stop", "--no-stop"],
+        {},
+    ),
+    "add-stop-and-no-stop-json": (
+        [
+            "filter",
+            "add",
+            *GITHUB,
+            "--discard",
+            "--stop",
+            "--no-stop",
+            "--json",
+        ],
+        {},
+    ),
     # #208: PUTSCRIPT's WARNINGS are shown on stderr without --verbose, a
     # line each; CHECKSCRIPT's, the same warnings about a temporary file,
     # only under --verbose. --json is a dry run, which uploads nothing.

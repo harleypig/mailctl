@@ -452,10 +452,12 @@ def configure(args):
 
     ``config.py`` deliberately cannot prompt -- a core module owning a
     terminal interaction is what stops a non-terminal front-end reusing it
-    -- so the front-end supplies the prompt.
+    -- so the front-end supplies the prompt. With no terminal there is
+    nobody to ask, so none is supplied, and the reports name no prompt as
+    the password's source (#489).
     """
     config = load_config(args)
-    config.prompter = ask_password
+    config.prompter = ask_password if terminal_available() else None
 
     warn_about_legacy_settings(
         utilities.migration.check_legacy_settings(config)
@@ -682,8 +684,8 @@ def actions_from_args(args) -> ActionSpec:
         discard=args.discard,
         flags=tuple(flags),
         keep=args.keep,
-        # None leaves it to the provider: its rules stop where it can.
-        stop=False if args.no_stop else None,
+        # Neither leaves it to the provider: its rules stop where it can.
+        stop=True if args.stop else False if args.no_stop else None,
     )
 
 
@@ -1437,7 +1439,14 @@ def describe_steps(steps) -> str:
 
         elif step.kind in (utilities.rules.FLAG, utilities.rules.UNFLAG):
             verb = "adds" if step.kind == utilities.rules.FLAG else "removes"
-            flag = f"the flag {argument}" if argument else "a flag"
+            if not argument:
+                flag = "a flag"
+
+            elif " " in argument:
+                flag = f"the flags {argument}"
+
+            else:
+                flag = f"the flag {argument}"
             words.append(f"{verb} {flag}")
 
         elif step.kind == utilities.rules.DISCARD:
@@ -1475,7 +1484,7 @@ def print_rules(sessions, rules) -> None:
         marker = "  [disabled]" if rule.disabled else ""
         marker += "  [stop]" if rule.stops else ""
 
-        steps = utilities.rules.describe_actions(sessions, rule.actions)
+        steps = utilities.rules.describe_rule(sessions, rule)
 
         print(f"  {rule.index + 1}. {safe_line(rule.name)}{marker}")
         print(f"       when:  {describe_rule_condition(rule)}")
@@ -2884,13 +2893,21 @@ def resolve_password(config) -> tuple[str, MailctlError | None]:
     reads_host = "host" in engine.capabilities_for(config).settings
     unnamed = not config.user or (reads_host and not config.host)
 
-    if state == "unset" and config.prompter is not None and unnamed:
+    if state == "unset" and unnamed:
+        if config.prompter is None:
+            return "unset", None
+
         return "unset, asked for on connecting", None
 
     try:
         config.password()
 
     except MailctlError as exc:
+        # Nothing configured and nobody to ask is no source, not one that
+        # failed (#489).
+        if state == "unset" and config.prompter is None:
+            return "unset", exc
+
         return "not usable", exc
 
     # Nothing configured and the prompt answered: the state read before
@@ -2983,6 +3000,7 @@ def cmd_add(args) -> int:
         print(f"\nFilter {plan.name!r} in filter set {plan.script!r}:")
         print(f"  when:  {criteria.describe()}")
         print(f"  then:  {describe_steps(plan.steps)}")
+        print(f"  later: {describe_later_filters(plan)}")
 
         # The placement findings come before the diff. A diff shows what
         # changes; it cannot show that the change lands after a rule whose
@@ -3003,6 +3021,39 @@ def cmd_add(args) -> int:
     print(ADD_LEAVES_MAIL)
 
     return 0
+
+
+# ----------------------------------------------------------------------------
+def describe_later_filters(plan) -> str:
+    """Whether filters after this one see the message, and whether that is
+    what the server usually does after a filter doing what this one does,
+    with the flag that gives the other (#510)."""
+    if plan.stop:
+        line = "filters after it do not see the message"
+        other = "--no-stop lets them"
+
+    else:
+        line = "filters after it still see the message"
+        other = "--stop keeps them from it"
+
+    if plan.usual_stop is None:
+        return line
+
+    after = LATER_FILTERS_AFTER[plan.disposition]
+
+    if plan.usual_stop == plan.stop:
+        return f"{line} -- usual for this server {after}"
+
+    return f"{line} -- not usual for this server {after}; {other}"
+
+
+# What a filter does with the message, as the later-filters line says it.
+LATER_FILTERS_AFTER = {
+    utilities.rules.MOVE: "after a move",
+    utilities.rules.COPY: "after a copy",
+    utilities.rules.LEAVE: "after a filter that only marks or flags",
+    utilities.rules.DELETE: "after a delete",
+}
 
 
 # ----------------------------------------------------------------------------
@@ -3105,6 +3156,7 @@ def refuse_beside_name(args) -> None:
         or args.mark_read
         or args.flag
         or args.keep
+        or args.stop
         or args.no_stop
     )
 
@@ -4209,7 +4261,18 @@ def action_parser(
         help="add a flag, e.g. '\\Flagged' or a custom keyword",
     )
     group.add_argument("--keep", action="store_true")
-    group.add_argument(
+    # One or the other, never both: argparse refuses the pair, exit 2.
+    stops = group.add_mutually_exclusive_group()
+    stops.add_argument(
+        "--stop",
+        dest="stop",
+        action="store_true",
+        help="keep later filters from seeing the message (add the 'stop' "
+        "action)"
+        if offer.stop
+        else argparse.SUPPRESS,
+    )
+    stops.add_argument(
         "--no-stop",
         dest="no_stop",
         action="store_true",

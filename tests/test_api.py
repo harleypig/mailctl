@@ -260,6 +260,25 @@ def test_initialize_reports_the_versions_and_the_offer_and_connects_nothing(
 
 
 # ----------------------------------------------------------------------------
+def test_initialize_says_which_filters_usually_stop_later_ones(start):
+    """An addition to ``capabilities``, so a client can start a new
+    filter's "later filters" choice on what the server usually does
+    (#510). Red if it is missing or keyed other than by what a filter
+    does with the message."""
+    client = start()
+    capabilities = client.request("initialize")["result"]["capabilities"]
+
+    assert capabilities["usual_stop"] == {
+        "copy": True,
+        "delete": True,
+        "leave": False,
+        "move": True,
+    }
+    assert client.request("shutdown")["result"] is None
+    assert client.close()[0] == 0
+
+
+# ----------------------------------------------------------------------------
 def assert_sentinel_absent(client: ChildClient) -> None:
     """The sentinel is on no line of stdout and nowhere on stderr."""
     code, stderr = client.close()
@@ -545,13 +564,14 @@ def test_filter_list_returns_the_filter_list_document(start):
 # ----------------------------------------------------------------------------
 def test_filter_list_says_what_each_filter_does_in_neutral_steps(start):
     """Red if ``steps`` is missing, or words what the filter does in the
-    host's language, or if ``actions`` is no longer the host's (#259)."""
+    host's language, or if ``actions`` is no longer the host's (#259); or
+    if the step that files the mail does not name its folder (#504)."""
     client = initialized(start)
     (listed,) = client.request("filter.list")["result"]["filters"]
 
     assert listed["actions"] == ["fileinto", "stop"]
     assert listed["steps"] == [
-        {"kind": "file", "argument": None, "creates": False},
+        {"kind": "file", "argument": "INBOX.Boss", "creates": False},
         {"kind": "stop", "argument": None, "creates": False},
     ]
 

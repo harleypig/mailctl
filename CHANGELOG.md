@@ -6,6 +6,18 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 
 FEATURES:
 
+* **`filter add --stop`, and the plan says whether later filters see the
+  message** ([#510]). A filter that moves, copies or deletes mail usually
+  stops the filters after it on this server, and one that only marks or
+  flags usually does not, since stopping there keeps a later filter from
+  filing the message. The plan's new `later:` line says which applies and
+  whether it is the usual, and names `--stop` or `--no-stop` for the
+  other; `--stop` with `--no-stop` is refused, exit 2. Without either
+  flag, `filter add` writes exactly what it wrote before. `filter add
+  --json` and the API's `filter.add.plan` gain `stops` and `usual_stop`,
+  and `initialize`'s `capabilities` gains `usual_stop`, by what a filter
+  does with the message.
+
 * **`filter apply` acts on several folders, or all of them** ([#511]).
   Give `--folder` once for each folder, or `--all-folders` for every
   folder but the destination and those holding deleted mail, junk mail,
@@ -32,6 +44,23 @@ FEATURES:
 
 ENHANCEMENTS:
 
+* **`filter list` names the folder each filter files into and the flag
+  it sets** ([#504]). Read back from the server, a filter's steps said
+  only *files the message into a folder* and *adds a flag*, and the
+  steps' `argument` in `filter list --json` and the API's `filter.list`
+  was always `null`. Each step now carries what it acts with, for a
+  filter another client such as Roundcube wrote as much as for one
+  mailctl added, and `creates` says whether a `file` step also creates
+  its folder. Several flags in one step are separated by spaces. The
+  fields are the ones there already; only their values are filled in.
+
+* **A refused login names no protocol or provider, and advises the full
+  email address only where the user setting is not one** ([#505]). It
+  reads *the mail server refused the login* or *the filter server refused
+  the login*, with the user and whether a password was set; the advice to
+  use the full address is given only when the user setting has no `@`.
+  The error code stays `auth_failed`.
+
 * **The image's `latest` tag moves only to the highest release** ([#497]).
   A release published after a higher one, such as a fix to an older minor
   line, gets its `X.Y.Z` and `X.Y` tags and leaves `latest` on the higher
@@ -54,6 +83,14 @@ ENHANCEMENTS:
 
 BUG FIXES:
 
+* **`config test` and `server test` with no terminal no longer name the
+  prompt as the password's source** ([#489]). Since [#485] a run with no
+  terminal is never asked for a password, yet the two reports still said
+  the password would be asked for, from an interactive prompt. With no
+  terminal and no password setting they now say `unset`, followed by the
+  same `no_password` refusal the run gives; where the account is not
+  named yet, the missing setting is still refused first.
+
 * **The TUI's keys work while a message or a filter like it opens,
   quitting included** ([#502]). While mailctl was reading a message, or
   working out a filter like one, every key on that screen did nothing,
@@ -75,6 +112,13 @@ NOTES:
   attachment is named, never saved or opened. The requirements list marks
   these `[planned]`, a new mark, where they were `[out]`. Read receipts
   and syncing the address book with a server stay `[out]`.
+* **The image's name and its three tags join the v1 promise** ([#498]).
+  RELEASING.md's *What v1 promises* now holds `ghcr.io/harleypig/mailctl`,
+  and what each tag names: `X.Y.Z` never moves, `X.Y` is the newest
+  release of its minor line, and `latest` the highest release.
+* **docs/CI.md says what CI runs** ([#489]): each workflow, its jobs and
+  what starts them, the two checks a merge needs, how each time limit was
+  set, and what gates a published image.
 * **The container tier has a mail submission server** ([#530]). Tests
   only; no change to the tool. Postfix runs beside the tier's Dovecot,
   taking mail on 587 (STARTTLS) and 465 (TLS) from a login checked by
@@ -764,10 +808,11 @@ BREAKING CHANGES:
   filters and filter sets, not rules, Sieve scripts, ManageSieve, or IMAP:
   `Filter 'x' in filter set 'y'`, `2 filter(s), in evaluation order`, and
   `no filter named 'x' in the active filter set`; the diff's heading is
-  `--- diff ---` rather than `--- sieve diff ---`; a filter's actions read `files the message into 'INBOX.Lists'; stops`
-  rather than `fileinto INBOX.Lists; stop`, in a plan and in `filter
-  list`; `filterset show` frames the source as `--- filter set 'NAME'
-  ---` and `--- N filter(s): ... ---` rather than `# ---- NAME ----`; and
+  `--- diff ---` rather than `--- sieve diff ---`; a filter's actions read
+  `files the message into 'INBOX.Lists'; stops` rather than `fileinto
+  INBOX.Lists; stop`, in a plan and in `filter list`; `filterset show`
+  frames the source as `--- filter set 'NAME' ---` and `--- N filter(s):
+  ... ---` rather than `# ---- NAME ----`; and
   `Rule 'x' on script 'y'`, `Backed up current script`, `Created IMAP
   folder`, and the rest now say `filter set` and `folder`. A server's
   alert or warning is introduced as `mailctl: alert from the mail server:`
@@ -1191,8 +1236,8 @@ ENHANCEMENTS:
   adds its own flags (`--max-messages`, `--replace`, ...) when it prints
   it, so what `mailctl` says is unchanged. One sentence goes: `apply`'s
   `--max-messages` refusal no longer ends by saying a rule in the command
-  was already uploaded, which since [#149] `apply` never does. Under `--json` the error
-  document carries that code beside the message, as
+  was already uploaded, which since [#149] `apply` never does. Under
+  `--json` the error document carries that code beside the message, as
   `{"version", "error": {"message", "code"}}`, so a script can tell one
   refusal from another without reading the text. `move-rule --before
   NAME` naming the rule being moved now says "the rule being moved"
@@ -1618,10 +1663,11 @@ BREAKING CHANGES:
 
 FEATURES:
 
-* **`mailctl migrate-config`** moves everything in `$XDG_CONFIG_HOME/mxfilter/`
-  into `$XDG_CONFIG_HOME/mailctl/` ([#45]). It lists what would move with each
-  file's mode, honours `--dry-run` and `--yes`, and moves by rename, so a
-  `0600` backup stays `0600` and a directory keeps `0700`. A new directory
+* **`mailctl migrate-config`** moves everything in
+  `$XDG_CONFIG_HOME/mxfilter/` into `$XDG_CONFIG_HOME/mailctl/` ([#45]). It
+  lists what would move with each file's mode, honours `--dry-run` and
+  `--yes`, and moves by rename, so a `0600` backup stays `0600` and a
+  directory keeps `0700`. A new directory
   that already exists is merged into; anything that would be overwritten
   stops the whole move before any file is touched. A `password_file` or
   `backup_dir` in `config.toml` that named the old directory is pointed at
@@ -1997,7 +2043,8 @@ ENHANCEMENTS:
 * **Still no restore command.** The file is the server's exact bytes, and
   putting one back needs another ManageSieve client (`sieve-connect`, or a
   panel filter UI that exposes a raw import). `backup --help` says so, and a
-  `restore` subcommand is tracked in [#13](https://github.com/harleypig/mailctl/issues/13): it is a write path
+  `restore` subcommand is tracked in
+  [#13](https://github.com/harleypig/mailctl/issues/13): it is a write path
   against a live account and deserves its own confirmation flow and tests.
 * **A password file source.** `--password-file PATH`,
   `MXROUTE_PASSWORD_FILE`, and `password_file` in the config file read the
@@ -2232,6 +2279,10 @@ NOTES:
 [#499]: https://github.com/harleypig/mailctl/issues/499
 [#497]: https://github.com/harleypig/mailctl/issues/497
 [#502]: https://github.com/harleypig/mailctl/issues/502
+[#505]: https://github.com/harleypig/mailctl/issues/505
+[#504]: https://github.com/harleypig/mailctl/issues/504
+[#510]: https://github.com/harleypig/mailctl/issues/510
+[#498]: https://github.com/harleypig/mailctl/issues/498
 [#511]: https://github.com/harleypig/mailctl/issues/511
 [#512]: https://github.com/harleypig/mailctl/issues/512
 [#513]: https://github.com/harleypig/mailctl/issues/513

@@ -20,6 +20,7 @@ from ...components.managesieve.client import (
 )
 from ...components.managesieve.responses import ServerWarning
 from ...config import DEFAULT, DEFAULT_SIEVE_PORT, DEFAULT_SIEVE_TLS, Config
+from .login import login_refused
 
 __all__ = ["sieve_session"]
 
@@ -32,9 +33,10 @@ def sieve_session(
 ) -> Iterator[SieveSession]:
     """Open a ManageSieve session for ``config`` and close it afterwards.
 
-    A failure to connect or log in gains MXroute's advice: it documents
-    neither its ManageSieve port nor its TLS mode, and it expects the full
-    email address as the username.
+    A failure to connect gains MXroute's advice: it documents neither its
+    ManageSieve port nor its TLS mode. A refused login gains the full
+    email address advice only where the user setting is not one
+    (:func:`login_refused`).
     """
     config.require("host", "user")
 
@@ -54,13 +56,7 @@ def sieve_session(
         raise _advice(config).error(str(exc), exc.code) from exc
 
     except SieveAuthenticationError as exc:
-        raise MailctlError(
-            f"ManageSieve authentication failed for {config.user!r} "
-            f"(password {config.password_state()}). MXroute expects the "
-            f"FULL email address as the username, e.g. "
-            f"you@yourdomain.com.",
-            code="auth_failed",
-        ) from exc
+        raise login_refused(config, "filter") from exc
 
     try:
         yield session

@@ -23,13 +23,20 @@ would warn on every run ([#351][i351]). Run them with **`make
 testtui`**, which type-checks the TUI with its own `pyright` and then
 runs its `pytest`, both from `clients/tui/`; `TESTARGS` passes through
 as for the other targets. It needs the TUI installed into `.venv` beside
-mailctl (CONVENTIONS.md › *Toolchain & reproducibility*). CI runs the
+mailctl, which `make install` does (CONVENTIONS.md › *Toolchain &
+reproducibility*). CI runs the
 same two steps as `TUI (3.11)` and `TUI (3.14)`, and the required `Test`
 check waits on them.
 A test waits for a pushed screen to mount (`conftest.reach`) before it
 presses a key or queries the screen: one on the stack but not yet
 mounted has no children and no focus, and a key pressed then is lost
 ([#348][i348]).
+**Query the screen up now, `app.screen.query_one`, never
+`app.query_one`.** Textual's app-level query searches the *default*
+screen (`App._get_dom_base`), not the one showing, and each section is a
+mode with a stack of its own ([#513][i513]), so `app.query_one` can find
+a widget that is not on screen, and an assertion on it can pass while
+checking nothing.
 
 - **Against a stub API** (`test_app.py`) — `stub_api.py` stands in for
   `mailctl-api` as a real child process, so the TUI's framing, its reader,
@@ -89,14 +96,31 @@ mounted has no children and no focus, and a key pressed then is lost
   static or by name at run time (`import_module`, `__import__`), fails;
   `mailctl_tui` is not `mailctl`. **It offers only what the capabilities
   allow**: every key binding is a command from `offer.COMMANDS` on its
-  own screen, every screen is gated and named there, the command palette
-  is off, the password screen binds only its own cancel, `offered` fails
-  closed on a capability or an action not declared, and a command whose
-  capability `initialize` did not declare true is hidden and will not
-  run. Each guard carries a planted case it is seen to catch — each kind
-  of import, a stray binding, another screen's command — so neither
-  passes for reading nothing, and the walk is checked to reach every
-  module.
+  own screen, a field's Enter is the one `offer.ENTER` gives its screen,
+  every screen is gated and named there, the password screen binds only
+  its own cancel, `offered` fails closed on a capability or an action not
+  declared, and a command whose capability `initialize` did not declare
+  true is hidden and will not run. **The command list (`Ctrl+P`) lists
+  only gated commands**: its one provider is the gated commands, no
+  screen adds one, and what it lists on Mail and on Filters, with nothing
+  typed or searched, is a command offered there ([#513][i513]). Each
+  guard carries a planted case it is seen to catch — each kind of import,
+  a stray binding, a field's stray Enter, another screen's command, a
+  quit key on a screen, Textual's system commands let into the list, and
+  a withheld command listed — so none passes for reading nothing, and
+  the walk is checked to reach every module.
+- **The frame** (`test_frame.py`, [#513][i513]) — the acceptance checks
+  of the agreed design for the screens the frame has, against the stub:
+  the four sections named on every screen with the current one marked,
+  each kept as it was left; the key map (`?`) listing the screen's keys
+  and the global ones; the command list found by the user's words or the
+  CLI's command path, and reaching a section; Enter in the footer where
+  it acts; Escape back on every screen; a key not usable now dimmed and
+  saying why; the quit keys quitting from every screen and `q` and the
+  numbers typing in a text field; the header, the notice line shown only
+  when there is a notice, and the status line cut to one line; leaving
+  Mail while a message opens stopping it; the whole frame by keyboard
+  alone; and no provider word on its screens.
 - **The wording guard** (`test_wording.py`, [#259][i259]) — no provider
   word, and no *rule* outside a quoted name, in anything the TUI writes
   on any screen of the first scope: labels, statuses, table cells, form
@@ -113,3 +137,4 @@ mounted has no children and no focus, and a key pressed then is lost
 [i259]: https://github.com/harleypig/mailctl/issues/259
 [i401]: https://github.com/harleypig/mailctl/issues/401
 [i381]: https://github.com/harleypig/mailctl/issues/381
+[i513]: https://github.com/harleypig/mailctl/issues/513

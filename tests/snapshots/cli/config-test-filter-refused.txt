@@ -24,7 +24,7 @@ IMAP: connected
 ManageSieve: failed -- see the error below
 
 --- stderr
-mailctl: ManageSieve authentication failed for 'user@example.com' (password set). MXroute expects the FULL email address as the username, e.g. you@yourdomain.com.
+mailctl: the filter server refused the login for 'user@example.com' (password set).
 
 --- sieve calls
 ('connect',)

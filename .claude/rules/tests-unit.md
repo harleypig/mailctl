@@ -92,20 +92,37 @@ docstring. Read the file before adding to it.
   command line quoting a word argparse could not use.
 - **Packaging** (`test_packaging.py`) — a wheel built from a copy of the
   source and run with nothing from the checkout on the path, so a
-  subpackage left out fails here rather than in a user's install.
+  subpackage left out fails here rather than in a user's install. What
+  the wheel reports is checked against `pyproject.toml`'s version, never
+  `mailctl.__version__`, which an editable install records when it is
+  made; a stale install has a test of its own, red naming the reinstall
+  command, and a missing `setuptools` fails naming it too
+  ([#497][i497]).
 - **The publish gate** (`test_publish_gate.py`) — `scripts/publish_gate.py`'s
   decision, made as a pure function over what it reads, so each refusal
   is pinned without GitHub: a version that is not `pyproject.toml`'s, a
   tag that is not `vX.Y.Z`, a commit off `master`, and a `Lint` or `Test`
-  check that did not succeed, is missing, or came from another app.
-  Every failing condition is named. Its two git reads run against a throwaway
-  repository; reading check runs needs GitHub and is left to the pull
-  request's advisory dry run.
+  check that did not succeed, is missing, or came from another app or
+  from a workflow other than *Tests*. Every failing condition is named,
+  and whether `latest` moves is decided only on a pass, true only for the
+  highest `vX.Y.Z` tagged. Its two git reads run against a throwaway
+  repository; the `gh` calls are checked for what they ask, and reading
+  real check runs is left to the pull request's advisory dry run.
+- **The workflows** (`test_workflows.py`, reading `.github/workflows/`
+  with PyYAML) — what actionlint and zizmor cannot see: *Publish image*'s
+  jobs in order (Push needs Gate, Run needs Push, Promote needs Run), the
+  release's gate step able to refuse, only a tag push publishing, `latest`
+  the gate's decision, a dispatch in its own concurrency group, `Lint` and
+  `Test` present with `Test` needing every other job in `test.yml`, and
+  every job on one runner image, with a timeout, keeping no checkout
+  credential ([#497][i497]). The set of workflows is globbed, and checked
+  to be read.
 - **The Makefile targets** (`test_make_typecheck.py`,
   `test_make_install.py`, `test_make_pytest.py`) — each target run from a
   copy of the Makefile alone with a stand-in tool on `PATH`: refused
   without the venv's own tool, running the venv's rather than `PATH`'s, and
-  failing when the tool fails.
+  failing when the tool fails; `make install` is held to one `uv` call
+  installing mailctl and the TUI, each with its dev extra.
 - The **presentation guard** (`test_core_no_presentation.py`) — no core
   module prints, prompts, or exits, and neither the session nor any
   utility imports a front-end or reads the terminal or the environment.
@@ -157,5 +174,6 @@ docstring. Read the file before adding to it.
 carries a planted case it is seen to catch**, so none passes for reading
 nothing. A new guard needs one too.
 
+[i497]: https://github.com/harleypig/mailctl/issues/497
 [adr7]: ../../adr/0007-interfaces-utilities-session-provider-layering.md
 [adr6]: ../../adr/0006-two-layer-component-and-provider-architecture.md

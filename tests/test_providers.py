@@ -1467,6 +1467,55 @@ def test_mxroute_capabilities_are_what_sieve_over_managesieve_offers():
 
 
 # ----------------------------------------------------------------------------
+def test_mxroute_declares_which_filters_usually_stop_later_ones():
+    """Sieve runs every filter unless one stops: a move, a copy and a
+    delete stop, one that only marks or flags does not (#510). Red if a
+    value changes or a kind of filter is left out."""
+    assert dict(MXROUTE.capabilities.usual_stop) == {
+        model.MOVE: True,
+        model.COPY: True,
+        model.LEAVE: False,
+        model.DELETE: True,
+    }
+    assert set(MXROUTE.capabilities.usual_stop) == set(model.DISPOSITIONS)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "provider",
+    [*registry.PROVIDERS.values(), STOPLESS],
+    ids=lambda provider: provider.name,
+)
+def test_a_provider_declares_usual_stops_only_where_it_can_stop(provider):
+    """A provider without ``stop`` declares none; one with it names only
+    the dispositions there are (#510)."""
+    usual = provider.capabilities.usual_stop
+
+    assert set(usual) <= set(model.DISPOSITIONS)
+
+    if not provider.capabilities.stop:
+        assert usual == {}
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("spec", "folder", "expected"),
+    [
+        (ActionSpec(fileinto="Lists"), "INBOX.Lists", model.MOVE),
+        (ActionSpec(fileinto="Lists", keep=True), "INBOX.Lists", model.COPY),
+        (ActionSpec(flags=("\\Seen",)), "", model.LEAVE),
+        (ActionSpec(keep=True), "", model.LEAVE),
+        (ActionSpec(discard=True), "", model.DELETE),
+        (ActionSpec(discard=True, keep=True), "INBOX.Lists", model.DELETE),
+    ],
+)
+def test_what_a_filter_does_with_the_message(spec, folder, expected):
+    """The kinds a provider declares its usual by: a discard deletes
+    whatever else is asked, as it files nothing."""
+    assert model.disposition(spec, folder) == expected
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("advertised", "expected"),
     [
