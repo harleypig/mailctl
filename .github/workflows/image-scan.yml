@@ -40,9 +40,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a PR supersedes the previous scan, so it is stopped. A
+# push, scheduled, or dispatched scan is keyed on its commit, so a scan of
+# another commit neither cancels it nor replaces it while it waits.
 concurrency:
-  group: image-scan-${{ github.ref }}
-  cancel-in-progress: true
+  group: image-scan-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   trivy:
