@@ -212,8 +212,9 @@ def _action_tuples(spec: ActionSpec, folder: str, use_create: bool) -> list:
 def describe_actions(actions: Iterable) -> tuple[ActionStep, ...]:
     """Sieve actions as the neutral steps a person is told they take.
 
-    ``actions`` are action tuples as :func:`sieve_actions` makes them, or a
-    rule's action names alone, as ``Rule.actions`` holds them. Sieve
+    ``actions`` are action tuples as :func:`sieve_actions` makes them, a
+    read rule's as ``Rule.commands`` holds them, or a rule's action names
+    alone, as ``Rule.actions`` holds them. Sieve
     escaping is undone: the step says ``\\Seen``, the flag the user asked
     for, not the ``\\\\Seen`` the source has to hold. An action with no
     neutral kind is named in Sieve's own word.
@@ -228,8 +229,15 @@ def describe_actions(actions: Iterable) -> tuple[ActionStep, ...]:
             for part in arguments
             if not str(part).startswith(":")
         ]
-        argument = values[-1] if values else None
         kind = _ACTION_KINDS.get(name)
+
+        # A flag action's list of flags is one argument, space-separated as
+        # imap4flags reads a string of several (RFC 5232 section 3).
+        if kind in (FLAG, UNFLAG):
+            argument = " ".join(values) or None
+
+        else:
+            argument = values[-1] if values else None
 
         if kind is None:
             steps.append(ActionStep(OTHER, name))

@@ -13,6 +13,7 @@ from mailctl import MailctlError, cli
 from mailctl.components.managesieve import client as sieve_client
 from mailctl.config import Config
 from mailctl.criteria import Criteria, load_filter
+from mailctl.providers.model import FILEINTO, FLAG, UNFLAG, ActionStep
 
 
 # ----------------------------------------------------------------------------
@@ -80,13 +81,39 @@ def test_no_password_is_asked_for_an_account_not_yet_named(named):
 # ----------------------------------------------------------------------------
 def test_an_unusable_password_is_reported_and_handed_back():
     """Nothing configured and nothing to prompt with: the failure comes back
-    to be raised after the settings are shown, never swallowed."""
-    config = Config(user="u@example.com", environ={})
+    to be raised after the settings are shown, never swallowed, and the
+    state is unset, since no source failed (#489). The account is named,
+    so the password is the first thing missing."""
+    config = Config(host="mail.example.com", user="u@example.com", environ={})
 
     state, failure = cli.resolve_password(config)
 
-    assert state == "not usable"
+    assert state == "unset"
     assert isinstance(failure, MailctlError)
+    assert failure.code == "no_password"
+
+
+# ----------------------------------------------------------------------------
+def test_no_password_and_no_one_to_ask_leaves_an_unnamed_account_first():
+    """With the account unnamed, the missing setting is refused before the
+    password (#457), so nothing comes back to be raised here (#489)."""
+    config = Config(user="u@example.com", environ={})
+
+    assert cli.resolve_password(config) == ("unset", None)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("terminal", [True, False])
+def test_the_prompt_is_offered_only_with_a_terminal(monkeypatch, terminal):
+    """With no terminal nobody can be asked, so no prompter is set and the
+    reports name no prompt as the password's source (#489). Red if the
+    prompter is set with no terminal, or left off with one."""
+    monkeypatch.setattr(cli, "terminal_available", lambda: terminal)
+
+    config = cli.configure(cli.build_parser().parse_args(["config", "test"]))
+
+    assert (config.prompter is cli.ask_password) is terminal
+    assert (config.password_origin() is not None) is terminal
 
 
 # ----------------------------------------------------------------------------
@@ -459,3 +486,30 @@ def test_a_bare_env_file_before_a_command_is_refused_naming_it(capsys):
 
     assert stopped.value.code == 2
     assert "'filter' is a command, not a file" in capsys.readouterr().err
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("step", "words"),
+    [
+        pytest.param(
+            ActionStep(FILEINTO, "INBOX.Boss", creates=True),
+            "files the message into 'INBOX.Boss', creating it if it is "
+            "missing",
+            id="file",
+        ),
+        pytest.param(
+            ActionStep(FLAG, "\\Seen"), "adds the flag \\Seen", id="flag"
+        ),
+        pytest.param(
+            ActionStep(UNFLAG, "\\Seen $Work"),
+            "removes the flags \\Seen $Work",
+            id="flags",
+        ),
+        pytest.param(ActionStep(FLAG), "adds a flag", id="flag-unknown"),
+    ],
+)
+def test_filter_list_words_what_each_step_acts_with(step, words):
+    """The folder and the flag a filter read back acts with are named, and
+    several flags are said as several (#504)."""
+    assert cli.describe_steps([step]) == words

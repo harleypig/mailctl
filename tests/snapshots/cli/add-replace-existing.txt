@@ -6,6 +6,7 @@ Folder 'Lists' resolves to 'INBOX.Lists' (delimiter '.')
 Filter 'keep-boss' in filter set 'managesieve':
   when:  Subject contains 'newsletter'
   then:  files the message into 'INBOX.Lists'; stops
+  later: filters after it do not see the message -- usual for this server after a move
 
 This filter would come before:
   ! 'bin-the-noise' never runs -- 'keep-boss' carries stop and its conditions cover every case 'bin-the-noise' tests for

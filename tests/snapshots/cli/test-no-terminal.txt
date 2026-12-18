@@ -1,0 +1,17 @@
+$ mailctl server test
+exit: 1
+--- stdout
+Sources:   environment
+Provider:  mxroute  (default)
+Host:      mail.example.com  (environment)
+User:      user@example.com  (environment)
+Password:  unset  -- see the error below
+IMAP:      mail.example.com:993  (host: same as host, port: default)
+Sieve:     mail.example.com:4190 (tls=starttls)  (default)
+Folder:    INBOX  (default)  -- the folder read when no --folder is given
+
+--- stderr
+mailctl: no password available -- pass --password-file, --password-cmd, or --password, set MAILCTL_PASSWORD_FILE, MAILCTL_PASSWORD_CMD, or MAILCTL_PASSWORD, or put password_file / password_cmd in the config file
+
+--- sieve calls
+--- imap calls

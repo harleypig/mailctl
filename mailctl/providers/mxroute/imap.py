@@ -28,6 +28,7 @@ from ...components.imap.client import (
     ImapTLSError,
 )
 from ...config import Config
+from .login import login_refused
 
 __all__ = ["imap_session", "new_imap_session"]
 
@@ -67,8 +68,9 @@ def imap_session(
     """Open an IMAP session for ``config`` and close it afterwards.
 
     A failure to connect or log in gains the advice that fits it: the
-    full-address username MXroute expects, the port-to-TLS rule, or the
-    settings that name the server.
+    full-address username MXroute expects, where the user setting is not
+    one (:func:`login_refused`), the port-to-TLS rule, or the settings that
+    name the server.
     """
     session = new_imap_session(config, progress)
 
@@ -76,13 +78,7 @@ def imap_session(
         session.open()
 
     except ImapAuthenticationError as exc:
-        raise MailctlError(
-            f"IMAP authentication failed for {config.user!r} (password "
-            f"{config.password_state()}). MXroute expects the FULL "
-            f"email address as the username, e.g. you@yourdomain.com. "
-            f"[{exc.reason}]",
-            code="auth_failed",
-        ) from exc
+        raise login_refused(config, "mail", exc.reason) from exc
 
     except ImapTLSError as exc:
         raise MailctlError(
