@@ -1820,6 +1820,47 @@ SCENARIOS = {
     "add-vacation": (["filter", "add", *GITHUB, "--vacation", "hi"], {}),
     "add-discard": (["filter", "add", *GITHUB, "--discard"], {}),
     "add-flag-only": (["filter", "add", *GITHUB, "--flag", "\\Flagged"], {}),
+    # #510: --stop beside --no-stop. A filter that only flags usually lets
+    # later filters see the message here, so --no-stop is the usual and a
+    # stop is not; a move usually stops, so --no-stop is not the usual.
+    # Both flags at once are refused, exit 2, coded. Without either, every
+    # add above still uploads what it did before: the putscript lines.
+    "add-flag-only-stop": (
+        ["filter", "add", *GITHUB, "--flag", "\\Flagged", "--stop"],
+        {},
+    ),
+    "add-flag-only-no-stop": (
+        ["filter", "add", *GITHUB, "--flag", "\\Flagged", "--no-stop"],
+        {},
+    ),
+    "add-move-no-stop-dry": (
+        [
+            "filter",
+            "add",
+            *GITHUB,
+            "--move-to",
+            "INBOX.Boss",
+            "--no-stop",
+            "--dry-run",
+        ],
+        {},
+    ),
+    "add-stop-and-no-stop": (
+        ["filter", "add", *GITHUB, "--discard", "--stop", "--no-stop"],
+        {},
+    ),
+    "add-stop-and-no-stop-json": (
+        [
+            "filter",
+            "add",
+            *GITHUB,
+            "--discard",
+            "--stop",
+            "--no-stop",
+            "--json",
+        ],
+        {},
+    ),
     # #208: PUTSCRIPT's WARNINGS are shown on stderr without --verbose, a
     # line each; CHECKSCRIPT's, the same warnings about a temporary file,
     # only under --verbose. --json is a dry run, which uploads nothing.

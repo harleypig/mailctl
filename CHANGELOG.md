@@ -4,6 +4,20 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 `FEATURES:`, `ENHANCEMENTS:`, `BUG FIXES:`, `NOTES:` — and move under a
 `## X.Y.Z` heading when a tag is cut.
 
+FEATURES:
+
+* **`filter add --stop`, and the plan says whether later filters see the
+  message** ([#510]). A filter that moves, copies or deletes mail usually
+  stops the filters after it on this server, and one that only marks or
+  flags usually does not, since stopping there keeps a later filter from
+  filing the message. The plan's new `later:` line says which applies and
+  whether it is the usual, and names `--stop` or `--no-stop` for the
+  other; `--stop` with `--no-stop` is refused, exit 2. Without either
+  flag, `filter add` writes exactly what it wrote before. `filter add
+  --json` and the API's `filter.add.plan` gain `stops` and `usual_stop`,
+  and `initialize`'s `capabilities` gains `usual_stop`, by what a filter
+  does with the message.
+
 ENHANCEMENTS:
 
 * **`filter list` names the folder each filter files into and the flag
@@ -2203,3 +2217,4 @@ NOTES:
 [#502]: https://github.com/harleypig/mailctl/issues/502
 [#505]: https://github.com/harleypig/mailctl/issues/505
 [#504]: https://github.com/harleypig/mailctl/issues/504
+[#510]: https://github.com/harleypig/mailctl/issues/510

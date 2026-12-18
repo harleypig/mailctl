@@ -130,8 +130,13 @@ line, so theirs are the API's own:
 * **`initialize`.** `protocol` versions the methods and the envelope;
   `json_version` versions the documents inside, as in [*Output for
   scripts*][scripting]. `capabilities` is what the provider declares, so a
-  client offers only what it lists, as the command line does. `log: true` asks
-  for `log` notifications.
+  client offers only what it lists, as the command line does. Its
+  `usual_stop` says, by what a filter does with the message (`move`,
+  `copy`, `leave` when it only marks or flags it, `delete`), whether a
+  filter usually stops later filters on this server, and is `{}` where the
+  provider cannot stop one. `filter.add.plan` sends `stop` as given, and
+  its result's `stops` and `usual_stop` say what will be written and
+  whether that is the usual. `log: true` asks for `log` notifications.
 * **`initialize`'s `old_name`** is what the rename from `mxfilter` left
   behind, which the command line warns about on stderr (see [*Coming from
   mxfilter*][mxfilter]): `{"settings", "config_dir"}`. `settings` lists each

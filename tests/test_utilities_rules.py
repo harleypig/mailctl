@@ -9,6 +9,7 @@ side is the real ``ImapSession`` over the ``FakeIMAPClient`` double from
 conftest, so folder normalization and planning run for real.
 """
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -26,10 +27,14 @@ from mailctl.providers.mxroute.sieve import (
     render_script,
 )
 from mailctl.utilities.rules import (
+    COPY,
+    DELETE,
     DISCARD,
     FILEINTO,
     FLAG,
     KEEP,
+    LEAVE,
+    MOVE,
     PLACE_AFTER,
     PLACE_BEFORE,
     PLACE_FIRST,
@@ -302,6 +307,52 @@ def test_plan_rule_merges_without_touching_the_server(
     assert fake_sieve.names() == ["get_script"]
 
     reparse(plan.after)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("spec", "stop", "disposition", "usual"),
+    [
+        (ActionSpec(fileinto="Lists"), True, MOVE, True),
+        (ActionSpec(fileinto="Lists", stop=False), False, MOVE, True),
+        (ActionSpec(fileinto="Lists", keep=True), True, COPY, True),
+        (ActionSpec(flags=("\\Seen",)), True, LEAVE, False),
+        (ActionSpec(flags=("\\Seen",), stop=False), False, LEAVE, False),
+        (ActionSpec(discard=True), True, DELETE, True),
+    ],
+)
+def test_the_plan_says_whether_it_stops_and_whether_that_is_usual(
+    sessions, imap_config, spec, stop, disposition, usual
+):
+    """The default stays the ``stop`` capability's (the CLI's promise);
+    beside it the plan carries what the filter does and the provider's
+    usual for that (#510). Red if the default moves to the usual, or the
+    usual is read for the wrong kind of filter."""
+    folder = folder_for(sessions, imap_config, spec.fileinto)
+    plan = utilities.rules.plan_rule(
+        sessions, imap_config, RuleRequest(criteria(), spec), folder
+    )
+
+    assert (plan.stop, plan.disposition, plan.usual_stop) == (
+        stop,
+        disposition,
+        usual,
+    )
+    assert ("stop",) in plan.actions if stop else ("stop",) not in plan.actions
+
+
+# ----------------------------------------------------------------------------
+def test_a_provider_declaring_no_usual_gives_none(sessions):
+    """No declaration is no usual, never a guess (#510)."""
+    stopless = replace(
+        sessions.provider,
+        capabilities=replace(sessions.capabilities, usual_stop={}),
+    )
+
+    assert (
+        utilities.rules.usual_stop(stopless, ActionSpec(fileinto="x"), "x")
+        is None
+    )
 
 
 # ----------------------------------------------------------------------------

@@ -8,6 +8,7 @@ Folder 'lists' resolves to 'INBOX.lists' (delimiter '.')
 Filter 'from-noreply-github-com' in filter set 'managesieve':
   when:  From contains 'noreply@github.com'
   then:  files the message into 'INBOX.lists', creating it if it is missing; stops
+  later: filters after it do not see the message -- usual for this server after a move
 
 Note: the filter set on the server is not in mailctl's formatting, so uploading re-indents the whole file. The diff below shows only the filter change; no filter body is altered.
 

@@ -195,7 +195,12 @@ mailctl filter apply --list-id news.example.com --move-to Lists/News --keep
 ```
 
 The actions are `--move-to FOLDER`, `--discard`, `--keep`, `--mark-read`,
-and `--flag NAME`; `--no-stop` lets later filters run too. A filter's name is
+and `--flag NAME`. A new filter stops later filters unless `--no-stop`
+lets them run too; `--stop` says so outright, and the two together are
+refused. The plan says which applies on its `later:` line, and whether it is
+what this server usually does after a filter doing the same, since the usual
+differs: a filter that moves, copies or deletes mail usually stops, and one
+that only marks or flags it usually does not. A filter's name is
 derived from its criteria unless `--name` gives one, and `--replace`
 overwrites a filter of the same name. `--first`, `--last` (the default),
 `--before RULE`, and `--after RULE` place it in the filter set.

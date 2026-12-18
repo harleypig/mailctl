@@ -260,6 +260,25 @@ def test_initialize_reports_the_versions_and_the_offer_and_connects_nothing(
 
 
 # ----------------------------------------------------------------------------
+def test_initialize_says_which_filters_usually_stop_later_ones(start):
+    """An addition to ``capabilities``, so a client can start a new
+    filter's "later filters" choice on what the server usually does
+    (#510). Red if it is missing or keyed other than by what a filter
+    does with the message."""
+    client = start()
+    capabilities = client.request("initialize")["result"]["capabilities"]
+
+    assert capabilities["usual_stop"] == {
+        "copy": True,
+        "delete": True,
+        "leave": False,
+        "move": True,
+    }
+    assert client.request("shutdown")["result"] is None
+    assert client.close()[0] == 0
+
+
+# ----------------------------------------------------------------------------
 def assert_sentinel_absent(client: ChildClient) -> None:
     """The sentinel is on no line of stdout and nowhere on stderr."""
     code, stderr = client.close()

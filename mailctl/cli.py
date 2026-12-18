@@ -684,8 +684,8 @@ def actions_from_args(args) -> ActionSpec:
         discard=args.discard,
         flags=tuple(flags),
         keep=args.keep,
-        # None leaves it to the provider: its rules stop where it can.
-        stop=False if args.no_stop else None,
+        # Neither leaves it to the provider: its rules stop where it can.
+        stop=True if args.stop else False if args.no_stop else None,
     )
 
 
@@ -2844,6 +2844,7 @@ def cmd_add(args) -> int:
         print(f"\nFilter {plan.name!r} in filter set {plan.script!r}:")
         print(f"  when:  {criteria.describe()}")
         print(f"  then:  {describe_steps(plan.steps)}")
+        print(f"  later: {describe_later_filters(plan)}")
 
         # The placement findings come before the diff. A diff shows what
         # changes; it cannot show that the change lands after a rule whose
@@ -2864,6 +2865,39 @@ def cmd_add(args) -> int:
     print(ADD_LEAVES_MAIL)
 
     return 0
+
+
+# ----------------------------------------------------------------------------
+def describe_later_filters(plan) -> str:
+    """Whether filters after this one see the message, and whether that is
+    what the server usually does after a filter doing what this one does,
+    with the flag that gives the other (#510)."""
+    if plan.stop:
+        line = "filters after it do not see the message"
+        other = "--no-stop lets them"
+
+    else:
+        line = "filters after it still see the message"
+        other = "--stop keeps them from it"
+
+    if plan.usual_stop is None:
+        return line
+
+    after = LATER_FILTERS_AFTER[plan.disposition]
+
+    if plan.usual_stop == plan.stop:
+        return f"{line} -- usual for this server {after}"
+
+    return f"{line} -- not usual for this server {after}; {other}"
+
+
+# What a filter does with the message, as the later-filters line says it.
+LATER_FILTERS_AFTER = {
+    utilities.rules.MOVE: "after a move",
+    utilities.rules.COPY: "after a copy",
+    utilities.rules.LEAVE: "after a filter that only marks or flags",
+    utilities.rules.DELETE: "after a delete",
+}
 
 
 # ----------------------------------------------------------------------------
@@ -4014,7 +4048,18 @@ def action_parser(
         help="add a flag, e.g. '\\Flagged' or a custom keyword",
     )
     group.add_argument("--keep", action="store_true")
-    group.add_argument(
+    # One or the other, never both: argparse refuses the pair, exit 2.
+    stops = group.add_mutually_exclusive_group()
+    stops.add_argument(
+        "--stop",
+        dest="stop",
+        action="store_true",
+        help="keep later filters from seeing the message (add the 'stop' "
+        "action)"
+        if offer.stop
+        else argparse.SUPPRESS,
+    )
+    stops.add_argument(
         "--no-stop",
         dest="no_stop",
         action="store_true",

@@ -345,7 +345,10 @@ def capabilities(offer) -> dict:
     under, so a front-end offers only what the provider can do.
 
     ``settings`` names the connection settings it reads; ``specifics``
-    gives each provider-only parameter's type name and description.
+    gives each provider-only parameter's type name and description;
+    ``usual_stop`` says, by what a filter does with the message (``move``,
+    ``copy``, ``leave``, ``delete``), whether one usually stops later
+    filters here, empty where the provider cannot stop.
     """
     return {
         "ordering": offer.ordering,
@@ -366,6 +369,7 @@ def capabilities(offer) -> dict:
         },
         "settings": sorted(offer.settings),
         "declined": sorted(offer.declined),
+        "usual_stop": dict(sorted(offer.usual_stop.items())),
     }
 
 
@@ -818,7 +822,10 @@ def add_plan(record, spec, missing) -> dict:
     """``filter add``: the rule merged into the filter set, not yet
     uploaded. ``actions`` is ``spec``, the actions as asked for;
     ``missing_extensions`` is what the rule needs that the server does
-    not list."""
+    not list. ``stops`` is whether the filter stops later filters, as it
+    will be written, and ``usual_stop`` whether that is what the provider
+    usually does for what the filter does, null where it declares
+    nothing."""
     return plan(
         "filter add",
         **change(record.before != record.after, record.diff),
@@ -829,6 +836,8 @@ def add_plan(record, spec, missing) -> dict:
         missing_extensions=list(missing),
         placement=placement(record.placement),
         **activation(record),
+        stops=record.stop,
+        usual_stop=record.usual_stop,
     )
 
 

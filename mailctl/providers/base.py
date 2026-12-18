@@ -41,10 +41,15 @@ from ..config import Config
 from ..criteria import Criteria
 from ..rules import Rule, Slot
 from .model import (
+    COPY,
+    DELETE,
     DISCARD,
+    DISPOSITIONS,
     FILEINTO,
     FLAG,
     KEEP,
+    LEAVE,
+    MOVE,
     NAMESPACE_KINDS,
     OTHER,
     PLACE_AFTER,
@@ -83,17 +88,23 @@ from .model import (
     Wording,
     action_names,
     decode_header_value,
+    disposition,
     same_folder,
 )
 
 __all__ = [
     "CONNECTION",
+    "COPY",
+    "DELETE",
     "DIALECT_OPERATIONS",
     "DISCARD",
+    "DISPOSITIONS",
     "FILEINTO",
     "FLAG",
     "KEEP",
+    "LEAVE",
     "MAIL",
+    "MOVE",
     "NAMESPACE_KINDS",
     "OPERATIONS",
     "OTHER",
@@ -147,6 +158,7 @@ __all__ = [
     "classified",
     "declined",
     "decode_header_value",
+    "disposition",
     "refuse",
     "same_folder",
     "validate_specifics",
@@ -184,6 +196,11 @@ class ProviderCapabilities:
     * ``ordering`` -- rules run in a stored order that a request may place
       a rule within; ``False`` means every rule is evaluated on its own.
     * ``stop`` -- a rule can end evaluation so later rules do not run.
+    * ``usual_stop`` -- for each of ``DISPOSITIONS`` (what a rule does with
+      the message: moves, copies, leaves, or deletes it), whether a rule
+      usually ends evaluation on this host. Empty where ``stop`` is not
+      declared. A front-end starts from it and says so; ``ActionSpec.stop``
+      None still means the ``stop`` capability's own default.
     * ``rule_sets`` -- the host stores several named rule sets, one active.
     * ``disable`` -- a rule can be switched off and back on without being
       removed.
@@ -229,6 +246,7 @@ class ProviderCapabilities:
     specifics: Mapping[str, Specific] = field(default_factory=dict)
     declined: frozenset[str] = frozenset()
     settings: Mapping[str, str] = field(default_factory=dict)
+    usual_stop: Mapping[str, bool] = field(default_factory=dict)
 
 
 # ----------------------------------------------------------------------------
