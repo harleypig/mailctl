@@ -1,0 +1,9 @@
+$ mailctl filter apply --from noreply@github.com --folder INBOX --all-folders --move-to spam
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: --all-folders reads every folder; give it or --folder, not both
+
+--- sieve calls
+--- imap calls

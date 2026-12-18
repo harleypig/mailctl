@@ -173,6 +173,13 @@ class MxrouteDialect(Dialect):
 
     # ------------------------------------------------------------------------
     @classmethod
+    def read_filter(
+        cls, source: str, name: str
+    ) -> tuple[Criteria, ActionSpec]:
+        return mxroute_sieve.read_filter(source, name)
+
+    # ------------------------------------------------------------------------
+    @classmethod
     def rule_set_requires(cls, source: str) -> list[str]:
         """The script's ``require`` line, as extension names."""
         return sorted(mxroute_sieve.parse_script(source).requires)
