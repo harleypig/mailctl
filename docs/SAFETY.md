@@ -121,6 +121,15 @@
   it. `--yes` skips the prompts. Deletion says in as many words that it
   cannot be undone; a move says it can be reversed; a copy says the
   originals stay where they are.
+* `filter apply` over **several folders, or `--all-folders`, holds one
+  `--max-messages` ceiling over the total**: thirty matches in each of two
+  folders under a ceiling of 50 refuse the whole pass, and nothing is
+  touched. Every folder's UIDVALIDITY is checked before the first message
+  moves, and again as each folder is done. A folder that fails stops the
+  pass, and the error names the folders done, the one that failed, and the
+  ones not started. `--all-folders` never reads the destination, nor the
+  folders holding deleted mail, junk mail, or drafts, and says which it
+  left out.
 * `filter apply --move-to FOLDER --keep` **copies rather than moves**, as the
   saved filter does: a filter that files and keeps leaves the message in place
   too. Any `--mark-read` or `--flag` is set on the originals before they

@@ -233,6 +233,25 @@ class FakeDialect(Dialect):
         return rules
 
     @classmethod
+    def read_filter(cls, source, name):
+        for entry in json.loads(source or "[]"):
+            if entry["name"] == name:
+                criteria = Criteria()
+
+                for sender in (
+                    [entry["from"]]
+                    if isinstance(entry["from"], str)
+                    else entry["from"]
+                ):
+                    criteria.add("From", sender)
+
+                return criteria, ActionSpec(
+                    discard="discard" in entry["actions"]
+                )
+
+        raise MailctlError(f"no filter {name!r}", code="no_such_filter")
+
+    @classmethod
     def rearrange_rules(cls, source, layout):
         entries = json.loads(source or "[]")
         arranged = []

@@ -1,0 +1,9 @@
+$ mailctl filter apply --like 1 --all-folders --move-to spam
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: --like reads one message in one --folder, so it cannot be combined with several folders or --all-folders
+
+--- sieve calls
+--- imap calls

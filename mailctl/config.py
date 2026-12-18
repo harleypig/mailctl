@@ -269,6 +269,13 @@ class Config:
     sieve_tls: str = DEFAULT_SIEVE_TLS
     default_folder: str = ""
     source_folder: str = DEFAULT_SOURCE_FOLDER
+
+    # The folders holding deleted, junk, and draft mail, for a server that
+    # marks none with its role (RFC 6154); empty where not set.
+    trash_folder: str = ""
+    junk_folder: str = ""
+    drafts_folder: str = ""
+
     backup_dir: Path = field(default_factory=lambda: default_backup_dir())
 
     # Where every backup must resolve, or None for anywhere
@@ -1199,6 +1206,16 @@ def load_config(args, environ: Mapping[str, str] | None = None) -> Config:
         default=(DEFAULT_SOURCE_FOLDER, Source(DEFAULT)),
     )
 
+    trash_folder, junk_folder, drafts_folder = (
+        resolve(
+            f"{role}_folder",
+            var=f"MAILCTL_{role.upper()}_FOLDER",
+            key=f"{role}_folder",
+            default=("", Source(DEFAULT)),
+        )
+        for role in ("trash", "junk", "drafts")
+    )
+
     consulted = [Source(ENVIRONMENT)]
 
     if env_file is not None:
@@ -1217,6 +1234,9 @@ def load_config(args, environ: Mapping[str, str] | None = None) -> Config:
         sieve_tls=sieve_tls,
         default_folder=default_folder,
         source_folder=source_folder,
+        trash_folder=trash_folder,
+        junk_folder=junk_folder,
+        drafts_folder=drafts_folder,
         disabled_extensions=disabled_extensions,
         # Four fields rather than two: which source a credential came from
         # is what decides the order, so collapsing a flag and a config-file

@@ -1645,6 +1645,9 @@ def test_every_setting_records_a_source():
         "backup_dir",
         "default_folder",
         "source_folder",
+        "trash_folder",
+        "junk_folder",
+        "drafts_folder",
         "disabled_extensions",
     }
 

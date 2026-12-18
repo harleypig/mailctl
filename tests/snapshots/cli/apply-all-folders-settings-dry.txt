@@ -1,0 +1,39 @@
+$ mailctl filter apply --from noreply@github.com --all-folders --flag \Flagged --dry-run
+exit: 0
+--- stdout
+Criteria: From contains 'noreply@github.com'
+
+Searching 3 folder(s) for existing matches: 'INBOX', 'INBOX.Lists', 'INBOX.spam'
+Left out: 'Trash' (deleted mail)
+Left out: 'Junk' (junk mail)
+5 message(s) match in 3 folder(s):
+
+'INBOX': 2 message(s)
+  uid 1        2026-02-03 04:05:06  Someone <noreply@github.com>   PR opened
+  uid 2        2026-02-03 04:05:06  Someone <noreply@github.com>   Issue closed
+
+'INBOX.Lists': 1 message(s)
+  uid 7        2026-02-03 04:05:06  Someone <noreply@github.com>   Release published
+
+'INBOX.spam': 2 message(s)
+  uid 1        2026-02-03 04:05:06  Someone <noreply@github.com>   PR opened
+  uid 2        2026-02-03 04:05:06  Someone <noreply@github.com>   Issue closed
+[dry-run] 'INBOX': would flag 2 message(s): \Flagged
+[dry-run] 'INBOX.Lists': would flag 1 message(s): \Flagged
+[dry-run] 'INBOX.spam': would flag 2 message(s): \Flagged
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('search', [['FROM', 'noreply@github.com']])
+('fetch', (1, 2))
+('select_folder', 'INBOX.Lists', True)
+('search', [['FROM', 'noreply@github.com']])
+('fetch', (7,))
+('select_folder', 'INBOX.spam', True)
+('search', [['FROM', 'noreply@github.com']])
+('fetch', (1, 2, 3))
+('logout',)

@@ -4026,3 +4026,105 @@ def test_a_password_command_gets_no_input_and_the_client_is_still_heard(
     assert "result" in client.until(listing)
     assert client.read_state()["logins"] == 2
     assert client.prompted == 0
+
+
+# ############################################################################
+# filter.apply over several folders (#511)
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def test_filter_apply_plans_several_folders_and_moves_from_each(start):
+    """Red if a folder's plan is missing, the total is not their sum, or
+    the execute moves from a folder the plan did not name."""
+    client = initialized(start)
+    result = apply_plan(client, folders=["INBOX", "spam"])["result"]
+    plan = result["document"]["plan"]
+
+    assert [item["source"] for item in plan["sources"]] == [
+        "INBOX",
+        "INBOX.spam",
+    ]
+    assert plan["count"] == 2
+    assert plan["left_out"] == []
+    assert "mail" not in plan
+    assert "imap_writes" not in client.read_state()
+
+    response = client.request(
+        "filter.apply.execute", {"plan_id": result["plan_id"]}
+    )
+    done = response["result"]["result"]
+
+    assert done["moved"] == 2
+    assert [(item["source"], item["moved"]) for item in done["sources"]] == [
+        ("INBOX", 1),
+        ("INBOX.spam", 1),
+    ]
+    assert [write[0] for write in client.read_state()["imap_writes"]] == [
+        "move",
+        "move",
+    ]
+
+
+# ----------------------------------------------------------------------------
+def test_filter_apply_over_all_folders_names_the_destination_left_out(start):
+    client = initialized(start)
+    plan = apply_plan(client, all_folders=True)["result"]["document"]["plan"]
+
+    assert [item["source"] for item in plan["sources"]] == [
+        "INBOX",
+        "INBOX.spam",
+    ]
+    assert plan["left_out"] == [
+        {"folder": "INBOX.Lists", "reason": "destination"}
+    ]
+
+
+# ----------------------------------------------------------------------------
+def test_filter_apply_holds_several_folders_to_one_ceiling(start):
+    """One match in each of two folders, a ceiling of one: over it."""
+    client = initialized(start)
+    result = apply_plan(client, folders=["INBOX", "spam"], max_messages=1)[
+        "result"
+    ]
+
+    assert result["document"]["plan"]["over_limit"] is True
+
+    error = refusal(
+        client.request("filter.apply.execute", {"plan_id": result["plan_id"]})
+    )
+
+    assert error["code"] == "max_messages"
+    assert "imap_writes" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param({"folder": "INBOX", "folders": ["spam"]}, id="both"),
+        pytest.param({"folder": "INBOX", "all_folders": True}, id="all"),
+        pytest.param({"folders": []}, id="empty"),
+    ],
+)
+def test_filter_apply_takes_one_way_of_naming_its_folders(start, extra):
+    client = initialized(start)
+
+    assert apply_plan(client, **extra)["error"]["code"] == -32602
+
+
+# ----------------------------------------------------------------------------
+def test_filter_apply_by_name_takes_neither_filter_nor_actions(start):
+    """#512: ``name`` stands for both, so either beside it is refused, and
+    a name no filter has is refused with the CLI's code."""
+    client = initialized(start)
+
+    both = client.request(
+        "filter.apply.plan",
+        {"name": "x", "filter": GITHUB_FILTER, "actions": {}},
+    )
+    unknown = client.request("filter.apply.plan", {"name": "no-such-name"})
+
+    assert both["error"]["code"] == -32602
+    assert refusal(unknown)["code"] == "no_such_filter"
+    assert "imap_writes" not in client.read_state()

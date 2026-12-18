@@ -306,10 +306,11 @@ and it is enforced by construction rather than by care:
   Two rules produce that order, and both are load-bearing:
   - **A flag beats an ambient variable.** It was typed for *this* run; the
     variable merely happens to be exported. The inverse silently
-    authenticates as the wrong account when `MAILCTL_PASSWORD` is exported for one mailbox and
-    `--password-cmd` names another. An env file was named for this run too,
-    so **all three** of its rungs sit above all three ambient ones rather
-    than interleaving by variable — otherwise an exported
+    authenticates as the wrong account when `MAILCTL_PASSWORD` is
+    exported for one mailbox and `--password-cmd` names another. An env
+    file was named for this run too, so **all three** of its rungs sit
+    above all three ambient ones rather than interleaving by variable —
+    otherwise an exported
     `MAILCTL_PASSWORD_FILE` for one mailbox would beat the file's
     `MAILCTL_PASSWORD` for another.
   - **A literal value never beats an instruction about where to fetch one.**
@@ -645,11 +646,12 @@ will read it.
 - **A version tag publishes the image, so pushing one is an outward act.**
   A `vX.Y.Z` tag runs *Publish image* ([#472][i472]): it refuses unless
   the tag is `pyproject.toml`'s version at that commit, the commit is on
-  `master`, and its `Lint` and `Test` checks succeeded ([#489][i489] -
-  publish only from a tested commit); then it pushes the image for both
-  platforms by digest, runs it on each, and only then tags it `X.Y.Z`,
-  `X.Y` and `latest` on `ghcr.io/harleypig/mailctl`. A refusal leaves no
-  tag on the image, but a published image cannot be cleanly withdrawn.
+  `master`, and its *Tests* run's `Lint` and `Test` succeeded
+  ([#489][i489] - publish only from a tested commit); then it pushes the
+  image for both platforms by digest, runs it on each, and only then
+  tags it as [RELEASING.md][promise] *What v1 promises* lists. A refusal
+  leaves no tag on the image, but a published image cannot be cleanly
+  withdrawn.
   So tag only the merge commit on `master` that carries the version bump,
   once its *Tests* run has finished green, and never tag to try
   something. See [RELEASING.md](../RELEASING.md).

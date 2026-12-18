@@ -163,6 +163,7 @@ class ImapSession:
         self._delimiter = "."
         self._folders: list[str] = []
         self._subscribed: list[str] = []
+        self._attributes: dict[str, tuple[str, ...]] = {}
         self._prefix: str | None = None
         self._server: ServerProfile | None = None
         # The folder the server has selected on this connection, if any,
@@ -378,8 +379,10 @@ class ImapSession:
                 f"LSUB failed -- {exc}", code="folder_list_failed"
             ) from exc
 
-        self._folders, delimiter = self._decode_listing(listing)
-        self._subscribed, _ = self._decode_listing(subscribed)
+        self._folders, delimiter, self._attributes = self._decode_listing(
+            listing
+        )
+        self._subscribed, _, _ = self._decode_listing(subscribed)
 
         if delimiter:
             self._delimiter = delimiter
@@ -424,12 +427,16 @@ class ImapSession:
 
     # ------------------------------------------------------------------------
     @staticmethod
-    def _decode_listing(listing) -> tuple[list[str], str]:
-        """Turn a LIST/LSUB response into names and the delimiter it used."""
+    def _decode_listing(
+        listing,
+    ) -> tuple[list[str], str, dict[str, tuple[str, ...]]]:
+        """Turn a LIST/LSUB response into names, the delimiter it used, and
+        each name's attributes."""
         folders = []
         delimiter = ""
+        attributes = {}
 
-        for _flags, separator, name in listing:
+        for flags, separator, name in listing:
             if separator:
                 delimiter = (
                     separator.decode()
@@ -437,11 +444,15 @@ class ImapSession:
                     else str(separator)
                 )
 
-            folders.append(
-                name.decode() if isinstance(name, bytes) else str(name)
+            text = name.decode() if isinstance(name, bytes) else str(name)
+
+            folders.append(text)
+            attributes[text] = tuple(
+                flag.decode() if isinstance(flag, bytes) else str(flag)
+                for flag in flags or ()
             )
 
-        return folders, delimiter
+        return folders, delimiter, attributes
 
     # ------------------------------------------------------------------------
     @property
@@ -470,6 +481,13 @@ class ImapSession:
     def subscribed_folders(self) -> list[str]:
         """Every folder the account is subscribed to (LSUB)."""
         return list(self._subscribed)
+
+    # ------------------------------------------------------------------------
+    @property
+    def folder_attributes(self) -> dict[str, tuple[str, ...]]:
+        """Each folder's attributes as LIST reported them, such as
+        ``\\Noselect`` or a special-use role (RFC 6154)."""
+        return dict(self._attributes)
 
     # ------------------------------------------------------------------------
     def capabilities(self) -> list[str]:

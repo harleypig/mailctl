@@ -346,12 +346,20 @@ class FolderListing:
     ``prefix`` is where a new top-level folder belongs, as the host
     reports it; None when it does not say, which is not the same as
     ``""`` (the root).
+
+    ``roles`` maps a folder to the role the host marks it with --
+    ``trash``, ``junk``, ``drafts``, ``sent``, ``archive``, ``all`` or
+    ``flagged`` -- and holds only the folders it marks. ``unselectable``
+    are the names that hold no messages, such as a parent that exists
+    only to hold others.
     """
 
     delimiter: str
     folders: list[str]
     subscribed: list[str] = field(default_factory=list)
     prefix: str | None = None
+    roles: dict[str, str] = field(default_factory=dict)
+    unselectable: list[str] = field(default_factory=list)
 
     # ------------------------------------------------------------------------
     def exists(self, folder: str) -> bool:
