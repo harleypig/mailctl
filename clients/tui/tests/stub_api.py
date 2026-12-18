@@ -5,7 +5,8 @@ is driven across a real process boundary over the real framing (one JSON
 message per line on stdin and stdout) while each test decides what the
 API says. ``STUB_SCENE`` names a JSON file holding:
 
-- ``capabilities`` and ``provider``: what ``initialize`` returns;
+- ``capabilities``, ``provider`` and ``old_name``: what ``initialize``
+  returns, ``old_name`` empty where the scene gives none;
 - ``filters``: the ``filter.list`` document;
 - ``alerts``: ``server.alert`` documents sent before ``filter.list``
   answers, or before the method ``alerts_on`` names, as the real API
@@ -184,6 +185,9 @@ def main() -> int:
                 "mailctl": "0.0.0-stub",
                 "provider": scene.get("provider", "stub"),
                 "capabilities": scene.get("capabilities", {}),
+                "old_name": scene.get(
+                    "old_name", {"settings": [], "config_dir": None}
+                ),
             }
 
         elif method == "filter.list":
