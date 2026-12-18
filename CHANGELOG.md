@@ -38,6 +38,9 @@ NOTES:
   RELEASING.md's *What v1 promises* now holds `ghcr.io/harleypig/mailctl`,
   and what each tag names: `X.Y.Z` never moves, `X.Y` is the newest
   release of its minor line, and `latest` the highest release.
+* **docs/CI.md says what CI runs** ([#489]): each workflow, its jobs and
+  what starts them, the two checks a merge needs, how each time limit was
+  set, and what gates a published image.
 
 ## 1.1.0
 

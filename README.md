@@ -243,8 +243,9 @@ make teste2e ROUTE=pipx  # installed by pipx, uv, or docker, then run
 ```
 
 `make` alone formats, lints, type-checks, and tests. Changes land through a
-pull request against `master`; [RELEASING.md][releasing] covers tags and
-what v1 promises.
+pull request against `master`, which needs the `Lint` and `Test` checks
+to pass; [docs/CI.md][ci-doc] says what runs on it, and
+[RELEASING.md][releasing] covers tags and what v1 promises.
 
 ## License
 
@@ -260,6 +261,7 @@ mailctl is built on [sievelib][sievelib] for ManageSieve and Sieve, and
 [badge-python]: https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2Fharleypig%2Fmailctl%2Fmaster%2Fpyproject.toml
 [badge-version]: https://img.shields.io/github/v/tag/harleypig/mailctl?label=version
 [ci]: https://github.com/harleypig/mailctl/actions/workflows/test.yml
+[ci-doc]: docs/CI.md
 [api]: docs/API.md
 [configuration]: docs/CONFIGURATION.md
 [docker]: docs/DOCKER.md
