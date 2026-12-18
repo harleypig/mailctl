@@ -15,6 +15,14 @@ ENHANCEMENTS:
 
 BUG FIXES:
 
+* **`config test` and `server test` with no terminal no longer name the
+  prompt as the password's source** ([#489]). Since [#485] a run with no
+  terminal is never asked for a password, yet the two reports still said
+  the password would be asked for, from an interactive prompt. With no
+  terminal and no password setting they now say `unset`, followed by the
+  same `no_password` refusal the run gives; where the account is not
+  named yet, the missing setting is still refused first.
+
 * **The TUI's keys work while a message or a filter like it opens,
   quitting included** ([#502]). While mailctl was reading a message, or
   working out a filter like one, every key on that screen did nothing,

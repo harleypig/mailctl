@@ -452,10 +452,12 @@ def configure(args):
 
     ``config.py`` deliberately cannot prompt -- a core module owning a
     terminal interaction is what stops a non-terminal front-end reusing it
-    -- so the front-end supplies the prompt.
+    -- so the front-end supplies the prompt. With no terminal there is
+    nobody to ask, so none is supplied, and the reports name no prompt as
+    the password's source (#489).
     """
     config = load_config(args)
-    config.prompter = ask_password
+    config.prompter = ask_password if terminal_available() else None
 
     warn_about_legacy_settings(
         utilities.migration.check_legacy_settings(config)
@@ -2728,13 +2730,21 @@ def resolve_password(config) -> tuple[str, MailctlError | None]:
     reads_host = "host" in engine.capabilities_for(config).settings
     unnamed = not config.user or (reads_host and not config.host)
 
-    if state == "unset" and config.prompter is not None and unnamed:
+    if state == "unset" and unnamed:
+        if config.prompter is None:
+            return "unset", None
+
         return "unset, asked for on connecting", None
 
     try:
         config.password()
 
     except MailctlError as exc:
+        # Nothing configured and nobody to ask is no source, not one that
+        # failed (#489).
+        if state == "unset" and config.prompter is None:
+            return "unset", exc
+
         return "not usable", exc
 
     # Nothing configured and the prompt answered: the state read before

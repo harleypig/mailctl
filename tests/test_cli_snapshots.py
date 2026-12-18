@@ -1446,6 +1446,24 @@ SCENARIOS = {
         ["folder", "list", "--json"],
         {"unset": ("MAILCTL_PASSWORD",), "no_terminal": True},
     ),
+    # #489: and the two reports name no prompt as the password's source,
+    # since none is offered: unset, with the same refusal as the run, or
+    # the missing setting first where the account is not named (#457).
+    "config-test-no-terminal": (
+        ["config", "test"],
+        {"unset": ("MAILCTL_PASSWORD",), "no_terminal": True},
+    ),
+    "config-test-no-host-no-terminal": (
+        ["config", "test"],
+        {
+            "unset": ("MAILCTL_HOST", "MAILCTL_USER", "MAILCTL_PASSWORD"),
+            "no_terminal": True,
+        },
+    ),
+    "test-no-terminal": (
+        ["server", "test"],
+        {"unset": ("MAILCTL_PASSWORD",), "no_terminal": True},
+    ),
     "test": (["server", "test"], {}),
     # #440: the settings, the mail half, and one line on the filter half;
     # each half failing in turn, the mail half first since it is probed
