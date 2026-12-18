@@ -24,6 +24,10 @@ dev = [
   # tests/test_workflows.py reads the workflows as YAML, to pin the order
   # Publish image's jobs run in and what gates them.
   "PyYAML>=6.0",
+  # Runs the hooks in .pre-commit-config*.yaml: `make fmt`, `make lint`,
+  # and the Lint job's actionlint and zizmor, so each hook's version is
+  # pinned in one place.
+  "pre-commit>=4.0",
   # Exact, unlike the rest: each pyright release adds checks, so a newer
   # one can fail CI with no change to the code. Bump it deliberately.
   "pyright[nodejs]==1.1.414",

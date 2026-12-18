@@ -68,6 +68,13 @@ jobs:
         run: ruff format --check .
       - name: Type check
         run: pyright
+      # The workflow layer's linters, run from .pre-commit-config.yaml so
+      # each version is pinned in one place. Both check only: actionlint the
+      # syntax, expressions and run: scripts, zizmor the security findings.
+      - name: actionlint
+        run: pre-commit run actionlint-docker --all-files
+      - name: zizmor
+        run: pre-commit run zizmor --all-files
 
   # The offline unit tier, on every Python the package claims to support
   # (requires-python, through the newest release). The live tier

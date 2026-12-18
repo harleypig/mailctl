@@ -102,8 +102,11 @@ jobs:
       # without a daemon cannot pass by skipping everything.
       - run: docker info --format '{{.ServerVersion}}'
       - run: pipx --version && uv --version
+      # The route reaches make through env:, never spliced into the script.
       - name: E2E tier
-        run: make teste2e ROUTE=${{ matrix.route }} TESTARGS='-rs'
+        env:
+          ROUTE: ${{ matrix.route }}
+        run: make teste2e ROUTE="$ROUTE" TESTARGS='-rs'
 
   report:
     name: Report a failed weekly run
