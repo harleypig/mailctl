@@ -1071,6 +1071,162 @@ def apply_to_existing(
 
 
 # ----------------------------------------------------------------------------
+def apply_to_folders(
+    sessions, config, criteria: Criteria, args, spec: ActionSpec, folder
+) -> int:
+    """The existing-mail pass over several folders, or all of them: planned
+    in each, shown per folder with the total, and run folder by folder if
+    allowed. The ceiling holds over the total."""
+    destination = folder.folder
+
+    if args.all_folders:
+        sources, left_out = utilities.mail.every_folder(
+            sessions, config, destination
+        )
+
+    else:
+        sources = utilities.mail.source_folders(sessions, args.folders)
+        left_out = []
+
+    noop = utilities.mail.mail_pass_does_nothing(spec, destination)
+
+    if noop and not args.json:
+        print(
+            "\nSkipping the existing-mail pass: the filter leaves matching "
+            "mail where it is, so there is nothing to do."
+        )
+
+        return 0
+
+    if not args.json:
+        print(
+            f"\nSearching {len(sources)} folder(s) for existing matches: "
+            f"{', '.join(map(repr, sources))}"
+        )
+
+    mail = utilities.mail.plan_mail_folders(
+        sessions,
+        criteria,
+        spec,
+        [] if noop else sources,
+        destination,
+        left_out,
+    )
+
+    if args.json:
+        return emit_json(
+            args,
+            json_output.apply_folders_plan(
+                criteria, spec, folder, args.max_messages, mail
+            ),
+        )
+
+    for item in mail.left_out:
+        print(f"Left out: {item.folder!r} ({LEFT_OUT_TEXT[item.reason]})")
+
+    print(
+        f"{mail.count} message(s) match in {len(mail.plans)} folder(s)"
+        f"{':' if mail.count else '.'}"
+    )
+
+    for each in mail.plans:
+        if each.count:
+            print(f"\n{each.source!r}: {each.count} message(s)")
+            print_preview(each.messages)
+            describe_copy_check(each)
+
+    if mail.is_empty:
+        if not args.dry_run and utilities.folders.folder_pending(
+            sessions, folder
+        ):
+            print(
+                f"Folder {destination!r} was not created: there is nothing "
+                f"to move into it."
+            )
+
+        return 0
+
+    if not mail.changes:
+        print(f"Nothing to do: {destination!r} already holds every match.")
+
+        return 0
+
+    if args.dry_run:
+        for each in mail.plans:
+            describe_plan(each, prefix=f"[dry-run] {each.source!r}: would ")
+
+        if mail.count > args.max_messages:
+            print(
+                f"[dry-run] note: {mail.count} matches exceed "
+                f"--max-messages {args.max_messages}; a real run would stop "
+                f"and ask."
+            )
+
+        return 0
+
+    utilities.mail.check_message_cap(mail, args.max_messages)
+
+    if not confirm(folders_prompt(mail, args.move_threshold), args.yes):
+        print("Aborted; no messages were touched.")
+
+        return 0
+
+    result = utilities.mail.execute_mail_folders(
+        sessions, mail, args.max_messages, folder, render_event
+    )
+
+    for (_source, done), each in zip(result.results, mail.plans, strict=True):
+        report_result(done, each)
+
+    return result.total("moved") or result.total("flagged")
+
+
+# What a pass over several folders leaves out, by the reason it gives.
+LEFT_OUT_TEXT = {
+    utilities.mail.DESTINATION: "the destination",
+    "trash": "deleted mail",
+    "junk": "junk mail",
+    "drafts": "drafts",
+}
+
+
+# ----------------------------------------------------------------------------
+def folders_prompt(mail, move_threshold: int) -> str:
+    """:func:`action_prompt` for a pass over several folders: the total,
+    and how many folders it comes from."""
+    first = next(each for each in mail.plans if each.changes)
+    where = f"{len(mail.plans)} folder(s)"
+
+    if first.discard:
+        return (
+            f"PERMANENTLY DELETE {mail.count} message(s) from {where}? This "
+            f"cannot be undone"
+        )
+
+    if first.copies:
+        copies = sum(len(each.copy_uids) for each in mail.plans)
+
+        return (
+            f"Copy {copies} message(s) from {where} to "
+            f"{first.destination!r}, leaving them where they are?"
+        )
+
+    if not first.moves:
+        return f"Flag {mail.count} message(s) in {where}?"
+
+    if mail.count > move_threshold:
+        return (
+            f"Move {mail.count} message(s) -- more than --move-threshold "
+            f"{move_threshold} -- from {where} to {first.destination!r}? "
+            f"(reversible: they can be moved back)"
+        )
+
+    return (
+        f"Move {mail.count} message(s) from {where} to {first.destination!r}?"
+    )
+
+
+# ----------------------------------------------------------------------------
 def emit_mail_plan(sessions, criteria, args, spec, folder, source) -> int:
     """``apply --dry-run --json``: the existing-mail plan as a document.
 
@@ -2901,16 +3057,42 @@ def rule_request(args, criteria: Criteria, spec: ActionSpec) -> RuleRequest:
 # ----------------------------------------------------------------------------
 def cmd_apply(args) -> int:
     """Act on mail already delivered; touch no filter set."""
+    folders = args.folders
+    several = len(folders) > 1 or args.all_folders
+
+    if folders and args.all_folders:
+        raise MailctlError(
+            "--all-folders reads every folder; give it or --folder, not both",
+            code=ARGUMENTS,
+        )
+
+    if several and args.like is not None:
+        raise MailctlError(
+            "--like reads one message in one --folder, so it cannot be "
+            "combined with several folders or --all-folders",
+            code=ARGUMENTS,
+        )
+
     config = configure(args)
     reject_forbidden(config, args)
-    explicit = criteria_given(args)
-    spec = actions_from_args(args)
+    by_name = args.name is not None
 
-    with connect(config, args, rules=False, mail=True) as sessions:
+    if by_name:
+        refuse_beside_name(args)
+
+    explicit = None if by_name else criteria_given(args)
+    spec = None if by_name else actions_from_args(args)
+
+    with connect(config, args, rules=by_name, mail=True) as sessions:
+        if explicit is None or spec is None:
+            explicit, spec = utilities.mail.saved_filter(sessions, args.name)
+
+            print(f"Filter: {args.name!r}, as saved")
+
         folder = utilities.folders.plan_folder(
             sessions,
             config,
-            args.fileinto,
+            spec.fileinto,
             create=args.create_folder,
             subscribe=not args.no_subscribe,
             delivery_route=False,
@@ -2934,9 +3116,39 @@ def cmd_apply(args) -> int:
 
         print(f"Criteria: {criteria.describe()}")
 
-        apply_to_existing(sessions, config, criteria, args, spec, folder)
+        if several:
+            apply_to_folders(sessions, config, criteria, args, spec, folder)
+
+        else:
+            apply_to_existing(sessions, config, criteria, args, spec, folder)
 
     return 0
+
+
+# ----------------------------------------------------------------------------
+def refuse_beside_name(args) -> None:
+    """Refuse criteria or actions given beside ``apply --name``, which
+    takes both from the saved filter."""
+    given = (
+        criteria_from_args(args)
+        or args.filter_file is not None
+        or args.like is not None
+        or args.match is not None
+        or args.compare is not None
+        or args.fileinto is not None
+        or args.discard
+        or args.mark_read
+        or args.flag
+        or args.keep
+        or args.no_stop
+    )
+
+    if given:
+        raise MailctlError(
+            "--name takes the filter's criteria and actions as saved; give "
+            "no criteria or action flags with it",
+            code=ARGUMENTS,
+        )
 
 
 # ----------------------------------------------------------------------------
@@ -4073,6 +4285,17 @@ def action_parser(
     return parser
 
 
+class FolderList(argparse.Action):
+    """``filter apply --folder``, given once per folder: ``folders`` holds
+    them all, and ``folder`` the first, the setting one ``--folder`` has
+    always been."""
+
+    # ------------------------------------------------------------------------
+    def __call__(self, parser, namespace, values, option_string=None):
+        namespace.folders = [*namespace.folders, values]
+        namespace.folder = namespace.folders[0]
+
+
 # ----------------------------------------------------------------------------
 def safety_parser() -> "Parser":
     """Flags shared by every mutating subcommand."""
@@ -4625,10 +4848,29 @@ def build_parser(
         "refuse the whole pass, and nothing is changed.",
     )
     apply_cmd.add_argument(
-        "--folder", help=f"source folder; {FOLDER_DEFAULT_HELP}"
+        "--folder",
+        action=FolderList,
+        metavar="FOLDER",
+        help=f"source folder, given again for each one more; "
+        f"{FOLDER_DEFAULT_HELP}",
+    )
+    apply_cmd.add_argument(
+        "--name",
+        metavar="FILTER",
+        help="apply the saved filter FILTER: its criteria and actions as "
+        "they stand on the server when this runs. Not with criteria or "
+        "action flags",
+    )
+    apply_cmd.add_argument(
+        "--all-folders",
+        dest="all_folders",
+        action="store_true",
+        help="read every folder but the destination and those holding "
+        "deleted, junk, or draft mail, as the server marks them or "
+        "trash_folder, junk_folder, and drafts_folder name them",
     )
     apply_cmd.add_argument("--delimiter", help=argparse.SUPPRESS)
-    apply_cmd.set_defaults(handler=cmd_apply, no_imap=False)
+    apply_cmd.set_defaults(handler=cmd_apply, no_imap=False, folders=[])
 
     remove = command(
         "filter remove",
@@ -5782,6 +6024,7 @@ ERROR_TEXT = {
     ),
     # The message says all there is: no flag of this front-end acts on it.
     "age_invalid": lambda message, _: message,
+    "apply_stopped": lambda message, _: message,
     "auth_failed": lambda message, _: message,
     "backup_exists": lambda message, _: message,
     "backup_dir_unreadable": lambda message, _: message,

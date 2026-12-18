@@ -24,6 +24,8 @@ from .folders import (
     case_variants,
     normalize_folder,
     same_folder,
+    selectable,
+    special_use,
     split_path,
 )
 from .messages import (
@@ -63,6 +65,8 @@ __all__ = [
     "decode_header_value",
     "normalize_folder",
     "same_folder",
+    "selectable",
+    "special_use",
     "split_path",
     "structure_has_attachment",
 ]

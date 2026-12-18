@@ -125,3 +125,13 @@ password_cmd = "pass show email/you@yourdomain.com"
 # override it. Either separator works, as for default_folder.
 # Default: INBOX.
 #source_folder = "INBOX"
+
+# The folders holding deleted mail, junk mail, and drafts, which
+# `filter apply --all-folders` leaves out. Each is read only where the
+# server marks no folder with that role (RFC 6154 special-use); most do,
+# and then nothing here is needed. MAILCTL_TRASH_FOLDER,
+# MAILCTL_JUNK_FOLDER and MAILCTL_DRAFTS_FOLDER override them.
+# Default: none.
+#trash_folder = "Trash"
+#junk_folder = "Junk"
+#drafts_folder = "Drafts"

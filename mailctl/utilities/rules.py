@@ -247,29 +247,29 @@ def filter_documents(
 
     for rule in report.rules:
         try:
-            documents.append(_filter_document(session, report.source, rule))
+            documents.append(_filter_document(session, report, rule))
 
         except MailctlError as exc:
-            documents.append(
-                exc
-                if exc.code == "filter_not_modelled"
-                else _not_modelled(rule.name, str(exc))
-            )
+            why = (exc.fields or {}).get("why", str(exc))
+            documents.append(_not_modelled(rule.name, why))
 
     return documents
 
 
 # ----------------------------------------------------------------------------
 def _filter_document(
-    session: Session, source: str, rule: Rule
+    session: Session, report: RulesReport, rule: Rule
 ) -> FilterDocument:
-    """One rule's document, checked by writing it back."""
+    """One rule's document, as ``read_filter`` reads it with the rule's
+    own ``stop``, checked by writing it back."""
     dialect = session.dialect
+    source = report.source
 
     if dialect.rule_names(source).count(rule.name) != 1:
         raise _not_modelled(rule.name, "another filter has the same name")
 
-    criteria, spec = dialect.rule_document(source, rule.name)
+    criteria, spec = dialect.read_filter(source, rule.name)
+    spec = replace(spec, stop=rule.stops)
     after = dialect.add_rule(
         source,
         rule.name,
@@ -278,10 +278,20 @@ def _filter_document(
         replace=True,
         placement=None,
     )
+    rewritten = dialect.read_rules(after)
 
-    rewritten = dialect.read_rules(after)[rule.index]
-    same_rule = _without_create(rewritten) == _without_create(rule)
-    same_document = dialect.rule_document(after, rule.name) == (criteria, spec)
+    # A rule with no name written is added again, not replaced.
+    if len(rewritten) != len(report.rules):
+        raise _not_modelled(
+            rule.name, "it has no name written in the filter set"
+        )
+
+    reread, respec = dialect.read_filter(after, rule.name)
+    same_rule = _without_create(rewritten[rule.index]) == _without_create(rule)
+    same_document = (reread, replace(respec, stop=rule.stops)) == (
+        criteria,
+        spec,
+    )
 
     if not (same_rule and same_document):
         raise _not_modelled(rule.name, "mailctl would write it differently")
@@ -299,11 +309,11 @@ def _without_create(rule: Rule) -> Rule:
 
 
 # ----------------------------------------------------------------------------
-def _not_modelled(name: str, reason: str) -> MailctlError:
+def _not_modelled(name: str, why: str) -> MailctlError:
     return MailctlError(
-        f"filter {name!r} cannot be opened for editing: {reason}",
+        f"filter {name!r} cannot be opened for editing: {why}",
         code="filter_not_modelled",
-        fields={"filter": name, "reason": reason},
+        fields={"filter": name, "why": why},
     )
 
 

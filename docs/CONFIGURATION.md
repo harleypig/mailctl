@@ -71,6 +71,13 @@ resolves the same way:
 `MAILCTL_SOURCE_FOLDER`, then `source_folder` in the config file, then
 `INBOX`.
 
+`filter apply --all-folders` leaves out the folders holding deleted mail,
+junk mail, and drafts, as the server marks them (RFC 6154 special-use).
+Where the server marks no folder with one of those roles, `trash_folder`,
+`junk_folder`, or `drafts_folder` names it: `MAILCTL_TRASH_FOLDER` and its
+two siblings, then the config file, then none. A setting is not read for
+a role the server marks.
+
 `--provider` names the mail host mailctl talks to, and resolves the same
 way: `MAILCTL_PROVIDER`, then `provider` in the config file, then `mxroute`.
 `mxroute` is the only provider today, so there is nothing to set yet. An

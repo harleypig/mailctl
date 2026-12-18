@@ -118,6 +118,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `keyword_system_flag` | a system flag was given as a keyword |
 | `no_mail_action` | the actions leave delivered mail as it is, so there is nothing to apply |
 | `max_messages` | more messages match than the `--max-messages` ceiling; nothing was changed |
+| `apply_stopped` | a pass over several folders stopped at one that failed; `fields` name the folders `done`, the one `failed`, the ones `left`, and the failure's own code as `cause` |
 | `senders_ceiling` | `mail senders` found more messages than its ceiling; no header was read |
 | `at_least_one` | `mail senders`' `--top`, `--min`, or `--max-messages` is below 1 |
 | `unknown_grouping` | `mail senders` cannot group by that |
@@ -154,7 +155,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `rule_name_taken` | a rename's new name is already a filter's |
 | `filter_name_empty` | a filter's new name is empty |
 | `filter_name_invalid` | a name that cannot be written as a filter name and read back the same |
-| `filter_not_modelled` | a filter holds a test or an action mailctl does not write, or is switched off, so `filter list --json` gives it no `document`; `fields.filter` names it and `fields.reason` says why. Carried in `document_error`, never raised as a refusal |
+| `filter_not_modelled` | `filter apply --name` cannot act as the saved filter does: it is switched off, or uses a test or action mailctl's criteria and actions cannot say; `fields.why` says which; and `filter list --json` gives such a filter, or one with no name of its own or that mailctl would write another way, no `document`, carrying this code in `document_error` rather than refusing |
 | `filter_unnamed` | the filter has no name written in the filter set to change |
 | `filter_cannot_disable` | the filter's shape does not let it be switched off |
 | `filter_cannot_enable` | the filter's shape does not let it be switched back on |

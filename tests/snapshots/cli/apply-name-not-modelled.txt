@@ -1,0 +1,13 @@
+$ mailctl filter apply --name big --dry-run
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: filter 'big' cannot be applied to mail already delivered: it uses the 'size' test
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls

@@ -47,7 +47,7 @@ exit: 0
       "document": null,
       "document_error": {
         "code": "filter_not_modelled",
-        "message": "filter 'keep-boss' cannot be opened for editing: it has a setflag action it does not"
+        "message": "filter 'keep-boss' cannot be opened for editing: mailctl would write it differently"
       }
     },
     {

@@ -920,6 +920,30 @@ def apply_plan(criteria, spec, folder, max_messages: int, mail) -> dict:
 
 
 # ----------------------------------------------------------------------------
+def apply_folders_plan(
+    criteria, spec, folder, max_messages: int, mail
+) -> dict:
+    """``filter apply`` over several folders: one ``mail`` plan per folder
+    in ``sources``, ``count`` their total, which the ceiling holds over,
+    and ``left_out`` the folders not read, each with its ``reason``."""
+    return plan(
+        "filter apply",
+        changes=mail.changes,
+        criteria=criteria.to_dict(),
+        actions=actions(spec),
+        folder=folder_plan(folder),
+        max_messages=max_messages,
+        over_limit=mail.count > max_messages,
+        count=mail.count,
+        sources=[mail_plan(each) for each in mail.plans],
+        left_out=[
+            {"folder": item.folder, "reason": item.reason}
+            for item in mail.left_out
+        ],
+    )
+
+
+# ----------------------------------------------------------------------------
 def removal_plan(record) -> dict:
     """``filter remove``: the filter taken out, not yet uploaded."""
     return plan(
@@ -1207,6 +1231,28 @@ def mail_result(record, mail) -> dict:
             "moved": record.moved,
             "deleted": record.deleted,
             "copied": record.copied,
+        }
+    )
+
+
+# ----------------------------------------------------------------------------
+def mail_folders_result(record, mail) -> dict:
+    """What ``filter apply`` over several folders did: the totals, and
+    each folder's counts in ``sources``, in the order carried out."""
+    counts = ("flagged", "moved", "deleted", "copied")
+
+    return _document(
+        result={
+            "command": "filter apply",
+            "destination": mail.plans[0].destination if mail.plans else "",
+            **{name: record.total(name) for name in counts},
+            "sources": [
+                {
+                    "source": source,
+                    **{name: getattr(result, name) for name in counts},
+                }
+                for source, result in record.results
+            ],
         }
     )
 

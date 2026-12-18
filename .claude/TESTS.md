@@ -6,8 +6,9 @@ carries the layout convention (`tests/` at the repo root, mirroring the
 package). This file records what belongs here.
 
 **The offline tier is written and green** (`make test`); the only skips are
-the live-, container-, and e2e-gated ones. `pytest -q` reports the current count;
-none is kept here, because a count nobody re-derives is only ever stale.
+the live-, container-, and e2e-gated ones. `pytest -q` reports the current
+count; none is kept here, because a count nobody re-derives is only ever
+stale.
 The live tier (`tests/live/`) is skipped by default and run by hand; the
 container tier (`tests/container/`) is where every write path is proved
 first. The TUI's tests are a separate suite with their own configuration,

@@ -175,10 +175,10 @@ class MxrouteDialect(Dialect):
 
     # ------------------------------------------------------------------------
     @classmethod
-    def rule_document(
+    def read_filter(
         cls, source: str, name: str
     ) -> tuple[Criteria, ActionSpec]:
-        return mxroute_sieve.rule_document(source, name)
+        return mxroute_sieve.read_filter(source, name)
 
     # ------------------------------------------------------------------------
     @classmethod

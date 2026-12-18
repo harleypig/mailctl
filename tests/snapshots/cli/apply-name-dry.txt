@@ -1,0 +1,25 @@
+$ mailctl filter apply --name keep-boss --dry-run
+exit: 0
+--- stdout
+Filter: 'keep-boss', as saved
+Criteria: From contains 'boss@example.com'
+
+Searching 'INBOX' for existing matches...
+1 message(s) match:
+  uid 4        2026-02-03 04:05:06  Someone <boss@example.com>     Q3 numbers
+[dry-run] would flag 1 message(s): \Flagged
+[dry-run] would move 1 message(s) to 'INBOX.Boss'
+
+--- stderr
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('search', [['FROM', 'boss@example.com']])
+('fetch', (1, 2, 3, 4))
+('logout',)

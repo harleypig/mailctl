@@ -15,6 +15,7 @@ transport's (``managesieve.py``).
 
 import re
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from typing import overload
 
 from sievelib import factory
@@ -251,6 +252,186 @@ _ACTION_KINDS = {
 }
 
 
+# ############################################################################
+# Reading -- a saved rule, back into the neutral criteria and actions
+# ############################################################################
+
+
+# The match types a rule's tests may use, as the criteria name them.
+_MATCH_TYPES = {":contains": "contains", ":is": "is", ":matches": "matches"}
+
+# The comparator mailctl writes, by leaving it out (RFC 5228 section 2.7.3).
+_DEFAULT_COMPARATOR = "i;ascii-casemap"
+
+
+# ----------------------------------------------------------------------------
+def read_filter(text: str, name: str) -> tuple[Criteria, ActionSpec]:
+    """The criteria and actions of the rule called ``name``, as they stand.
+
+    Refused, coded ``no_such_filter``, where no rule has the name, and
+    coded ``filter_not_modelled`` where the rule is switched off or does
+    something the criteria and actions cannot say; ``fields.why`` says
+    what.
+    """
+    entry = next(
+        (item for item in parse_script(text).filters if item["name"] == name),
+        None,
+    )
+
+    if entry is None:
+        raise MailctlError(
+            f"no filter named {name!r} in the active filter set",
+            code="no_such_filter",
+            fields={"filter": name},
+        )
+
+    content = entry["content"]
+
+    try:
+        criteria = _read_criteria(content.arguments.get("test"))
+        spec = _read_actions(content.children)
+
+    except _NotModelled as exc:
+        raise MailctlError(
+            f"filter {name!r} cannot be applied to mail already delivered: "
+            f"{exc}",
+            code="filter_not_modelled",
+            fields={"filter": name, "why": str(exc)},
+        ) from exc
+
+    return criteria, spec
+
+
+class _NotModelled(Exception):
+    """A part of a rule the criteria or the actions cannot say."""
+
+
+# ----------------------------------------------------------------------------
+def _strings(argument) -> list[str]:
+    """A string or string list argument's values, unquoted and unescaped."""
+    items = argument if isinstance(argument, list) else [argument]
+
+    return [_unescape_sieve_string(_unquoted(str(item))) for item in items]
+
+
+# ----------------------------------------------------------------------------
+def _unquoted(text: str) -> str:
+    """A quoted string's text: one quote off each end, never an escaped
+    quote the value ends with."""
+    if len(text) >= 2 and text[0] == text[-1] == '"':
+        return text[1:-1]
+
+    return text
+
+
+# ----------------------------------------------------------------------------
+def _read_criteria(test) -> Criteria:
+    """A rule's condition as criteria: a flat ``anyof`` or ``allof`` of
+    ``header`` and ``body`` tests, sharing one match type."""
+    name = getattr(test, "name", None)
+
+    if name == "false":
+        raise _NotModelled("it is switched off")
+
+    tests = test.arguments["tests"] if name in ("anyof", "allof") else [test]
+    criteria = Criteria(match="all" if name == "allof" else "any")
+    compares = set()
+
+    for each in tests:
+        arguments = each.arguments
+        keys = _strings(arguments.get("key-list"))
+        compares.add(_MATCH_TYPES.get(arguments.get("match-type", ":is")))
+        comparator = _strings(
+            each.extra_arguments.get("comparator", _DEFAULT_COMPARATOR)
+        )
+
+        if comparator != [_DEFAULT_COMPARATOR]:
+            raise _NotModelled(f"a test compares by {comparator[0]}")
+
+        if "" in keys:
+            raise _NotModelled("a test compares with an empty value")
+
+        if each.name == "header":
+            headers = _strings(arguments.get("header-names"))
+
+            if name == "allof" and len(headers) * len(keys) > 1:
+                raise _NotModelled("a test inside allof matches either of two")
+
+            for header in headers:
+                for key in keys:
+                    criteria.add(header, key)
+
+        elif each.name == "body" and arguments.get("body-transform") in (
+            None,
+            ":text",
+        ):
+            if name == "allof" and len(keys) > 1:
+                raise _NotModelled("a test inside allof matches either of two")
+
+            criteria.body.extend(keys)
+
+        else:
+            raise _NotModelled(f"it uses the {each.name!r} test")
+
+    if None in compares or len(compares) > 1:
+        raise _NotModelled("its tests do not share one match type")
+
+    try:
+        return replace(criteria, compare=compares.pop())
+
+    except MailctlError as exc:
+        raise _NotModelled(str(exc)) from exc
+
+
+# ----------------------------------------------------------------------------
+def _flag_list(arguments):
+    """A flag action's flags. sievelib 1.5 parses a lone flag list as the
+    optional variable name (RFC 5232 section 3), so that is the list where
+    no other was given; given beside one, it is a variable, and refused."""
+    if "list-of-flags" not in arguments:
+        return arguments["variable-name"]
+
+    if "variable-name" in arguments:
+        raise _NotModelled("a flag action keeps its flags in a variable")
+
+    return arguments["list-of-flags"]
+
+
+# ----------------------------------------------------------------------------
+def _read_actions(children) -> ActionSpec:
+    """A rule's actions as the existing-mail pass takes them; ``stop``
+    means nothing to mail already delivered, so it is dropped."""
+    fileinto = None
+    discard = keep = False
+    flags: list[str] = []
+
+    for action in children:
+        arguments = action.arguments
+
+        if action.name == "fileinto":
+            fileinto = _strings(arguments["mailbox"])[0]
+            keep = keep or "copy" in arguments
+
+        elif action.name in ("addflag", "setflag"):
+            # setflag replaces a message's flags, and on delivery a new
+            # message has none, so what it means there is these flags
+            # added. Replacing them on mail already read would drop \Seen.
+            flags += _strings(_flag_list(arguments))
+
+        elif action.name == "discard":
+            discard = True
+
+        elif action.name == "keep":
+            keep = True
+
+        elif action.name != "stop":
+            raise _NotModelled(f"it uses the {action.name!r} action")
+
+    return ActionSpec(
+        fileinto=fileinto, discard=discard, flags=tuple(flags), keep=keep
+    )
+
+
 # ----------------------------------------------------------------------------
 def _unescape_sieve_string(value: str) -> str:
     """Reverse ``escape_sieve_string`` for display purposes only."""
@@ -451,175 +632,6 @@ def _to_roundcube_names(text: str) -> str:
 ROUNDCUBE_DIALECT = NameDialect(
     read=_to_sievelib_names, write=_to_roundcube_names
 )
-
-
-# ############################################################################
-# Reading a rule back as the request that would write it
-# ############################################################################
-
-# The tests and actions sieve_actions and the component's rule builder
-# write; a rule holding anything else is not one mailctl can write again.
-_HEADER_KEYS = {"match-type", "header-names", "key-list"}
-_BODY_KEYS = {"match-type", "body-transform", "key-list"}
-
-
-# ----------------------------------------------------------------------------
-def rule_document(source: str, name: str) -> tuple[Criteria, ActionSpec]:
-    """The criteria and actions that write the rule ``name`` in
-    ``source``, as ``filter add`` takes them; refused, coded
-    ``filter_not_modelled``, where it holds a test or an action mailctl
-    does not write, or is switched off.
-
-    Reads the rule's shape only. Whether writing it back gives the same
-    rule is the caller's check, by writing it.
-    """
-    entry = next(
-        (
-            item
-            for item in parse_script(source).filters
-            if item["name"] == name
-        ),
-        None,
-    )
-
-    if entry is None:
-        raise MailctlError(
-            f"no filter named {name!r} in the filter set",
-            code="no_such_filter",
-            fields={"filter": name},
-        )
-
-    written = {
-        found["name"] for found in ROUNDCUBE_NAME_MARKER.finditer(source)
-    }
-    written |= {
-        line.strip()[len(SIEVELIB_NAME_MARKER) :]
-        for line in source.splitlines()
-        if line.strip().startswith(SIEVELIB_NAME_MARKER)
-    }
-
-    if name not in written:
-        raise _not_modelled(name, "it has no name written in the filter set")
-
-    content = entry["content"]
-    test = (getattr(content, "arguments", {}) or {}).get("test")
-
-    if getattr(test, "name", None) == "false":
-        raise _not_modelled(name, "it is switched off")
-
-    if getattr(test, "name", None) in ("anyof", "allof"):
-        match = "any" if test.name == "anyof" else "all"
-        tests = test.arguments.get("tests") or []
-
-    else:
-        match, tests = "any", [test]
-
-    compares, terms, bodies = set(), [], []
-
-    for child in tests:
-        kind = getattr(child, "name", None)
-        arguments = getattr(child, "arguments", {}) or {}
-        extra = getattr(child, "extra_arguments", {}) or {}
-        compare = str(arguments.get("match-type", "")).lstrip(":")
-        keys = arguments.get("key-list")
-
-        if extra or isinstance(keys, list) or not compare:
-            raise _not_modelled(name, f"its {kind} test is not one it writes")
-
-        if kind == "header" and set(arguments) == _HEADER_KEYS:
-            headers = arguments["header-names"]
-
-            if isinstance(headers, list):
-                raise _not_modelled(name, "a test names several headers")
-
-            terms.append((_value(headers), _value(keys)))
-
-        elif (
-            kind == "body"
-            and set(arguments) == _BODY_KEYS
-            and arguments["body-transform"] == ":text"
-        ):
-            bodies.append(_value(keys))
-
-        else:
-            raise _not_modelled(name, f"it has a {kind} test")
-
-        compares.add(compare)
-
-    if len(compares) != 1:
-        raise _not_modelled(name, "its tests compare in different ways")
-
-    try:
-        criteria = Criteria(match=match, compare=compares.pop())
-
-        for header, value in terms:
-            criteria.add(header, value)
-
-        for value in bodies:
-            criteria.add_body(value)
-
-    except MailctlError as exc:
-        raise _not_modelled(name, str(exc)) from exc
-
-    return criteria, _rule_actions(name, content.children or [])
-
-
-# ----------------------------------------------------------------------------
-def _rule_actions(name: str, children: list) -> ActionSpec:
-    """The actions a rule's commands are, in the order sieve_actions
-    writes them; anything else is not modelled."""
-    flags: list[str] = []
-    fileinto, discard, keep, stop = None, False, False, False
-
-    for child in children:
-        kind = getattr(child, "name", None)
-        arguments = getattr(child, "arguments", {}) or {}
-
-        if (
-            kind == "addflag"
-            and set(arguments) == {"list-of-flags"}
-            and not isinstance(arguments["list-of-flags"], list)
-        ):
-            flags.append(_value(arguments["list-of-flags"]))
-
-        elif kind == "fileinto" and set(arguments) <= {"mailbox", "create"}:
-            fileinto = _value(arguments["mailbox"])
-
-        elif kind in ("discard", "keep", "stop") and not arguments:
-            discard = discard or kind == "discard"
-            keep = keep or kind == "keep"
-            stop = stop or kind == "stop"
-
-        else:
-            raise _not_modelled(name, f"it has a {kind} action it does not")
-
-    return ActionSpec(
-        fileinto=fileinto,
-        discard=discard,
-        flags=tuple(flags),
-        keep=keep,
-        stop=stop,
-    )
-
-
-# ----------------------------------------------------------------------------
-def _value(argument) -> str:
-    """A quoted Sieve string argument as the value it holds."""
-    text = str(argument)
-
-    if len(text) >= 2 and text[0] == text[-1] == '"':
-        text = text[1:-1]
-
-    return _unescape_sieve_string(text)
-
-
-# ----------------------------------------------------------------------------
-def _not_modelled(name: str, reason: str) -> MailctlError:
-    return MailctlError(
-        f"filter {name!r} cannot be opened for editing: {reason}",
-        code="filter_not_modelled",
-        fields={"filter": name, "reason": reason},
-    )
 
 
 # ############################################################################

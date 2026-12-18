@@ -444,13 +444,13 @@ class Dialect(ABC):
 
     @classmethod
     @abstractmethod
-    def rule_document(
+    def read_filter(
         cls, source: str, name: str
     ) -> tuple[Criteria, ActionSpec]:
-        """The criteria and actions that would write the rule ``name`` in
-        a stored rule set, as a new rule takes them. Raises
-        ``MailctlError`` coded ``filter_not_modelled`` where it holds what
-        a new rule cannot, and ``no_such_filter`` where there is none."""
+        """The criteria and actions of the rule called ``name`` in a stored
+        rule set, as they stand. Refused, coded ``no_such_filter``, where
+        there is none, and ``filter_not_modelled``, with ``fields.why``,
+        where it cannot be said in them."""
 
     @classmethod
     @abstractmethod
