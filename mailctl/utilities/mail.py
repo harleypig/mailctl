@@ -576,6 +576,36 @@ def stopped(
 
 
 # ############################################################################
+# A saved filter, applied by its name
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def saved_filter(session: Session, name: str) -> tuple[Criteria, ActionSpec]:
+    """The criteria and actions of the filter called ``name`` in the active
+    filter set, as they stand on the server now, read-only.
+
+    So a scheduled run applies the filter as it is today, not a copy of
+    its criteria taken when the schedule was written. Refused, coded
+    ``filter_not_modelled``, where the filter is switched off or does
+    something the existing-mail pass cannot.
+    """
+    script = session.transport.active_rule_set()
+
+    if not script:
+        raise MailctlError(
+            "no active filter set on the server, so there is no filter to "
+            "apply.",
+            code="no_active_script",
+            fields={"operation": "filterset list"},
+        )
+
+    return session.dialect.read_filter(
+        session.transport.read_rule_set(script), name
+    )
+
+
+# ############################################################################
 # Deriving a rule from a message
 # ############################################################################
 

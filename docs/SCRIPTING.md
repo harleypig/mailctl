@@ -91,6 +91,22 @@ carries one, the command line's own included; an interrupted run and an
 unexpected failure do not. [docs/ERROR-CODES.md][codes] lists every code,
 what it means, and the `fields` that come with it.
 
+**A saved filter can be applied by its name.** `filter apply --name
+FILTER` reads the filter from the active filter set as it stands when it
+runs, so a scheduled run applies the filter you have today, not a copy of
+its criteria taken when the schedule was written. This crontab line
+applies it to the mail already in every folder at 06:00 each day, with
+the password read from a file:
+
+```crontab
+0 6 * * * mailctl --env-file ~/.config/mailctl/cron.env filter apply --name newsletters --all-folders --yes
+```
+
+A filter the existing-mail pass cannot act as is refused, coded
+`filter_not_modelled`, with `fields.why` saying why: one that is switched
+off, or that uses a test or an action besides header and body tests,
+moving, copying, flagging, deleting and keeping.
+
 **With no terminal, mailctl never asks for the password.** Under cron, a
 systemd timer, or a plain `docker run`, a run with no password setting is
 refused as `no_password`, and no prompt or warning shares stderr with

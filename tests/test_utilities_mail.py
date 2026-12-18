@@ -936,3 +936,33 @@ def test_a_pass_that_changes_nothing_anywhere_is_recognised(
     spec, destination, expected
 ):
     assert utilities.mail.mail_pass_does_nothing(spec, destination) is expected
+
+
+# ############################################################################
+# A saved filter, applied by its name (#512)
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def test_a_saved_filter_gives_the_criteria_and_actions_its_flags_would(
+    sessions,
+):
+    """``keep-boss`` in the fixture script is ``--from boss@example.com
+    --move-to INBOX.Boss --flag \\Flagged``. Red if it reads otherwise."""
+    found, spec = utilities.mail.saved_filter(sessions, "keep-boss")
+    flags = Criteria()
+    flags.add("From", "boss@example.com")
+
+    assert found == flags
+    assert spec == ActionSpec(fileinto="INBOX.Boss", flags=("\\Flagged",))
+
+
+# ----------------------------------------------------------------------------
+def test_a_saved_filter_is_read_from_the_active_set_as_it_is_now(
+    sessions, fake_sieve
+):
+    fake_sieve.script = fake_sieve.script.replace("boss@", "chief@")
+
+    found, _ = utilities.mail.saved_filter(sessions, "keep-boss")
+
+    assert found.terms[0].value == "chief@example.com"

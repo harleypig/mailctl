@@ -92,7 +92,7 @@ The pairs. Every `.plan` returns `{"plan_id", "document"}`, and every
 | Command | `.plan` takes | `.execute` returns, inside `{"version", "result": …}` |
 |---------|---------------|--------------------------------------------------------|
 | `filter.add` | `filter`, `actions`, `name?`, `filterset?`, `replace?`, `placement?`, `activate?`, `create_folder?`, `subscribe?` | a filter set change |
-| `filter.apply` | `filter`, `actions`, `folder?`, `folders?`, `all_folders?`, `max_messages?`, `create_folder?`, `subscribe?` | `{"command", "source", "destination", "flagged", "moved", "deleted", "copied"}`; over several folders `source` gives way to `sources` |
+| `filter.apply` | `filter` and `actions`, or `name`; `folder?`, `folders?`, `all_folders?`, `max_messages?`, `create_folder?`, `subscribe?` | `{"command", "source", "destination", "flagged", "moved", "deleted", "copied"}`; over several folders `source` gives way to `sources` |
 | `filter.remove` | `name`, `filterset?`, `activate?` | a filter set change |
 | `filter.move` | `name`, `placement`, `filterset?`, `activate?` | a filter set change |
 | `filter.rename` | `name`, `new_name`, `filterset?`, `activate?` | a filter set change; `filter` is the new name |
@@ -259,6 +259,11 @@ was shown is what runs.
   command line words its question before a large move, and the API asks
   none, since calling `.execute` is the confirmation. A client words its
   own review from the plan's `count` and `moves`.
+* **`filter.apply.plan` by `name`** takes the saved filter of that name in
+  the active filter set, as `filter apply --name` does, in place of
+  `filter` and `actions`; giving either beside it is refused. A name no
+  filter has is refused with `no_such_filter`, and a filter the pass
+  cannot act as with `filter_not_modelled`.
 * **`filter.apply.plan` over several folders** takes `folders`, a list of
   folder names, or `all_folders` true, as `--folder` given more than once
   and `--all-folders` are; give one of `folder`, `folders`, and

@@ -1,0 +1,9 @@
+$ mailctl filter apply --name keep-boss --from noreply@github.com --dry-run
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: --name takes the filter's criteria and actions as saved; give no criteria or action flags with it
+
+--- sieve calls
+--- imap calls

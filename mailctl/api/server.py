@@ -855,8 +855,10 @@ def filter_add_execute(server: Server, params: Params, ident: object) -> dict:
 # ----------------------------------------------------------------------------
 def filter_apply_plan(server: Server, params: Params, _ident: object) -> dict:
     """Plan ``filter apply``: the messages in ``folder`` that ``filter`` (a
-    filter document) selects, and what ``actions`` would do to them. No
-    filter is saved, and nothing is moved, flagged, or created.
+    filter document) selects, and what ``actions`` would do to them; or,
+    for ``name``, what the saved filter of that name selects and does, as
+    it stands. No filter is saved, and nothing is moved, flagged, or
+    created.
 
     ``max_messages`` is the ceiling: a plan over it is returned, with
     ``over_limit`` true, and its execute is refused whole. Returns
@@ -864,8 +866,9 @@ def filter_apply_plan(server: Server, params: Params, _ident: object) -> dict:
     --json`` prints it.
     """
     session, config = server._open()
-    criteria = filter_criteria(params.take("filter", dict))
-    spec, refused = action_spec(params.take("actions", dict), stop=False)
+    name = params.take("name", str, None)
+    document = params.take("filter", dict, None)
+    given = params.take("actions", dict, None)
     folder_name = params.take("folder", str, None)
     folders = params.take("folders", list, None)
     all_folders = params.take("all_folders", bool, False)
@@ -873,6 +876,11 @@ def filter_apply_plan(server: Server, params: Params, _ident: object) -> dict:
     create = params.take("create_folder", bool, False)
     subscribe = params.take("subscribe", bool, True)
     params.done()
+
+    if name is not None and (document is not None or given is not None):
+        raise RpcError(
+            INVALID_PARAMS, "give 'name', or 'filter' and 'actions', not both"
+        )
 
     if max_messages < 0:
         raise RpcError(INVALID_PARAMS, "'max_messages' cannot be negative")
@@ -885,6 +893,19 @@ def filter_apply_plan(server: Server, params: Params, _ident: object) -> dict:
             INVALID_PARAMS,
             "give one of 'folder', 'folders', and 'all_folders'",
         )
+
+    if name is not None:
+        criteria, spec = utilities.mail.saved_filter(session, name)
+        refused = []
+
+    elif document is None or given is None:
+        missing = "filter" if document is None else "actions"
+
+        raise RpcError(INVALID_PARAMS, f"{missing!r} is required")
+
+    else:
+        criteria = filter_criteria(document)
+        spec, refused = action_spec(given, stop=False)
 
     utilities.rules.reject_actions(config, refused)
 

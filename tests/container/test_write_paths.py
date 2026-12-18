@@ -1277,3 +1277,33 @@ def test_one_ceiling_holds_over_two_folders(account):
     assert len(mail_in(account, "INBOX")) == 30
     assert len(mail_in(account, "Old")) == 30
     assert "Lists.GitHub" not in folder_state(account)[0]
+
+
+# ----------------------------------------------------------------------------
+def test_apply_by_name_uses_the_filter_as_saved(account):
+    """#512. Red if ``--name`` reads a filter other than the saved one, or
+    moves mail the saved filter's criteria do not match."""
+    added = account.run(
+        "filter",
+        "add",
+        "--name",
+        "gh",
+        "--from",
+        GITHUB,
+        "--move-to",
+        "Lists/GitHub",
+        "--create-folder",
+    )
+
+    assert added.code == 0, added.err
+
+    account.append("INBOX", message(GITHUB, "pr 1"))
+    account.append("INBOX", message("friend@example.org", "lunch?"))
+
+    result = account.run("filter", "apply", "--name", "gh", "--yes")
+
+    assert result.code == 0, result.err
+    assert [s for s, _ in mail_in(account, "Lists.GitHub").values()] == [
+        "pr 1"
+    ]
+    assert [s for s, _ in mail_in(account, "INBOX").values()] == ["lunch?"]

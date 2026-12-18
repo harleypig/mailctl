@@ -29,8 +29,10 @@ from mailctl.components.managesieve import script as script_module
 from mailctl.config import Config, load_config
 from mailctl.criteria import Criteria, canonical_header, escape_sieve_string
 from mailctl.providers import model
+from mailctl.providers.base import ActionSpec
 from mailctl.providers.mxroute import MxrouteDialect
 from mailctl.providers.mxroute import managesieve as mxroute_managesieve
+from mailctl.providers.mxroute import sieve as mxroute_sieve
 from mailctl.providers.mxroute.sieve import (
     disable_rule,
     display_diff,
@@ -2400,3 +2402,97 @@ def test_a_rewrite_that_does_not_read_back_as_asked_is_refused(monkeypatch):
         MailctlError, match="no name written in the filter set"
     ):
         rename(COMMENTED_SCRIPT, "keep-boss", "The boss")
+
+
+# ############################################################################
+# A saved rule read back as criteria and actions (#512)
+# ############################################################################
+
+SAVED = """require ["fileinto","imap4flags","body","copy","mailbox","reject"];
+# rule:[gh]
+if anyof (header :contains ["from","to"] "github.com",
+          body :text :contains "unsubscribe")
+{
+\taddflag ["\\\\Seen","$Label1"];
+\tfileinto :copy :create "Lists.GitHub";
+\tstop;
+}
+# rule:[boss]
+if allof (header :is "from" "boss@example.com", header :is "subject" "Q3")
+{
+\tsetflag "\\\\Flagged";
+\tdiscard;
+}
+# rule:[off]
+if false # header :contains "from" "a"
+{
+\tdiscard;
+}
+# rule:[octet]
+if header :is :comparator "i;octet" "subject" "x" { discard; }
+# rule:[size]
+if size :over 100K { discard; }
+# rule:[either]
+if allof (header :contains ["from","to"] "x",
+          header :contains "subject" "y") { discard; }
+# rule:[mixed]
+if anyof (header :is "from" "x", header :contains "subject" "y") { discard; }
+# rule:[reject]
+if header :contains "from" "x" { reject "no"; }
+"""
+
+
+# ----------------------------------------------------------------------------
+def test_a_saved_rule_reads_back_as_its_criteria_and_actions():
+    """#512. Red if a header, a value, the body test, a flag, the folder,
+    or ``:copy`` (a kept copy) is lost on the way back."""
+    criteria, spec = mxroute_sieve.read_filter(SAVED, "gh")
+
+    assert criteria.match == "any"
+    assert criteria.compare == "contains"
+    assert [(term.header, term.value) for term in criteria.terms] == [
+        ("From", "github.com"),
+        ("To", "github.com"),
+    ]
+    assert criteria.body == ["unsubscribe"]
+    assert spec == ActionSpec(
+        fileinto="Lists.GitHub", flags=("\\Seen", "$Label1"), keep=True
+    )
+
+
+# ----------------------------------------------------------------------------
+def test_an_allof_rule_and_setflag_read_back():
+    criteria, spec = mxroute_sieve.read_filter(SAVED, "boss")
+
+    assert (criteria.match, criteria.compare) == ("all", "is")
+    assert len(criteria.terms) == 2
+    assert spec == ActionSpec(discard=True, flags=("\\Flagged",))
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("name", "why"),
+    [
+        ("off", "switched off"),
+        ("octet", "i;octet"),
+        ("size", "'size' test"),
+        ("either", "either of two"),
+        ("mixed", "one match type"),
+        ("reject", "'reject' action"),
+    ],
+)
+def test_a_rule_the_criteria_cannot_say_is_refused_saying_why(name, why):
+    with pytest.raises(MailctlError) as caught:
+        mxroute_sieve.read_filter(SAVED, name)
+
+    assert caught.value.code == "filter_not_modelled"
+    assert caught.value.fields["filter"] == name
+    assert why in caught.value.fields["why"]
+
+
+# ----------------------------------------------------------------------------
+def test_a_rule_that_is_not_there_is_refused():
+    with pytest.raises(MailctlError) as caught:
+        mxroute_sieve.read_filter(SAVED, "nope")
+
+    assert caught.value.code == "no_such_filter"

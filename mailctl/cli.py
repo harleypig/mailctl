@@ -3040,14 +3040,24 @@ def cmd_apply(args) -> int:
 
     config = configure(args)
     reject_forbidden(config, args)
-    explicit = criteria_given(args)
-    spec = actions_from_args(args)
+    by_name = args.name is not None
 
-    with connect(config, args, rules=False, mail=True) as sessions:
+    if by_name:
+        refuse_beside_name(args)
+
+    explicit = None if by_name else criteria_given(args)
+    spec = None if by_name else actions_from_args(args)
+
+    with connect(config, args, rules=by_name, mail=True) as sessions:
+        if explicit is None or spec is None:
+            explicit, spec = utilities.mail.saved_filter(sessions, args.name)
+
+            print(f"Filter: {args.name!r}, as saved")
+
         folder = utilities.folders.plan_folder(
             sessions,
             config,
-            args.fileinto,
+            spec.fileinto,
             create=args.create_folder,
             subscribe=not args.no_subscribe,
             delivery_route=False,
@@ -3078,6 +3088,32 @@ def cmd_apply(args) -> int:
             apply_to_existing(sessions, config, criteria, args, spec, folder)
 
     return 0
+
+
+# ----------------------------------------------------------------------------
+def refuse_beside_name(args) -> None:
+    """Refuse criteria or actions given beside ``apply --name``, which
+    takes both from the saved filter."""
+    given = (
+        criteria_from_args(args)
+        or args.filter_file is not None
+        or args.like is not None
+        or args.match is not None
+        or args.compare is not None
+        or args.fileinto is not None
+        or args.discard
+        or args.mark_read
+        or args.flag
+        or args.keep
+        or args.no_stop
+    )
+
+    if given:
+        raise MailctlError(
+            "--name takes the filter's criteria and actions as saved; give "
+            "no criteria or action flags with it",
+            code=ARGUMENTS,
+        )
 
 
 # ----------------------------------------------------------------------------
@@ -4782,6 +4818,13 @@ def build_parser(
         f"{FOLDER_DEFAULT_HELP}",
     )
     apply_cmd.add_argument(
+        "--name",
+        metavar="FILTER",
+        help="apply the saved filter FILTER: its criteria and actions as "
+        "they stand on the server when this runs. Not with criteria or "
+        "action flags",
+    )
+    apply_cmd.add_argument(
         "--all-folders",
         dest="all_folders",
         action="store_true",
@@ -5959,6 +6002,7 @@ ERROR_TEXT = {
     "filter_invalid": lambda message, _: message,
     "filter_name_empty": lambda message, _: message,
     "filter_name_invalid": lambda message, _: message,
+    "filter_not_modelled": lambda message, _: message,
     "filter_unnamed": lambda message, _: message,
     "filter_version_unsupported": lambda message, _: message,
     "filters_not_mergeable": lambda message, _: message,

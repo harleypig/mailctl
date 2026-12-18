@@ -1874,6 +1874,60 @@ SCENARIOS = {
         ],
         {},
     ),
+    # #512: a saved filter applied by its name, as it stands.
+    "apply-name-dry": (
+        ["filter", "apply", "--name", "keep-boss", "--dry-run"],
+        {
+            "mail": {4: message("boss@example.com", "Q3 numbers")},
+            "folders": [("INBOX.Boss", True)],
+        },
+    ),
+    "apply-name-criteria-dry": (
+        [
+            "filter",
+            "apply",
+            "--from",
+            "boss@example.com",
+            "--move-to",
+            "INBOX.Boss",
+            "--flag",
+            "\\Flagged",
+            "--dry-run",
+        ],
+        {
+            "mail": {4: message("boss@example.com", "Q3 numbers")},
+            "folders": [("INBOX.Boss", True)],
+        },
+    ),
+    "apply-name-all-folders-dry": (
+        [
+            "filter",
+            "apply",
+            "--name",
+            "keep-boss",
+            "--all-folders",
+            "--dry-run",
+        ],
+        {
+            "mail": {4: message("boss@example.com", "Q3 numbers")},
+            "folders": [("INBOX.Boss", True)],
+        },
+    ),
+    "apply-name-unknown": (
+        ["filter", "apply", "--name", "nope", "--dry-run"],
+        {},
+    ),
+    "apply-name-not-modelled": (
+        ["filter", "apply", "--name", "big", "--dry-run"],
+        {
+            "script": 'require ["fileinto"];\n# rule:[big]\n'
+            'if size :over 100K\n{\n\tfileinto "INBOX.Big";\n}\n',
+        },
+    ),
+    "apply-name-beside-criteria": (
+        ["filter", "apply", "--name", "keep-boss", *GITHUB, "--dry-run"],
+        {},
+    ),
     "apply-dry-overcap": (
         [
             "filter",

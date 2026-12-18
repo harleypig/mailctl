@@ -193,6 +193,9 @@ mailctl filter apply --flagged --before 2026-01-01 --move-to Archive --dry-run
 # for, so it is copied each time, and apply says how many.
 mailctl filter apply --list-id news.example.com --move-to Lists/News --keep
 
+# A saved filter by its name, as it stands on the server now.
+mailctl filter apply --name newsletters --dry-run
+
 # Several folders: --folder once for each, or --all-folders for every folder
 # but the destination and those holding deleted, junk, or draft mail. The
 # preview counts each folder and the total; --max-messages holds over the

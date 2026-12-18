@@ -4091,3 +4091,20 @@ def test_filter_apply_takes_one_way_of_naming_its_folders(start, extra):
     client = initialized(start)
 
     assert apply_plan(client, **extra)["error"]["code"] == -32602
+
+
+# ----------------------------------------------------------------------------
+def test_filter_apply_by_name_takes_neither_filter_nor_actions(start):
+    """#512: ``name`` stands for both, so either beside it is refused, and
+    a name no filter has is refused with the CLI's code."""
+    client = initialized(start)
+
+    both = client.request(
+        "filter.apply.plan",
+        {"name": "x", "filter": GITHUB_FILTER, "actions": {}},
+    )
+    unknown = client.request("filter.apply.plan", {"name": "no-such-name"})
+
+    assert both["error"]["code"] == -32602
+    assert refusal(unknown)["code"] == "no_such_filter"
+    assert "imap_writes" not in client.read_state()
