@@ -24,9 +24,12 @@ there it can find a message and make a filter for mail like it:
   where; Escape cancels, and nothing is saved. The mail already
   delivered is left alone; `mailctl filter apply` acts on that.
 
-`r` reads the filters again, Escape goes back a screen, and `q` quits; the
-keys on each screen are in [clients/tui/README.md][tui]. An alert from the
-mail server is shown as it arrives, whichever screen is up. Where mailctl
+`r` reads the filters again, Escape goes back a screen, and `q` quits;
+`Ctrl+Q` quits from any screen, and so does `Ctrl+C` outside a text
+field, which it copies from. While a message or a filter like it is
+opening, the status line says so and Escape stops waiting. The keys on
+each screen are in [clients/tui/README.md][tui]. An alert from the mail
+server is shown as it arrives, whichever screen is up. Where mailctl
 has no password configured, the TUI asks for it in a masked field, hands
 it to mailctl, and keeps no copy.
 

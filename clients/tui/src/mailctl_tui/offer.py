@@ -14,6 +14,7 @@ from textual.binding import Binding
 
 __all__ = [
     "ADD",
+    "ANYWHERE",
     "COMMANDS",
     "FILTERS",
     "MESSAGE",
@@ -26,12 +27,14 @@ __all__ = [
 ]
 
 # The screens a command belongs to. A command is offered on its own screen
-# and nowhere else.
+# and nowhere else, but for one on ANYWHERE: the way out of the app, which
+# no screen and no wait may take away (#502).
 FILTERS = "filters"
 SEARCH = "search"
 MESSAGE = "message"
 ADD = "add"
 PLAN = "plan"
+ANYWHERE = "anywhere"
 
 
 @dataclass(frozen=True)
@@ -42,7 +45,8 @@ class Command:
     A command with no ``key`` is an option on a form, shown or hidden by
     the same test. ``requires`` names a key of ``initialize``'s
     ``capabilities`` that must be true; ``needs_action`` names an entry
-    its ``actions`` list must hold. Either may be None.
+    its ``actions`` list must hold. Either may be None. A command not
+    ``shown`` works without a place in the footer.
     """
 
     screen: str
@@ -51,6 +55,7 @@ class Command:
     description: str
     requires: str | None = None
     needs_action: str | None = None
+    shown: bool = True
 
 
 COMMANDS: tuple[Command, ...] = (
@@ -90,6 +95,8 @@ COMMANDS: tuple[Command, ...] = (
     Command(PLAN, "y", "save", "Save it"),
     Command(PLAN, "escape", "cancel", "Cancel"),
     Command(PLAN, "enter", "done", "Done"),
+    Command(ANYWHERE, "ctrl+q", "quit_now", "Quit", shown=False),
+    Command(ANYWHERE, "ctrl+c", "quit_now", "Quit", shown=False),
 )
 
 
@@ -125,7 +132,7 @@ def command(screen: str, action: str) -> Command:
 def bindings(screen: str) -> list[Binding]:
     """The key bindings of ``screen``, from the list and nothing else."""
     return [
-        Binding(item.key, item.action, item.description)
+        Binding(item.key, item.action, item.description, show=item.shown)
         for item in COMMANDS
         if item.screen == screen and item.key is not None
     ]

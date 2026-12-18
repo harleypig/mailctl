@@ -69,7 +69,9 @@ mailctl-tui --env-file ~/.config/mailctl/work.env
 | Add a filter | `Ctrl+S` | Shows what would change |
 | What would change | `y` | Saves it |
 | What would change | `Enter` | Goes back to the filters once saved |
-| Any but the filters | `Escape` | Goes back, or cancels |
+| Any but the filters | `Escape` | Goes back, or cancels; while a message or a filter like it opens, stops waiting |
+| Any | `Ctrl+Q` | Quits, while waiting too |
+| Any, outside a text field | `Ctrl+C` | Quits, while waiting too |
 
 ## Test
 

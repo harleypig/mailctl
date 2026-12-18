@@ -7,6 +7,7 @@ sent, since "re-derives nothing" is a claim about both: what is shown is
 the document's, and what is sent back is what the API handed over.
 """
 
+import asyncio
 import copy
 
 from conftest import (
@@ -194,11 +195,11 @@ async def test_a_message_is_read_pinned_to_the_listing(scene):
 
 # ----------------------------------------------------------------------------
 async def test_keys_while_a_message_opens_reach_nothing(scene):
-    """A key pressed while ``mail.view`` is on its way leaves the search
-    screen where it is and asks for nothing more, and the message still
-    opens once the answer comes (#401). Break: let the search screen's
-    keys run during the wait and Escape goes back, or Enter or a search
-    sends another request, and this goes red."""
+    """A key other than Escape pressed while ``mail.view`` is on its way
+    leaves the search screen where it is and asks for nothing more, and
+    the message still opens once the answer comes (#401). Break: let the
+    search screen's keys run during the wait and Enter or a search sends
+    another request, and this goes red."""
     scene.flow(hold="mail.view")
     app = scene.app()
 
@@ -208,11 +209,11 @@ async def test_keys_while_a_message_opens_reach_nothing(scene):
         await pilot.press("enter")
         await settle(pilot, lambda: scene.seen().get("held") == "mail.view")
 
-        await pilot.press("enter", "escape")
+        await pilot.press("enter", "s", "r")
         await pilot.pause(0.3)
 
         assert app.screen is searching
-        assert footer_keys(app) == set()
+        assert footer_keys(app) == {"escape"}
 
         searching.query_one("#folder", Input).focus()
         await pilot.press("enter")
@@ -333,11 +334,11 @@ async def test_the_form_is_filled_in_from_what_the_api_derived(scene):
 
 # ----------------------------------------------------------------------------
 async def test_keys_while_the_like_request_waits_reach_nothing(scene):
-    """A key pressed while ``like`` is on its way sends no second request
-    and leaves the message screen where it is, and the form still opens
-    once the answer comes (#381). Break: let the message screen's keys
-    run during the wait and a second ``a`` asks again, or Escape goes
-    back, and this goes red."""
+    """A key other than Escape pressed while ``like`` is on its way sends
+    no second request and leaves the message screen where it is, and the
+    form still opens once the answer comes (#381). Break: let the message
+    screen's keys run during the wait and a second ``a`` asks again, and
+    this goes red."""
     scene.flow(hold="mail.search", hold_with="like")
     app = scene.app()
 
@@ -347,11 +348,11 @@ async def test_keys_while_the_like_request_waits_reach_nothing(scene):
         await pilot.press("a")
         await settle(pilot, lambda: scene.seen().get("held") == "mail.search")
 
-        await pilot.press("a", "escape")
+        await pilot.press("a", "s", "r")
         await pilot.pause(0.3)
 
         assert app.screen is message
-        assert footer_keys(app) == set()
+        assert footer_keys(app) == {"escape"}
 
         scene.release()
         await reach(pilot, app, AddScreen)
@@ -365,6 +366,151 @@ async def test_keys_while_the_like_request_waits_reach_nothing(scene):
             "build_filter": True,
         }
     ]
+
+
+# ############################################################################
+# Escape and quit while a request waits (#502)
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+async def held_message(pilot, app, scene) -> None:
+    """The search screen, ``mail.view`` held unanswered."""
+    await search(pilot, app)
+    await pilot.press("enter")
+    await settle(pilot, lambda: scene.seen().get("held") == "mail.view")
+
+
+# ----------------------------------------------------------------------------
+async def held_like(pilot, app, scene) -> None:
+    """The message screen, ``like`` held unanswered."""
+    await open_message(pilot, app)
+    await pilot.press("a")
+    await settle(pilot, lambda: scene.seen().get("held") == "mail.search")
+
+
+# ----------------------------------------------------------------------------
+def cancelled(scene) -> list[dict]:
+    return scene.params("$/cancelRequest")
+
+
+# ----------------------------------------------------------------------------
+async def test_escape_while_a_message_opens_stops_waiting(scene):
+    """Escape while ``mail.view`` is held gives the search screen back:
+    the request is cancelled, and its late answer opens nothing. The
+    status line says what is being waited on. Break: gate Back through
+    the wait again and Escape does nothing, so this goes red."""
+    scene.flow(hold="mail.view")
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await held_message(pilot, app, scene)
+        searching = app.screen
+
+        assert shown(app, "#search-status") == (
+            "Opening message 41 ... Escape stops waiting."
+        )
+
+        await pilot.press("escape")
+        await settle(pilot, lambda: not searching.opening)
+
+        assert app.screen is searching
+        assert shown(app, "#search-status") == "Stopped opening message 41."
+
+        scene.release()
+        await settle(pilot, lambda: bool(cancelled(scene)))
+        await pilot.pause(0.3)
+
+        assert app.screen is searching
+        assert not isinstance(app.screen, MessageScreen)
+
+        await pilot.press("escape")
+        await settle(pilot, lambda: app.screen is not searching)
+
+    assert len(scene.params("mail.view")) == 1
+    assert [type(p.get("id")) for p in cancelled(scene)] == [int]
+
+
+# ----------------------------------------------------------------------------
+async def test_escape_while_the_like_request_waits_stops_waiting(scene):
+    """Escape while ``like`` is held gives the message screen back: the
+    request is cancelled, and its late answer opens no form. Break: gate
+    Back through the wait again and this goes red."""
+    scene.flow(hold="mail.search", hold_with="like")
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await held_like(pilot, app, scene)
+        message = app.screen
+
+        assert shown(app, "#message-status") == (
+            "Reading what makes mail like this one ... Escape stops waiting."
+        )
+
+        await pilot.press("escape")
+        await settle(pilot, lambda: not message.asking)
+
+        assert app.screen is message
+        assert shown(app, "#message-status") == (
+            "Message 41 in 'INBOX.Lists', unread"
+        )
+
+        scene.release()
+        await settle(pilot, lambda: bool(cancelled(scene)))
+        await pilot.pause(0.3)
+
+        assert app.screen is message
+
+        await pilot.press("a")
+        await reach(pilot, app, AddScreen)
+
+    assert [type(p.get("id")) for p in cancelled(scene)] == [int]
+
+
+# ----------------------------------------------------------------------------
+async def test_ctrl_q_quits_while_an_answer_never_comes(scene):
+    """``mail.view`` held and never released: Ctrl+Q still ends the app.
+    Break: gate the app-wide quit to the filter list, as ``q`` is, and
+    this goes red."""
+    scene.flow(hold="mail.view")
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await held_message(pilot, app, scene)
+        await pilot.press("ctrl+q")
+        await settle(pilot, lambda: app.return_code is not None, tries=400)
+
+
+# ----------------------------------------------------------------------------
+async def test_the_quit_keys_work_while_either_request_waits(scene):
+    """Ctrl+Q and Ctrl+C quit with ``mail.view`` or ``like`` held. The
+    answer is let go just after the key is pressed, so quitting need not
+    wait out the API, and a key that did nothing lets the next screen open
+    instead and the app never ends. The release is timed on the loop, as
+    the press returns only once quitting has. Break: bind Ctrl+C to
+    anything but quitting, or gate either key, and this goes red."""
+    for hold, hold_with, reach_hold in (
+        ("mail.view", None, held_message),
+        ("mail.search", "like", held_like),
+    ):
+        for key in ("ctrl+q", "ctrl+c"):
+            if hold_with is None:
+                scene.flow(hold=hold)
+
+            else:
+                scene.flow(hold=hold, hold_with=hold_with)
+
+            app = scene.app()
+
+            async with app.run_test(size=SIZE) as pilot:
+                await reach_hold(pilot, app, scene)
+                asyncio.get_running_loop().call_later(0.3, scene.release)
+                await pilot.press(key)
+                await settle(
+                    pilot, lambda app=app: app.return_code is not None
+                )
+
+            assert app.return_code == 0, (hold, key)
 
 
 # ----------------------------------------------------------------------------
