@@ -54,7 +54,7 @@ concurrency:
 jobs:
   e2e:
     name: E2E (${{ matrix.route }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       # One route failing must not cancel the others: past the install, no
@@ -90,7 +90,7 @@ jobs:
     name: Report a failed weekly run
     needs: e2e
     if: failure() && github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       issues: write
     env:

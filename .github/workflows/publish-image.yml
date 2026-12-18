@@ -38,8 +38,11 @@ on:
 permissions:
   contents: read
 
+# A tag and a pull request each group on their ref. A dispatch groups on its
+# own run, so a dispatched dry run on master neither waits for another nor
+# replaces one still waiting.
 concurrency:
-  group: publish-image-${{ github.ref }}
+  group: publish-image-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   # A publish is never cut off part-way; a superseded dry run is.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 

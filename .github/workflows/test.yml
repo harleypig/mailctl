@@ -22,12 +22,15 @@ concurrency:
   group: tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Every job in every workflow names one runner image, never ubuntu-latest,
+# so the image changes only by an edit made to all of them at once
+# (tests/test_workflows.py holds them to one name).
 jobs:
   # Style and static analysis. Split from the tests so a red check names
   # which of the two failed without opening the log.
   lint:
     name: Lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
@@ -59,7 +62,7 @@ jobs:
   # last place those belong.
   tests:
     name: Test (${{ matrix.python }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Measured 2026-12-17 over the last 40 Tests runs: 4.82 minutes at
     # worst (3.14), 3.80 to 3.90 median. No single test explains it; it is
     # the whole suite run twice, once per end of the sievelib bound (#489).
@@ -93,7 +96,7 @@ jobs:
   # tests drives the real API. ruff already covers it, in the Lint job.
   tui:
     name: TUI (${{ matrix.python }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     strategy:
       fail-fast: false
@@ -128,7 +131,7 @@ jobs:
     name: Test
     needs: [tests, tui]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:
       - name: Every Python version passed
