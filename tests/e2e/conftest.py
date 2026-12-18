@@ -16,6 +16,11 @@ What a use case gets, so it needs no framework code of its own:
   at the test server, in a good form or one of three broken ones.
 * ``dovecot`` -- the container tier's server (``dovecot_support``), started
   only when a test asks for a config.
+* ``published`` -- the published image for ``pyproject.toml``'s version,
+  pulled from the registry and run as the Docker route runs its own. Not a
+  route: it is a release, not the checkout, so it serves only
+  ``test_published_image.py``, and has an opt-in of its own,
+  ``MAILCTL_E2E_PULL=1``.
 
 The gate is the container tier's shape, with its own variable:
 ``MAILCTL_E2E`` must equal exactly ``"1"``, and Docker must answer.
@@ -66,8 +71,17 @@ GATE_FLAG = "MAILCTL_E2E"
 GATE_VALUE = "1"
 ROUTE_FLAG = "MAILCTL_E2E_ROUTE"
 ROUTES = ("pipx", "uv", "docker")
+PULL_FLAG = "MAILCTL_E2E_PULL"
 
 ROOT = Path(__file__).resolve().parents[2]
+
+# The version tag of the published image, which docs/DOCKER.md gives for
+# pinning: `latest` is whatever was published last, not this checkout.
+VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"][
+    "version"
+]
+PUBLISHED_IMAGE = f"ghcr.io/harleypig/mailctl:{VERSION}"
+
 TUI_DIR = Path("clients") / "tui"
 
 # The TUI's package name is what its uninstall takes; read, not repeated.
@@ -507,8 +521,11 @@ def route_commands(
 ) -> tuple[list[list[str]], list[list[str]]]:
     """The route's install commands, and its uninstall commands, in order.
 
-    Each pair is what the README, docs/TUI.md, and docs/DOCKER.md tell a
-    user to type, from the copied checkout.
+    pipx and uv are what the README and docs/TUI.md tell a user to type,
+    from the copied checkout. Docker is the build from source that
+    docs/DOCKER.md gives last, not the ``docker pull`` it leads with: the
+    route tests the checkout, and the published image is a release, which
+    the ``published`` fixture pulls instead.
     """
     tui = str(source / TUI_DIR)
 
@@ -636,3 +653,68 @@ def uninstall_all(
     return f"left {', '.join(left)} behind" + "".join(
         f"; {failure}" for failure in failures
     )
+
+
+# ############################################################################
+# The published image
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def image_present(image: str) -> bool:
+    probe = subprocess.run(
+        ["docker", "image", "inspect", image],
+        capture_output=True,
+        check=False,
+    )
+
+    return probe.returncode == 0
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture(scope="session")
+def published(tmp_path_factory) -> Iterator[Installed]:
+    """The published image for this version, pulled if the host lacks it.
+
+    Removed after only if this run pulled it, so an image the developer
+    pulled is left as it was. Skipped without ``MAILCTL_E2E_PULL=1``: it
+    reaches the registry, and between a release's version bump landing and
+    its tag being published there is no image for that version to pull.
+    """
+    if os.environ.get(PULL_FLAG) != GATE_VALUE:
+        pytest.skip(
+            f"the published image is off: set {PULL_FLAG}={GATE_VALUE} to"
+            f" pull {PUBLISHED_IMAGE} and run it"
+        )
+
+    pulled = not image_present(PUBLISHED_IMAGE)
+
+    if pulled:
+        step(
+            ["docker", "pull", PUBLISHED_IMAGE],
+            dict(os.environ),
+            "docker pull",
+        )
+
+    sandbox = tmp_path_factory.mktemp("e2e-published")
+
+    # run() reads only the image; the paths are the pip routes' and unused.
+    try:
+        yield Installed(
+            route="published",
+            sandbox=sandbox,
+            bin_dir=sandbox,
+            path="",
+            image=PUBLISHED_IMAGE,
+        )
+
+    finally:
+        if pulled:
+            subprocess.run(
+                ["docker", "image", "rm", PUBLISHED_IMAGE],
+                capture_output=True,
+                check=False,
+            )
+
+    if pulled and image_present(PUBLISHED_IMAGE):
+        pytest.fail(f"{PUBLISHED_IMAGE} was pulled by this run and is left")

@@ -37,6 +37,11 @@ ENHANCEMENTS:
   use the full address is given only when the user setting has no `@`.
   The error code stays `auth_failed`.
 
+* **The image's `latest` tag moves only to the highest release** ([#497]).
+  A release published after a higher one, such as a fix to an older minor
+  line, gets its `X.Y.Z` and `X.Y` tags and leaves `latest` on the higher
+  release. Before this, every release moved `latest`.
+
 BUG FIXES:
 
 * **`config test` and `server test` with no terminal no longer name the
@@ -2214,6 +2219,7 @@ NOTES:
 [codes]: docs/ERROR-CODES.md
 [docs-index]: docs/README.md
 [#499]: https://github.com/harleypig/mailctl/issues/499
+[#497]: https://github.com/harleypig/mailctl/issues/497
 [#502]: https://github.com/harleypig/mailctl/issues/502
 [#505]: https://github.com/harleypig/mailctl/issues/505
 [#504]: https://github.com/harleypig/mailctl/issues/504
