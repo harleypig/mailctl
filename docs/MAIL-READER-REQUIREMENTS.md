@@ -116,7 +116,7 @@ Marks: `[built]` built, `[partial]` partly built, `[—]` not built;
 
 * SHOULD — **List attachments**: name each attachment, with its type and size. [RFC 2183 §2][2183-2] `[built]`
 * SHOULD — **Save safely**: save an attachment under a cleaned file name, never a path it supplies. [RFC 2183 §2.3][2183-2.3] `[—]` `[planned]`
-* MAY — **Open**: open an attachment in another program. [RFC 1820 §4][1820] `[—]` `[out]`
+* MAY — **Open**: open an attachment in another program. [RFC 1820 §4][1820] `[—]` `[planned]`
 
 ## Composing and sending
 
