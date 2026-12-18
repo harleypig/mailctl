@@ -2394,6 +2394,8 @@ def test_a_declined_prompt_is_refused_and_asked_again_next_time(start):
     error = refusal(client.request("filter.list"))
 
     assert error["code"] == "password_declined"
+    # Says no password came, never that the person refused one (#497).
+    assert error["message"] == "no password was supplied for this request"
 
     client.answer = {"result": {"password": PASSWORD}}
 

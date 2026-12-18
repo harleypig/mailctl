@@ -14,6 +14,11 @@ BUG FIXES:
   waited on, Escape stops waiting and asks mailctl to stop the request,
   and `Ctrl+Q` quits from any screen, as does `Ctrl+C` outside a text
   field. Other keys still do nothing until the answer comes.
+* **The API no longer words a missing password as the person's refusal**
+  ([#497]). Where `credentials.prompt` got no password back, the refusal
+  read *the client declined to give a password*, which a person reads as
+  something they did. It now reads *no password was supplied for this
+  request*. The code is still `password_declined`.
 
 NOTES:
 
@@ -2174,3 +2179,4 @@ NOTES:
 [docs-index]: docs/README.md
 [#499]: https://github.com/harleypig/mailctl/issues/499
 [#502]: https://github.com/harleypig/mailctl/issues/502
+[#497]: https://github.com/harleypig/mailctl/issues/497

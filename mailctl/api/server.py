@@ -569,8 +569,11 @@ class Server:
             ) from exc
 
         except RpcError as exc:
+            # The client's error may stand for a person who closed the
+            # prompt or a program with no password to give; neither is
+            # told it refused anything.
             raise MailctlError(
-                "the client declined to give a password",
+                "no password was supplied for this request",
                 code="password_declined",
             ) from exc
 
