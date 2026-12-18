@@ -10,6 +10,7 @@ import gc
 from conftest import FILTERS, SIZE, digest, reach, settle
 from mailctl_tui.app import MailctlApp, PasswordScreen
 from rich.text import Text
+from textual.widget import Widget
 from textual.widgets import DataTable, Input, RichLog, Static
 
 ALERT = {
@@ -73,6 +74,60 @@ async def test_lists_the_filters_as_the_document_has_them(scene):
         )
 
     assert scene.seen()["methods"][:2] == ["initialize", "filter.list"]
+
+
+# ----------------------------------------------------------------------------
+async def test_all_findings_can_be_read_in_a_short_terminal(scene):
+    items = [
+        {"certainty": "certain", "narrow": f"filter-{i}", "reason": "test"}
+        for i in range(1, 13)
+    ]
+    scene.write(capabilities={}, filters={**FILTERS, "findings": items})
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(pilot, lambda: "filter-12" in shown(app, "#findings"))
+        box = app.query_one("#findings", Static).parent
+        assert isinstance(box, Widget)
+        assert box.max_scroll_y > 0
+        assert box.show_vertical_scrollbar
+        assert "12 filters can never fire" in shown(app, "#findings")
+
+        await pilot.press("tab")
+        assert box.has_focus
+        await pilot.press("end")
+        await settle(pilot, lambda: box.scroll_y == box.max_scroll_y)
+
+
+# ----------------------------------------------------------------------------
+async def test_repeated_findings_are_not_counted_as_distinct_filters(scene):
+    items = [{"certainty": "certain", "narrow": "repeated"}] * 12
+    scene.write(capabilities={}, filters={**FILTERS, "findings": items})
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(pilot, lambda: "repeated" in shown(app, "#findings"))
+        assert "12 filter findings:" in shown(app, "#findings")
+
+
+# ----------------------------------------------------------------------------
+async def test_two_findings_fit_without_a_scrollbar(scene):
+    items = [
+        {"certainty": "certain", "narrow": f"filter-{i}", "reason": "test"}
+        for i in range(1, 3)
+    ]
+    scene.write(capabilities={}, filters={**FILTERS, "findings": items})
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(pilot, lambda: "filter-2" in shown(app, "#findings"))
+        box = app.query_one("#findings", Static).parent
+        assert isinstance(box, Widget)
+        assert box.max_scroll_y == 0
+        assert not box.show_vertical_scrollbar
+        assert shown(app, "#findings").startswith(
+            "Filters that cannot fire where they are:"
+        )
 
 
 # ----------------------------------------------------------------------------

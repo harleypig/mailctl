@@ -19,7 +19,7 @@ from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Vertical
+from textual.containers import Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import (
     DataTable,
@@ -123,10 +123,12 @@ class MailctlApp(App[None]):
     #filters {
         height: 1fr;
     }
-    #findings {
-        padding: 0 1;
+    #findings-pane {
         height: auto;
         max-height: 8;
+    }
+    #findings {
+        padding: 0 1;
         color: $warning;
     }
     #alerts {
@@ -160,7 +162,8 @@ class MailctlApp(App[None]):
         yield Header()
         yield Static("Starting mailctl ...", id="status", markup=False)
         yield DataTable(id="filters", cursor_type="row", zebra_stripes=True)
-        yield Static("", id="findings", markup=False)
+        with VerticalScroll(id="findings-pane"):
+            yield Static("", id="findings", markup=False)
         yield RichLog(id="alerts", markup=False, wrap=True)
         yield Footer()
 
@@ -247,14 +250,26 @@ class MailctlApp(App[None]):
                 "order they run."
             )
 
+        items = document.get("findings", [])
+        pane = self.query_one("#findings-pane", VerticalScroll)
+        pane.display = bool(items)
+        pane.can_focus = len(items) > 0
+        heading = "Filters that cannot fire where they are:"
+        # Count longer panels where the list may not fit in eight rows.
+        if len(items) > 7:
+            certain = {
+                item.get("narrow")
+                for item in items
+                if item.get("certainty") == "certain"
+            }
+            if len(certain) == len(items):
+                heading = f"{len(items)} filters can never fire:"
+            else:
+                heading = f"{len(items)} filter findings:"
         self.query_one("#findings", Static).update(
-            Text(
-                findings(
-                    document.get("findings", []),
-                    "Filters that cannot fire where they are:",
-                )
-            )
+            Text(findings(items, heading))
         )
+        pane.scroll_home(animate=False)
 
     # ------------------------------------------------------------------------
     def action_reload(self) -> None:
