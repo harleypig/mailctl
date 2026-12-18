@@ -337,6 +337,10 @@ class MxrouteTransport(Transport):
             return None
 
     # ------------------------------------------------------------------------
+    def fetch_openings(self, uids: list[int], folder: str) -> dict[int, bytes]:
+        return self._imap().fetch_openings(uids, folder)
+
+    # ------------------------------------------------------------------------
     def message_source(
         self, folder: str, uid: int
     ) -> tuple[bytes, tuple[str, ...]] | None:

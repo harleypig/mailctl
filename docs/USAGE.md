@@ -7,7 +7,7 @@ Commands are grouped by what they act on, noun first — `mailctl filter add`,
 mailctl mail      search · view · mark · senders
 mailctl folder    list · create · rename · subscribe · unsubscribe
 mailctl filter    list · add · apply · remove · move · rename · enable · disable · optimize
-mailctl filterset list · show · backup · restore
+mailctl filterset list · show · backup · backups · restore
 mailctl server    test · probe · baseline save|show|check
 mailctl config    test · migrate
 mailctl help [group [action]]
@@ -451,6 +451,10 @@ rename` after `filter optimize` gives it one that fits.
 # --output names a new file: one that exists is refused, never replaced.
 mailctl filterset backup
 mailctl filterset backup --output ~/mailctl-before-first-run.sieve
+
+# The backups in the backup directory, newest first: when each was taken,
+# its filter set, how many filters it holds, and the file restore takes.
+mailctl filterset backups
 
 # Put a backup back over the active filter set: diff, back up, confirm.
 mailctl filterset restore ~/mailctl-before-first-run.sieve --dry-run

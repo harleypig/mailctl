@@ -13,6 +13,7 @@ The rest is the handling around it: the file is the owner's to read
 """
 
 import datetime
+import json
 import os
 import stat
 from pathlib import Path
@@ -770,3 +771,105 @@ def test_backup_dry_run_to_an_existing_file_is_refused(
         f"mailctl: {target} already exists, and a backup never replaces a "
         f"file.\n"
     )
+
+
+# ############################################################################
+# Listing the backups
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def test_a_backup_name_reads_back_as_its_filter_set_and_time():
+    """Red if a name ``backup_path`` gives, numbered or not, is not read
+    back, or a file it never names is."""
+    taken = datetime.datetime(2026, 10, 31, 12, 0, 0, 250000, datetime.UTC)
+
+    assert backup_module.backup_taken(
+        Path("x/managesieve-20261031T120000.250Z.sieve")
+    ) == ("managesieve", taken)
+    assert backup_module.backup_taken(
+        Path("my-set-20261031T120000.250Z-2.sieve")
+    ) == ("my-set", taken)
+    assert backup_module.backup_taken(Path("notes.sieve")) is None
+    assert backup_module.backup_taken(Path("a-20261031T120000Z.sieve")) is None
+
+
+# ----------------------------------------------------------------------------
+def test_the_backups_are_listed_newest_first_with_their_filters(tmp_path):
+    """Red if a backup is missed or out of order, a numbered one sorts
+    before the one it was kept from, a file that is not a backup is
+    listed, or a count is wrong; an unparseable backup counts null."""
+    directory = tmp_path / "backups"
+    directory.mkdir()
+    oldest = directory / "managesieve-20261030T090000.000Z.sieve"
+    kept = directory / "managesieve-20261031T120000.250Z.sieve"
+    renumbered = directory / "managesieve-20261031T120000.250Z-2.sieve"
+    broken = directory / "other-20261101T080000.000Z.sieve"
+    oldest.write_text(CRLF_SCRIPT, encoding="utf-8")
+    kept.write_text("", encoding="utf-8")
+    renumbered.write_text(CRLF_SCRIPT, encoding="utf-8")
+    broken.write_text("if {", encoding="utf-8")
+    (directory / "notes.txt").write_text("not a backup", encoding="utf-8")
+    (directory / "x-20261101T080000.000Z.sieve").mkdir()
+
+    entries = utilities.backup.list_backups(
+        Config(environ={}, backup_dir=directory)
+    )
+
+    assert [entry.path for entry in entries] == [
+        broken,
+        renumbered,
+        kept,
+        oldest,
+    ]
+    assert [entry.filterset for entry in entries] == [
+        "other",
+        "managesieve",
+        "managesieve",
+        "managesieve",
+    ]
+    assert [entry.filters for entry in entries] == [None, 1, 0, 1]
+    assert entries[-1].taken == datetime.datetime(
+        2026, 10, 30, 9, 0, tzinfo=datetime.UTC
+    )
+
+
+# ----------------------------------------------------------------------------
+def test_no_backup_directory_lists_no_backups(tmp_path):
+    """Red if a directory not made yet is refused rather than empty."""
+    config = Config(environ={}, backup_dir=tmp_path / "never-made")
+
+    assert utilities.backup.list_backups(config) == []
+
+
+# ----------------------------------------------------------------------------
+def test_the_cli_lists_the_backups_and_their_json(
+    monkeypatch, tmp_path, capsys
+):
+    """``filterset backups`` lists what the utility finds, in text and as
+    ``--json``; with none it says so and exits 0."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    directory = tmp_path / "cfg" / "mailctl" / "backups"
+
+    assert cli.main(["filterset", "backups"]) == 0
+    assert capsys.readouterr().out == f"No backups in {directory}.\n"
+
+    directory.mkdir(parents=True)
+    backup = directory / "managesieve-20261031T120000.250Z.sieve"
+    backup.write_text(CRLF_SCRIPT, encoding="utf-8")
+
+    assert cli.main(["filterset", "backups"]) == 0
+    assert capsys.readouterr().out == (
+        f"Backups in {directory}, newest first:\n"
+        f"  2026-10-31 12:00:00 UTC  managesieve  1 filter  {backup}\n"
+    )
+
+    assert cli.main(["filterset", "backups", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["backups"] == [
+        {
+            "path": str(backup),
+            "taken": "2026-10-31T12:00:00.250Z",
+            "filterset": "managesieve",
+            "filters": 1,
+        }
+    ]

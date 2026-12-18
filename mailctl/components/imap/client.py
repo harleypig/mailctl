@@ -70,6 +70,11 @@ SUMMARY_ITEMS = [
 ]
 SOURCE_ITEMS = ["BODY.PEEK[]", "FLAGS"]
 
+# How much of a message's text a preview reads: enough for its opening
+# line past a MIME preamble and a part's own headers, not the message.
+OPENING_BYTES = 2048
+OPENING_ITEMS = ["BODY.PEEK[HEADER]", f"BODY.PEEK[TEXT]<0.{OPENING_BYTES}>"]
+
 
 class Revealable(Protocol):
     """A credential that hands its value over only when asked directly."""
@@ -884,6 +889,28 @@ class ImapSession:
         ]
 
     # ------------------------------------------------------------------------
+    def fetch_openings(self, uids: list[int], folder: str) -> dict[int, bytes]:
+        """The start of each of ``uids`` in ``folder``, by UID: its header
+        and the first ``OPENING_BYTES`` of its text, for a preview. One
+        FETCH; a message the server no longer has is left out."""
+        client = self._require_client()
+        self._ensure_selected(folder)
+
+        try:
+            fetched = client.fetch(uids, OPENING_ITEMS)
+
+        except (IMAPClientError, OSError) as exc:
+            raise MailctlError(
+                f"fetch failed -- {exc}", code="fetch_failed"
+            ) from exc
+
+        return {
+            uid: _bytes(data.get(b"BODY[HEADER]")) + _partial_text(data)
+            for uid, data in fetched.items()
+            if data
+        }
+
+    # ------------------------------------------------------------------------
     def execute(self, plan: MailActionPlan) -> MailActionResult:
         """Carry out a plan and report what was done.
 
@@ -1329,6 +1356,26 @@ def _validity(response) -> int | None:
     value = (response or {}).get(b"UIDVALIDITY")
 
     return None if value is None else int(value)
+
+
+# ----------------------------------------------------------------------------
+def _partial_text(data: dict) -> bytes:
+    """The text a partial ``BODY.PEEK[TEXT]<0.N>`` returned, which the
+    server names by its origin alone, ``BODY[TEXT]<0>``."""
+    return next(
+        (
+            _bytes(value)
+            for key, value in data.items()
+            if isinstance(key, bytes) and key.startswith(b"BODY[TEXT]")
+        ),
+        b"",
+    )
+
+
+# ----------------------------------------------------------------------------
+def _bytes(value) -> bytes:
+    """A fetched section's bytes; nothing, where the server sent NIL."""
+    return value if isinstance(value, bytes) else b""
 
 
 # ----------------------------------------------------------------------------

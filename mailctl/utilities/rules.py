@@ -202,11 +202,13 @@ CAPABILITY_CONSTRUCTS = {
 
 @dataclass(frozen=True)
 class RulesReport:
-    """A script's rules in evaluation order, and which cannot fire."""
+    """A script's rules in evaluation order, and which cannot fire;
+    ``source`` is the script as the host stores it."""
 
     script: str
     rules: list[Rule]
     findings: list[Shadow]
+    source: str = ""
 
 
 # ----------------------------------------------------------------------------
@@ -226,10 +228,110 @@ def read_rules(session: Session, script: str | None = None) -> RulesReport:
             fields={"operation": "filterset list"},
         )
 
-    rules = session.dialect.read_rules(session.transport.read_rule_set(name))
+    source = session.transport.read_rule_set(name)
+    rules = session.dialect.read_rules(source)
     findings = audit(rules) if session.capabilities.ordering else []
 
-    return RulesReport(name, rules, findings)
+    return RulesReport(name, rules, findings, source)
+
+
+@dataclass(frozen=True)
+class FilterDocument:
+    """A read filter as ``filter add`` takes it: written back with
+    ``replace``, these make the same filter."""
+
+    criteria: Criteria
+    actions: ActionSpec
+
+
+# ----------------------------------------------------------------------------
+def filter_documents(
+    session: Session, report: RulesReport
+) -> list[FilterDocument | MailctlError]:
+    """Each read filter's document, one entry per rule in order, or why
+    it has none: the refusal, coded ``filter_not_modelled``. Offline.
+
+    A document is given only where it is checked: the rule it writes
+    with ``replace``, read back, is the one there now, and reads back as
+    the same document. A ``fileinto :create`` is the exception allowed,
+    since ``filter add`` writes ``:create`` only for a folder it creates.
+    """
+    documents: list[FilterDocument | MailctlError] = []
+
+    for rule in report.rules:
+        try:
+            documents.append(_filter_document(session, report, rule))
+
+        except MailctlError as exc:
+            why = exc.fields.get("why", str(exc))
+            documents.append(_not_modelled(rule.name, str(why)))
+
+    return documents
+
+
+# ----------------------------------------------------------------------------
+def _filter_document(
+    session: Session, report: RulesReport, rule: Rule
+) -> FilterDocument:
+    """One rule's document, as ``read_filter`` reads it with the rule's
+    own ``stop``, checked by writing it back."""
+    dialect = session.dialect
+    source = report.source
+
+    if dialect.rule_names(source).count(rule.name) != 1:
+        raise _not_modelled(rule.name, "another filter has the same name")
+
+    criteria, spec = dialect.read_filter(source, rule.name)
+    spec = replace(spec, stop=rule.stops)
+    after = dialect.add_rule(
+        source,
+        rule.name,
+        criteria,
+        dialect.translate_actions(spec, spec.fileinto or "", False),
+        replace=True,
+        placement=None,
+    )
+    rewritten = dialect.read_rules(after)
+
+    # A rule with no name written is added again, not replaced.
+    if len(rewritten) != len(report.rules):
+        raise _not_modelled(
+            rule.name, "it has no name written in the filter set"
+        )
+
+    reread, respec = dialect.read_filter(after, rule.name)
+    same_rule = _without_create(rewritten[rule.index]) == _without_create(rule)
+    same_document = (reread, replace(respec, stop=rule.stops)) == (
+        criteria,
+        spec,
+    )
+
+    if not (same_rule and same_document):
+        raise _not_modelled(rule.name, "mailctl would write it differently")
+
+    return FilterDocument(criteria, spec)
+
+
+# ----------------------------------------------------------------------------
+def _without_create(rule: Rule) -> Rule:
+    """``rule`` as compared once written back: ``:create`` aside."""
+    return replace(
+        rule,
+        effects=tuple(item.replace(" :create", "") for item in rule.effects),
+        commands=tuple(
+            tuple(part for part in command if part != ":create")
+            for command in rule.commands
+        ),
+    )
+
+
+# ----------------------------------------------------------------------------
+def _not_modelled(name: str, why: str) -> MailctlError:
+    return MailctlError(
+        f"filter {name!r} cannot be opened for editing: {why}",
+        code="filter_not_modelled",
+        fields={"filter": name, "why": why},
+    )
 
 
 # ----------------------------------------------------------------------------

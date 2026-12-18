@@ -2474,6 +2474,20 @@ def test_an_allof_rule_and_setflag_read_back():
 
 
 # ----------------------------------------------------------------------------
+def test_a_value_ending_in_a_quote_reads_back_whole():
+    """One quote is taken off each end and no more. Red if an escaped
+    quote at the end of a value is stripped as the closing one is."""
+    script = (
+        'require ["imap4flags"];\n# rule:[q]\n'
+        'if header :is "Subject" "say \\"hi\\"" {\n    keep;\n}\n'
+    )
+
+    criteria, _ = mxroute_sieve.read_filter(script, "q")
+
+    assert [term.value for term in criteria.terms] == ['say "hi"']
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("name", "why"),
     [

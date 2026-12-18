@@ -32,6 +32,7 @@ through one import.
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from email.message import Message
 from pathlib import Path
 from typing import ClassVar
@@ -597,6 +598,12 @@ class Dialect(ABC):
     ) -> Path:
         """Where a backup of ``name`` goes, ``output`` given or not."""
 
+    @classmethod
+    @abstractmethod
+    def backup_taken(cls, path: Path) -> tuple[str, datetime] | None:
+        """The rule set a backup file was taken of, and when, read from
+        the name :meth:`backup_path` gave it; None for any other file."""
+
     # ------------------------------------------------------------------------
     # Folders
     # ------------------------------------------------------------------------
@@ -952,6 +959,13 @@ class Transport(ABC):
     def message_headers(self, folder: str, uid: int) -> Message | None:
         """One message's headers, as an ``email.message.Message``; None
         where ``folder`` holds no message ``uid``."""
+
+    @abstractmethod
+    @classified(Operation(READ, MAIL))
+    def fetch_openings(self, uids: list[int], folder: str) -> dict[int, bytes]:
+        """The start of each of ``uids`` in ``folder`` by UID, headers and
+        the first of the text, enough for an opening line; left unread.
+        A message the host no longer has is left out."""
 
     @abstractmethod
     @classified(Operation(READ, MAIL))

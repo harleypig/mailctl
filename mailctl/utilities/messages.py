@@ -41,6 +41,13 @@ from .uids import (
 
 DEFAULT_LIST_LIMIT = 20
 
+# A preview line's longest; a pane shows the start of one line.
+PREVIEW_CHARS = 200
+
+# How much of its source mail.view's raw form returns unless asked for
+# less: more than nearly any message's text, less than a big attachment.
+RAW_LIMIT = 1024 * 1024
+
 # Messages read per round from the newest end of a listing, so a small
 # limit on a large folder reads only about what it shows. The same size as
 # the IMAP component's command chunk, so a round is one FETCH.
@@ -168,6 +175,7 @@ def list_messages(
     raw: str | None = None,
     limit: int | None = DEFAULT_LIST_LIMIT,
     order: SortOrder | None = None,
+    previews: bool = False,
 ) -> MessageListing:
     """List the newest messages in ``folder``, read-only.
 
@@ -183,6 +191,9 @@ def list_messages(
     server that sorts is asked to, and only the first matches in its
     order are fetched; otherwise every candidate is fetched, a page at a
     time, and sorted here (:func:`sorted_matches`).
+
+    With ``previews`` each listed message carries its opening line of
+    text, read with one more request for the messages listed alone.
     """
     if criteria is not None and not criteria:
         criteria = None
@@ -229,9 +240,32 @@ def list_messages(
             transport, folder, criteria, raw, order, limit
         )
 
+    if previews and messages:
+        openings = transport.fetch_openings(
+            [message.uid for message in messages], folder
+        )
+        messages = [
+            replace(message, preview=opening_line(openings.get(message.uid)))
+            for message in messages
+        ]
+
     return MessageListing(
         folder, messages, more, order, current_uidvalidity(session, folder)
     )
+
+
+# ----------------------------------------------------------------------------
+def opening_line(opening: bytes | None) -> str:
+    """The first line of text in the start of a message, as ``view``
+    would show its body, at most ``PREVIEW_CHARS``; empty where there is
+    none. Offline, and never raises on what the message holds."""
+    body = parse_message(opening or b"").body
+
+    for line in body.splitlines():
+        if line.strip():
+            return " ".join(line.split())[:PREVIEW_CHARS]
+
+    return ""
 
 
 # ----------------------------------------------------------------------------
@@ -426,6 +460,51 @@ def read_message(
     return replace(
         content,
         uidvalidity=check_uidvalidity(session, folder, uidvalidity),
+    )
+
+
+@dataclass(frozen=True)
+class RawSource:
+    """A message's source as text, cut at a limit: ``text`` is the first
+    ``shown`` bytes of ``size``, and ``omitted`` how many were left out."""
+
+    uid: int
+    folder: str
+    uidvalidity: int | None
+    size: int
+    shown: int
+    text: str
+
+    # ------------------------------------------------------------------------
+    @property
+    def omitted(self) -> int:
+        return self.size - self.shown
+
+    # ------------------------------------------------------------------------
+    @property
+    def truncated(self) -> bool:
+        return self.omitted > 0
+
+
+# ----------------------------------------------------------------------------
+def source_text(source: bytes) -> str:
+    """A message's bytes as text: UTF-8, and each byte that is not shown
+    as its escape, ``\\xff``, so nothing in the source is dropped."""
+    return source.decode("utf-8", errors="backslashreplace")
+
+
+# ----------------------------------------------------------------------------
+def raw_source(content: MessageContent, limit: int = RAW_LIMIT) -> RawSource:
+    """``content``'s source as text, its first ``limit`` bytes at most."""
+    shown = content.source[:limit]
+
+    return RawSource(
+        content.uid,
+        content.folder,
+        content.uidvalidity,
+        content.size,
+        len(shown),
+        source_text(shown),
     )
 
 
