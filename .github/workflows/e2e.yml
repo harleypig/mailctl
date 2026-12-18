@@ -71,7 +71,11 @@ jobs:
           python-version: '3.12'
           cache: pip
       # The runner image carries pipx and Docker, but not uv.
+      # uv's own version is pinned, so a uv release changes the uv route only
+      # by an edit here; Dependabot does not bump it (.github/dependabot.yml).
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          version: '0.14.0'
       # make teste2e runs .venv/bin/pytest, so install there.
       - run: python -m venv .venv
       - run: .venv/bin/pip install -e '.[dev]'

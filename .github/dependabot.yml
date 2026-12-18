@@ -1,0 +1,28 @@
+# Dependabot proposes bumps to the actions the workflows pin by full SHA
+# (#489). Version updates only, monthly: a security update is raised when an
+# alert is, whatever the schedule. Python dependencies are bounded ranges in
+# pyproject.toml, with no lockfile to bump, so pip is not listed.
+#
+# Dependabot reads `uses:` lines only. uv's `version:` on astral-sh/setup-uv
+# in e2e.yml is not one, so it is bumped by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # A release is left a week before it is proposed: a new release is where
+    # a compromised action arrives. Security updates are exempt.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      # Minor and patch bumps in one pull request; a major comes alone so
+      # it is read alone.
+      minor-and-patch:
+        update-types: [minor, patch]
+      security:
+        applies-to: security-updates
+        patterns: ['*']
