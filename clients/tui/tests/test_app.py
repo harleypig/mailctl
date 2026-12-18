@@ -1,4 +1,5 @@
-"""The first screen, driven with Textual's Pilot against the stub API.
+"""The filter list, the password, alerts and starting, driven with
+Textual's Pilot against the stub API.
 
 Each test starts the stub as a real child process, so the TUI's framing,
 its reader, and its answers to the API's requests are the ones a user
@@ -9,6 +10,7 @@ import gc
 
 from conftest import FILTERS, SIZE, digest, reach, settle
 from mailctl_tui.app import MailctlApp, PasswordScreen
+from mailctl_tui.sections import FiltersScreen
 from rich.text import Text
 from textual.widgets import DataTable, Input, RichLog, Static
 
@@ -23,11 +25,18 @@ ALERT = {
 
 
 # ----------------------------------------------------------------------------
+async def to_filters(pilot, app) -> None:
+    """Go to the Filters section; the TUI opens on Mail."""
+    await pilot.press("2")
+    await reach(pilot, app, FiltersScreen)
+
+
+# ----------------------------------------------------------------------------
 def cells(app) -> list[list[str]]:
     """Each row's cells as the characters shown. A cell must be plain
     ``Text``: a str would be read as markup, and a span is a style the
     server's text put there."""
-    table = app.query_one("#filters", DataTable)
+    table = app.screen.query_one("#filters", DataTable)
     rows = [table.get_row_at(row) for row in range(table.row_count)]
 
     for row in rows:
@@ -39,7 +48,7 @@ def cells(app) -> list[list[str]]:
 
 # ----------------------------------------------------------------------------
 def shown(app, selector: str) -> str:
-    return str(app.query_one(selector, Static).render())
+    return str(app.screen.query_one(selector, Static).render())
 
 
 # ----------------------------------------------------------------------------
@@ -48,6 +57,7 @@ async def test_lists_the_filters_as_the_document_has_them(scene):
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
+        await to_filters(pilot, app)
         await settle(pilot, lambda: len(cells(app)) == 2)
 
         assert cells(app) == [
@@ -98,6 +108,7 @@ async def test_what_a_filter_does_is_its_steps_never_its_actions(scene):
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
+        await to_filters(pilot, app)
         await settle(pilot, lambda: len(cells(app)) == 2)
 
         assert [row[3] for row in cells(app)] == [
@@ -116,6 +127,7 @@ async def test_an_empty_filter_set_says_so(scene):
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
+        await to_filters(pilot, app)
         await settle(pilot, lambda: "no filters" in shown(app, "#status"))
 
         assert cells(app) == []
@@ -137,6 +149,7 @@ async def test_server_text_is_neither_markup_nor_control(scene):
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
+        await to_filters(pilot, app)
         await settle(pilot, lambda: len(cells(app)) == 1)
 
         assert cells(app)[0][1] == "[bold red]x[/]\\x1b[2Jy"
@@ -147,14 +160,18 @@ async def test_a_server_alert_is_shown_as_it_arrives(scene):
     scene.write(capabilities={}, filters=FILTERS, alerts=[ALERT])
     app = scene.app()
 
+    words = "Alert from the mail server: Maintenance tonight at 22:00 UTC"
+
     async with app.run_test(size=SIZE) as pilot:
-        log = app.query_one("#alerts", RichLog)
-        await settle(pilot, lambda: bool(log.lines))
+        await settle(pilot, lambda: bool(app.alerts))
+
+        assert shown(app, "Notice") == words
+
+        await to_filters(pilot, app)
+        log = app.screen.query_one("#alerts", RichLog)
 
         assert log.has_class("shown")
-        assert [line.text for line in log.lines] == [
-            "Alert from the mail server: Maintenance tonight at 22:00 UTC"
-        ]
+        assert [line.text for line in log.lines] == [words]
 
 
 # ----------------------------------------------------------------------------
@@ -163,9 +180,11 @@ async def test_no_alert_keeps_the_alert_panel_hidden(scene):
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
+        await to_filters(pilot, app)
         await settle(pilot, lambda: len(cells(app)) == 2)
 
-        assert not app.query_one("#alerts", RichLog).has_class("shown")
+        assert not app.screen.query_one("#alerts", RichLog).has_class("shown")
+        assert not app.screen.query_one("Notice").has_class("shown")
 
 
 # ----------------------------------------------------------------------------
@@ -193,6 +212,7 @@ async def test_the_password_is_asked_masked_and_kept_nowhere(scene):
 
         await pilot.press(*keys)
         await pilot.press("enter")
+        await to_filters(pilot, app)
         await settle(pilot, lambda: len(cells(app)) == 2)
 
         gc.collect()
@@ -231,6 +251,7 @@ async def test_a_declined_prompt_is_answered_as_declined(scene):
     async with app.run_test(size=SIZE) as pilot:
         await reach(pilot, app, PasswordScreen)
         await pilot.press("escape")
+        await to_filters(pilot, app)
         await settle(pilot, lambda: "refused" in shown(app, "#status"))
 
         assert cells(app) == []

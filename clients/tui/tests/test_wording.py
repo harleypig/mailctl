@@ -1,9 +1,11 @@
 """The TUI's own words name no provider's terms (CONVENTIONS *What the
 user sees is the same for every provider*).
 
-Every screen of the first scope is visited, and every word on it that the
-TUI wrote is collected: labels, statuses, table cells, form options, the
-footer's keys, and notices. What the server wrote is left out because it
+Every screen of the first scope and of the frame is visited (the four
+sections, the key map and the command list), and every word on it that
+the TUI wrote is collected: labels, statuses, table cells, form options,
+the header, the section bar, the footer's keys, notices, and what the key
+map and the command list name. What the server wrote is left out because it
 is shown as it is: the filter set's own text in the diff, and a message's
 headers and body. The test data is chosen so that nothing else from the
 server holds one of the words, so a hit is the TUI's own.
@@ -12,9 +14,11 @@ server holds one of the words, so a hit is the TUI's own.
 import re
 
 import pytest
-from conftest import SIZE, settle
+from conftest import SIZE, reach, settle
 from mailctl_tui import render
+from mailctl_tui.frame import KeyMapScreen
 from test_flow import open_plan, shown
+from test_guards import listed
 from textual.widgets import (
     Checkbox,
     DataTable,
@@ -71,12 +75,9 @@ def words_on(screen) -> list[str]:
         elif isinstance(widget, RichLog):
             found += [line.text for line in widget.lines]
 
-    bindings = (
-        screen.app.BINDINGS if screen is screen.app.screen_stack[0] else []
-    )
-
     return found + [
-        binding.description for binding in [*screen.BINDINGS, *bindings]
+        binding.description
+        for binding in [*screen.BINDINGS, *screen.app.BINDINGS]
     ]
 
 
@@ -94,7 +95,7 @@ async def collect(scene) -> dict[str, list[str]]:
 
     async with app.run_test(size=SIZE) as pilot:
         await open_plan(pilot, app)
-        names = ("filters", "search", "message", "add", "plan")
+        names = ("search", "message", "add", "plan")
         seen = {
             name: words_on(screen)
             for name, screen in zip(names, app.screen_stack, strict=True)
@@ -106,6 +107,23 @@ async def collect(scene) -> dict[str, list[str]]:
         seen["notices"] = [
             str(notice.message) for notice in app._notifications
         ]
+
+        for key, name in (
+            ("2", "filters"),
+            ("3", "folders"),
+            ("4", "account"),
+        ):
+            await pilot.press(key)
+            await settle(pilot, lambda name=name: app.current_mode == name)
+            await pilot.pause(0.2)
+            seen[name] = words_on(app.screen)
+
+        await pilot.press("2", "?")
+        await reach(pilot, app, KeyMapScreen)
+        seen["keys"] = words_on(app.screen)
+        await pilot.press("escape")
+        await pilot.pause(0.2)
+        seen["commands"] = await listed(pilot, app)
 
     return seen
 
@@ -128,7 +146,14 @@ async def test_the_walk_reaches_every_kind_of_text(scene):
     joined = {name: "\n".join(texts) for name, texts in seen.items()}
 
     assert "Filter set 'managesieve'" in joined["filters"]
-    assert "Search mail" in joined["filters"]
+    assert "Go to Mail" in joined["filters"]
+    assert "1 Mail" in joined["filters"]
+    assert "? Keys  Ctrl+P Commands" in joined["filters"]
+    assert "mailctl  stub" in joined["filters"]
+    assert "not in the TUI yet" in joined["folders"]
+    assert "mailctl server test" in joined["account"]
+    assert "This screen" in joined["keys"]
+    assert "Reload" in joined["commands"]
     assert "Subject" in joined["search"]
     assert "Folder (the default one if empty)" in joined["search"]
     assert "Add a filter like this" in joined["message"]
