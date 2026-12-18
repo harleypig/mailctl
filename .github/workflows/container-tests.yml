@@ -11,18 +11,39 @@
 # what checks a change to it.
 name: Container tests
 
+# A pull request runs it when it changes what the tier runs. The tests
+# call mailctl in process, through the CLI and the API, so every layer is
+# under test and the whole package is listed, not only the components and
+# providers. test_image.py builds the top-level Dockerfile from the files
+# .dockerignore lets in, so those are listed as well: pyproject.toml, which
+# also pins the dependencies the tier runs on, the TUI's metadata and
+# source, and the entrypoint. The two README files are in the image too,
+# but a change to their text cannot break a build. The rest is the tier's
+# own: its tests and the Dovecot image under tests/container/, the live
+# tests it loads by path, the shared Dovecot helper, the root conftest and
+# the helpers the tests import, and `make testcontainer`.
+# The weekly run catches a change in Debian's Dovecot or the base image,
+# which no path filter can see.
 on:
   pull_request:
     paths:
+      - mailctl/**
+      - pyproject.toml
+      - clients/tui/pyproject.toml
+      - clients/tui/src/**
+      - Dockerfile
+      - .dockerignore
+      - docker/**
       - tests/container/**
       - tests/live/**
       - tests/live_write.py
       - tests/dovecot_support.py
-      - mailctl/components/**
-      - mailctl/providers/**
+      - tests/conftest.py
+      - tests/utilities_support.py
+      - tests/api_support.py
+      - Makefile
       - .github/workflows/container-tests.yml
-  # Weekly, so a drift in Debian's Dovecot or the base image still shows
-  # when no pull request touches these paths.
+  # Weekly; see the comment above `on:`.
   schedule:
     - cron: '43 6 * * 2'
   workflow_dispatch:
