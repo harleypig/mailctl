@@ -34,16 +34,37 @@ repos:
     hooks:
       - id: yamllint
 
+  # zizmor audits the workflows, .github/dependabot.yml and the pre-commit
+  # configs for security findings. --offline keeps the result the same on
+  # every machine and in CI, where a token would otherwise switch on the
+  # audits that read GitHub; advisories against the pinned actions reach
+  # us as Dependabot alerts instead. No fix variant.
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: v1.33.1
+    hooks:
+      - id: zizmor
+        args: [--no-progress, --offline]
+
   - repo: https://github.com/igorshubovych/markdownlint-cli
     rev: v0.48.0
     hooks:
       - id: markdownlint-docker
 
-  # A local hook rather than upstream's hadolint-docker, whose entry is the
-  # untagged ghcr.io/hadolint/hadolint image: this pins the version and the
-  # digest. Its settings are .hadolint.yaml. There is no fix variant.
+  # Local hooks rather than upstream's hadolint-docker and
+  # actionlint-docker, whose entries are an untagged or tag-only image:
+  # these pin the version and the digest. hadolint's settings are
+  # .hadolint.yaml. actionlint checks the workflows' syntax, expressions
+  # and, through the shellcheck in its image, their run: scripts. Neither
+  # has a fix variant.
   - repo: local
     hooks:
+      - id: actionlint-docker
+        name: actionlint
+        language: docker_image
+        types: [yaml]
+        files: ^\.github/workflows/
+        entry: >-
+          docker.io/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
       - id: hadolint-docker
         name: hadolint
         language: docker_image
