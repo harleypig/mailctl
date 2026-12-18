@@ -236,7 +236,7 @@ Then develop inside a `.venv` at the copy's root that `make install`
 creates with `uv`:
 
 ```bash
-make install    # the package and its dev tools, into .venv
+make install    # mailctl and the TUI, with their dev tools, into .venv
 make test       # the offline test suite
 make testtui    # the terminal UI's type-check and tests
 make teste2e ROUTE=pipx  # installed by pipx, uv, or docker, then run
