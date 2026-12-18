@@ -54,8 +54,8 @@ select = ["E4", "E7", "E9", "E501", "F", "I", "B", "C4", "SIM", "UP", "RUF"]
 [tool.pyright]
 # The tests are in scope: pytest is a dev dependency, so its imports resolve
 # from the same .venv, and a fixture typed wrong is a test checking the
-# wrong thing.
-include = ["mailctl", "tests"]
+# wrong thing. So are the scripts CI runs, the publish gate among them.
+include = ["mailctl", "tests", "scripts"]
 typeCheckingMode = "standard"
 venvPath = "."
 venv = ".venv"

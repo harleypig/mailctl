@@ -150,7 +150,9 @@ def refusals(tag, version, on_default, runs_by_name, branch):
 
 # ----------------------------------------------------------------------------
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    # __doc__ is None under python -OO, which strips docstrings.
+    summary = (__doc__ or "publish gate").splitlines()[0]
+    parser = argparse.ArgumentParser(description=summary)
     parser.add_argument("--tag", required=True, help="the release tag")
     parser.add_argument("--sha", required=True, help="the tagged commit")
     parser.add_argument("--repo", required=True, help="OWNER/REPO")
