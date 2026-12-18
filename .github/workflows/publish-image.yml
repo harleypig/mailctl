@@ -4,6 +4,16 @@
 # manual dispatch, build both platforms and push nothing: the dry run.
 # Dispatch works only once this file is on master, so the pull request is
 # what checks a change to it.
+#
+# A release runs four jobs in order, and no tag is attached until all four
+# have passed (#489 - publish only from a tested commit):
+#   Gate     the tag is the version in pyproject.toml, the commit is on
+#            master, and its Lint and Test checks succeeded
+#   Push     one build of both platforms, pushed by digest with no tag
+#   Run      that digest, on each platform, prints the tag's version
+#   Promote  X.Y.Z, X.Y and latest attached to that same digest
+# A refused or failed run leaves no tag behind. Once the cause is fixed on
+# the same commit (Tests re-run green, say), re-run this workflow's run.
 name: Publish image
 
 # Release tags only: a pre-release such as v1.2.3-rc1 does not match.
@@ -20,48 +30,239 @@ on:
       - pyproject.toml
       - clients/tui/pyproject.toml
       - clients/tui/src/**
+      - scripts/publish_gate.py
       - .github/workflows/publish-image.yml
 
+# Read-only by default; packages: write is granted to Push and Promote
+# alone, which run only on a tag push.
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: publish-image-${{ github.ref }}
   # A publish is never cut off part-way; a superseded dry run is.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  IMAGE: ghcr.io/harleypig/mailctl
+
 jobs:
-  publish:
-    name: Build and publish
-    runs-on: ubuntu-latest
+  gate:
+    name: Gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      # The whole history, so the gate can tell whether the commit is on
+      # master.
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Refuse a tag that has not earned a release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: >-
+          python3 scripts/publish_gate.py
+          --tag "$TAG" --sha "$SHA" --repo "$REPO"
+      # With no tag to judge, judge master's tip as if tagged with its own
+      # version, and report rather than fail: this runs the gate's git and
+      # check-run reads under a token like the release's.
+      - name: Run the gate on master's tip (advisory)
+        if: github.event_name != 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          sha=$(git rev-parse origin/master)
+          version=$(git show "$sha:pyproject.toml" | python3 -c \
+            'import sys, tomllib
+          print(tomllib.load(sys.stdin.buffer)["project"]["version"])')
+          python3 scripts/publish_gate.py --advisory \
+            --tag "v$version" --sha "$sha" --repo "$REPO"
+
+  # The dry run: both platforms built, then each loaded and run as Run
+  # runs the pushed digest. Pushes nothing.
+  dry-run:
+    name: Build (dry run)
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
     # arm64 builds under QEMU, which is several times slower than native.
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
+        with:
+          persist-credentials: false
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
-      # X.Y.Z, X.Y, and latest from a vX.Y.Z tag. A dry run matches no
-      # pattern, so it yields no tags, which it does not need.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: false
+      # Each load is a cache hit on the build above.
+      - name: Run each platform's image with --version
+        shell: bash
+        run: |
+          version=$(python3 -c 'import tomllib
+          print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+
+          for platform in linux/amd64 linux/arm64; do
+            ref="mailctl:dry-${platform#linux/}"
+            docker buildx build --platform "$platform" --load -t "$ref" .
+            out=$(docker run --rm --platform "$platform" "$ref" --version)
+
+            if [[ $out != "mailctl $version" ]]; then
+              echo "::error::$platform printed '$out', not 'mailctl $version'"
+              exit 1
+            fi
+
+            echo "$platform: $out"
+          done
+
+  push:
+    name: Push by digest
+    if: github.event_name == 'push'
+    needs: gate
+    runs-on: ubuntu-24.04
+    # arm64 builds under QEMU, which is several times slower than native.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      # Labels only, the source label among them, which links the package
+      # to this repository; the tags are Promote's.
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
         with:
-          images: ghcr.io/harleypig/mailctl
+          images: ${{ env.IMAGE }}
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6  # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # push-by-digest pushes the image with no tag on it, so nothing
+      # points at it until Promote, which runs only once Run has passed.
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: >-
+            type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+
+  run-digest:
+    name: Run (${{ matrix.platform }})
+    needs: push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      packages: read
+    strategy:
+      matrix:
+        platform:
+          - linux/amd64
+          - linux/arm64
+    steps:
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
+      # A new package is private until its visibility is changed, so the
+      # pull logs in whatever the visibility.
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6  # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull the digest
+        timeout-minutes: 10
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          DIGEST: ${{ needs.push.outputs.digest }}
+        run: docker pull --platform "$PLATFORM" "$IMAGE@$DIGEST"
+      # --version needs no config mount (the entrypoint's exemption).
+      - name: Run it with --version
+        timeout-minutes: 5
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          DIGEST: ${{ needs.push.outputs.digest }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          want="mailctl ${TAG#v}"
+          out=$(docker run --rm --platform "$PLATFORM" "$IMAGE@$DIGEST" --version)
+
+          if [[ $out != "$want" ]]; then
+            echo "::error::$PLATFORM printed '$out', not '$want'"
+            exit 1
+          fi
+
+          echo "$PLATFORM: $out"
+
+  promote:
+    name: Promote
+    needs: [push, run-digest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      # X.Y.Z, X.Y, and latest from the vX.Y.Z tag.
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
           flavor: |
             latest=auto
-      - if: github.event_name == 'push'
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6  # v4.7.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6  # v4.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name == 'push' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+      # One source that is an index is copied as it is, so every tag
+      # points at the digest Run ran; the loop after checks that it does.
+      - name: Attach the tags to the digest
+        timeout-minutes: 5
+        shell: bash
+        env:
+          DIGEST: ${{ needs.push.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          args=()
+
+          while read -r tag; do
+            [[ -n $tag ]] && args+=(--tag "$tag")
+          done <<< "$TAGS"
+
+          docker buildx imagetools create "${args[@]}" "$IMAGE@$DIGEST"
+
+          while read -r tag; do
+            [[ -n $tag ]] || continue
+            got=$(docker buildx imagetools inspect "$tag" \
+              --format '{{json .Manifest}}' | jq -r .digest)
+
+            if [[ $got != "$DIGEST" ]]; then
+              echo "::error::$tag is $got, not $DIGEST"
+              exit 1
+            fi
+
+            echo "$tag -> $got"
+          done <<< "$TAGS"
