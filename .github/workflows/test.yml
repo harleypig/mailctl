@@ -15,10 +15,12 @@ permissions:
   contents: read
 
 # A new push to a PR makes the previous run's answer irrelevant, so stop
-# it rather than paying for both.
+# it rather than paying for both. Every push to master gets its own
+# finished run: its group is keyed on the commit, so a later merge
+# neither cancels it nor replaces it while it waits.
 concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Style and static analysis. Split from the tests so a red check names
