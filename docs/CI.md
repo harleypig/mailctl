@@ -62,8 +62,8 @@ on `master`.
 ### Container tests
 
 **Container tier**: `make testcontainer` against a throwaway Dovecot and
-Pigeonhole built in Docker, plus mailctl's own image built and run as a
-user would ([TESTS.md][tests] *Four tiers*). The job fails at once if the
+Pigeonhole, with Postfix for submission, built in Docker, plus mailctl's
+own image built and run as a user would ([TESTS.md][tests] *Four tiers*). The job fails at once if the
 runner has no Docker daemon, so the tier cannot pass by skipping.
 
 ### E2E tests

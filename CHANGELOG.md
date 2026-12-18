@@ -152,6 +152,15 @@ NOTES:
 * **docs/CI.md says what CI runs** ([#489]): each workflow, its jobs and
   what starts them, the two checks a merge needs, how each time limit was
   set, and what gates a published image.
+* **The container tier has a mail submission server** ([#530]). Tests
+  only; no change to the tool. Postfix runs beside the tier's Dovecot,
+  taking mail on 587 (STARTTLS) and 465 (TLS) from a login checked by
+  that Dovecot and delivering into it, so the send code still to come
+  is tested against a real server first. A login sends only as itself,
+  except on a domain whose Alias Sending setting is on, where it may send
+  as any address on its own domain; that imitates the switch MXroute
+  documents, not yet checked against MXroute itself. Nothing is sent off
+  the container: any other recipient is refused.
 
 ## 1.1.0
 
@@ -2314,3 +2323,4 @@ NOTES:
 [#511]: https://github.com/harleypig/mailctl/issues/511
 [#512]: https://github.com/harleypig/mailctl/issues/512
 [#513]: https://github.com/harleypig/mailctl/issues/513
+[#530]: https://github.com/harleypig/mailctl/issues/530

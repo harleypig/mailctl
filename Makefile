@@ -76,8 +76,9 @@ testlive: pytest-venv
 	MAILCTL_LIVE=1 $(PYTEST) -v $(TESTARGS)
 
 # The container tier: every write path against a throwaway local Dovecot +
-# Pigeonhole in Docker (tests/container/). Never a real account, so it is
-# safe to run any time Docker is up. TESTARGS passes flags through, e.g.
+# Pigeonhole, with Postfix for submission, in Docker (tests/container/).
+# Never a real account, and nothing sent off the container, so it is safe
+# to run any time Docker is up. TESTARGS passes flags through, e.g.
 #   make testcontainer TESTARGS='-k restore'
 # A file in TESTARGS is added beside tests/container, so the whole tier
 # still runs. To run one file, narrow with -k or call pytest directly:
