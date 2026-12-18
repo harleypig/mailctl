@@ -3349,6 +3349,7 @@ def cmd_search(args) -> int:
                 raw=args.raw,
                 limit=args.limit,
                 order=order,
+                previews=args.json,
             )
 
         return show_listing(args, listing)
@@ -3375,6 +3376,7 @@ def cmd_search(args) -> int:
             raw=args.raw,
             limit=args.limit,
             order=order,
+            previews=args.json,
         )
 
     return show_listing(args, listing)
@@ -3514,7 +3516,7 @@ def cmd_view(args) -> int:
         return 0
 
     if args.raw:
-        source = safe_text(content.source.decode("utf-8", errors="replace"))
+        source = safe_text(utilities.messages.source_text(content.source))
 
         print(source, end="" if source.endswith("\n") else "\n")
 

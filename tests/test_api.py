@@ -260,6 +260,33 @@ def test_initialize_reports_the_versions_and_the_offer_and_connects_nothing(
 
 
 # ----------------------------------------------------------------------------
+def test_initialize_names_the_account_and_no_credential(start, tmp_path):
+    """``account`` is the user and host and nothing else, beside every
+    field there was before it. Red if it is missing, carries the
+    password, from a file or an env file, or anything else, or an
+    existing field went."""
+    env_file = tmp_path / "account.env"
+    env_file.write_text(f"MAILCTL_PASSWORD={SENTINEL}\n", encoding="utf-8")
+    env_file.chmod(0o600)
+    client = start("--env-file", str(env_file), configured=False)
+    result = client.request("initialize")["result"]
+
+    assert result["account"] == {"user": USER, "host": "mail.example.com"}
+    assert set(result) == {
+        "protocol",
+        "json_version",
+        "mailctl",
+        "provider",
+        "capabilities",
+        "old_name",
+        "account",
+    }
+    assert SENTINEL not in json.dumps(result)
+    assert PASSWORD not in json.dumps(result)
+    assert_sentinel_absent(client)
+
+
+# ----------------------------------------------------------------------------
 def assert_sentinel_absent(client: ChildClient) -> None:
     """The sentinel is on no line of stdout and nowhere on stderr."""
     code, stderr = client.close()
@@ -768,6 +795,98 @@ def test_mail_search_like_and_build_filter_refuse_what_the_cli_refuses(start):
         error({"sort": {"key": "size"}, "build_filter": True})["code"]
         == -32602
     )
+
+
+# ----------------------------------------------------------------------------
+def test_mail_view_raw_returns_the_source_byte_for_byte_as_text(start):
+    """The source whole, as text, with a byte that is not UTF-8 shown as
+    its escape; cut at ``max_bytes``, with ``truncated``, the whole
+    ``size``, and what was ``omitted``. The view without ``raw`` is as it
+    was. Red if a byte is dropped or replaced, the cut is not said, or
+    ``max_bytes`` is taken without ``raw`` or below 1."""
+    client = initialized(start)
+
+    whole = client.request("mail.view", {"uid": 2, "raw": True})["result"]
+
+    assert whole == {
+        "version": json_output.JSON_VERSION,
+        "source": {
+            "uid": 2,
+            "folder": "INBOX",
+            "uidvalidity": whole["source"]["uidvalidity"],
+            "size": len(BOSS_MAIL),
+            "truncated": False,
+            "omitted": 0,
+            "text": BOSS_MAIL,
+        },
+    }
+
+    cut = client.request(
+        "mail.view", {"uid": 2, "raw": True, "max_bytes": 10}
+    )["result"]["source"]
+
+    assert cut["text"] == BOSS_MAIL[:10]
+    assert cut["truncated"] is True
+    assert cut["size"] == len(BOSS_MAIL)
+    assert cut["omitted"] == len(BOSS_MAIL) - 10
+
+    plain = client.request("mail.view", {"uid": 2})["result"]
+
+    assert set(plain) == {"version", "message"}
+    assert "source" not in plain["message"]
+
+    def error(params: dict) -> int:
+        return client.request("mail.view", params)["error"]["code"]
+
+    assert error({"uid": 2, "max_bytes": 10}) == -32602
+    assert error({"uid": 2, "raw": True, "max_bytes": 0}) == -32602
+
+
+# ----------------------------------------------------------------------------
+def test_mail_view_raw_escapes_a_byte_that_is_not_utf8():
+    """Shown, not dropped: the API and ``mail view --raw`` on a terminal
+    take the one decoding, ``source_text``."""
+    from mailctl.utilities import messages
+
+    assert messages.source_text(b"caf\xe9 \xff ok") == "caf\\xe9 \\xff ok"
+
+
+# ----------------------------------------------------------------------------
+def test_mail_search_lists_each_messages_opening_line(start):
+    """Plain text and HTML each give their first line of text, and a
+    message with none an empty one; the fields there were are as they
+    were. Red if ``preview`` is missing, wrong, or reads past a blank
+    first line."""
+    html = (
+        "From: Shop <shop@example.com>\r\n"
+        "Subject: Sale\r\n"
+        "Content-Type: text/html; charset=utf-8\r\n"
+        "\r\n"
+        "<html><head><style>p {}</style></head>"
+        "<body><p>Half   price</p><p>today</p></body></html>\r\n"
+    )
+    empty = "From: a@example.com\r\nSubject: Nothing\r\n\r\n"
+    client = initialized(
+        start, messages={"1": GITHUB_MAIL, "2": html, "3": empty}
+    )
+    listed = client.request("mail.search")["result"]["messages"]
+
+    assert {item["uid"]: item["preview"] for item in listed} == {
+        1: "All green.",
+        2: "Half price",
+        3: "",
+    }
+    assert set(listed[0]) == {
+        "uid",
+        "received",
+        "size",
+        "flags",
+        "has_attachments",
+        "from",
+        "subject",
+        "folder",
+        "preview",
+    }
 
 
 # ----------------------------------------------------------------------------

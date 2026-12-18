@@ -934,6 +934,13 @@ class Transport(ABC):
 
     @abstractmethod
     @classified(Operation(READ, MAIL))
+    def fetch_openings(self, uids: list[int], folder: str) -> dict[int, bytes]:
+        """The start of each of ``uids`` in ``folder`` by UID, headers and
+        the first of the text, enough for an opening line; left unread.
+        A message the host no longer has is left out."""
+
+    @abstractmethod
+    @classified(Operation(READ, MAIL))
     def message_source(
         self, folder: str, uid: int
     ) -> tuple[bytes, tuple[str, ...]] | None:

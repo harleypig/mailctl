@@ -775,6 +775,7 @@ EXPECTED_KINDS = {
     "add_flags": (WRITE, MAIL),
     "remove_flags": (WRITE, MAIL),
     "message_headers": (READ, MAIL),
+    "fetch_openings": (READ, MAIL),
     "message_source": (READ, MAIL),
     "sort_messages": (READ, MAIL),
     "rename_folder": (WRITE, MAIL),

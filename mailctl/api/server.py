@@ -635,7 +635,8 @@ def initialize(server: Server, params: Params, _ident: object) -> dict:
 
     ``log`` asks for the protocol chatter as ``log`` notifications.
     ``old_name`` is what the rename from ``mxfilter`` left behind, by name
-    and place, as the CLI warns of it before every command.
+    and place, as the CLI warns of it before every command. ``account``
+    names the login and the host it is made on; no credential is in it.
     """
     log = params.take("log", bool, False)
     params.done()
@@ -670,6 +671,7 @@ def initialize(server: Server, params: Params, _ident: object) -> dict:
             utilities.migration.check_legacy_settings(config),
             utilities.migration.check_config_dir(),
         ),
+        "account": {"user": config.user, "host": config.host},
     }
 
 
@@ -767,6 +769,7 @@ def mail_search(server: Server, params: Params, _ident: object) -> dict:
         raw=raw,
         limit=limit,
         order=order,
+        previews=True,
     )
 
     return json_output.message_listing(listing)
@@ -776,16 +779,36 @@ def mail_search(server: Server, params: Params, _ident: object) -> dict:
 def mail_view(server: Server, params: Params, _ident: object) -> dict:
     """``mail view``: one message's headers, text, and attachments, read
     without marking it read; refused where ``uidvalidity`` is given and
-    the folder's is now another."""
+    the folder's is now another.
+
+    With ``raw`` true, the message's source as text instead, as ``mail
+    view --raw`` shows it, its first ``max_bytes`` at most."""
     session, config = server._open()
     uid = params.take("uid", int)
     folder = params.take("folder", str, config.source_folder)
     uidvalidity = params.take("uidvalidity", int, None)
+    raw = params.take("raw", bool, False)
+    max_bytes = params.take("max_bytes", int, None)
     params.done()
 
-    return json_output.message(
-        utilities.messages.read_message(session, folder, uid, uidvalidity)
+    if max_bytes is not None and not raw:
+        raise RpcError(INVALID_PARAMS, "'max_bytes' cuts 'raw'; give 'raw'")
+
+    if max_bytes is not None and max_bytes < 1:
+        raise RpcError(INVALID_PARAMS, "'max_bytes' must be at least 1")
+
+    content = utilities.messages.read_message(
+        session, folder, uid, uidvalidity
     )
+
+    if raw:
+        return json_output.message_source(
+            utilities.messages.raw_source(
+                content, max_bytes or utilities.messages.RAW_LIMIT
+            )
+        )
+
+    return json_output.message(content)
 
 
 # ----------------------------------------------------------------------------

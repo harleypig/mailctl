@@ -441,6 +441,9 @@ class MessageSummary:
     flags: tuple[str, ...] = ()
     has_attachments: bool = False
 
+    # The message's opening line of text, where a listing asked for it.
+    preview: str = ""
+
 
 @dataclass(frozen=True)
 class SortOrder:

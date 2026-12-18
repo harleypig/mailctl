@@ -19,7 +19,7 @@ exit status. `server probe --json` prints its own versioned document (see
 | `filterset list` | `{"version", "filtersets": [{"name", "active"}]}` |
 | `filterset backups` | `{"version", "backups": [{"path", "taken", "filterset", "filters"}]}` — newest first; `taken` is UTC, as `2026-12-17T09:40:00.250Z`; `filters` is `null` where the file will not parse |
 | `folder list` | `{"version", "delimiter", "prefix", "folders": [{"name", "subscribed"}]}`; with `--counts`, each folder also has `"messages", "unseen", "size"` (`null` where the server gave none) |
-| `mail search` | `{"version", "folder", "uidvalidity", "more", "sort", "messages": [{"uid", "received", "size", "flags", "has_attachments", "from", "subject", "folder"}]}` |
+| `mail search` | `{"version", "folder", "uidvalidity", "more", "sort", "messages": [{"uid", "received", "size", "flags", "has_attachments", "from", "subject", "folder", "preview"}]}`; `preview` is the message's opening line of text, `""` where it has none |
 | `mail senders` | `{"version", "folder", "by", "messages", "unread", "groups", "senders": [{"key", "name", "total", "unread", "unread_percent"}]}` — busiest first; `messages`, `unread`, and `groups` count everything matched, rows `--top` and `--min` left out included; `key` is `null` for mail with no address or no List-Id |
 | `mail view` | `{"version", "message": {"uid", "folder", "uidvalidity", "size", "flags", "headers": [{"name", "value"}], "body", "body_from_html", "attachments": [{"name", "content_type", "size"}]}}` |
 | `filter list` | `{"version", "filterset", "filters": [{"position", "name", "disabled", "stops", "combinator", "tests", "actions", "steps": [{"kind", "argument", "creates"}], "unmodelled"}], "findings": [{"certainty", "broad", "narrow", "reason"}]}` |

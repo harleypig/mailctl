@@ -579,6 +579,13 @@ class FakeTransport(Transport):
 
         return email.message_from_string(self.messages[uid])
 
+    def fetch_openings(self, uids, folder):
+        return {
+            uid: self.messages[uid].encode()
+            for uid in uids
+            if uid in self.messages
+        }
+
     def message_source(self, folder, uid):
         if uid not in self.messages:
             return None

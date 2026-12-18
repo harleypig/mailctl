@@ -16,7 +16,8 @@ exit: 0
       "has_attachments": false,
       "from": "m@example.com",
       "subject": "Inv\u001b]0;pwn\u0007oice",
-      "folder": "INBOX"
+      "folder": "INBOX",
+      "preview": "b"
     },
     {
       "uid": 3,
@@ -26,7 +27,8 @@ exit: 0
       "has_attachments": false,
       "from": "Someone <list@lists.example.com>",
       "subject": "Digest",
-      "folder": "INBOX"
+      "folder": "INBOX",
+      "preview": ""
     },
     {
       "uid": 2,
@@ -36,7 +38,8 @@ exit: 0
       "has_attachments": false,
       "from": "Someone <noreply@github.com>",
       "subject": "Issue closed",
-      "folder": "INBOX"
+      "folder": "INBOX",
+      "preview": ""
     },
     {
       "uid": 1,
@@ -46,7 +49,8 @@ exit: 0
       "has_attachments": false,
       "from": "Someone <noreply@github.com>",
       "subject": "PR opened",
-      "folder": "INBOX"
+      "folder": "INBOX",
+      "preview": ""
     }
   ]
 }
@@ -58,5 +62,6 @@ exit: 0
 ('login', 'user@example.com')
 ('select_folder', 'INBOX', True)
 ('search', 'ALL')
+('fetch', (9, 3, 2, 1))
 ('fetch', (9, 3, 2, 1))
 ('logout',)

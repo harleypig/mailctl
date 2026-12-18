@@ -454,7 +454,9 @@ def folder_listing(listing, statuses=None) -> dict:
 def message_listing(listing) -> dict:
     """``search``: the matched messages, newest first, or in the order
     ``sort`` names; ``sort`` is null for newest first. ``uidvalidity`` is
-    what the UIDs are valid under, null where the host reports none."""
+    what the UIDs are valid under, null where the host reports none.
+    Each message's ``preview`` is its opening line, where the listing
+    read one, and otherwise empty."""
     order = listing.order
 
     return _document(
@@ -464,7 +466,29 @@ def message_listing(listing) -> dict:
         sort=None
         if order is None
         else {"key": order.key, "reverse": order.reverse},
-        messages=[_summary(item) for item in listing.messages],
+        messages=[
+            {**_summary(item), "preview": item.preview}
+            for item in listing.messages
+        ],
+    )
+
+
+# ----------------------------------------------------------------------------
+def message_source(raw) -> dict:
+    """``view --raw``: a message's source as text, cut at a limit.
+
+    ``size`` is the whole source in bytes and ``omitted`` how many were
+    left out past the limit; a byte that is not UTF-8 is its escape."""
+    return _document(
+        source={
+            "uid": raw.uid,
+            "folder": raw.folder,
+            "uidvalidity": raw.uidvalidity,
+            "size": raw.size,
+            "truncated": raw.truncated,
+            "omitted": raw.omitted,
+            "text": raw.text,
+        }
     )
 
 

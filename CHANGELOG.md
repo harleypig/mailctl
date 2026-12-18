@@ -15,6 +15,18 @@ FEATURES:
 
 ENHANCEMENTS:
 
+* **The API names the account, shows a message's raw source, and gives
+  each listed message its opening line** ([#508]). `initialize` carries
+  `account`, the user and host, and no credential. `mail.view` with
+  `raw: true` returns the message's source as text, up to `max_bytes`
+  (1 MiB unless given), saying how much was left out past it.
+  `mail.search` gives each message a `preview`, its first line of text,
+  and so does `mail search --json`; it is read from the start of each
+  listed message only, and nothing is marked read.
+* **`mail view --raw` on a terminal shows a byte that is not UTF-8 as its
+  escape** ([#508]), such as `\xe9`, where it showed a replacement
+  character; the API's raw source shows it the same way. Into a pipe or
+  a file it is still the exact bytes.
 * **The API's `like` takes `derive`** ([#509]). `mail.search`'s `like`
   names the headers a filter like a message is built from, as `mail
   search --derive` does, comma separated; unless given it is `auto`, the
@@ -2198,3 +2210,4 @@ NOTES:
 [#497]: https://github.com/harleypig/mailctl/issues/497
 [#509]: https://github.com/harleypig/mailctl/issues/509
 [#507]: https://github.com/harleypig/mailctl/issues/507
+[#508]: https://github.com/harleypig/mailctl/issues/508
