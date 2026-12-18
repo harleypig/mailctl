@@ -40,6 +40,13 @@ mailctl-tui
 mailctl-tui --env-file ~/.config/mailctl/work.env
 ```
 
+pipx installs them the same way, from the same copy:
+
+```bash
+pipx install .                      # mailctl
+pipx install ./clients/tui          # the TUI
+```
+
 The TUI runs the `mailctl-api` it finds on `PATH`, so mailctl has to be
 installed as well. It takes mailctl's settings from the same places: any
 argument it does not know itself is passed on to `mailctl-api`, as
@@ -51,6 +58,13 @@ To uninstall the TUI, and mailctl too if you no longer use it:
 ```bash
 uv tool uninstall mailctl-tui       # the TUI
 uv tool uninstall mailctl           # mailctl, unless you still use it
+```
+
+or, where pipx installed them:
+
+```bash
+pipx uninstall mailctl-tui          # the TUI
+pipx uninstall mailctl              # mailctl, unless you still use it
 ```
 
 Your config directory and backups stay where they were; the README's
