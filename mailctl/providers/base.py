@@ -32,6 +32,7 @@ through one import.
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from email.message import Message
 from pathlib import Path
 from typing import ClassVar
@@ -568,6 +569,12 @@ class Dialect(ABC):
         cls, output: str | None, name: str, backup_dir: Path
     ) -> Path:
         """Where a backup of ``name`` goes, ``output`` given or not."""
+
+    @classmethod
+    @abstractmethod
+    def backup_taken(cls, path: Path) -> tuple[str, datetime] | None:
+        """The rule set a backup file was taken of, and when, read from
+        the name :meth:`backup_path` gave it; None for any other file."""
 
     # ------------------------------------------------------------------------
     # Folders

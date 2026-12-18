@@ -1203,6 +1203,25 @@ def backup_result(
 
 
 # ----------------------------------------------------------------------------
+def backups(entries) -> dict:
+    """``filterset backups``: every backup in the backup directory, newest
+    first; ``taken`` is UTC, and ``filters`` null where the file will not
+    parse."""
+    return _document(
+        backups=[
+            {
+                "path": str(entry.path),
+                "taken": entry.taken.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3]
+                + "Z",
+                "filterset": entry.filterset,
+                "filters": entry.filters,
+            }
+            for entry in entries
+        ]
+    )
+
+
+# ----------------------------------------------------------------------------
 def folder_creation_result(record) -> dict:
     """What ``folder create`` achieved: the folder exists either way, and
     ``subscribe_error`` is why subscribing to it failed, where it did."""

@@ -4,7 +4,8 @@
 else there: whatever the command says on the way — progress, a server's alert,
 the message `--like` read — goes to stderr. It is offered where the output is
 data — `mail search`, `mail view`, `mail senders`, `folder list`, `filter
-list`, `filterset list`, `server baseline check`, `server baseline show` — and
+list`, `filterset list`, `filterset backups`, `server baseline check`,
+`server baseline show` — and
 on every write command's plan, where it needs `--dry-run`, since a document
 on stdout leaves no room for a prompt. `filterset backup`, `server baseline
 save`, and `config migrate`, which write only local files, have none.
@@ -16,6 +17,7 @@ exit status. `server probe --json` prints its own versioned document (see
 | Command | Document |
 |---------|----------|
 | `filterset list` | `{"version", "filtersets": [{"name", "active"}]}` |
+| `filterset backups` | `{"version", "backups": [{"path", "taken", "filterset", "filters"}]}` — newest first; `taken` is UTC, as `2026-12-17T09:40:00.250Z`; `filters` is `null` where the file will not parse |
 | `folder list` | `{"version", "delimiter", "prefix", "folders": [{"name", "subscribed"}]}`; with `--counts`, each folder also has `"messages", "unseen", "size"` (`null` where the server gave none) |
 | `mail search` | `{"version", "folder", "uidvalidity", "more", "sort", "messages": [{"uid", "received", "size", "flags", "has_attachments", "from", "subject", "folder"}]}` |
 | `mail senders` | `{"version", "folder", "by", "messages", "unread", "groups", "senders": [{"key", "name", "total", "unread", "unread_percent"}]}` — busiest first; `messages`, `unread`, and `groups` count everything matched, rows `--top` and `--min` left out included; `key` is `null` for mail with no address or no List-Id |

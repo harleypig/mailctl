@@ -1611,6 +1611,37 @@ def test_filterset_backup_goes_to_the_backup_directory_by_default(start):
 
 
 # ----------------------------------------------------------------------------
+def test_filterset_backups_lists_each_backup_for_restore_to_take(start):
+    """None is an empty list; then each backup, newest first, with its
+    filter set and count, and a path ``filterset.restore.plan`` takes
+    unchanged. Red if a backup is missed, the order is wrong, the method
+    connects, or restore refuses a path it returned."""
+    client = initialized(start, scripts={"managesieve": TWO_FILTERS})
+
+    assert client.request("filterset.backups")["result"] == {
+        "version": json_output.JSON_VERSION,
+        "backups": [],
+    }
+    assert "sieve_connects" not in client.read_state()
+
+    first = client.request("filterset.backup")["result"]["result"]["path"]
+    time.sleep(0.01)
+    second = client.request("filterset.backup")["result"]["result"]["path"]
+    listed = client.request("filterset.backups")["result"]["backups"]
+
+    assert [entry["path"] for entry in listed] == [second, first]
+    assert {entry["filterset"] for entry in listed} == {"managesieve"}
+    assert {entry["filters"] for entry in listed} == {2}
+    assert listed[0]["taken"] > listed[1]["taken"]
+
+    planned = client.request(
+        "filterset.restore.plan", {"file": listed[1]["path"]}
+    )
+
+    assert "result" in planned, planned
+
+
+# ----------------------------------------------------------------------------
 def test_filterset_backup_refuses_an_output_outside_the_backup_root(
     start, monkeypatch, tmp_path
 ):

@@ -76,6 +76,7 @@ anything connects, as the command line refuses the option it hides.
 | `filterset.list` | | the `filterset list --json` document |
 | `filterset.show` | `name?` | `{"version", "filterset": {"name", "source", "filters"}}` |
 | `filterset.backup` | `output?`, `dry_run?` | `{"version", "result": {"command", "filterset", "path", "filters", "written"}}` |
+| `filterset.backups` | | the `filterset backups --json` document |
 | `folder.list` | `counts?` | the `folder list --json` document, with `counts` as `--counts` gives it |
 | `mail.search` | `folder?`, `filter?`, `raw?`, `limit?`, `sort?`, `like?`, `build_filter?` | the `mail search --json` document, or with `build_filter` a filter document |
 | `mail.view` | `uid`, `folder?`, `uidvalidity?` | the `mail view --json` document |
@@ -177,6 +178,10 @@ line, so theirs are the API's own:
   unless given; `max_messages` is the ceiling, 5000 unless given, above
   which it is refused whole with `senders_ceiling`. A `top`, `minimum`,
   or `max_messages` below 1 is refused with `at_least_one`.
+* **`filterset.backups`** lists the backups in the backup directory on
+  the API's host, newest first, and connects nothing. Each `path` is one
+  `filterset.restore.plan` takes as `file` as it is; with none, `backups`
+  is `[]`. `filters` is `null` where a backup will not parse.
 * **`filterset.show`** returns the filter set's text exactly as the server
   holds it, and its filters' names in order. `filters` is `null` where the
   text does not parse; the command line prints the text and then fails.

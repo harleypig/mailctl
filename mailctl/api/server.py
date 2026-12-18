@@ -1151,6 +1151,17 @@ def filterset_backup(server: Server, params: Params, _ident: object) -> dict:
 
 
 # ----------------------------------------------------------------------------
+def filterset_backups(server: Server, params: Params, _ident: object) -> dict:
+    """``filterset backups``: every backup in the backup directory on the
+    API's host, newest first; each path is one ``filterset.restore.plan``
+    takes as ``file``. Connects nothing."""
+    _session, config = server._open()
+    params.done()
+
+    return json_output.backups(utilities.backup.list_backups(config))
+
+
+# ----------------------------------------------------------------------------
 def filterset_restore_plan(
     server: Server, params: Params, _ident: object
 ) -> dict:
@@ -1739,6 +1750,7 @@ METHODS: dict[str, Callable[[Server, Params, object], Any]] = {
     "filterset.list": filterset_list,
     "filterset.show": filterset_show,
     "filterset.backup": filterset_backup,
+    "filterset.backups": filterset_backups,
     "filterset.restore.plan": filterset_restore_plan,
     "filterset.restore.execute": script_execute(
         "filterset restore",

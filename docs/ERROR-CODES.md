@@ -184,6 +184,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | Code | Means |
 |------|-------|
 | `backup_exists` | the backup file named already exists, and a backup never replaces a file |
+| `backup_dir_unreadable` | the backup directory cannot be listed; `fields.path` names it |
 | `backup_unreadable` | the backup to restore cannot be read, or is not UTF-8 |
 | `empty_backup` | the backup to restore is empty |
 | `credential_file` | the file to restore is one this run reads the password from |

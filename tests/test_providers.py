@@ -374,6 +374,10 @@ class FakeDialect(Dialect):
     def backup_target(cls, output, name, backup_dir):
         return cls.backup_path(name, backup_dir)
 
+    @classmethod
+    def backup_taken(cls, path):
+        return None
+
     # -- folders -------------------------------------------------------------
 
     @classmethod
@@ -1952,7 +1956,13 @@ def test_filterset_is_listed_only_where_rule_sets_are(capsys, monkeypatch):
     assert "filterset" not in listed(capsys)
     assert "filterset" not in help_text(capsys)
     assert "filter" in listed(capsys)
-    assert listed(capsys, "filterset") == {"list", "show", "backup", "restore"}
+    assert listed(capsys, "filterset") == {
+        "list",
+        "show",
+        "backup",
+        "backups",
+        "restore",
+    }
     assert "usage: mailctl filterset list" in help_text(
         capsys, "filterset", "list"
     )

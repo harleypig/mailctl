@@ -4,6 +4,15 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 `FEATURES:`, `ENHANCEMENTS:`, `BUG FIXES:`, `NOTES:` — and move under a
 `## X.Y.Z` heading when a tag is cut.
 
+FEATURES:
+
+* **`mailctl filterset backups` lists the backups, newest first**
+  ([#507]). Each line says when the backup was taken, the filter set it
+  was taken of, how many filters it holds, and its file, which `filterset
+  restore` takes; `--json` prints them as a document, and the API's
+  `filterset.backups` returns the same. With none it says so. It reads
+  the backup directory only and connects to nothing.
+
 ENHANCEMENTS:
 
 * **The API's `like` takes `derive`** ([#509]). `mail.search`'s `like`
@@ -2188,3 +2197,4 @@ NOTES:
 [#502]: https://github.com/harleypig/mailctl/issues/502
 [#497]: https://github.com/harleypig/mailctl/issues/497
 [#509]: https://github.com/harleypig/mailctl/issues/509
+[#507]: https://github.com/harleypig/mailctl/issues/507
