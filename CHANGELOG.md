@@ -4,6 +4,13 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 `FEATURES:`, `ENHANCEMENTS:`, `BUG FIXES:`, `NOTES:` — and move under a
 `## X.Y.Z` heading when a tag is cut.
 
+ENHANCEMENTS:
+
+* **The API's `like` takes `derive`** ([#509]). `mail.search`'s `like`
+  names the headers a filter like a message is built from, as `mail
+  search --derive` does, comma separated; unless given it is `auto`, the
+  message's List-Id, else its From, as before.
+
 BUG FIXES:
 
 * **The TUI's keys work while a message or a filter like it opens,
@@ -2180,3 +2187,4 @@ NOTES:
 [#499]: https://github.com/harleypig/mailctl/issues/499
 [#502]: https://github.com/harleypig/mailctl/issues/502
 [#497]: https://github.com/harleypig/mailctl/issues/497
+[#509]: https://github.com/harleypig/mailctl/issues/509

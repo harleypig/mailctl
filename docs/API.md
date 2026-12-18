@@ -150,20 +150,22 @@ line, so theirs are the API's own:
   language. `limit` is the most messages to list: 20 unless given, and every
   match where it is null. `sort` is `{"key", "reverse"?}`, with the keys `mail
   search --sort` takes.
-* **`mail.search`'s `like`** is `{"uid", "uidvalidity"?}`, and does what
-  `mail search --like UID --uidvalidity N` does: it adds criteria taken
-  from that message in `folder`, its List-Id, else its From, and merges
+* **`mail.search`'s `like`** is `{"uid", "uidvalidity"?, "derive"?}`, and
+  does what `mail search --like UID --uidvalidity N --derive HEADERS`
+  does: it adds criteria taken from that message in `folder` and merges
   them with `filter` (a header `filter` gives replaces the one taken, and
-  `filter`'s `match` and `compare` apply). The listing is of the
-  message's folder, as the server spells it. There is no counterpart to
-  `--derive` yet. With `uidvalidity` given and the folder renumbered
-  since, it is refused with `uidvalidity_changed` before the UID is used.
+  `filter`'s `match` and `compare` apply). `derive` names the headers to
+  take them from, comma separated, as `--derive` takes them; unless
+  given it is `auto`, the message's List-Id, else its From. The listing
+  is of the message's folder, as the server spells it. With
+  `uidvalidity` given and the folder renumbered since, it is refused
+  with `uidvalidity_changed` before the UID is used.
 * **`build_filter: true`** returns the filter document the criteria make,
   `{"version": 1, "criteria": {…}}`, in place of the listing: the
   document `filter.add.plan` and `filter.apply.plan` take as `filter`, so
   `like` and `build_filter` together fill a filter in from a message.
-  Nothing is listed or saved. With no criteria, or a message with nothing
-  to take them from, it is refused with `no_criteria`.
+  Nothing is listed or saved. With no criteria, or a message with none
+  of the headers `derive` names, it is refused with `no_criteria`.
 * `mail.search` refuses with `-32602`: a `like` with no `uid` or with a
   key it does not know; `raw` with `like` or `build_filter`; and `sort`
   with `build_filter`. These are the combinations `mail search` refuses.

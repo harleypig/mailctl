@@ -701,8 +701,9 @@ def mail_search(server: Server, params: Params, _ident: object) -> dict:
     (a filter document) or ``raw`` (the host's own query) selects, at most
     ``limit`` of them (null for all), or in the order ``sort`` names.
 
-    ``like`` (``uid``, and ``uidvalidity`` where the UID was listed under
-    one) adds criteria derived from that message in ``folder``, merged
+    ``like`` (``uid``, ``uidvalidity`` where the UID was listed under
+    one, and ``derive``, the headers to derive from as ``--derive`` takes
+    them) adds criteria derived from that message in ``folder``, merged
     with ``filter`` as ``mail search --like`` merges them. With
     ``build_filter`` true the result is the filter document the criteria
     make, as ``filter.add.plan`` takes it, and nothing is listed or saved.
@@ -746,10 +747,11 @@ def mail_search(server: Server, params: Params, _ident: object) -> dict:
         given = Params(like)
         uid = given.take("uid", int)
         uidvalidity = given.take("uidvalidity", int, None)
+        derive = given.take("derive", str, "auto")
         given.done()
 
         derived = utilities.mail.criteria_like(
-            session, folder, uid, criteria, uidvalidity=uidvalidity
+            session, folder, uid, criteria, derive, uidvalidity
         )
         derived.criteria.require_terms()
         folder, criteria = derived.message.folder, derived.criteria

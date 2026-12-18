@@ -669,6 +669,63 @@ def test_mail_search_builds_the_filter_add_takes_and_saves_nothing(start):
 
 
 # ----------------------------------------------------------------------------
+def test_mail_search_like_derives_from_the_headers_derive_names(start):
+    """``derive`` takes what ``--derive`` takes, and ``auto`` is its
+    default: red if it is ignored, or a header it names is not used."""
+    client = initialized(start)
+
+    def built(like: dict) -> dict:
+        return client.request(
+            "mail.search", {"like": like, "build_filter": True}
+        )["result"]["criteria"]
+
+    assert built({"uid": 2}) == built({"uid": 2, "derive": "auto"})
+    assert built({"uid": 2, "derive": "to,subject"})["terms"] == [
+        {"header": "To", "value": "user@example.com"},
+        {"header": "Subject", "value": "Quarterly numbers"},
+    ]
+    assert refusal(
+        client.request(
+            "mail.search",
+            {"like": {"uid": 2, "derive": "list-id"}, "build_filter": True},
+        )
+    )["code"] == ("no_criteria")
+    assert (
+        client.request("mail.search", {"like": {"uid": 2, "derive": 1}})[
+            "error"
+        ]["code"]
+        == -32602
+    )
+
+
+# ----------------------------------------------------------------------------
+def test_mail_search_like_derive_builds_what_the_cli_builds(start):
+    """The same message and ``derive`` make the same filter on both
+    interfaces: the API's against the CLI's own ``mail search --like 9
+    --derive subject --build-filter --json``, as its snapshot records it.
+    Red if either derives differently."""
+    snapshot = Path(__file__).parent / "snapshots/cli"
+    record = (snapshot / "search-like-hostile-json.txt").read_text()
+    cli_document = json.loads(
+        record.split("--- stdout\n", 1)[1].split("\n--- stderr", 1)[0]
+    )
+    hostile = (
+        "From: m@example.com\r\n"
+        "Subject: =?utf-8?q?Inv=1B]0;pwn=07oice?=\r\n"
+        "\r\n"
+        "b\r\n"
+    )
+    client = initialized(start, messages={"9": hostile})
+    api_document = client.request(
+        "mail.search",
+        {"like": {"uid": 9, "derive": "subject"}, "build_filter": True},
+    )["result"]
+
+    assert "--derive subject --build-filter --json" in record
+    assert api_document == cli_document
+
+
+# ----------------------------------------------------------------------------
 def test_mail_search_like_refuses_a_uid_from_a_renumbered_folder(start):
     client = initialized(start, uidvalidity={"INBOX": 7})
     stale = {"like": {"uid": 2, "uidvalidity": 6}}
