@@ -8,6 +8,7 @@ a complete list: the nearest are the ungraded 1995 checklist
 *common practice* where the practice is near-universal and no spec grades it.
 
 Marks: `[built]` built, `[partial]` partly built, `[—]` not built;
+`[planned]` in scope and not built yet, tracked on [#499][i499];
 `[out]` falls outside the scoping rule in `.claude/CONVENTIONS.md`.
 
 ## Connection and security
@@ -95,7 +96,7 @@ Marks: `[built]` built, `[partial]` partly built, `[—]` not built;
 * MAY — **Filter backup**: back up and restore the filter set. `[built]`
 * MAY — **Mute a thread**: file away future replies in a conversation. `[—]`
 * MAY — **Autoresponder**: reply automatically while away. [RFC 5230][5230] `[—]`
-* MAY — **Forwarding**: forward mail to another address. `[—]` `[out]`
+* MAY — **Forwarding**: forward all incoming mail for an address to another address. `[—]` `[out]`
 * MAY — **Unsubscribe**: leave a mailing list from its List-Unsubscribe header, with consent. [RFC 2369 app. B][2369], [RFC 8058 §3.2][8058-3.2] `[—]` `[out]`
 
 ## Flags and state
@@ -114,24 +115,25 @@ Marks: `[built]` built, `[partial]` partly built, `[—]` not built;
 ## Attachments
 
 * SHOULD — **List attachments**: name each attachment, with its type and size. [RFC 2183 §2][2183-2] `[built]`
-* SHOULD — **Save safely**: save an attachment under a cleaned file name, never a path it supplies. [RFC 2183 §2.3][2183-2.3] `[—]` `[out]`
-* MAY — **Open**: open an attachment in another program. [RFC 1820 §4][1820] `[—]` `[out]`
+* SHOULD — **Save safely**: save an attachment under a cleaned file name, never a path it supplies. [RFC 2183 §2.3][2183-2.3] `[—]` `[planned]`
+* MAY — **Open**: open an attachment in another program. [RFC 1820 §4][1820] `[—]` `[planned]`
 
 ## Composing and sending
 
-* SHOULD — **Compose**: write and send a new message. Common practice; [RFC 1820 §3.5][1820] `[—]` `[out]`
-* SHOULD — **Reply**: reply to the Reply-To address, else the From. [RFC 5322 §3.6.2][5322-3.6.2] `[—]` `[out]`
-* SHOULD — **Reply in thread**: keep a reply in its conversation. [RFC 5322 §3.6.4][5322-3.6.4] `[—]` `[out]`
-* SHOULD — **Forward**: forward a message, inline or attached. Common practice; [RFC 1820 §3.5][1820] `[—]` `[out]`
-* SHOULD — **Submission over TLS**: send through the submission port with TLS. [RFC 8314 §3.3][8314-3.3] `[—]` `[out]`
+* SHOULD — **Compose**: write and send a new message. Common practice; [RFC 1820 §3.5][1820] `[—]` `[planned]`
+* SHOULD — **Reply**: reply to the Reply-To address, else the From. [RFC 5322 §3.6.2][5322-3.6.2] `[—]` `[planned]`
+* SHOULD — **Reply in thread**: keep a reply in its conversation. [RFC 5322 §3.6.4][5322-3.6.4] `[—]` `[planned]`
+* MAY — **Reply as the recipient**: reply from the address the message was sent to, such as an alias, not the mailbox's own. `[—]` `[planned]`
+* SHOULD — **Forward**: forward a message, inline or attached. Common practice; [RFC 1820 §3.5][1820] `[—]` `[planned]`
+* SHOULD — **Submission over TLS**: send through the submission port with TLS. [RFC 8314 §3.3][8314-3.3] `[—]` `[planned]`
 * SHOULD — **Read receipts**: send a read receipt only with the user's consent. [RFC 8098 §2.1][8098-2.1] `[—]` `[out]`
-* MAY — **Drafts**: save an unfinished message and resume it. `[—]` `[out]`
+* MAY — **Drafts**: save an unfinished message and resume it. `[—]` `[planned]`
 * MAY — **Signatures**: add a signature block. `[—]` `[out]`
 * MAY — **Attach files**: attach files to an outgoing message. `[—]` `[out]`
 
 ## Address book
 
-* SHOULD — **Contacts**: keep addresses and complete them while composing. Common practice; [RFC 1820 §3.10][1820] `[—]` `[out]`
+* SHOULD — **Contacts**: keep addresses and complete them while composing. Common practice; [RFC 1820 §3.10][1820] `[—]` `[planned]`
 * MAY — **Contact sync**: sync contacts with a server. [RFC 6352][6352] `[—]` `[out]`
 
 ## Offline and sync
@@ -166,6 +168,7 @@ Marks: `[built]` built, `[partial]` partly built, `[—]` not built;
 * MAY — **Server drift**: report when the server's features change. `[built]`
 
 [2119]: https://www.rfc-editor.org/rfc/rfc2119.html
+[i499]: https://github.com/harleypig/mailctl/issues/499
 [1820]: https://www.rfc-editor.org/rfc/rfc1820.html
 [2046-5.1.3]: https://www.rfc-editor.org/rfc/rfc2046.html#section-5.1.3
 [2046-5.1.4]: https://www.rfc-editor.org/rfc/rfc2046.html#section-5.1.4

@@ -9,9 +9,11 @@ mailctl manages the filters and the mail on one mailbox:
 
 - **Filters that reach old mail too.** Merge a filter into the account's
   active filter set without disturbing the filters already there, and apply
-  the same criteria to the mail already delivered.
-- **Mail and folders.** Find, count, read, and mark messages, and manage the
-  folders they are filed into.
+  the same criteria to the mail already delivered, by hand or from cron or
+  a systemd timer.
+- **Mail and folders.** Find, count, read, and mark messages, build a
+  filter from a message you already have, and manage the folders mail is
+  filed into.
 - **MXroute today, other providers later.** It works with an MXroute
   mailbox now. Support for other mail providers can be added, and the
   commands you use stay the same.
@@ -29,6 +31,19 @@ saves the filter, and `filter apply` acts on the mail already there.
 It exists for a second reason too: webmail's filter and search screens are
 too restricted, and mailctl is meant to replace them, not work within them.
 Filters you made in webmail are kept when mailctl changes the filter set.
+
+## Not yet: sending mail
+
+mailctl sends no mail today. Replying is planned: to a message's sender
+from the mailbox's own address, and from the address the message was sent
+to, such as an alias. Writing a new message and saving a draft are planned
+with it. Forwarding a message you are reading, an address book, and
+saving or opening an attachment come later; today an attachment is named,
+never saved or opened. [#499][i499] tracks this.
+
+Forwarding one message is not the server forwarding all mail for an
+address somewhere else. MXroute's own forwarders do that, and mailctl leaves it to them
+([docs/MXROUTE.md][mxroute]).
 
 ## Installation
 
@@ -248,7 +263,9 @@ mailctl is built on [sievelib][sievelib] for ManageSieve and Sieve, and
 [configuration]: docs/CONFIGURATION.md
 [docker]: docs/DOCKER.md
 [docs]: docs/README.md
+[i499]: https://github.com/harleypig/mailctl/issues/499
 [imapclient]: https://github.com/mjs/imapclient
+[mxroute]: docs/MXROUTE.md
 [pyproject]: pyproject.toml
 [releasing]: RELEASING.md
 [sievelib]: https://github.com/tonioo/sievelib
