@@ -112,17 +112,21 @@ name is how every command finds a rule, and `mailctl/rules.py` reads the
 rules as one ordered list, so it cannot judge a nested rule.
 
 **Mail questions are settled by these lists** (operator, 2026-12-17, on
-[#486][i486]). Scope is not *everything about email*.
+[#486][i486]; 2026-12-18, on [#499][i499]). Scope is not *everything about
+email*.
 
 - **In:** reading a message, replying, replying as the recipient, a new
-  message that is not a reply, and saved drafts.
+  message that is not a reply, saved drafts, and a signature on what is
+  sent.
 - **Later:** forwarding a message — mailctl sending one message on, which
   is not the server-side forwarder the sibling repository owns (*The
-  sibling repository*); an address book; and saving and opening
-  attachments. Today an attachment is named, never saved or opened.
+  sibling repository*); an address book; saving and opening attachments;
+  and attaching a file to a message sent. Today an attachment is named,
+  never saved or opened.
 - **Out:** account provisioning, which the sibling
-  [terraform-provider-mxroute][provider] owns as code; and a daemon, since
-  a scheduler runs mailctl.
+  [terraform-provider-mxroute][provider] owns as code; a daemon, since a
+  scheduler runs mailctl; read receipts, asked for or answered; and
+  syncing the address book with a server.
 
 How sending works — which address, which login — is still being designed
 on [#486][i486] and [#499][i499].
@@ -555,9 +559,10 @@ In practice:
 
 - **Apply the scoping rule above instead of asking whether something is in
   scope.** *Is it a filter or a setting, and is there no way to manage it
-  here?* — if so, the answer is yes and no decision is needed. That rule
-  exists because a batch of questions should have been an answer; the #42/#43
-  worked example under *The scoping rule* is the case that produced it.
+  here?* — if so, the answer is yes and no decision is needed; a mail
+  question, by its lists. That rule exists because a batch of questions
+  should have been an answer; the #42/#43 worked example under *The scoping
+  rule* is the case that produced it.
 - **Run the decide-now gate hard** (`issue-evaluation.md`). If a rule, the
   code, or a documented default settles it, it is not a question — answer it,
   and record the answer where it belongs.
