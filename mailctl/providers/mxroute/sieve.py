@@ -374,6 +374,20 @@ def _read_criteria(test) -> Criteria:
 
 
 # ----------------------------------------------------------------------------
+def _flag_list(arguments):
+    """A flag action's flags. sievelib 1.5 parses a lone flag list as the
+    optional variable name (RFC 5232 section 3), so that is the list where
+    no other was given; given beside one, it is a variable, and refused."""
+    if "list-of-flags" not in arguments:
+        return arguments["variable-name"]
+
+    if "variable-name" in arguments:
+        raise _NotModelled("a flag action keeps its flags in a variable")
+
+    return arguments["list-of-flags"]
+
+
+# ----------------------------------------------------------------------------
 def _read_actions(children) -> ActionSpec:
     """A rule's actions as the existing-mail pass takes them; ``stop``
     means nothing to mail already delivered, so it is dropped."""
@@ -392,7 +406,7 @@ def _read_actions(children) -> ActionSpec:
             # setflag replaces a message's flags, and on delivery a new
             # message has none, so what it means there is these flags
             # added. Replacing them on mail already read would drop \Seen.
-            flags += _strings(arguments["list-of-flags"])
+            flags += _strings(_flag_list(arguments))
 
         elif action.name == "discard":
             discard = True

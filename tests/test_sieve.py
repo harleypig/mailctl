@@ -10,6 +10,7 @@ the failure is loud.
 
 import argparse
 import re
+from importlib.metadata import version
 
 import pytest
 
@@ -2408,7 +2409,8 @@ def test_a_rewrite_that_does_not_read_back_as_asked_is_refused(monkeypatch):
 # A saved rule read back as criteria and actions (#512)
 # ############################################################################
 
-SAVED = """require ["fileinto","imap4flags","body","copy","mailbox","reject"];
+SAVED = """require ["fileinto","imap4flags","body","copy","mailbox","reject",
+           "variables"];
 # rule:[gh]
 if anyof (header :contains ["from","to"] "github.com",
           body :text :contains "unsubscribe")
@@ -2439,6 +2441,8 @@ if allof (header :contains ["from","to"] "x",
 if anyof (header :is "from" "x", header :contains "subject" "y") { discard; }
 # rule:[reject]
 if header :contains "from" "x" { reject "no"; }
+# rule:[held]
+if header :contains "from" "x" { addflag "held" "\\\\Seen"; }
 """
 
 
@@ -2479,6 +2483,15 @@ def test_an_allof_rule_and_setflag_read_back():
         ("either", "either of two"),
         ("mixed", "one match type"),
         ("reject", "'reject' action"),
+        pytest.param(
+            "held",
+            "in a variable",
+            marks=pytest.mark.skipif(
+                tuple(map(int, version("sievelib").split(".")[:2])) < (1, 6),
+                reason="sievelib 1.5 parses away the variable's name, so "
+                "the rule reads as adding its flags",
+            ),
+        ),
     ],
 )
 def test_a_rule_the_criteria_cannot_say_is_refused_saying_why(name, why):
