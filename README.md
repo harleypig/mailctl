@@ -110,7 +110,7 @@ Then delete the `mailctl` function from your shell's startup file. Every
 run used `--rm`, so no container is left behind.
 
 That removes mailctl and nothing else. Your config directory stays:
-`~/.config/mailctl/`, or `$XDG_CONFIG_HOME/mailctl/`. It holds
+`~/.config/mailctl/`, the one the function mounts. It holds
 `config.toml`, your saved baselines, and, in `backups/`, the backups
 mailctl writes before every change to a filter set. A backup may be the
 only copy of a filter set you once had, so keep the directory unless you
@@ -121,8 +121,13 @@ stays too, and so does a backup directory you set elsewhere with
 To remove the config directory anyway, and everything in it:
 
 ```bash
-rm -r "${XDG_CONFIG_HOME:-$HOME/.config}/mailctl"
+rm -r ~/.config/mailctl
 ```
+
+An install from a copy of this repository, under
+[Contributing](#contributing), runs on your own machine instead, so its
+config directory is `$XDG_CONFIG_HOME/mailctl/` where `XDG_CONFIG_HOME`
+is set, and `~/.config/mailctl/` where it is not.
 
 ## Configuration
 
