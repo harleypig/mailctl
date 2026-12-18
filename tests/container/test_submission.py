@@ -105,7 +105,8 @@ def delivered(server: Server, user: str, subject: str) -> bool:
             client.login(user, server.password_file.read_text())
             client.select_folder("INBOX", readonly=True)
 
-            if client.search(["SUBJECT", subject]):
+            # The subject is ASCII with no quote in it (``message``).
+            if client.search(f'SUBJECT "{subject}"'):
                 return True
 
         if time.monotonic() >= deadline:
