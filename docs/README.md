@@ -40,7 +40,13 @@ in [MXroute specifics][mxroute] get settled for your account.
 * [MAIL-READER-REQUIREMENTS.md][reader] — what a mail reader must, should,
   and may do, and where mailctl stands on each.
 
+## Working on mailctl
+
+* [CI.md][ci] — what GitHub Actions runs and when, the two checks a pull
+  request needs to merge, the time limits, and what gates a release.
+
 [api]: API.md
+[ci]: CI.md
 [codes]: ERROR-CODES.md
 [configuration]: CONFIGURATION.md
 [docker]: DOCKER.md
