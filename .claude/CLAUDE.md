@@ -1,16 +1,18 @@
 # mailctl — Agent Guide
 
 Auto-loaded entry point for AI agents working in `mailctl` — a
-Python CLI (`mailctl`) that manages MXroute email filters end to end: it
-writes server-side Sieve rules over ManageSieve, and applies the same rule
-retroactively to mail already in the mailbox over IMAP. Repo conventions and
+Python CLI (`mailctl`) for an MXroute mailbox: it manages email filters end
+to end — server-side Sieve rules over ManageSieve, applied retroactively to
+mail already in the mailbox over IMAP — and reads mail. Replying is a goal
+and is not built yet: no code sends mail (see
+[CONVENTIONS.md](CONVENTIONS.md) › *What this is*). Repo conventions and
 the test layout are pulled in via the imports at the bottom.
 
 ## The few things to internalize first
 
-- **The tool has two halves, and the second one is the point.** Sieve only
-  ever affects **new incoming** mail. The retroactive IMAP pass over mail
-  already delivered is why this exists. The halves are two commands,
+- **The filters have two halves, and the second one is the point.** Sieve
+  only ever affects **new incoming** mail. The retroactive IMAP pass over
+  mail already delivered is why they exist. The halves are two commands,
   `filter add` then `filter apply`: `filter add` saves the rule, `filter
   apply` acts on the mail already there, and both take the same criteria so
   they stay in step (see
@@ -28,8 +30,8 @@ the test layout are pulled in via the imports at the bottom.
   script name, and the folder delimiter are read at runtime — see
   [rules/providers.md](rules/providers.md) › *Discover, don't hardcode*.
   MXroute is mid-migration on several of these.
-- **MXroute disables the Sieve `redirect` action.** Forwarding is the
-  substitute, and it is **already code** in the sibling repo
+- **MXroute disables the Sieve `redirect` action.** Server-side forwarding
+  is the substitute, and it is **already code** in the sibling repo
   (`mxroute_forwarder` in `terraform-provider-mxroute`) — point at it rather
   than reimplementing it here.
 - **The MXroute REST API has no filter/Sieve endpoints**, which is *why* this

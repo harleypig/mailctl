@@ -28,8 +28,15 @@ when it is not in this file.
 
 ## What this is
 
-`mailctl` — an MIT-licensed Python CLI that manages MXroute email filters end
-to end. It does two things, and the second is the reason it exists:
+`mailctl` — an MIT-licensed Python CLI for an MXroute mailbox. Its goals are
+the operator's, 2026-12-17 ([#499][i499]): *"create filters, apply those
+filters manually, apply those filters on a cron/systemd timer, read emails,
+create filters from emails, reply to emails, reply to emails as the
+recipient"*. As the recipient means from the address the message was sent
+to — an alias, a catch-all or a plus address — not the mailbox's own.
+
+**The filters are built.** They do two things, and the second is the reason
+they exist:
 
 1. **Creates server-side Sieve filters over ManageSieve**, merging the new
    rule **non-destructively** into the account's existing active script (see
@@ -40,7 +47,13 @@ to end. It does two things, and the second is the reason it exists:
    where it was.
 
 They are two commands, `filter add` then `filter apply` (*The command
-surface*).
+surface*); on a timer, cron or a systemd timer runs `filter apply`.
+
+**Reading is partly built**: `mail search` and `mail view` read messages,
+and `filter add --like` builds a filter from one. **Sending is not built.**
+No provider, utility, API method or command sends mail, so replying, new
+messages and drafts are design work on [#499][i499] and [#486][i486], not
+behaviour to describe or rely on.
 
 Distribution name and package are both `mailctl`; the console entry point is
 `mailctl = "mailctl.cli:main"`. The package is on no package index; **a
@@ -57,7 +70,9 @@ questions rather than merely describing the tool:
 
 Read it as a **test to apply**, not a mission statement. "Is this in scope?"
 becomes *is it a filter or a setting, and is there no way to manage it here?*
-— and if so, the answer is yes, without needing a decision.
+— and if so, the answer is yes, without needing a decision. It settles
+filter and setting questions; a question about the mail itself is settled
+by the goals in *What this is* and the list below.
 
 Two words carry the weight:
 
@@ -76,8 +91,8 @@ clothes.
 
 **Finding and viewing messages is in scope** — listing the messages a set of
 criteria matches, with their UIDs, and showing one message's headers, text,
-and attachment names. Apply the test to it: a filter is built from what the
-mail says, so seeing the mail is part of managing filters, and a tool that
+and attachment names. Reading mail is a goal of its own, and it serves the
+filters too: a filter is built from what the mail says, and a tool that
 cannot show it sends the user to another client to learn what to match on.
 The operator, 2026-09-27, wanting it in every interface: *"I want the same
 functionality for all interfaces"* — see *Every command is in every
@@ -96,12 +111,21 @@ stay a flat list of `# rule:[NAME]` blocks, on grounds of their own: the
 name is how every command finds a rule, and `mailctl/rules.py` reads the
 rules as one ordered list, so it cannot judge a nested rule.
 
-It cuts the other way too. Scope is not *everything about email*: composing
-and sending, an address book, account provisioning, and saving or opening
-attachments are not filters or settings on this account, and the sibling
-[terraform-provider-mxroute][provider] owns account state as code (see *The
-sibling repository* below). Viewing a message stops at what building a filter
-needs: an attachment is named, never saved or opened.
+**Mail questions are settled by these lists** (operator, 2026-12-17, on
+[#486][i486]). Scope is not *everything about email*.
+
+- **In:** reading a message, replying, replying as the recipient, a new
+  message that is not a reply, and saved drafts.
+- **Later:** forwarding a message — mailctl sending one message on, which
+  is not the server-side forwarder the sibling repository owns (*The
+  sibling repository*); an address book; and saving and opening
+  attachments. Today an attachment is named, never saved or opened.
+- **Out:** account provisioning, which the sibling
+  [terraform-provider-mxroute][provider] owns as code; and a daemon, since
+  a scheduler runs mailctl.
+
+How sending works — which address, which login — is still being designed
+on [#486][i486] and [#499][i499].
 
 **A worked example**, so this reads as a rule rather than a slogan. Four
 observations came out of the subscription work
@@ -359,14 +383,15 @@ not overlapping**, and the boundary is clean because the API draws it for us.
 | Repo | Owns |
 |------|------|
 | `terraform-provider-mxroute` | account/domain state as code — domains, mailboxes, **forwarders**, catch-all, spam lists, pointers |
-| `mailctl` (here) | filter **rules** (Sieve) and retroactive mail sorting (IMAP) |
+| `mailctl` (here) | filter **rules** (Sieve), retroactive mail sorting (IMAP), and reading and replying to mail |
 
 Two practical consequences:
 
-- **Forwarding belongs there, not here.** It is the substitute for the
-  disabled Sieve `redirect`, and it is already implemented as the
-  `mxroute_forwarder` resource. Point users at it; do not reimplement
-  forwarding in this tool.
+- **Server-side forwarding belongs there, not here.** It is the substitute
+  for the disabled Sieve `redirect`, and it is already implemented as the
+  `mxroute_forwarder` resource. Point users at it; do not reimplement it in
+  this tool. Forwarding one message from the mailbox is a different thing,
+  and is mailctl's later work (*The scoping rule*).
 - **Filters cannot belong there.** The REST API the provider is built on has
   no Sieve surface at all ([ADR 0001][adr1]).
 
@@ -660,6 +685,8 @@ will read it.
 [da2312]: https://github.com/Harleypig-LLC/dotagents/issues/2312
 [da2359]: https://github.com/Harleypig-LLC/dotagents/issues/2359
 [i485]: https://github.com/harleypig/mailctl/issues/485
+[i486]: https://github.com/harleypig/mailctl/issues/486
+[i499]: https://github.com/harleypig/mailctl/issues/499
 [i472]: https://github.com/harleypig/mailctl/issues/472
 [i489]: https://github.com/harleypig/mailctl/issues/489
 [promise]: ../RELEASING.md#what-v1-promises
