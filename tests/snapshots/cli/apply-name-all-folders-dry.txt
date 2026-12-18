@@ -1,0 +1,44 @@
+$ mailctl filter apply --name keep-boss --all-folders --dry-run
+exit: 0
+--- stdout
+Filter: 'keep-boss', as saved
+Criteria: From contains 'boss@example.com'
+
+Searching 3 folder(s) for existing matches: 'INBOX', 'INBOX.Lists', 'INBOX.spam'
+Left out: 'INBOX.Boss' (the destination)
+3 message(s) match in 3 folder(s):
+
+'INBOX': 1 message(s)
+  uid 4        2026-02-03 04:05:06  Someone <boss@example.com>     Q3 numbers
+
+'INBOX.Lists': 1 message(s)
+  uid 4        2026-02-03 04:05:06  Someone <boss@example.com>     Q3 numbers
+
+'INBOX.spam': 1 message(s)
+  uid 4        2026-02-03 04:05:06  Someone <boss@example.com>     Q3 numbers
+[dry-run] 'INBOX': would flag 1 message(s): \Flagged
+[dry-run] 'INBOX': would move 1 message(s) to 'INBOX.Boss'
+[dry-run] 'INBOX.Lists': would flag 1 message(s): \Flagged
+[dry-run] 'INBOX.Lists': would move 1 message(s) to 'INBOX.Boss'
+[dry-run] 'INBOX.spam': would flag 1 message(s): \Flagged
+[dry-run] 'INBOX.spam': would move 1 message(s) to 'INBOX.Boss'
+
+--- stderr
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('search', [['FROM', 'boss@example.com']])
+('fetch', (1, 2, 3, 4))
+('select_folder', 'INBOX.Lists', True)
+('search', [['FROM', 'boss@example.com']])
+('fetch', (1, 2, 3, 4))
+('select_folder', 'INBOX.spam', True)
+('search', [['FROM', 'boss@example.com']])
+('fetch', (1, 2, 3, 4))
+('logout',)

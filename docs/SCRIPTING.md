@@ -57,6 +57,13 @@ exit status. `server probe --json` prints its own versioned document (see
   folder; `held` is the UIDs the folder already has by Message-ID, which
   are not copied again, and `unidentified` the UIDs with no Message-ID,
   which are copied regardless.
+* An `apply` plan over several folders (`--folder` given more than once,
+  or `--all-folders`) holds `sources` in place of `mail`: one plan per
+  folder, in `mail`'s shape, in the order they are done. `count` is their
+  total, which `over_limit` and `--max-messages` hold over, and
+  `left_out` lists the folders not read (`{"folder", "reason"}`), `reason`
+  being `destination`, `trash`, `junk`, or `drafts`. A run naming one
+  folder prints the document above, unchanged.
 * A `search` listing's `sort` is `null` for newest first, else
   `{"key", "reverse"}` as `--sort` and `--reverse` gave them, and
   `messages` are in that order. `more` is `true` when there may be
@@ -83,6 +90,22 @@ tell one refusal from another without reading the message. Every refusal
 carries one, the command line's own included; an interrupted run and an
 unexpected failure do not. [docs/ERROR-CODES.md][codes] lists every code,
 what it means, and the `fields` that come with it.
+
+**A saved filter can be applied by its name.** `filter apply --name
+FILTER` reads the filter from the active filter set as it stands when it
+runs, so a scheduled run applies the filter you have today, not a copy of
+its criteria taken when the schedule was written. This crontab line
+applies it to the mail already in every folder at 06:00 each day, with
+the password read from a file:
+
+```crontab
+0 6 * * * mailctl --env-file ~/.config/mailctl/cron.env filter apply --name newsletters --all-folders --yes
+```
+
+A filter the existing-mail pass cannot act as is refused, coded
+`filter_not_modelled`, with `fields.why` saying why: one that is switched
+off, or that uses a test or an action besides header and body tests,
+moving, copying, flagging, deleting and keeping.
 
 **With no terminal, mailctl never asks for the password.** Under cron, a
 systemd timer, or a plain `docker run`, a run with no password setting is

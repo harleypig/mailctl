@@ -1,0 +1,13 @@
+$ mailctl filter apply --name nope --dry-run
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: no filter named 'nope' in the active filter set
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls

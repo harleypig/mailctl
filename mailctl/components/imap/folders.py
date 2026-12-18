@@ -15,8 +15,25 @@ __all__ = [
     "case_variants",
     "normalize_folder",
     "same_folder",
+    "selectable",
+    "special_use",
     "split_path",
 ]
+
+# The special-use attributes (RFC 6154 section 2), by the role each names.
+SPECIAL_USE = {
+    "\\all": "all",
+    "\\archive": "archive",
+    "\\drafts": "drafts",
+    "\\flagged": "flagged",
+    "\\junk": "junk",
+    "\\sent": "sent",
+    "\\trash": "trash",
+}
+
+# A name that holds no messages: RFC 3501 section 7.2.2, and RFC 5258
+# section 3 for a name that does not exist.
+UNSELECTABLE = frozenset({"\\noselect", "\\nonexistent"})
 
 
 # ----------------------------------------------------------------------------
@@ -138,3 +155,24 @@ def normalize_folder(
         return candidate
 
     return delimiter.join([*parent, *components])
+
+
+# ----------------------------------------------------------------------------
+def special_use(attributes: tuple[str, ...]) -> str | None:
+    """The role a folder's LIST attributes mark it with, or None.
+
+    Attributes are case-insensitive (RFC 3501 section 7.2.2).
+    """
+    for attribute in attributes:
+        role = SPECIAL_USE.get(attribute.casefold())
+
+        if role is not None:
+            return role
+
+    return None
+
+
+# ----------------------------------------------------------------------------
+def selectable(attributes: tuple[str, ...]) -> bool:
+    """Whether a folder with these LIST attributes can hold messages."""
+    return not any(item.casefold() in UNSELECTABLE for item in attributes)
