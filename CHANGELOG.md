@@ -9,11 +9,13 @@ NOTES:
 * **Documentation only; no change to the tool. The README and
   docs/MAIL-READER-REQUIREMENTS.md say what mailctl is for now** ([#499]).
   Replying, from the mailbox's own address or from the one a message was
-  sent to, is planned, with writing a new message and saving a draft;
-  forwarding one message, an address book, and saving or opening an
-  attachment come later. None of it is built: mailctl sends no mail yet,
-  and an attachment is named, never saved or opened. The requirements
-  list marks these `[planned]`, a new mark, where they were `[out]`.
+  sent to, is planned, with writing a new message, saving a draft, and
+  adding a signature; forwarding one message, attaching a file to a
+  message you send, an address book, and saving or opening an attachment
+  come later. None of it is built: mailctl sends no mail yet, and an
+  attachment is named, never saved or opened. The requirements list marks
+  these `[planned]`, a new mark, where they were `[out]`. Read receipts
+  and syncing the address book with a server stay `[out]`.
 
 ## 1.1.0
 
