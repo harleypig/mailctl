@@ -18,6 +18,12 @@ that can read check runs and workflow runs (``GH_TOKEN``; ``checks: read``
 and ``actions: read`` in a workflow).
 ``--advisory`` reports the refusals and exits 0: the dry run's mode.
 
+On a pass it also decides whether ``latest`` moves to this release: only
+when its version is the highest ``vX.Y.Z`` tagged in the repository, so a
+later patch to an older line leaves ``latest`` where it is. ``--outputs``
+appends that decision to a file as ``latest=true`` or ``latest=false``
+(``$GITHUB_OUTPUT`` in a workflow).
+
 Exit status: 0 pass (or advisory), 1 refused, 2 could not be evaluated.
 """
 
@@ -99,6 +105,37 @@ def check_runs(repo, sha, name):
     )
 
     return json.loads(run(["gh", "api", path]))["check_runs"]
+
+
+# ----------------------------------------------------------------------------
+def release_version(tag):
+    """Return ``vX.Y.Z`` as ``(X, Y, Z)``, or None for any other tag."""
+
+    match = TAG.fullmatch(tag)
+
+    if not match:
+        return None
+
+    major, minor, patch = (int(n) for n in match.group(1).split("."))
+    return major, minor, patch
+
+
+# ----------------------------------------------------------------------------
+def is_highest(tag, tags):
+    """Return whether ``tag`` is the highest release among ``tags``.
+
+    Only ``vX.Y.Z`` tags count, compared as numbers, so v1.10.0 is above
+    v1.9.0 and a pre-release is never compared. ``tag`` need not be among
+    ``tags``; equal to the highest counts as highest.
+    """
+
+    mine = release_version(tag)
+
+    if mine is None:
+        return False
+
+    others = (release_version(t) for t in tags)
+    return all(v <= mine for v in others if v is not None)
 
 
 # ----------------------------------------------------------------------------
@@ -187,6 +224,10 @@ def main(argv=None):
         action="store_true",
         help="report refusals but exit 0 (the dry run)",
     )
+    parser.add_argument(
+        "--outputs",
+        help="on a pass, append latest=true|false to this file",
+    )
     args = parser.parse_args(argv)
 
     branch_ref = args.branch_ref or f"origin/{args.branch}"
@@ -198,6 +239,7 @@ def main(argv=None):
         on_default = on_branch(sha, branch_ref)
         runs = {n: check_runs(args.repo, sha, n) for n in REQUIRED_CHECKS}
         suites = workflow_suites(args.repo, sha)
+        tags = run(["git", "tag", "--list", "v*"]).split()
 
     except GateError as error:
         print(f"publish gate: cannot evaluate: {error}", file=sys.stderr)
@@ -208,6 +250,18 @@ def main(argv=None):
 
     if not found:
         print(f"publish gate: pass: {subject} (version {version})")
+        latest = is_highest(args.tag, tags)
+
+        if latest:
+            print(f"publish gate: latest: moves to {args.tag}")
+
+        else:
+            print("publish gate: latest: stays; a higher release is tagged")
+
+        if args.outputs:
+            with open(args.outputs, "a", encoding="utf-8") as out:
+                out.write(f"latest={'true' if latest else 'false'}\n")
+
         return 0
 
     for message in found:

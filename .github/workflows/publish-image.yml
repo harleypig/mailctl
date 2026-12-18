@@ -11,7 +11,8 @@
 #            master, and its Lint and Test checks succeeded
 #   Push     one build of both platforms, pushed by digest with no tag
 #   Run      that digest, on each platform, prints the tag's version
-#   Promote  X.Y.Z, X.Y and latest attached to that same digest
+#   Promote  X.Y.Z, X.Y and, for the highest release, latest attached to
+#            that same digest
 # A refused or failed run leaves no tag behind. Once the cause is fixed on
 # the same commit (Tests re-run green, say), re-run this workflow's run.
 name: Publish image
@@ -61,6 +62,10 @@ jobs:
       actions: read
       contents: read
       checks: read
+    # Whether latest moves to this release, true or false, decided by the
+    # gate once it has passed. Set on a tag push only.
+    outputs:
+      latest: ${{ steps.gate.outputs.latest }}
     steps:
       # The whole history, so the gate can tell whether the commit is on
       # master.
@@ -68,7 +73,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # On a pass it writes latest=true or latest=false: true only when the
+      # tag is the highest vX.Y.Z tagged, so a patch to an older line
+      # leaves latest alone (#497). fetch-depth: 0 brings every tag.
       - name: Refuse a tag that has not earned a release
+        id: gate
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -78,6 +87,7 @@ jobs:
         run: >-
           python3 scripts/publish_gate.py
           --tag "$TAG" --sha "$SHA" --repo "$REPO"
+          --outputs "$GITHUB_OUTPUT"
       # With no tag to judge, judge master's tip as if tagged with its own
       # version, and report rather than fail: this runs the gate's git and
       # check-run reads under a token like the release's.
@@ -225,14 +235,25 @@ jobs:
 
   promote:
     name: Promote
-    needs: [push, run-digest]
+    needs: [gate, push, run-digest]
     runs-on: ubuntu-24.04
     # Measured 2026-12-18: 0.27 minutes, its one run.
     timeout-minutes: 10
     permissions:
       packages: write
     steps:
-      # X.Y.Z, X.Y, and latest from the vX.Y.Z tag.
+      # The gate's decision is the only thing that moves latest, so a value
+      # other than true or false stops here rather than reaching
+      # metadata-action, whose flavor would read it some other way.
+      - name: Check the gate decided latest
+        env:
+          LATEST: ${{ needs.gate.outputs.latest }}
+        run: |
+          case "$LATEST" in
+            true|false) echo "latest moves: $LATEST" ;;
+            *) echo "::error::the gate set latest to '$LATEST'"; exit 1 ;;
+          esac
+      # X.Y.Z and X.Y from the vX.Y.Z tag; latest as the gate decided.
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
         with:
@@ -241,7 +262,7 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
           flavor: |
-            latest=auto
+            latest=${{ needs.gate.outputs.latest }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
       - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6  # v4.7.0
         with:
