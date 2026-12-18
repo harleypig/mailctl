@@ -46,8 +46,8 @@ confirmation alone is not a reason to build it.
 `ICEBOX:` sieve evaluation, sieve interpreter, evaluate sieve, which filter
 matches, match existing filters, sifter, sifter3, python-sifter,
 per-provider evaluator, multiple evaluators, gmail evaluator, pigeonhole for
-mxroute — **trigger:
-work actually starts on the front-end below, which depends on it.**
+mxroute — **trigger: the TUI is asked to show which existing filters
+would catch a message.**
 
 Answering *"which of my existing filters would catch this message?"* means
 **evaluating** arbitrary Sieve rules against a message. The current design
@@ -116,34 +116,18 @@ built until the work is actually requested.
 [adr4]: adr/0004-adopt-go-sieve-as-the-evaluation-engine.md
 [adr6]: adr/0006-two-layer-component-and-provider-architecture.md
 
-This is now an **anticipated** requirement rather than a speculative one,
-because the front-end direction below depends on it. It stays iceboxed all the
-same — nothing is built until that work is actually requested. Whatever
-eventually reads the active script inherits
+This is an **anticipated** requirement rather than a speculative one,
+because showing it was part of the TUI's first stated direction. It stays
+iceboxed all the same — nothing is built until that work is actually
+requested. Whatever eventually reads the active script inherits
 [ADR 0002](adr/0002-non-destructive-script-merge.md)'s constraint: it must
 cope with scripts we did not write.
-
-## TUI front-end
-
-`ICEBOX:` TUI, terminal UI, interactive UI, front-end, curses, textual —
-**no longer iceboxed: built.** Its trigger, the operator asking, fired on
-[#224][i224].
-
-The TUI is `mailctl-tui`, in `clients/tui/`, tracked on [#259][i259]. It
-is a client of the JSON-RPC API ([ADR 0008][adr8]); why it is Python and
-Textual, in a package of its own, is [ADR 0009][adr9].
-
-[i224]: https://github.com/harleypig/mailctl/issues/224
-[i259]: https://github.com/harleypig/mailctl/issues/259
-[adr8]: adr/0008-json-rpc-api-interface-for-out-of-process-clients.md
-[adr9]: adr/0009-python-textual-tui-as-a-separate-package.md
 
 ## Declarative rules in YAML — the `gmailctl` model
 
 `ICEBOX:` declarative rules, yaml rules, rules as code, desired state, replace
 all filters, import existing filters, round-trip sieve to yaml, gmailctl,
-sieveruler — **trigger: requested directly. Rated more likely than the TUI
-above.**
+sieveruler — **trigger: requested directly.**
 
 Define the whole filter set in a human-readable file (probably YAML), generate
 the Sieve script from it, and **replace** the server's rules with the
@@ -499,9 +483,13 @@ What it has to get right:
 ### Open
 
 - Where the credentials for **two** accounts come from, in a config built
-  around one.
+  around one. [#545][i545], a send-only login for another domain, asks
+  the same question for sending: a second mailbox and its own password
+  source on the existing password ladder. Whatever settles one is the
+  first answer to try for the other.
 
 [i23]: https://github.com/harleypig/mailctl/issues/23
+[i545]: https://github.com/harleypig/mailctl/issues/545
 
 ## argparse's "maybe you meant" default on Python 3.15
 
