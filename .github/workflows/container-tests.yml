@@ -1,6 +1,7 @@
 # The container tier (tests/container/): mailctl's write paths against a
-# throwaway local Dovecot + Pigeonhole, and mailctl's own image built and
-# refused as a user would run it (#452 - the container tier in CI).
+# throwaway local Dovecot + Pigeonhole, with Postfix for submission (#530),
+# and mailctl's own image built and refused as a user would run it (#452 -
+# the container tier in CI).
 #
 # Not a required check. Building the test image fetches Debian packages,
 # so a mirror outage would turn this red with nothing wrong in the code,

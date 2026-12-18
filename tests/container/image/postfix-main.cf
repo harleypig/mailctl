@@ -1,0 +1,52 @@
+# Postfix 3.10 settings for mailctl's container test tier: a submission
+# server on 465 (implicit TLS) and 587 (STARTTLS), a login per mailbox
+# checked by the tier's Dovecot, and delivery into that Dovecot over LMTP
+# (#530). Shaped after what MXroute documents; nothing here was read off
+# MXroute's own server (.claude/rules/tests-container.md says where it
+# differs).
+compatibility_level = 3.10
+
+# A fixed name, so nothing is looked up to find one.
+myhostname = mail.example.test
+mydomain = example.test
+myorigin = $myhostname
+
+# Nothing is delivered locally, so there are no local aliases to read.
+mydestination =
+alias_maps =
+alias_database =
+inet_protocols = ipv4
+
+# Postfix's own log, to the container's stdout (postlog in master.cf).
+maillog_file = /dev/stdout
+
+# The mailboxes. Any address on these domains is a mailbox, as any user
+# name is on the tier's Dovecot, so no list of recipients is kept.
+virtual_mailbox_domains = example.test aliases.test
+virtual_transport = lmtp:unix:private/dovecot-lmtp
+smtpd_reject_unlisted_recipient = no
+
+# Nothing leaves the container. A recipient on no domain above is refused
+# at RCPT (smtpd_relay_restrictions in master.cf), and were one ever
+# queued, these transports bounce it rather than send it. No DNS is asked
+# for anything: not the client's name, and not a next hop.
+default_transport = error:the test server sends nothing off the container
+relay_transport = error:the test server sends nothing off the container
+smtpd_peername_lookup = no
+smtp_dns_support_level = disabled
+lmtp_dns_support_level = disabled
+
+# TLS, with the certificate the entrypoint makes at start.
+smtpd_tls_cert_file = /etc/dovecot/tls/tls.crt
+smtpd_tls_key_file = /etc/dovecot/tls/tls.key
+smtpd_tls_auth_only = yes
+
+# The login is Dovecot's: the same user names and the same password as IMAP.
+smtpd_sasl_type = dovecot
+smtpd_sasl_path = private/auth
+
+# Who may send as which address: the login of the same name
+# (sender-login.pcre). The entrypoint puts each Alias Sending domain's
+# restriction class ahead of the mismatch check (ALIAS_SENDING_DOMAINS).
+smtpd_sender_login_maps = pcre:/etc/postfix/sender-login.pcre
+smtpd_sender_restrictions = reject_sender_login_mismatch
