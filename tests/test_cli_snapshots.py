@@ -1946,6 +1946,12 @@ SCENARIOS = {
         ["filter", "apply", "--name", "keep-boss", *GITHUB, "--dry-run"],
         {},
     ),
+    # #510: --stop is an action flag too, refused beside --name as
+    # --no-stop is.
+    "apply-name-beside-stop": (
+        ["filter", "apply", "--name", "keep-boss", "--stop", "--dry-run"],
+        {},
+    ),
     "apply-dry-overcap": (
         [
             "filter",
