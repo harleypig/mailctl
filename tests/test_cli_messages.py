@@ -285,7 +285,10 @@ def test_raw_into_a_pipe_is_the_exact_message(run_piped, uid, source):
 def test_raw_on_a_terminal_is_still_escaped(run):
     output = run("mail", "view", "4", "--raw")
 
-    assert "caf\ufffd" in output
+    # A byte that is not UTF-8 is shown as its escape, never dropped or
+    # replaced (#508).
+    assert "caf\\xe9" in output
+    assert "\ufffd" not in output
     assert output.endswith("no final newline\n")
 
 

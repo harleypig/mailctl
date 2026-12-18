@@ -20,7 +20,9 @@ from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
+from . import MailctlError
 from .config import CONNECTION_SETTINGS, Secret
+from .criteria import dump_filter
 from .utilities import events, migration, rules
 from .utilities.reports import TIME_FORMAT
 
@@ -458,7 +460,9 @@ def folder_listing(listing, statuses=None) -> dict:
 def message_listing(listing) -> dict:
     """``search``: the matched messages, newest first, or in the order
     ``sort`` names; ``sort`` is null for newest first. ``uidvalidity`` is
-    what the UIDs are valid under, null where the host reports none."""
+    what the UIDs are valid under, null where the host reports none.
+    Each message's ``preview`` is its opening line, where the listing
+    read one, and otherwise empty."""
     order = listing.order
 
     return _document(
@@ -468,7 +472,29 @@ def message_listing(listing) -> dict:
         sort=None
         if order is None
         else {"key": order.key, "reverse": order.reverse},
-        messages=[_summary(item) for item in listing.messages],
+        messages=[
+            {**_summary(item), "preview": item.preview}
+            for item in listing.messages
+        ],
+    )
+
+
+# ----------------------------------------------------------------------------
+def message_source(raw) -> dict:
+    """``view --raw``: a message's source as text, cut at a limit.
+
+    ``size`` is the whole source in bytes and ``omitted`` how many were
+    left out past the limit; a byte that is not UTF-8 is its escape."""
+    return _document(
+        source={
+            "uid": raw.uid,
+            "folder": raw.folder,
+            "uidvalidity": raw.uidvalidity,
+            "size": raw.size,
+            "truncated": raw.truncated,
+            "omitted": raw.omitted,
+            "text": raw.text,
+        }
     )
 
 
@@ -702,18 +728,61 @@ def message(content) -> dict:
 
 
 # ----------------------------------------------------------------------------
-def rules_report(report, steps) -> dict:
+def rules_report(report, steps, documents) -> dict:
     """``rules``: the rules in evaluation order, and which cannot fire.
-    ``steps`` is what each rule does, one entry per rule in the same
-    order, as ``utilities.rules.describe_rules`` returns it."""
+    ``steps`` is what each rule does, and ``documents`` each rule's
+    filter document or why it has none, one entry per rule in the same
+    order, as ``utilities.rules`` returns them."""
     return _document(
         filterset=report.script,
         filters=[
-            _rule(rule, steps)
-            for rule, steps in zip(report.rules, steps, strict=True)
+            {**_rule(rule, steps), **_rule_document(document)}
+            for rule, steps, document in zip(
+                report.rules, steps, documents, strict=True
+            )
         ],
         findings=[_shadow(finding) for finding in report.findings],
     )
+
+
+# ----------------------------------------------------------------------------
+def _rule_document(document) -> dict:
+    """``document``: the filter as ``filter.add.plan`` takes it, its
+    ``filter`` and ``actions``, which with ``replace`` write it again;
+    null with ``document_error`` saying why where mailctl cannot."""
+    if isinstance(document, MailctlError):
+        return {
+            "document": None,
+            "document_error": {
+                "code": document.code,
+                "message": str(document),
+            },
+        }
+
+    spec = document.actions
+    actions: dict = {}
+
+    if spec.fileinto:
+        actions["move_to"] = spec.fileinto
+
+    if spec.discard:
+        actions["discard"] = True
+
+    if spec.flags:
+        actions["flags"] = list(spec.flags)
+
+    if spec.keep:
+        actions["keep"] = True
+
+    actions["stop"] = bool(spec.stop)
+
+    return {
+        "document": {
+            "filter": json.loads(dump_filter(document.criteria)),
+            "actions": actions,
+        },
+        "document_error": None,
+    }
 
 
 # ############################################################################
@@ -1254,6 +1323,25 @@ def backup_result(
             "filters": filters,
             "written": written,
         }
+    )
+
+
+# ----------------------------------------------------------------------------
+def backups(entries) -> dict:
+    """``filterset backups``: every backup in the backup directory, newest
+    first; ``taken`` is UTC, and ``filters`` null where the file will not
+    parse."""
+    return _document(
+        backups=[
+            {
+                "path": str(entry.path),
+                "taken": entry.taken.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3]
+                + "Z",
+                "filterset": entry.filterset,
+                "filters": entry.filters,
+            }
+            for entry in entries
+        ]
     )
 
 

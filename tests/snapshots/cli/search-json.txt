@@ -16,7 +16,8 @@ exit: 0
       "has_attachments": false,
       "from": "News <news@example.com>",
       "subject": "Weekly",
-      "folder": "INBOX"
+      "folder": "INBOX",
+      "preview": "This week"
     },
     {
       "uid": 4,
@@ -26,7 +27,8 @@ exit: 0
       "has_attachments": false,
       "from": "Boss <boss@example.com>",
       "subject": "Q3 report \u2014 draft",
-      "folder": "INBOX"
+      "folder": "INBOX",
+      "preview": "Numbers attached."
     },
     {
       "uid": 3,
@@ -36,7 +38,8 @@ exit: 0
       "has_attachments": false,
       "from": "Someone <list@lists.example.com>",
       "subject": "Digest",
-      "folder": "INBOX"
+      "folder": "INBOX",
+      "preview": ""
     },
     {
       "uid": 2,
@@ -46,7 +49,8 @@ exit: 0
       "has_attachments": false,
       "from": "Someone <noreply@github.com>",
       "subject": "Issue closed",
-      "folder": "INBOX"
+      "folder": "INBOX",
+      "preview": ""
     },
     {
       "uid": 1,
@@ -58,7 +62,8 @@ exit: 0
       "has_attachments": false,
       "from": "Someone <noreply@github.com>",
       "subject": "PR opened",
-      "folder": "INBOX"
+      "folder": "INBOX",
+      "preview": ""
     }
   ]
 }
@@ -70,5 +75,6 @@ exit: 0
 ('login', 'user@example.com')
 ('select_folder', 'INBOX', True)
 ('search', 'ALL')
+('fetch', (5, 4, 3, 2, 1))
 ('fetch', (5, 4, 3, 2, 1))
 ('logout',)

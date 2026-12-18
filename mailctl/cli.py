@@ -1526,8 +1526,11 @@ def cmd_rules(args) -> int:
 
         if args.json:
             steps = utilities.rules.describe_rules(sessions, report.rules)
+            documents = utilities.rules.filter_documents(sessions, report)
 
-            return emit_json(args, json_output.rules_report(report, steps))
+            return emit_json(
+                args, json_output.rules_report(report, steps, documents)
+            )
 
         print(f"Filter set {report.script!r}:\n")
         print_rules(sessions, report.rules)
@@ -1566,6 +1569,38 @@ def cmd_backup(args) -> int:
         target = utilities.backup.execute_backup(plan)
 
     print(f"wrote {rule_count_phrase(sessions, plan.source)} to {target}")
+
+    return 0
+
+
+# ----------------------------------------------------------------------------
+def cmd_backups(args) -> int:
+    """List the backups in the backup directory, newest first."""
+    config = configure(args)
+    entries = utilities.backup.list_backups(config)
+
+    if args.json:
+        return emit_json(args, json_output.backups(entries))
+
+    if not entries:
+        print(f"No backups in {config.backup_dir}.")
+
+        return 0
+
+    print(f"Backups in {config.backup_dir}, newest first:")
+
+    for entry in entries:
+        filters = (
+            "unreadable"
+            if entry.filters is None
+            else f"{entry.filters} filter{'s' * (entry.filters != 1)}"
+        )
+        taken = entry.taken.strftime("%Y-%m-%d %H:%M:%S UTC")
+
+        print(
+            f"  {taken}  {safe_line(entry.filterset)}  {filters}  "
+            f"{safe_line(str(entry.path))}"
+        )
 
     return 0
 
@@ -3581,6 +3616,7 @@ def cmd_search(args) -> int:
                 raw=args.raw,
                 limit=args.limit,
                 order=order,
+                previews=args.json,
             )
 
         return show_listing(args, listing)
@@ -3607,6 +3643,7 @@ def cmd_search(args) -> int:
             raw=args.raw,
             limit=args.limit,
             order=order,
+            previews=args.json,
         )
 
     return show_listing(args, listing)
@@ -3746,7 +3783,7 @@ def cmd_view(args) -> int:
         return 0
 
     if args.raw:
-        source = safe_text(content.source.decode("utf-8", errors="replace"))
+        source = safe_text(utilities.messages.source_text(content.source))
 
         print(source, end="" if source.endswith("\n") else "\n")
 
@@ -5103,6 +5140,19 @@ def build_parser(
     )
     backup.set_defaults(handler=cmd_backup)
 
+    backups = command(
+        "filterset backups",
+        offer.rule_sets,
+        parents=[common, connection],
+        help="list the backups in the backup directory, newest first",
+        description="List the filter set backups in the backup directory "
+        "(--backup-dir), newest first: when each was taken, the filter set "
+        "it was taken of, how many filters it holds, and its file, which "
+        "'mailctl filterset restore FILE' takes. Connects to nothing.",
+    )
+    backups.add_argument("--json", action="store_true", help=JSON_HELP)
+    backups.set_defaults(handler=cmd_backups)
+
     restore = command(
         "filterset restore",
         offer.rule_sets,
@@ -6040,6 +6090,7 @@ ERROR_TEXT = {
     "apply_stopped": lambda message, _: message,
     "auth_failed": lambda message, _: message,
     "backup_exists": lambda message, _: message,
+    "backup_dir_unreadable": lambda message, _: message,
     "backup_unreadable": lambda message, _: message,
     "baseline_host_invalid": lambda message, _: message,
     "baseline_read_failed": lambda message, _: message,

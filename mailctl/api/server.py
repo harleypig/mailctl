@@ -574,8 +574,11 @@ class Server:
             ) from exc
 
         except RpcError as exc:
+            # The client's error may stand for a person who closed the
+            # prompt or a program with no password to give; neither is
+            # told it refused anything.
             raise MailctlError(
-                "the client declined to give a password",
+                "no password was supplied for this request",
                 code="password_declined",
             ) from exc
 
@@ -637,7 +640,8 @@ def initialize(server: Server, params: Params, _ident: object) -> dict:
 
     ``log`` asks for the protocol chatter as ``log`` notifications.
     ``old_name`` is what the rename from ``mxfilter`` left behind, by name
-    and place, as the CLI warns of it before every command.
+    and place, as the CLI warns of it before every command. ``account``
+    names the login and the host it is made on; no credential is in it.
     """
     log = params.take("log", bool, False)
     params.done()
@@ -672,6 +676,7 @@ def initialize(server: Server, params: Params, _ident: object) -> dict:
             utilities.migration.check_legacy_settings(config),
             utilities.migration.check_config_dir(),
         ),
+        "account": {"user": config.user, "host": config.host},
     }
 
 
@@ -693,7 +698,9 @@ def filter_list(server: Server, params: Params, _ident: object) -> dict:
     report = utilities.rules.read_rules(session, filterset)
 
     return json_output.rules_report(
-        report, utilities.rules.describe_rules(session, report.rules)
+        report,
+        utilities.rules.describe_rules(session, report.rules),
+        utilities.rules.filter_documents(session, report),
     )
 
 
@@ -703,8 +710,9 @@ def mail_search(server: Server, params: Params, _ident: object) -> dict:
     (a filter document) or ``raw`` (the host's own query) selects, at most
     ``limit`` of them (null for all), or in the order ``sort`` names.
 
-    ``like`` (``uid``, and ``uidvalidity`` where the UID was listed under
-    one) adds criteria derived from that message in ``folder``, merged
+    ``like`` (``uid``, ``uidvalidity`` where the UID was listed under
+    one, and ``derive``, the headers to derive from as ``--derive`` takes
+    them) adds criteria derived from that message in ``folder``, merged
     with ``filter`` as ``mail search --like`` merges them. With
     ``build_filter`` true the result is the filter document the criteria
     make, as ``filter.add.plan`` takes it, and nothing is listed or saved.
@@ -748,10 +756,11 @@ def mail_search(server: Server, params: Params, _ident: object) -> dict:
         given = Params(like)
         uid = given.take("uid", int)
         uidvalidity = given.take("uidvalidity", int, None)
+        derive = given.take("derive", str, "auto")
         given.done()
 
         derived = utilities.mail.criteria_like(
-            session, folder, uid, criteria, uidvalidity=uidvalidity
+            session, folder, uid, criteria, derive, uidvalidity
         )
         derived.criteria.require_terms()
         folder, criteria = derived.message.folder, derived.criteria
@@ -767,6 +776,7 @@ def mail_search(server: Server, params: Params, _ident: object) -> dict:
         raw=raw,
         limit=limit,
         order=order,
+        previews=True,
     )
 
     return json_output.message_listing(listing)
@@ -776,16 +786,36 @@ def mail_search(server: Server, params: Params, _ident: object) -> dict:
 def mail_view(server: Server, params: Params, _ident: object) -> dict:
     """``mail view``: one message's headers, text, and attachments, read
     without marking it read; refused where ``uidvalidity`` is given and
-    the folder's is now another."""
+    the folder's is now another.
+
+    With ``raw`` true, the message's source as text instead, as ``mail
+    view --raw`` shows it, its first ``max_bytes`` at most."""
     session, config = server._open()
     uid = params.take("uid", int)
     folder = params.take("folder", str, config.source_folder)
     uidvalidity = params.take("uidvalidity", int, None)
+    raw = params.take("raw", bool, False)
+    max_bytes = params.take("max_bytes", int, None)
     params.done()
 
-    return json_output.message(
-        utilities.messages.read_message(session, folder, uid, uidvalidity)
+    if max_bytes is not None and not raw:
+        raise RpcError(INVALID_PARAMS, "'max_bytes' cuts 'raw'; give 'raw'")
+
+    if max_bytes is not None and max_bytes < 1:
+        raise RpcError(INVALID_PARAMS, "'max_bytes' must be at least 1")
+
+    content = utilities.messages.read_message(
+        session, folder, uid, uidvalidity
     )
+
+    if raw:
+        return json_output.message_source(
+            utilities.messages.raw_source(
+                content, max_bytes or utilities.messages.RAW_LIMIT
+            )
+        )
+
+    return json_output.message(content)
 
 
 # ----------------------------------------------------------------------------
@@ -1235,6 +1265,17 @@ def filterset_backup(server: Server, params: Params, _ident: object) -> dict:
         utilities.backup.count_rules(session, plan.source),
         not dry_run,
     )
+
+
+# ----------------------------------------------------------------------------
+def filterset_backups(server: Server, params: Params, _ident: object) -> dict:
+    """``filterset backups``: every backup in the backup directory on the
+    API's host, newest first; each path is one ``filterset.restore.plan``
+    takes as ``file``. Connects nothing."""
+    _session, config = server._open()
+    params.done()
+
+    return json_output.backups(utilities.backup.list_backups(config))
 
 
 # ----------------------------------------------------------------------------
@@ -1826,6 +1867,7 @@ METHODS: dict[str, Callable[[Server, Params, object], Any]] = {
     "filterset.list": filterset_list,
     "filterset.show": filterset_show,
     "filterset.backup": filterset_backup,
+    "filterset.backups": filterset_backups,
     "filterset.restore.plan": filterset_restore_plan,
     "filterset.restore.execute": script_execute(
         "filterset restore",

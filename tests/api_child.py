@@ -20,8 +20,10 @@ method never touched the half its command does not open. Each IMAP
 connection made is counted in ``imap_opened`` and each one closed, by
 ``logout`` or ``shutdown`` as the real client closes its socket, in
 ``imap_closed``, so a test sees how many are still open. CHECKSCRIPT
-refuses every script where the file's ``checkscript`` is false, and the
-IMAP double advertises the file's ``imap_caps`` beside its own. Where the
+refuses every script where the file's ``checkscript`` is false, the
+ManageSieve double lists the file's ``sieve_caps`` as its extensions
+where it is set, and the IMAP double advertises the file's ``imap_caps``
+beside its own. Where the
 file's ``unreachable`` is set, neither server can be reached: each
 connection fails as a refused socket does, before any login, or, where it
 is ``"tls"``, fails its TLS handshake.
@@ -212,7 +214,9 @@ class FileSieveClient:
     # ------------------------------------------------------------------------
     @property
     def capability_response(self) -> bytes:
-        return b'"SIEVE" "fileinto imap4flags mailbox"\r\n'
+        listed = load().get("sieve_caps", "fileinto imap4flags mailbox")
+
+        return f'"SIEVE" "{listed}"\r\n'.encode()
 
 
 # ----------------------------------------------------------------------------

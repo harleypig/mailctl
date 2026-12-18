@@ -6,6 +6,12 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 
 FEATURES:
 
+* **`mailctl filterset backups` lists the backups, newest first**
+  ([#507]). Each line says when the backup was taken, the filter set it
+  was taken of, how many filters it holds, and its file, which `filterset
+  restore` takes; `--json` prints them as a document, and the API's
+  `filterset.backups` returns the same. With none it says so. It reads
+  the backup directory only and connects to nothing.
 * **`filter add --stop`, and the plan says whether later filters see the
   message** ([#510]). A filter that moves, copies or deletes mail usually
   stops the filters after it on this server, and one that only marks or
@@ -44,6 +50,29 @@ FEATURES:
 
 ENHANCEMENTS:
 
+* **Each filter in `filter list --json` and the API's `filter.list`
+  carries its own filter document** ([#506]). `document` holds the
+  filter's criteria and actions in the shape `filter.add.plan` takes, so
+  a client opens a filter for editing and sends it back with `replace`
+  to write the same filter. mailctl writes each one back before giving
+  it; a filter it cannot write the same way has none, and
+  `document_error` says why, coded `filter_not_modelled`.
+* **The API names the account, shows a message's raw source, and gives
+  each listed message its opening line** ([#508]). `initialize` carries
+  `account`, the user and host, and no credential. `mail.view` with
+  `raw: true` returns the message's source as text, up to `max_bytes`
+  (1 MiB unless given), saying how much was left out past it.
+  `mail.search` gives each message a `preview`, its first line of text,
+  and so does `mail search --json`; it is read from the start of each
+  listed message only, and nothing is marked read.
+* **`mail view --raw` on a terminal shows a byte that is not UTF-8 as its
+  escape** ([#508]), such as `\xe9`, where it showed a replacement
+  character; the API's raw source shows it the same way. Into a pipe or
+  a file it is still the exact bytes.
+* **The API's `like` takes `derive`** ([#509]). `mail.search`'s `like`
+  names the headers a filter like a message is built from, as `mail
+  search --derive` does, comma separated; unless given it is `auto`, the
+  message's List-Id, else its From, as before.
 * **`filter list` names the folder each filter files into and the flag
   it sets** ([#504]). Read back from the server, a filter's steps said
   only *files the message into a folder* and *adds a flag*, and the
@@ -65,7 +94,6 @@ ENHANCEMENTS:
   A release published after a higher one, such as a fix to an older minor
   line, gets its `X.Y.Z` and `X.Y` tags and leaves `latest` on the higher
   release. Before this, every release moved `latest`.
-
 * **The TUI has four sections, a key map and a command list** ([#513]).
   `1` Mail, `2` Filters, `3` Folders and `4` Account are named on every
   screen, and each keeps its place when you go to another. It opens on
@@ -99,6 +127,11 @@ BUG FIXES:
   waited on, Escape stops waiting and asks mailctl to stop the request,
   and `Ctrl+Q` quits from any screen, as does `Ctrl+C` outside a text
   field. Other keys still do nothing until the answer comes.
+* **The API no longer words a missing password as the person's refusal**
+  ([#497]). Where `credentials.prompt` got no password back, the refusal
+  read *the client declined to give a password*, which a person reads as
+  something they did. It now reads *no password was supplied for this
+  request*. The code is still `password_declined`.
 
 NOTES:
 
@@ -2277,8 +2310,12 @@ NOTES:
 [codes]: docs/ERROR-CODES.md
 [docs-index]: docs/README.md
 [#499]: https://github.com/harleypig/mailctl/issues/499
-[#497]: https://github.com/harleypig/mailctl/issues/497
 [#502]: https://github.com/harleypig/mailctl/issues/502
+[#497]: https://github.com/harleypig/mailctl/issues/497
+[#509]: https://github.com/harleypig/mailctl/issues/509
+[#507]: https://github.com/harleypig/mailctl/issues/507
+[#508]: https://github.com/harleypig/mailctl/issues/508
+[#506]: https://github.com/harleypig/mailctl/issues/506
 [#505]: https://github.com/harleypig/mailctl/issues/505
 [#504]: https://github.com/harleypig/mailctl/issues/504
 [#510]: https://github.com/harleypig/mailctl/issues/510

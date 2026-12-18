@@ -126,7 +126,7 @@ def ask_password(ident: object, digest: str) -> dict | None:
 
         return refusal(
             ident,
-            "the client declined to give a password",
+            "no password was supplied for this request",
             "password_declined",
         )
 

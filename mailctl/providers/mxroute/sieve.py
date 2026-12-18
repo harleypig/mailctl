@@ -319,7 +319,17 @@ def _strings(argument) -> list[str]:
     """A string or string list argument's values, unquoted and unescaped."""
     items = argument if isinstance(argument, list) else [argument]
 
-    return [_unescape_sieve_string(str(item).strip('"')) for item in items]
+    return [_unescape_sieve_string(_unquoted(str(item))) for item in items]
+
+
+# ----------------------------------------------------------------------------
+def _unquoted(text: str) -> str:
+    """A quoted string's text: one quote off each end, never an escaped
+    quote the value ends with."""
+    if len(text) >= 2 and text[0] == text[-1] == '"':
+        return text[1:-1]
+
+    return text
 
 
 # ----------------------------------------------------------------------------

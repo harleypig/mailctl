@@ -6,12 +6,21 @@ file is the caller's, since it is local work and not the protocol's.
 
 import datetime
 import os
+import re
 from pathlib import Path
 
 __all__ = [
     "backup_path",
+    "backup_taken",
     "resolve_backup_target",
 ]
+
+# The name backup_path gives, and write_backup's "-2", "-3" where that
+# name was taken already.
+BACKUP_NAME = re.compile(
+    r"(?P<name>.+)-(?P<stamp>\d{8}T\d{6}\.\d{3}Z)(?:-(?P<number>\d+))?"
+    r"\.sieve"
+)
 
 
 # ----------------------------------------------------------------------------
@@ -39,6 +48,26 @@ def backup_path(name: str, backup_dir: Path) -> Path:
     )
 
     return Path(backup_dir) / f"{safe_name}-{stamp}.sieve"
+
+
+# ----------------------------------------------------------------------------
+def backup_taken(path: Path) -> tuple[str, datetime.datetime] | None:
+    """The filter set a file :func:`backup_path` named was taken of, and
+    when, in UTC; None for a file it did not name.
+
+    The name is the one the file carries, so a character the name was
+    made safe of stays an underscore.
+    """
+    found = BACKUP_NAME.fullmatch(Path(path).name)
+
+    if found is None:
+        return None
+
+    taken = datetime.datetime.strptime(
+        found["stamp"], "%Y%m%dT%H%M%S.%fZ"
+    ).replace(tzinfo=datetime.UTC)
+
+    return found["name"], taken
 
 
 # ----------------------------------------------------------------------------

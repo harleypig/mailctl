@@ -260,6 +260,33 @@ def test_initialize_reports_the_versions_and_the_offer_and_connects_nothing(
 
 
 # ----------------------------------------------------------------------------
+def test_initialize_names_the_account_and_no_credential(start, tmp_path):
+    """``account`` is the user and host and nothing else, beside every
+    field there was before it. Red if it is missing, carries the
+    password, from a file or an env file, or anything else, or an
+    existing field went."""
+    env_file = tmp_path / "account.env"
+    env_file.write_text(f"MAILCTL_PASSWORD={SENTINEL}\n", encoding="utf-8")
+    env_file.chmod(0o600)
+    client = start("--env-file", str(env_file), configured=False)
+    result = client.request("initialize")["result"]
+
+    assert result["account"] == {"user": USER, "host": "mail.example.com"}
+    assert set(result) == {
+        "protocol",
+        "json_version",
+        "mailctl",
+        "provider",
+        "capabilities",
+        "old_name",
+        "account",
+    }
+    assert SENTINEL not in json.dumps(result)
+    assert PASSWORD not in json.dumps(result)
+    assert_sentinel_absent(client)
+
+
+# ----------------------------------------------------------------------------
 def test_initialize_says_which_filters_usually_stop_later_ones(start):
     """An addition to ``capabilities``, so a client can start a new
     filter's "later filters" choice on what the server usually does
@@ -632,6 +659,152 @@ def test_mail_search_refuses_what_the_utility_refuses_and_a_wrong_type(start):
 
 
 # ----------------------------------------------------------------------------
+def criteria_document(match: str, compare: str, **given) -> dict:
+    return {
+        "version": 1,
+        "criteria": {"match": match, "compare": compare, **given},
+    }
+
+
+FROM_BOSS = [{"header": "From", "value": "boss@example.com"}]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("document", "actions"),
+    [
+        pytest.param(
+            criteria_document("any", "contains", terms=FROM_BOSS),
+            {"move_to": "INBOX.Boss", "stop": True},
+            id="move",
+        ),
+        pytest.param(
+            criteria_document("any", "contains", terms=FROM_BOSS),
+            {"move_to": "INBOX.Boss", "keep": True, "stop": False},
+            id="copy",
+        ),
+        pytest.param(
+            criteria_document("all", "is", terms=FROM_BOSS),
+            {"discard": True, "stop": True},
+            id="delete",
+        ),
+        pytest.param(
+            criteria_document(
+                "all",
+                "matches",
+                terms=[
+                    *FROM_BOSS,
+                    {"header": "Subject", "value": 'Q* "draft"'},
+                ],
+            ),
+            {"flags": ["\\Seen", "$Work"], "stop": False},
+            id="flags",
+        ),
+        pytest.param(
+            criteria_document("any", "contains", body=["invoice"]),
+            {"keep": True, "stop": False},
+            id="keep-body",
+        ),
+        pytest.param(
+            criteria_document("any", "contains", terms=FROM_BOSS),
+            {"flags": ["\\Flagged"], "move_to": "INBOX.Boss", "stop": True},
+            id="flag-and-move",
+        ),
+    ],
+)
+def test_a_filters_document_writes_it_again_unchanged(
+    start, document, actions
+):
+    """Each kind of action, saved, listed, and planned again with
+    ``replace`` from its own ``document``: the plan changes nothing, and
+    the document is what was saved. Red if a document drops or alters a
+    criterion or an action, or is not one ``filter.add.plan`` takes."""
+    client = initialized(
+        start,
+        scripts={"managesieve": ""},
+        sieve_caps="fileinto imap4flags mailbox body",
+    )
+    saved = client.request(
+        "filter.add.plan",
+        {"filter": document, "actions": actions, "name": "it"},
+    )["result"]
+    client.request("filter.add.execute", {"plan_id": saved["plan_id"]})
+
+    (listed,) = client.request("filter.list")["result"]["filters"]
+
+    assert listed["document_error"] is None
+    assert listed["document"]["filter"] == document
+    assert listed["document"]["actions"] == actions
+
+    again = client.request(
+        "filter.add.plan",
+        {**listed["document"], "name": "it", "replace": True},
+    )["result"]["document"]["plan"]
+
+    assert again["changes"] is False, again
+
+
+# ----------------------------------------------------------------------------
+def test_a_filter_mailctl_cannot_write_has_no_document_and_says_why(start):
+    """A test or an action mailctl does not write, and a filter switched
+    off, each carry no document and a ``filter_not_modelled`` refusal
+    naming the reason; a Roundcube filter it can write has one, and so
+    does one that files with ``:create``. Red if a partial document is
+    given."""
+    script = (
+        ROUNDCUBE.replace('"imap4flags"]', '"imap4flags","copy","mailbox"]')
+        + """# rule:[reordered]
+if header :contains "from" "late@example.com"
+{
+\tfileinto "INBOX.Boss";
+\taddflag "\\\\Seen";
+}
+# rule:[made]
+if header :contains "from" "new@example.com"
+{
+\tfileinto :create "INBOX.New";
+}
+# rule:[big]
+if size :over 100K
+{
+\tfileinto "INBOX.Big";
+}
+# rule:[copied]
+if header :contains "from" "x@example.com"
+{
+\tfileinto :copy "INBOX.Boss";
+}
+"""
+    )
+    client = initialized(start, scripts={"managesieve": script})
+    listed = {
+        item["name"]: item
+        for item in client.request("filter.list")["result"]["filters"]
+    }
+
+    assert listed["keep-boss"]["document"] == {
+        "filter": criteria_document("any", "contains", terms=FROM_BOSS),
+        "actions": {"move_to": "INBOX.Boss", "stop": True},
+    }
+
+    # :create is written only for a folder filter add creates, so it is
+    # the one difference a document leaves out.
+    assert listed["made"]["document"]["actions"] == {
+        "move_to": "INBOX.New",
+        "stop": False,
+    }
+
+    for name in ("big", "copied", "reordered"):
+        assert listed[name]["document"] is None
+        assert listed[name]["document_error"]["code"] == (
+            "filter_not_modelled"
+        )
+
+    assert "size" in listed["big"]["document_error"]["message"]
+    assert "differently" in listed["reordered"]["document_error"]["message"]
+
+
+# ----------------------------------------------------------------------------
 def test_mail_search_like_finds_mail_like_a_message(start):
     """Red if ``like`` is not taken, or derives nothing from the message."""
     client = initialized(start)
@@ -689,6 +862,63 @@ def test_mail_search_builds_the_filter_add_takes_and_saves_nothing(start):
 
 
 # ----------------------------------------------------------------------------
+def test_mail_search_like_derives_from_the_headers_derive_names(start):
+    """``derive`` takes what ``--derive`` takes, and ``auto`` is its
+    default: red if it is ignored, or a header it names is not used."""
+    client = initialized(start)
+
+    def built(like: dict) -> dict:
+        return client.request(
+            "mail.search", {"like": like, "build_filter": True}
+        )["result"]["criteria"]
+
+    assert built({"uid": 2}) == built({"uid": 2, "derive": "auto"})
+    assert built({"uid": 2, "derive": "to,subject"})["terms"] == [
+        {"header": "To", "value": "user@example.com"},
+        {"header": "Subject", "value": "Quarterly numbers"},
+    ]
+    assert refusal(
+        client.request(
+            "mail.search",
+            {"like": {"uid": 2, "derive": "list-id"}, "build_filter": True},
+        )
+    )["code"] == ("no_criteria")
+    assert (
+        client.request("mail.search", {"like": {"uid": 2, "derive": 1}})[
+            "error"
+        ]["code"]
+        == -32602
+    )
+
+
+# ----------------------------------------------------------------------------
+def test_mail_search_like_derive_builds_what_the_cli_builds(start):
+    """The same message and ``derive`` make the same filter on both
+    interfaces: the API's against the CLI's own ``mail search --like 9
+    --derive subject --build-filter --json``, as its snapshot records it.
+    Red if either derives differently."""
+    snapshot = Path(__file__).parent / "snapshots/cli"
+    record = (snapshot / "search-like-hostile-json.txt").read_text()
+    cli_document = json.loads(
+        record.split("--- stdout\n", 1)[1].split("\n--- stderr", 1)[0]
+    )
+    hostile = (
+        "From: m@example.com\r\n"
+        "Subject: =?utf-8?q?Inv=1B]0;pwn=07oice?=\r\n"
+        "\r\n"
+        "b\r\n"
+    )
+    client = initialized(start, messages={"9": hostile})
+    api_document = client.request(
+        "mail.search",
+        {"like": {"uid": 9, "derive": "subject"}, "build_filter": True},
+    )["result"]
+
+    assert "--derive subject --build-filter --json" in record
+    assert api_document == cli_document
+
+
+# ----------------------------------------------------------------------------
 def test_mail_search_like_refuses_a_uid_from_a_renumbered_folder(start):
     client = initialized(start, uidvalidity={"INBOX": 7})
     stale = {"like": {"uid": 2, "uidvalidity": 6}}
@@ -731,6 +961,98 @@ def test_mail_search_like_and_build_filter_refuse_what_the_cli_refuses(start):
         error({"sort": {"key": "size"}, "build_filter": True})["code"]
         == -32602
     )
+
+
+# ----------------------------------------------------------------------------
+def test_mail_view_raw_returns_the_source_byte_for_byte_as_text(start):
+    """The source whole, as text, with a byte that is not UTF-8 shown as
+    its escape; cut at ``max_bytes``, with ``truncated``, the whole
+    ``size``, and what was ``omitted``. The view without ``raw`` is as it
+    was. Red if a byte is dropped or replaced, the cut is not said, or
+    ``max_bytes`` is taken without ``raw`` or below 1."""
+    client = initialized(start)
+
+    whole = client.request("mail.view", {"uid": 2, "raw": True})["result"]
+
+    assert whole == {
+        "version": json_output.JSON_VERSION,
+        "source": {
+            "uid": 2,
+            "folder": "INBOX",
+            "uidvalidity": whole["source"]["uidvalidity"],
+            "size": len(BOSS_MAIL),
+            "truncated": False,
+            "omitted": 0,
+            "text": BOSS_MAIL,
+        },
+    }
+
+    cut = client.request(
+        "mail.view", {"uid": 2, "raw": True, "max_bytes": 10}
+    )["result"]["source"]
+
+    assert cut["text"] == BOSS_MAIL[:10]
+    assert cut["truncated"] is True
+    assert cut["size"] == len(BOSS_MAIL)
+    assert cut["omitted"] == len(BOSS_MAIL) - 10
+
+    plain = client.request("mail.view", {"uid": 2})["result"]
+
+    assert set(plain) == {"version", "message"}
+    assert "source" not in plain["message"]
+
+    def error(params: dict) -> int:
+        return client.request("mail.view", params)["error"]["code"]
+
+    assert error({"uid": 2, "max_bytes": 10}) == -32602
+    assert error({"uid": 2, "raw": True, "max_bytes": 0}) == -32602
+
+
+# ----------------------------------------------------------------------------
+def test_mail_view_raw_escapes_a_byte_that_is_not_utf8():
+    """Shown, not dropped: the API and ``mail view --raw`` on a terminal
+    take the one decoding, ``source_text``."""
+    from mailctl.utilities import messages
+
+    assert messages.source_text(b"caf\xe9 \xff ok") == "caf\\xe9 \\xff ok"
+
+
+# ----------------------------------------------------------------------------
+def test_mail_search_lists_each_messages_opening_line(start):
+    """Plain text and HTML each give their first line of text, and a
+    message with none an empty one; the fields there were are as they
+    were. Red if ``preview`` is missing, wrong, or reads past a blank
+    first line."""
+    html = (
+        "From: Shop <shop@example.com>\r\n"
+        "Subject: Sale\r\n"
+        "Content-Type: text/html; charset=utf-8\r\n"
+        "\r\n"
+        "<html><head><style>p {}</style></head>"
+        "<body><p>Half   price</p><p>today</p></body></html>\r\n"
+    )
+    empty = "From: a@example.com\r\nSubject: Nothing\r\n\r\n"
+    client = initialized(
+        start, messages={"1": GITHUB_MAIL, "2": html, "3": empty}
+    )
+    listed = client.request("mail.search")["result"]["messages"]
+
+    assert {item["uid"]: item["preview"] for item in listed} == {
+        1: "All green.",
+        2: "Half price",
+        3: "",
+    }
+    assert set(listed[0]) == {
+        "uid",
+        "received",
+        "size",
+        "flags",
+        "has_attachments",
+        "from",
+        "subject",
+        "folder",
+        "preview",
+    }
 
 
 # ----------------------------------------------------------------------------
@@ -1574,6 +1896,37 @@ def test_filterset_backup_goes_to_the_backup_directory_by_default(start):
 
 
 # ----------------------------------------------------------------------------
+def test_filterset_backups_lists_each_backup_for_restore_to_take(start):
+    """None is an empty list; then each backup, newest first, with its
+    filter set and count, and a path ``filterset.restore.plan`` takes
+    unchanged. Red if a backup is missed, the order is wrong, the method
+    connects, or restore refuses a path it returned."""
+    client = initialized(start, scripts={"managesieve": TWO_FILTERS})
+
+    assert client.request("filterset.backups")["result"] == {
+        "version": json_output.JSON_VERSION,
+        "backups": [],
+    }
+    assert "sieve_connects" not in client.read_state()
+
+    first = client.request("filterset.backup")["result"]["result"]["path"]
+    time.sleep(0.01)
+    second = client.request("filterset.backup")["result"]["result"]["path"]
+    listed = client.request("filterset.backups")["result"]["backups"]
+
+    assert [entry["path"] for entry in listed] == [second, first]
+    assert {entry["filterset"] for entry in listed} == {"managesieve"}
+    assert {entry["filters"] for entry in listed} == {2}
+    assert listed[0]["taken"] > listed[1]["taken"]
+
+    planned = client.request(
+        "filterset.restore.plan", {"file": listed[1]["path"]}
+    )
+
+    assert "result" in planned, planned
+
+
+# ----------------------------------------------------------------------------
 def test_filterset_backup_refuses_an_output_outside_the_backup_root(
     start, monkeypatch, tmp_path
 ):
@@ -2414,6 +2767,8 @@ def test_a_declined_prompt_is_refused_and_asked_again_next_time(start):
     error = refusal(client.request("filter.list"))
 
     assert error["code"] == "password_declined"
+    # Says no password came, never that the person refused one (#497).
+    assert error["message"] == "no password was supplied for this request"
 
     client.answer = {"result": {"password": PASSWORD}}
 

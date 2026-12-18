@@ -256,7 +256,7 @@ async def test_a_declined_prompt_is_answered_as_declined(scene):
 
         assert cells(app) == []
         assert shown(app, "#status") == (
-            "mailctl refused: the client declined to give a password"
+            "mailctl refused: no password was supplied for this request"
         )
 
     assert scene.seen()["password"] == "declined"
