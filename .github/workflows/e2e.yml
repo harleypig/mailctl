@@ -11,14 +11,35 @@
 # what checks a change to it.
 name: E2E tests
 
+# A pull request runs it when it changes what an install takes in or what
+# the tier runs. pipx and uv install mailctl and the TUI from the checkout's
+# files, and the Docker route builds the top-level Dockerfile from the
+# files .dockerignore lets in: the package, the TUI's metadata and source,
+# pyproject.toml, and the entrypoint. The tier then runs the installed
+# commands against a Dovecot built from tests/container/image/, through
+# tests/dovecot_support.py, under the root conftest and its helper, and
+# `make teste2e` starts it. The two README files are in an install too,
+# but a change to their text cannot break one, so they are left out.
+# The weekly run catches a new pipx, uv, base image, or dependency release,
+# which no path filter can see.
 on:
   pull_request:
     paths:
+      - pyproject.toml
+      - mailctl/**
+      - clients/tui/pyproject.toml
+      - clients/tui/src/**
+      - Dockerfile
+      - .dockerignore
+      - docker/**
       - tests/e2e/**
+      - tests/container/image/**
       - tests/dovecot_support.py
+      - tests/conftest.py
+      - tests/utilities_support.py
+      - Makefile
       - .github/workflows/e2e.yml
-  # Weekly, so a change in pipx, uv, the base image, or a dependency still
-  # shows when no pull request touches these paths.
+  # Weekly; see the comment above `on:`.
   schedule:
     - cron: '17 7 * * 2'
   workflow_dispatch:
