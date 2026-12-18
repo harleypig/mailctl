@@ -77,14 +77,12 @@ named per behaviour in the tier rules. Read it when wanted, with
 
 ## Manual verification
 
-Every shipped feature also carries a plain-language note — where to go, what
-to do, what success looks like **concretely**, and what failure looks like —
-written in the PR as the first draft of the user-facing docs
-(`testing.md` › *The manual verification bar*). This matters more than usual
-here: a filter that was written but silently does nothing looks identical, at
-the terminal, to one that works. "The rule was added" is not a success
-criterion; "`mailctl filter list` shows the rule, and a new message matching
-it lands in `Lists/GitHub`" is.
+Every shipped feature carries the manual verification note the global bar
+requires, and the note is run (`testing.md` › *The manual verification
+bar*). It matters more than usual here: a filter that was written but
+silently does nothing looks identical, at the terminal, to one that works.
+"The rule was added" is not a success criterion; "`mailctl filter list`
+shows the rule, and a new message matching it lands in `Lists/GitHub`" is.
 
 ## Running
 

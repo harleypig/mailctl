@@ -93,6 +93,14 @@ docstring. Read the file before adding to it.
 - **Packaging** (`test_packaging.py`) — a wheel built from a copy of the
   source and run with nothing from the checkout on the path, so a
   subpackage left out fails here rather than in a user's install.
+- **The publish gate** (`test_publish_gate.py`) — `scripts/publish_gate.py`'s
+  decision, made as a pure function over what it reads, so each refusal
+  is pinned without GitHub: a version that is not `pyproject.toml`'s, a
+  tag that is not `vX.Y.Z`, a commit off `master`, and a `Lint` or `Test`
+  check that did not succeed, is missing, or came from another app.
+  Every failing condition is named. Its two git reads run against a throwaway
+  repository; reading check runs needs GitHub and is left to the pull
+  request's advisory dry run.
 - **The Makefile targets** (`test_make_typecheck.py`,
   `test_make_install.py`, `test_make_pytest.py`) — each target run from a
   copy of the Makefile alone with a stand-in tool on `PATH`: refused

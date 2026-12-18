@@ -3,23 +3,26 @@
 How a version of `mailctl` is cut — and, first, what "released" does and does
 not mean here.
 
-## Nothing is published
+## What is published
 
-`mailctl` is **not on PyPI, not in any registry, and has no release
-pipeline.** There is no publish workflow, no signing setup, and no packaging
-step beyond the `setuptools` metadata in `pyproject.toml`. It is installed
-from a checkout.
+**A version tag publishes the Docker image, and nothing else.** Pushing a
+tag `vX.Y.Z` runs the *Publish image* workflow, which pushes
+`ghcr.io/harleypig/mailctl` for `linux/amd64` and `linux/arm64`
+([ADR 0010][adr10]). [docs/DOCKER.md][docker] is how a user pulls and runs
+it; *What a tag publishes*, below, is what the workflow does.
 
-Whether to publish it is an open question nobody has needed answered. That
-question is **deliberately left unanswered here** rather than pre-documented:
-writing down a release path that does not exist produces instructions nobody
-has run, which age into something worse than an honest gap. If publication is
-ever adopted it is a decision in its own right — record it as an ADR and add
-the concrete steps to this file at that point.
+`mailctl` is **not on PyPI**, and the Python package is in no registry.
+Whether to publish it there is an open question nobody has needed
+answered, and it is **deliberately left unanswered here** rather than
+pre-documented: writing down a release path that does not exist produces
+instructions nobody has run, which age into something worse than an
+honest gap. If it is ever adopted it is a decision in its own right —
+record it as an ADR and add the concrete steps to this file at that point.
 
 ## Installing
 
-From a checkout:
+The published image needs no checkout; [docs/DOCKER.md][docker] says how
+to pull and run it. From a checkout:
 
 ```sh
 uv pip install -e .          # editable, into the repo's .venv (development)
@@ -102,8 +105,8 @@ with no deprecation period.
 1. **How it is run.** The `/config/mailctl` mount it requires, the
    refusal to run as root, `MAILCTL_BACKUP_ROOT` fixed to the mount, and
    the first word that picks what runs: `api` for the API, `tui` for the
-   terminal UI, and anything else passed to `mailctl`. The image is not
-   published, so this covers building and running it from a checkout.
+   terminal UI, and anything else passed to `mailctl`. This holds alike
+   for the published image and for one built from a checkout.
 
 ### Additive, so allowed in any 1.x release
 
@@ -169,31 +172,89 @@ short:
 
 Steps:
 
-1. Merge the work to `master`.
-2. Cut an **annotated** tag at the merge commit and push it — use the
-   `release-tag` skill, which automates this:
+1. **In a pull request**, bump `version` in `pyproject.toml`, and move the
+   accumulated [CHANGELOG.md](CHANGELOG.md) entries from `## Unreleased`
+   under a `## X.Y.Z` heading. `pyproject.toml` is the only file the
+   version is written in: `mailctl.__version__`, and so `mailctl
+   --version`, is read from the installed package's metadata (#106). An
+   editable install records the version when it is installed, so after a
+   bump run `uv pip install -e .` again before `mailctl --version` shows
+   it.
+2. **Merge it to `master`.**
+3. **Wait for `master`'s *Tests* run on the merge commit to finish
+   green.** Its `Lint` and `Test` checks are what the publish gate reads,
+   and the gate refuses a tag while either is still running. Take the
+   merge commit from the pull request, `NUMBER` below, so this step and
+   the next name that one commit even if another merge lands after it:
 
    ```sh
-   git tag -a v1.0.0 -m "v1.0.0"
-   git push origin v1.0.0
+   merge=$(gh pr view NUMBER --json mergeCommit -q .mergeCommit.oid)
+   gh run list --workflow test.yml --commit "$merge"
    ```
 
-3. Move the accumulated [CHANGELOG.md](CHANGELOG.md) entries from
-   `## Unreleased` under a `## 1.0.0` heading in the same change, and bump
-   `version` in `pyproject.toml`. That is the only file the version is
-   written in: `mailctl.__version__`, and so `mailctl --version`, is read
-   from the installed package's metadata (#106). An editable install
-   records the version when it is installed, so after a bump run
-   `uv pip install -e .` again before `mailctl --version` shows it.
+4. **Cut an annotated tag at that merge commit and push it.** The
+   `release-tag` skill automates this:
 
-**A tag publishes nothing**, which is the one place this differs usefully from
-the sibling provider: there, pushing a tag triggers a Registry release that
-**cannot be unpublished**, so tagging early is dangerous. Here a tag is a
-marker on history — cheap, and carrying no outward-facing consequence. It is
-still immutable once pushed (`git.md`): a mistake gets a **new** tag, never a
-moved one.
+   ```sh
+   git fetch origin master
+   git tag -a v1.1.0 -m "v1.1.0" "$merge"
+   git push origin v1.1.0
+   ```
+
+5. **Watch the *Publish image* run, then check the image**, as *What a
+   tag publishes* says.
+
+## What a tag publishes
+
+A pushed tag matching `vX.Y.Z` runs the *Publish image* workflow. A
+pre-release tag such as `v1.2.3-rc1` does not match, and runs nothing. The
+workflow's four jobs run in order, each starting only once the one before
+it has passed:
+
+1. **Gate** refuses the tag unless all three of these hold, and names
+   each one that does not: the tag is `v` followed by the `version` in
+   `pyproject.toml` at the tagged commit; the commit is on `master`; and
+   that commit's `Lint` and `Test` checks from GitHub Actions concluded
+   success. A check that was cancelled, skipped, still running, or never
+   ran is a refusal.
+2. **Push** builds the image once, for `linux/amd64` and `linux/arm64`,
+   and pushes it to `ghcr.io/harleypig/mailctl` by digest, with no tag on
+   it.
+3. **Run** pulls that digest on each platform, and requires `--version`
+   to print `mailctl X.Y.Z`.
+4. **Promote** attaches three tags to that same digest, `X.Y.Z`, `X.Y`,
+   and `latest`, and reads each one back to check it points there.
+
+**A refused or failed run attaches no tag**, so no user is offered what it
+pushed. Where the commit can still earn the release, make the failing
+condition true, then re-run the publish run from its page or with
+`gh run rerun`: wait for a `Test` that had not finished, and re-run, on
+that same commit, one that failed for a reason outside the commit. A
+tag on the wrong version, on a commit off `master`, or on a commit whose
+tests fail cannot be made right on that commit: the fix is a new commit,
+and so the release becomes the next version, cut by the steps above.
+
+To find the run, and to check what it published once it is green:
+
+```sh
+gh run list --workflow publish-image.yml --limit 1
+docker buildx imagetools inspect ghcr.io/harleypig/mailctl:1.1.0
+docker run --rm ghcr.io/harleypig/mailctl:1.1.0 --version
+```
+
+`imagetools inspect` lists a manifest for `linux/amd64` and one for
+`linux/arm64`, and the run prints `mailctl 1.1.0`.
+
+**A tag is not free to cut early.** In the sibling provider, a pushed tag
+triggers a Registry release that **cannot be unpublished**. Here it is
+much the same: once Promote has passed, the image is out under its tags,
+and whoever pulled it keeps it. So tag only a merged commit whose
+*Tests* run is green. A tag is immutable once pushed (`git.md`): a
+mistake gets a **new** tag, never a moved one.
 
 [#282]: https://github.com/harleypig/mailctl/issues/282
+[adr10]: adr/0010-one-published-image-for-every-interface.md
 [codes]: docs/ERROR-CODES.md
+[docker]: docs/DOCKER.md
 [api-errors]: docs/API.md#errors
 [scripting]: docs/SCRIPTING.md

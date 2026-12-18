@@ -1,7 +1,8 @@
-# A build-it-yourself image of mailctl -- the CLI, the API, and the TUI:
-# `make image`, or
+# The image of mailctl -- the CLI, the API, and the TUI. A version tag
+# publishes it to ghcr.io/harleypig/mailctl (the Publish image workflow);
+# to build it yourself, `make image`, or
 #   docker build -t mailctl .
-# Nothing is published; docs/DOCKER.md *In Docker* says how to run it.
+# docs/DOCKER.md *In Docker* says how to run it.
 #
 # 3.12 because it is the version CI tests. The digest pins the exact base;
 # bump tag and digest together, deliberately.

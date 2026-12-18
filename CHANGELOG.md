@@ -4,8 +4,20 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 `FEATURES:`, `ENHANCEMENTS:`, `BUG FIXES:`, `NOTES:` — and move under a
 `## X.Y.Z` heading when a tag is cut.
 
+## 1.1.0
+
 FEATURES:
 
+* **The Docker image is published, as `ghcr.io/harleypig/mailctl`**
+  ([#472], [ADR 0010][adr10]). `docker pull ghcr.io/harleypig/mailctl`
+  gets the command line, the API, and the terminal UI in one image, for
+  `linux/amd64` and `linux/arm64`; the first word after the image name
+  picks which one runs. 1.1.0 is the first release published. Each
+  release is tagged with its version (`1.1.0`), its minor line (`1.1`),
+  and `latest`, and only once it is built from a commit on `master` whose
+  tests passed and has run and printed that version on both platforms
+  ([#489]). [RELEASING.md](RELEASING.md) says what a tag publishes and
+  how to check it.
 * **`mailctl config test` checks that a configuration works** ([#440]).
   It runs the same checks as `server test` and prints only the settings
   and where each came from, the mail server's section, and one line
@@ -101,9 +113,25 @@ NOTES:
 * **The README, docs/TUI.md, and docs/DOCKER.md say how to uninstall**
   ([#482]): `pipx uninstall mailctl` or `uv tool uninstall mailctl` for
   mailctl, `uv tool uninstall mailctl-tui` for the TUI, and `docker image
-  rm mailctl:dev` for the image. The README says what stays behind: the
-  config directory with its backups and baselines, and any password or
-  env file.
+  rm ghcr.io/harleypig/mailctl` for the image. The README says what stays
+  behind: the config directory with its backups and baselines, and any
+  password or env file.
+* **The README installs mailctl from the published image** ([#442]). Its
+  *Installation* pulls the image, and gives a `mailctl` shell function
+  that runs it with the config directory and a password file, so the
+  quick start's commands, `mailctl tui`, and the API all start from the
+  image. *Configuration* puts the password in a file the image can read.
+  Installing from a copy of the repository with `pipx` or `uv`, and
+  uninstalling it, moved to *Contributing*.
+* **docs/DOCKER.md starts from pulling the image** ([#473]), and says
+  what its tags are. Every example runs `ghcr.io/harleypig/mailctl`;
+  building it with `make image`, as `mailctl:dev`, is a section of its
+  own, for development.
+* **The README's opening is a short list** ([#436], [#453]). It names
+  the command line, the terminal UI, and the API, and says the API is
+  there so other programs, such as a desktop or web app, can be built on
+  it. It no longer says a filter mailctl writes shows in webmail, since one
+  need not.
 
 ## 1.0.1
 
@@ -2110,6 +2138,13 @@ NOTES:
 [#463]: https://github.com/harleypig/mailctl/issues/463
 [#465]: https://github.com/harleypig/mailctl/issues/465
 [#482]: https://github.com/harleypig/mailctl/issues/482
+[#472]: https://github.com/harleypig/mailctl/issues/472
+[#489]: https://github.com/harleypig/mailctl/issues/489
+[#442]: https://github.com/harleypig/mailctl/issues/442
+[#473]: https://github.com/harleypig/mailctl/issues/473
+[#436]: https://github.com/harleypig/mailctl/issues/436
+[#453]: https://github.com/harleypig/mailctl/issues/453
+[adr10]: adr/0010-one-published-image-for-every-interface.md
 [#388]: https://github.com/harleypig/mailctl/issues/388
 [codes]: docs/ERROR-CODES.md
 [docs-index]: docs/README.md

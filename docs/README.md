@@ -19,8 +19,9 @@ in [MXroute specifics][mxroute] get settled for your account.
 * [SAFETY.md][safety] — what mailctl does before and instead of changing
   anything, and what it refuses.
 * [LIMITS.md][limits] — what mailctl cannot do, and why.
-* [DOCKER.md][docker] — the image: building it, running the command line,
-  the API, and the terminal UI in it.
+* [DOCKER.md][docker] — the published image: pulling it, running the
+  command line, the API or the terminal UI in it, and building it
+  yourself.
 
 ## Programs and scripts
 

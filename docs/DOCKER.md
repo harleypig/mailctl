@@ -1,14 +1,26 @@
 # In Docker
 
-The `Dockerfile` at the top of the checkout builds an image you run instead
-of installing. It carries all three ways to use mailctl: the command line,
-the API, and the terminal UI. Nothing is published, so build it yourself:
+mailctl is published as one image, `ghcr.io/harleypig/mailctl`, which you
+run instead of installing. It carries all three ways to use mailctl: the
+command line, the API, and the terminal UI. Pull it, and check that it
+runs:
 
 ```bash
-make image                          # or: docker build -t mailctl:dev .
+docker pull ghcr.io/harleypig/mailctl
 docker run --rm --security-opt no-new-privileges \
-  --user "$(id -u):$(id -g)" mailctl:dev --version
+  --user "$(id -u):$(id -g)" ghcr.io/harleypig/mailctl --version
 ```
+
+- **Docker pulls the build for your machine.** The image is published for
+  `linux/amd64` and `linux/arm64`.
+- **The tag picks the release.** Each release is tagged three ways: its
+  version, such as `1.1.0`; its minor line, such as `1.1`, which moves to
+  each fix; and `latest`, which moves to every release. With no tag, as in
+  the commands on this page, Docker takes `latest`. A script that should
+  run the same image every time names the version:
+  `ghcr.io/harleypig/mailctl:1.1.0`.
+- **`docker pull` again to update.** Docker keeps the image it pulled and
+  never checks for a newer one by itself.
 
 A run that talks to the server needs two things from the host: your config
 directory, and your password in a file. This is the one pattern to use:
@@ -20,7 +32,7 @@ docker run --rm \
   -v "$HOME/.config/mailctl:/config/mailctl" \
   -v "$HOME/.config/mailctl/password:/run/secrets/mailctl-password:ro" \
   -e MAILCTL_PASSWORD_FILE=/run/secrets/mailctl-password \
-  mailctl:dev server test
+  ghcr.io/harleypig/mailctl server test
 ```
 
 - **The config directory is a mount, and the image refuses to run without
@@ -38,6 +50,9 @@ docker run --rm \
   `/config/mailctl` and a `docker run -e` cannot change. The path is
   resolved first, so `..` or a symlink inside the mount cannot lead out of
   it.
+- **Make the directory and the file before the first run.** Docker turns
+  a missing one into an empty directory owned by root, and the run fails
+  on it.
 - **`--user "$(id -u):$(id -g)"` is what makes the password file readable.**
   The file's mode survives the mount, so a `0600` file is still `0600`
   inside and passes mailctl's mode check. What breaks without `--user` is
@@ -52,8 +67,8 @@ docker run --rm \
   not exist. The interactive prompt has no terminal under a plain
   `docker run`; `docker run -it` gives it one, which is fine by hand and
   useless from cron. `MAILCTL_PASSWORD_FILE` outranks a `password_file` or
-  `password_cmd` in `config.toml`, so one `config.toml` serves both a
-  checkout and the image.
+  `password_cmd` in `config.toml`, so one `config.toml` serves both
+  mailctl installed from a copy of the repository and the image.
 - **On WSL or Docker Desktop, keep the password file on the Linux
   filesystem.** A file on a Windows drive (`/mnt/c/...`, or a Windows path
   shared into Docker Desktop) shows mode `0777` whatever you set, and
@@ -72,7 +87,7 @@ docker run --rm -it \
   -v "$HOME/.config/mailctl:/config/mailctl" \
   -v "$HOME/.config/mailctl/password:/run/secrets/mailctl-password:ro" \
   -e MAILCTL_PASSWORD_FILE=/run/secrets/mailctl-password \
-  mailctl:dev tui
+  ghcr.io/harleypig/mailctl tui
 ```
 
 - **The terminal UI needs both `-i` and `-t`.** Without `-t` the image
@@ -87,21 +102,35 @@ docker run --rm -it \
   one JSON-RPC message per line on stdin and answers on stdout until
   `shutdown` or the end of its input.
 
-**To uninstall, remove the image.** Every `docker run` above uses `--rm`
-and mounts only directories from your host, so no container or volume is
-left behind:
+**To uninstall, remove the image**, and every version tag of it you
+pulled; `docker image ls ghcr.io/harleypig/mailctl` lists them. Every
+`docker run` above uses `--rm` and mounts only directories from your host,
+so no container or volume is left behind:
 
 ```bash
-docker image rm mailctl:dev
+docker image rm ghcr.io/harleypig/mailctl
 ```
 
 Your config directory, backups, and password file were on the host all
 along, so they stay; the README's [Uninstalling][uninstall] says what they
-hold and how to remove them. Docker also keeps the build cache. `docker
-builder prune` clears it, but for every image you have built, not only
-this one.
+hold and how to remove them.
 
-A checkout stays the way to develop and test; the image is another way to
-run it.
+## Building it yourself
+
+A copy of the repository is the way to develop and test. The
+`Dockerfile` at its top builds the same image a release publishes, for
+your machine alone:
+
+```bash
+make image                          # or: docker build -t mailctl:dev .
+docker run --rm --security-opt no-new-privileges \
+  --user "$(id -u):$(id -g)" mailctl:dev --version
+```
+
+`make image` tags it `mailctl:dev`; `make image IMAGE=NAME` names it
+otherwise. Use that name in place of `ghcr.io/harleypig/mailctl` in any
+command on this page. `docker image rm mailctl:dev` removes it. Docker also
+keeps the build cache: `docker builder prune` clears it, but for every
+image you have built, not only this one.
 
 [uninstall]: ../README.md#uninstalling

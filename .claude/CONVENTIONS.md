@@ -43,8 +43,9 @@ They are two commands, `filter add` then `filter apply` (*The command
 surface*).
 
 Distribution name and package are both `mailctl`; the console entry point is
-`mailctl = "mailctl.cli:main"`. It is **not published anywhere** — see
-[RELEASING.md](../RELEASING.md).
+`mailctl = "mailctl.cli:main"`. The package is on no package index; **a
+version tag publishes its image** to `ghcr.io/harleypig/mailctl`
+(*Versioning & tagging*; [RELEASING.md](../RELEASING.md)).
 
 ### The scoping rule
 
@@ -271,8 +272,10 @@ and it is enforced by construction rather than by care:
   them mutually exclusive) → the `--env-file` file's `MAILCTL_PASSWORD_FILE`
   → `MAILCTL_PASSWORD_CMD` → `MAILCTL_PASSWORD` → the same three from the
   environment → `password_file` → `password_cmd` (config file) → an
-  interactive `getpass` prompt. Two rules produce that order, and both are
-  load-bearing:
+  interactive `getpass` prompt, where there is a terminal. With none, the
+  CLI asks nothing, and the run is refused, coded `no_password`
+  ([#485][i485]).
+  Two rules produce that order, and both are load-bearing:
   - **A flag beats an ambient variable.** It was typed for *this* run; the
     variable merely happens to be exported. The inverse silently
     authenticates as the wrong account when `MAILCTL_PASSWORD` is exported for one mailbox and
@@ -343,10 +346,8 @@ and it is enforced by construction rather than by care:
   `$MAILCTL_PASSWORD` would be the password. A restore of a password file
   or the env file is refused, coded `credential_file`, on either interface
   (*Rule conventions*).
-- The same bar binds test doubles and throwaway debug shims. To tell two
-  credentials apart, emit a non-reversible discriminator (a literal
-  `set`/`unset`, a length, a short hash prefix) — never the value. See the
-  global `CLAUDE.md` *Secret Handling*.
+- Test doubles and throwaway debug shims are held to the same bar; the
+  global `CLAUDE.md` *Secret Handling* says how.
 
 ## The sibling repository
 
@@ -486,19 +487,11 @@ main thread. Recording the date matters because the norm is what makes
 *"since the role last touched these files"* a meaningful boundary, and before
 this date there is no such boundary to compute.
 
-The nudge is a `PreToolUse` hook, and it is **advisory by construction** — it
-injects a reminder and allows the edit. Two consequences worth having
-written down rather than rediscovered:
-
-- **An explicit instruction outranks it.** If the operator says to edit
-  directly, or subagents are unavailable, edit directly — hold the change to
-  the **owning role's standard** and say which role's standard you applied.
-  Acknowledge the reminder once per session, not per edit.
-- **Standing in for a role is not the same as the role having seen it.** Work
-  the main thread authored directly should be handed back for that role's
-  review once delegation is available again. The mechanism for that is not
-  built yet ([dotagents#495][da495]), so until it is this is a discipline
-  rather than a gate.
+The nudge is a `PreToolUse` hook, advisory by construction. Whether the main
+thread may edit directly instead, and what it owes when it does, belong to
+the global norm and are not restated here:
+`team-managed-delegation.md` *When delegation is unavailable*, and
+`testing.md` *Hand-back* for handing that work back to its role.
 
 ## How much we ask
 
@@ -602,7 +595,7 @@ will read it.
   `ROADMAP.md` finalization, and this repo has neither — work is tracked as
   issues (*Where work is tracked*).
 - **Versioning:** semver `vX.Y.Z`, `repo` scope (one version for the whole
-  tool — the `git.md` *Versioning & tags* method). See below.
+  tool — the `git-versioning.md` *Versioning & tags* method). See below.
 
 ## Versioning & tagging
 
@@ -619,9 +612,17 @@ will read it.
   does **not** carry over: this tool speaks ManageSieve (RFC 5804) and IMAP,
   standardized protocols with no vendor version to track. Do not import the
   provider's bump policy.
-- **A tag publishes nothing.** There is no release pipeline and no registry —
-  a tag is a marker on history, so it is cheap and carries no
-  cannot-be-unpublished risk. See [RELEASING.md](../RELEASING.md).
+- **A version tag publishes the image, so pushing one is an outward act.**
+  A `vX.Y.Z` tag runs *Publish image* ([#472][i472]): it refuses unless
+  the tag is `pyproject.toml`'s version at that commit, the commit is on
+  `master`, and its `Lint` and `Test` checks succeeded ([#489][i489] -
+  publish only from a tested commit); then it pushes the image for both
+  platforms by digest, runs it on each, and only then tags it `X.Y.Z`,
+  `X.Y` and `latest` on `ghcr.io/harleypig/mailctl`. A refusal leaves no
+  tag on the image, but a published image cannot be cleanly withdrawn.
+  So tag only the merge commit on `master` that carries the version bump,
+  once its *Tests* run has finished green, and never tag to try
+  something. See [RELEASING.md](../RELEASING.md).
 - **The version is written in one place: `pyproject.toml`.** A release
   bumps that file and nothing else. `mailctl/__init__.py` reads
   `__version__` back from the installed metadata with
@@ -658,6 +659,8 @@ will read it.
 [da2358]: https://github.com/Harleypig-LLC/dotagents/issues/2358
 [da2312]: https://github.com/Harleypig-LLC/dotagents/issues/2312
 [da2359]: https://github.com/Harleypig-LLC/dotagents/issues/2359
-[da495]: https://github.com/harleypig/dotagents/issues/495
+[i485]: https://github.com/harleypig/mailctl/issues/485
+[i472]: https://github.com/harleypig/mailctl/issues/472
+[i489]: https://github.com/harleypig/mailctl/issues/489
 [promise]: ../RELEASING.md#what-v1-promises
 [i106]: https://github.com/harleypig/mailctl/issues/106
