@@ -60,7 +60,8 @@ cases still run. Stepping through one step at a time stays a manual job.
   server's certificate, and the host's network, which is where the server
   is published. A command with no config runs on no network. It returns
   the exit status, stdout, and stderr, and runs in a new session with
-  empty stdin, so a password prompt ends instead of waiting on a terminal.
+  empty stdin and no terminal, so the CLI asks for no password
+  ([#485][i485]).
 - **The test server and a config.** `dovecot` is the container tier's
   Dovecot and Pigeonhole, started only when a test asks for it.
   `mail_config(variant)` writes a config in a temporary `XDG_CONFIG_HOME`
@@ -98,8 +99,11 @@ account.
 
 `.github/workflows/e2e.yml` (*E2E tests*) runs `make teste2e` over a
 matrix of the three routes, each its own job, weekly and on manual
-dispatch, and on a pull request only when it touches `tests/e2e/**`,
-`tests/dovecot_support.py`, or the workflow. uv comes from
+dispatch, and on a pull request that touches what an install takes in
+or what the tier runs: `mailctl/**`, `pyproject.toml`, the TUI's metadata
+and source, the Dockerfile's inputs, `tests/e2e/**`, the Dovecot image,
+the shared test helpers, the `Makefile`, or the workflow. The
+workflow's own comment says why each is listed. uv comes from
 `astral-sh/setup-uv`; the runner has pipx and Docker. A scheduled run that
 fails opens an issue titled *E2E weekly run failed*, or comments on the
 one already open. It is not required, for the container tier's reason:
@@ -110,3 +114,4 @@ it downloads Debian packages, a base image, and Python packages.
 [i423]: https://github.com/harleypig/mailctl/issues/423
 [i482]: https://github.com/harleypig/mailctl/issues/482
 [i483]: https://github.com/harleypig/mailctl/issues/483
+[i485]: https://github.com/harleypig/mailctl/issues/485

@@ -162,16 +162,19 @@ tests/container/test_image.py` ([#387][i387]).
   and never printed or put on a command line.
 - **In CI, and not a required check** ([#452][i452]).
   `.github/workflows/container-tests.yml` (*Container tests*) runs `make
-  testcontainer` on a pull request touching `tests/container/**`,
-  `tests/live/**`, `tests/live_write.py`, `tests/dovecot_support.py`
-  (the server, shared with the e2e tier), `mailctl/components/**`,
-  `mailctl/providers/**`, or the workflow itself; weekly; and on manual
-  dispatch. `test_image.py` runs with the rest: it opens its own pty, so
-  the runner needs no terminal. A step fails the job where Docker does
-  not answer, so a runner without a daemon cannot pass by skipping the
-  tier. It is not required because building the test image fetches
-  Debian packages, and a mirror outage must not block a merge. Its first
-  run, on 2026-11-03, took 1 min 38 s, 137 passed and none skipped.
+  testcontainer` on a pull request touching `mailctl/**` (the tests call
+  every layer in process), `pyproject.toml`, the TUI's metadata and
+  source, the Dockerfile's inputs (`test_image.py` builds it),
+  `tests/container/**`, `tests/live/**`, `tests/live_write.py`,
+  `tests/dovecot_support.py` (the server, shared with the e2e tier), the
+  shared test helpers, the `Makefile`, or the workflow itself; weekly;
+  and on manual dispatch. `test_image.py` runs with the rest: it opens its
+  own pty, so the runner needs no terminal. A step fails the job where
+  Docker does not answer, so a runner without a daemon cannot pass by
+  skipping the tier. It is not required because building the test image
+  fetches Debian packages, and a mirror outage must not block a merge.
+  Its first run, on 2026-11-03, took 1 min 38 s, 137 passed and none
+  skipped.
   Making it required, or caching the image so a run does not depend on
   the mirror, waits on how long it takes and how often it fails with
   nothing wrong in the code.

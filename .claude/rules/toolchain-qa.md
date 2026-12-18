@@ -25,8 +25,8 @@ the `paths:` above is read or edited.
 - **Python ≥ 3.11** (`requires-python` in `pyproject.toml`), tested on 3.11
   through 3.14 ([#231][i231]), and developed inside a **`.venv`** at the
   repo root — never against the system Python.
-- **`uv` provisions it** (the isolated-app rung of the global
-  `toolchain-provisioning.md` ladder):
+- **`uv` makes and fills the `.venv`** that the global `python.md`
+  *Environments* requires:
 
   ```sh
   make install    # create .venv if it is missing, then install into it
@@ -65,10 +65,12 @@ the `paths:` above is read or edited.
   rather than development, `uv tool install ./clients/tui` gives it an
   environment of its own; it needs `mailctl-api` on `PATH`, not mailctl
   in that environment.
-- **A build-it-yourself Docker image** is the top-level `Dockerfile`, built
-  with `make image` and published nowhere; [docs/DOCKER.md][docker]'s *In
-  Docker* says how to run it. It sets `MAILCTL_BACKUP_ROOT` (*Rule
-  conventions*).
+- **The Docker image** is built from the top-level `Dockerfile`, locally
+  with `make image`. A version tag publishes it to
+  `ghcr.io/harleypig/mailctl` for amd64 and arm64 (*Publish image*,
+  dimension 15 below; the core's *Versioning & tagging*);
+  [docs/DOCKER.md][docker] says how to run it. It sets
+  `MAILCTL_BACKUP_ROOT` (*Rule conventions*).
   It carries the CLI, the API, and the TUI in one venv, so the TUI finds
   `mailctl-api` on `PATH`: `api` runs the API, `tui` the TUI, and
   anything else is the CLI's arguments ([#347][i347]). Its guards — the
@@ -138,7 +140,7 @@ Full dimension status:
 | 12. Build | **Active** — pure Python, no compile step. `tests/test_packaging.py` builds a wheel with the declared backend and runs it with nothing from the checkout on the path ([#229][i229]); the Docker image (`make image`), which installs the TUI beside mailctl ([#347][i347]), is built by `tests/container/test_image.py`, and in CI by the *Image scan* workflow on a PR or push touching its inputs (`Dockerfile`, `.dockerignore`, `docker/**`, `pyproject.toml`, `clients/tui/pyproject.toml`, `clients/tui/src/**`, and the workflow file itself), weekly on a schedule until 60 quiet days turn it off ([ICEBOX.md][icebox-scan]), and on manual dispatch; `test_image.py` runs in the container tier's own workflow |
 | 13. Documentation | **Active** — this file, `README.md`, `docs/`, and `adr/`; markdownlint gates the prose |
 | 14. Code review | **Informal** — solo repo; `master` is PR-only, 0 required reviewers |
-| 15. CI | **Active** — `.github/workflows/test.yml`, on every PR and on pushes to `master`. `Lint` runs `ruff check`, `ruff format --check`, and `pyright` once, on 3.12. `pytest` runs on 3.11 through 3.14 as `Test (3.x)`, each a second time on `sievelib==1.5.0`. `TUI (3.x)` runs on 3.11 and 3.14, with mailctl installed beside the TUI so its real-API test runs: the TUI's `pyright`, then its `pytest`, both from `clients/tui/` ([ADR 0009][adr9]). One job named `Test` waits on both matrices and passes only if every version of each did, since that is the check the ruleset requires, so a red TUI blocks a merge ([#231][i231], [#232][i232]). The live tier is deliberately excluded, since it needs real credentials. The container tier runs in its own workflow, `.github/workflows/container-tests.yml` (*Container tests*), on a pull request touching its paths, weekly, and on manual dispatch, and is not a required check, since its image build depends on a Debian mirror ([#452][i452]). `.github/workflows/image-scan.yml` (*Image scan*, job `Trivy (report only)`) runs when the image's inputs change, weekly on a schedule (Monday 06:17 UTC) so a CVE published against the unchanged base image is still reported, and on manual dispatch. GitHub turns that schedule off after 60 days with no activity in the repository, and nothing here warns when it does ([ICEBOX.md][icebox-scan]). The scan never fails on a finding and is not a required check ([#238][i238], [#264][i264]) |
+| 15. CI | **Active** — `.github/workflows/test.yml`, on every PR and on pushes to `master`. A superseded run is cancelled on a pull request only; a run on `master` is grouped by its commit, so a later merge neither cancels nor replaces it and every merged commit gets a finished result, which the publish gate needs ([#489][i489]). `Lint` runs `ruff check`, `ruff format --check`, and `pyright` once, on 3.12. `pytest` runs on 3.11 through 3.14 as `Test (3.x)`, each a second time on `sievelib==1.5.0`. `TUI (3.x)` runs on 3.11 and 3.14, with mailctl installed beside the TUI so its real-API test runs: the TUI's `pyright`, then its `pytest`, both from `clients/tui/` ([ADR 0009][adr9]). One job named `Test` waits on both matrices and passes only if every version of each did, since that is the check the ruleset requires, so a red TUI blocks a merge ([#231][i231], [#232][i232]). The live tier is deliberately excluded, since it needs real credentials. The container tier runs in its own workflow, `.github/workflows/container-tests.yml` (*Container tests*), on a pull request touching its paths, weekly, and on manual dispatch, and is not a required check, since its image build depends on a Debian mirror ([#452][i452]). `.github/workflows/image-scan.yml` (*Image scan*, job `Trivy (report only)`) runs when the image's inputs change, weekly on a schedule (Monday 06:17 UTC) so a CVE published against the unchanged base image is still reported, and on manual dispatch. GitHub turns that schedule off after 60 days with no activity in the repository, and nothing here warns when it does ([ICEBOX.md][icebox-scan]). The scan never fails on a finding and is not a required check ([#238][i238], [#264][i264]); its runs are cancelled as `test.yml`'s are. `.github/workflows/publish-image.yml` (*Publish image*) publishes the image on a `vX.Y.Z` tag in four jobs: *Gate* (`scripts/publish_gate.py`: the tag is `pyproject.toml`'s version at that commit, the commit is on `master`, and its `Lint` and `Test` checks succeeded), *Push* both platforms by digest with no tag, *Run* each platform's `--version`, then *Promote* `X.Y.Z`, `X.Y` and `latest` onto that digest. A refusal or failure leaves no tag on the image. A pull request touching the image's inputs or the gate, and a manual dispatch, trigger the dry run instead: both platforms built and run, the gate advisory on `master`'s tip, nothing pushed ([#472][i472], [#489][i489]) |
 
 [i231]: https://github.com/harleypig/mailctl/issues/231
 [i262]: https://github.com/harleypig/mailctl/issues/262
@@ -156,3 +158,5 @@ Full dimension status:
 [icebox-scan]: ../../ICEBOX.md#the-weekly-image-scan-stopping-after-60-quiet-days
 [i264]: https://github.com/harleypig/mailctl/issues/264
 [i452]: https://github.com/harleypig/mailctl/issues/452
+[i472]: https://github.com/harleypig/mailctl/issues/472
+[i489]: https://github.com/harleypig/mailctl/issues/489

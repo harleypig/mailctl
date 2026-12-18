@@ -32,35 +32,75 @@ Filters you made in webmail are kept when mailctl changes the filter set.
 
 ## Installation
 
-You need Python 3.11 or newer, and a mail account on MXroute. mailctl is
-installed from a copy of this repository:
+You need Docker, and a mail account on MXroute. mailctl is published as
+one image, `ghcr.io/harleypig/mailctl`, for `linux/amd64` and
+`linux/arm64`. It holds all three ways to use mailctl: the command line,
+the terminal UI, and the API.
 
 ```bash
-git clone https://github.com/harleypig/mailctl.git
-cd mailctl
-pipx install .        # or, with uv: uv tool install .
-mailctl --version     # prints the version if the install worked
+docker pull ghcr.io/harleypig/mailctl
+docker run --rm ghcr.io/harleypig/mailctl --version  # prints the version
 ```
 
-The terminal UI and a Docker image are optional; see
-[docs/TUI.md][tui] and [docs/DOCKER.md][docker].
+With no tag, Docker takes `latest`. Each release is also tagged with its
+version, such as `1.1.0`, and its minor line, such as `1.1`. To stay on a
+release or a minor line, name its tag after the image name, as in
+`ghcr.io/harleypig/mailctl:1.1`, both in the commands above and in the
+function below.
+
+To type `mailctl` rather than the whole `docker run`, add this function to
+your shell's startup file, such as `~/.bashrc`:
+
+```bash
+mailctl() {
+  docker run --rm -it \
+    --security-opt no-new-privileges \
+    --user "$(id -u):$(id -g)" \
+    -v "$HOME/.config/mailctl:/config/mailctl" \
+    -v "$HOME/.config/mailctl/password:/run/secrets/mailctl-password:ro" \
+    -e MAILCTL_PASSWORD_FILE=/run/secrets/mailctl-password \
+    ghcr.io/harleypig/mailctl "$@"
+}
+```
+
+It hands the container your config directory and your password file, both
+made in *Configuration* below. Make them before the first run: Docker
+turns a missing one into an empty directory owned by root. `-it` is for
+use at a terminal; [docs/DOCKER.md][docker] says what each option does,
+and how to run the image from a script.
+
+Then:
+
+- **The command line:** `mailctl` and a command, as in *Quick start*.
+- **The terminal UI:** `mailctl tui`, and `q` quits. Its keys are in
+  [docs/TUI.md][tui].
+- **The API, for a program:** the same `docker run` with `-i` in place of
+  `-it`, and `api` after the image name. [docs/API.md][api] is the
+  protocol.
+
+Installing from a copy of this repository, with `pipx` or `uv`, is under
+[Contributing](#contributing).
 
 ### Uninstalling
 
-Remove mailctl with the tool that installed it, from any directory:
+Remove the image, and every version tag of it you pulled;
+`docker image ls ghcr.io/harleypig/mailctl` lists them:
 
 ```bash
-pipx uninstall mailctl    # or, with uv: uv tool uninstall mailctl
+docker image rm ghcr.io/harleypig/mailctl
 ```
 
-That removes the `mailctl` and `mailctl-api` commands and nothing else.
-Your config directory stays: `~/.config/mailctl/`, or
-`$XDG_CONFIG_HOME/mailctl/`. It holds `config.toml`, your saved baselines,
-and, in `backups/`, the backups mailctl writes before every change to a
-filter set. A backup may be the only copy of a filter set you once had, so
-keep the directory unless you are sure you no longer need it. A password
-file or env file you made stays too, and so does a backup directory you
-set elsewhere with `backup_dir` or `MAILCTL_BACKUP_DIR`.
+Then delete the `mailctl` function from your shell's startup file. Every
+run used `--rm`, so no container is left behind.
+
+That removes mailctl and nothing else. Your config directory stays:
+`~/.config/mailctl/`, or `$XDG_CONFIG_HOME/mailctl/`. It holds
+`config.toml`, your saved baselines, and, in `backups/`, the backups
+mailctl writes before every change to a filter set. A backup may be the
+only copy of a filter set you once had, so keep the directory unless you
+are sure you no longer need it. A password file or env file you made
+stays too, and so does a backup directory you set elsewhere with
+`backup_dir` or `MAILCTL_BACKUP_DIR`.
 
 To remove the config directory anyway, and everything in it:
 
@@ -70,24 +110,35 @@ rm -r "${XDG_CONFIG_HOME:-$HOME/.config}/mailctl"
 
 ## Configuration
 
-Create `~/.config/mailctl/config.toml` (or `$XDG_CONFIG_HOME/mailctl/` if
-you set it) with your server, your full email address, and where mailctl
-gets the password:
+mailctl reads its settings from `~/.config/mailctl/`, the directory the
+function above mounts. Make it, and an empty password file in it that only
+you can read:
+
+```bash
+mkdir -p ~/.config/mailctl
+install -m 600 /dev/null ~/.config/mailctl/password
+```
+
+Open the password file in an editor and write your password into it and
+nothing else. Written in an editor, it never sits in your shell's
+history. mailctl refuses a password file anyone else can read, so leave
+its mode at 600.
+
+Then create `~/.config/mailctl/config.toml` with your server and your full
+email address:
 
 ```toml
 host = "mail.example-server.mxrouteXX.com"   # your MXroute server
 user = "you@yourdomain.com"                  # the full address
-password_cmd = "pass show email/you@yourdomain.com"
 ```
 
 Your server's name is the same as your domain's primary MX record, and
 MXroute's panel shows it on the Email Clients page.
 
-Leave the password settings out and mailctl asks for the password each
-time. To skip the question, give a command that prints it, as above, or
-`password_file` naming a file only you can read. The password itself is
-never written in this file. Every other setting is in
-[docs/CONFIGURATION.md][configuration].
+The password itself is never written in `config.toml`. Installed from a
+copy of the repository rather than run from the image, mailctl can also
+run a command that prints the password, or ask for it each time. Every
+other setting is in [docs/CONFIGURATION.md][configuration].
 
 ## Quick start
 
@@ -144,8 +195,29 @@ limits, and the error codes.
 
 ## Contributing
 
-Work happens in a checkout, inside a `.venv` at its root that `make
-install` creates with `uv`:
+Work happens in a copy of this repository, and needs Python 3.11 or
+newer. Make the copy:
+
+```bash
+git clone https://github.com/harleypig/mailctl.git
+cd mailctl
+```
+
+To install mailctl from it rather than run the image:
+
+```bash
+pipx install .        # or, with uv: uv tool install .
+mailctl --version     # prints the version if the install worked
+```
+
+The terminal UI installs from the same copy; [docs/TUI.md][tui] says how.
+Remove an install with the tool that made it, from any directory:
+`pipx uninstall mailctl`, or `uv tool uninstall mailctl`. That removes the
+`mailctl` and `mailctl-api` commands; what stays behind is as
+[Uninstalling](#uninstalling) says.
+
+Then develop inside a `.venv` at the copy's root that `make install`
+creates with `uv`:
 
 ```bash
 make install    # the package and its dev tools, into .venv
@@ -172,6 +244,7 @@ mailctl is built on [sievelib][sievelib] for ManageSieve and Sieve, and
 [badge-python]: https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2Fharleypig%2Fmailctl%2Fmaster%2Fpyproject.toml
 [badge-version]: https://img.shields.io/github/v/tag/harleypig/mailctl?label=version
 [ci]: https://github.com/harleypig/mailctl/actions/workflows/test.yml
+[api]: docs/API.md
 [configuration]: docs/CONFIGURATION.md
 [docker]: docs/DOCKER.md
 [docs]: docs/README.md
