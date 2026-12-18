@@ -115,7 +115,7 @@ Marks: `[built]` built, `[partial]` partly built, `[—]` not built;
 ## Attachments
 
 * SHOULD — **List attachments**: name each attachment, with its type and size. [RFC 2183 §2][2183-2] `[built]`
-* SHOULD — **Save safely**: save an attachment under a cleaned file name, never a path it supplies. [RFC 2183 §2.3][2183-2.3] `[—]` `[out]`
+* SHOULD — **Save safely**: save an attachment under a cleaned file name, never a path it supplies. [RFC 2183 §2.3][2183-2.3] `[—]` `[planned]`
 * MAY — **Open**: open an attachment in another program. [RFC 1820 §4][1820] `[—]` `[out]`
 
 ## Composing and sending
@@ -133,7 +133,7 @@ Marks: `[built]` built, `[partial]` partly built, `[—]` not built;
 
 ## Address book
 
-* SHOULD — **Contacts**: keep addresses and complete them while composing. Common practice; [RFC 1820 §3.10][1820] `[—]` `[out]`
+* SHOULD — **Contacts**: keep addresses and complete them while composing. Common practice; [RFC 1820 §3.10][1820] `[—]` `[planned]`
 * MAY — **Contact sync**: sync contacts with a server. [RFC 6352][6352] `[—]` `[out]`
 
 ## Offline and sync
