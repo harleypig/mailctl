@@ -127,8 +127,14 @@ def refusals(tag, version, on_default, runs_by_name, branch):
             if (r.get("app") or {}).get("slug") == CHECKS_APP
         ]
 
+        # Right after a merge an aggregate check such as Test has no run
+        # yet: it starts only when its matrix jobs finish.
         if not runs:
-            found.append(f"checks: no {name} check on this commit")
+            found.append(
+                f"checks: no {name} check on this commit yet, so it may "
+                "not have finished; when it has passed on this commit, "
+                "re-run this workflow"
+            )
             continue
 
         for r in runs:
