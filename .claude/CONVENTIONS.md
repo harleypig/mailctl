@@ -645,11 +645,12 @@ will read it.
 - **A version tag publishes the image, so pushing one is an outward act.**
   A `vX.Y.Z` tag runs *Publish image* ([#472][i472]): it refuses unless
   the tag is `pyproject.toml`'s version at that commit, the commit is on
-  `master`, and its `Lint` and `Test` checks succeeded ([#489][i489] -
-  publish only from a tested commit); then it pushes the image for both
-  platforms by digest, runs it on each, and only then tags it `X.Y.Z`,
-  `X.Y` and `latest` on `ghcr.io/harleypig/mailctl`. A refusal leaves no
-  tag on the image, but a published image cannot be cleanly withdrawn.
+  `master`, and its *Tests* run's `Lint` and `Test` succeeded
+  ([#489][i489] - publish only from a tested commit); then it pushes the
+  image for both platforms by digest, runs it on each, and only then
+  tags it as [RELEASING.md][promise] *What v1 promises* lists. A refusal
+  leaves no tag on the image, but a published image cannot be cleanly
+  withdrawn.
   So tag only the merge commit on `master` that carries the version bump,
   once its *Tests* run has finished green, and never tag to try
   something. See [RELEASING.md](../RELEASING.md).
