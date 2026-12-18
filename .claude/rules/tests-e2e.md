@@ -108,7 +108,9 @@ or what the tier runs: `mailctl/**`, `pyproject.toml`, the TUI's metadata
 and source, the Dockerfile's inputs, `tests/e2e/**`, the Dovecot image,
 the shared test helpers, the `Makefile`, or the workflow. The
 workflow's own comment says why each is listed. uv comes from
-`astral-sh/setup-uv`; the runner has pipx and Docker. A scheduled run that
+`astral-sh/setup-uv`, pinned to one uv version that is bumped by hand,
+since Dependabot reads only `uses:` lines; the runner has pipx and
+Docker. A scheduled run that
 fails opens an issue titled *E2E weekly run failed*, or comments on the
 one already open. It is not required, for the container tier's reason:
 it downloads Debian packages, a base image, and Python packages.
