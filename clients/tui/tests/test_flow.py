@@ -166,9 +166,11 @@ async def test_an_empty_search_leaves_the_folder_to_the_api(scene):
         await pilot.press("s")
         await reach(pilot, app, SearchScreen)
         await pilot.press("enter")
-        await settle(pilot, lambda: "No messages" in shown(app, "#status"))
+        await settle(pilot, lambda: "empty" in shown(app, "#status"))
 
-        assert shown(app, "#status") == "No messages found in 'INBOX'."
+        assert shown(app, "#status") == (
+            "'INBOX' is empty. s opens another folder."
+        )
 
     assert scene.params("mail.search") == [{}]
 
@@ -408,19 +410,24 @@ async def test_escape_while_a_message_opens_stops_waiting(scene):
         await held_message(pilot, app, scene)
         searching = app.screen
 
-        assert shown(app, "#status") == (
-            "Opening message 41 ... Escape stops waiting."
+        await settle(
+            pilot, lambda: "Opening message 41" in shown(app, "#status")
         )
+
+        assert shown(app, "#status").endswith("Esc stops it")
 
         await pilot.press("escape")
         await settle(pilot, lambda: not searching.opening)
 
         assert app.screen is searching
-        assert shown(app, "#status") == "Stopped opening message 41."
 
-        scene.release()
         await settle(pilot, lambda: bool(cancelled(scene)))
+        await settle(
+            pilot, lambda: shown(app, "#status").startswith("Stopped;")
+        )
         await pilot.pause(0.3)
+
+        assert shown(app, "#status") == "Stopped; nothing was changed."
 
         assert app.screen is searching
         assert not isinstance(app.screen, MessageScreen)
@@ -444,8 +451,8 @@ async def test_escape_while_the_like_request_waits_stops_waiting(scene):
         await held_like(pilot, app, scene)
         message = app.screen
 
-        assert shown(app, "#message-status") == (
-            "Reading what makes mail like this one ... Escape stops waiting."
+        await settle(
+            pilot, lambda: "Reading what makes mail" in shown(app, "#status")
         )
 
         await pilot.press("escape")
@@ -456,8 +463,10 @@ async def test_escape_while_the_like_request_waits_stops_waiting(scene):
             "Message 41 in 'INBOX.Lists', unread"
         )
 
-        scene.release()
         await settle(pilot, lambda: bool(cancelled(scene)))
+        await settle(
+            pilot, lambda: shown(app, "#status").startswith("Stopped;")
+        )
         await pilot.pause(0.3)
 
         assert app.screen is message

@@ -14,10 +14,12 @@ server holds one of the words, so a hit is the TUI's own.
 import re
 
 import pytest
-from conftest import SIZE, reach, settle
+from conftest import FILTERS, SIZE, digest, reach, settle
 from mailctl_tui import render
+from mailctl_tui.app import PasswordScreen, StoppedScreen
 from mailctl_tui.frame import KeyMapScreen
-from test_flow import open_plan, shown
+from mailctl_tui.sections import AccountScreen
+from test_flow import held_message, open_plan, ready, shown
 from test_guards import listed
 from textual.widgets import (
     Checkbox,
@@ -39,8 +41,13 @@ PROVIDER_WORDS = re.compile(
     r"|DirectAdmin|\bscripts?\b|(?<![.\w])(?:sieve|imap)\b|\b[Rr]ules?\b"
 )
 
-# Shown as the server wrote them.
-SERVERS_OWN = {"diff", "headers", "body"}
+# Shown as the server wrote them, or as the API's process wrote them.
+SERVERS_OWN = {"diff", "headers", "body", "stderr"}
+
+ALERT = {
+    "version": 2,
+    "alert": {"channel": "mail", "kind": "alert", "text": "Quota at 95%"},
+}
 
 
 # ----------------------------------------------------------------------------
@@ -129,12 +136,96 @@ async def collect(scene) -> dict[str, list[str]]:
 
 
 # ----------------------------------------------------------------------------
+async def collect_waits(scene) -> dict[str, list[str]]:
+    """The words of section 3.10's screens (#514): a wait and its stop, an
+    alert on the notice line and Account, the password asked again after a
+    refusal, a first run, and "mailctl stopped"."""
+    seen: dict[str, list[str]] = {}
+    scene.flow(hold="mail.view", alerts=[ALERT], alerts_on="mail.search")
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await held_message(pilot, app, scene)
+        await settle(pilot, lambda: "Esc stops it" in shown(app, "#status"))
+        seen["waiting"] = words_on(app.screen)
+        await pilot.press("escape")
+        await settle(pilot, lambda: "Stopped;" in shown(app, "#status"))
+        seen["stopped"] = words_on(app.screen)
+        await pilot.press("4")
+        await reach(pilot, app, AccountScreen)
+        await pilot.pause(0.2)
+        seen["alerts"] = words_on(app.screen)
+
+    scene.write(
+        capabilities={}, filters=FILTERS, password_sha256=digest("right")
+    )
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await reach(pilot, app, PasswordScreen)
+        await pilot.press(*"wrong", "enter")
+        await settle(pilot, lambda: bool(app.screen.query("#refused")))
+        seen["password"] = words_on(app.screen)
+
+    scene.flow(
+        refuse="filter.list",
+        refusal_code="missing_settings",
+        refusal_message="missing required setting(s): host",
+        refusal_fields={"settings": ["host"], "config": "/c/config.toml"},
+    )
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await reach(pilot, app, AccountScreen)
+        seen["first run"] = words_on(app.screen)
+
+    scene.flow(die_on="mail.search", die_said="it broke")
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await ready(pilot, app)
+        app.screen.search({})
+        await reach(pilot, app, StoppedScreen)
+        seen["mailctl stopped"] = words_on(app.screen)
+
+    return seen
+
+
+# ----------------------------------------------------------------------------
 async def test_no_screen_uses_a_providers_words(scene):
     seen = await collect(scene)
 
     assert {name: provider_words(texts) for name, texts in seen.items()} == {
         name: [] for name in seen
     }
+
+
+# ----------------------------------------------------------------------------
+async def test_no_wait_alert_or_stop_uses_a_providers_words(scene):
+    """R22 on section 3.10's screens (#514)."""
+    seen = await collect_waits(scene)
+
+    assert {name: provider_words(texts) for name, texts in seen.items()} == {
+        name: [] for name in seen
+    }
+
+
+# ----------------------------------------------------------------------------
+async def test_the_walk_reaches_the_words_of_section_3_10(scene):
+    """Each of those screens' walks finds its own words, so a clean result
+    means they were read."""
+    seen = await collect_waits(scene)
+    joined = {name: "\n".join(texts) for name, texts in seen.items()}
+
+    assert "Esc stops it" in joined["waiting"]
+    assert "Stop" in seen["waiting"]
+    assert "Stopped; nothing was changed." in joined["stopped"]
+    assert "Server alerts this session:" in joined["alerts"]
+    assert "Quota at 95%" in joined["alerts"]
+    assert "The server refused that password." in joined["password"]
+    assert "needs settings before it can connect" in joined["first run"]
+    assert "mailctl stopped" in joined["mailctl stopped"]
+    assert "Start it again" in joined["mailctl stopped"]
 
 
 # ----------------------------------------------------------------------------

@@ -120,6 +120,25 @@ ENHANCEMENTS:
   Reload is now `Ctrl+R`, Escape is Back everywhere and leaves a text
   field, and `q` quits from any screen outside a text field. `Ctrl+C`
   now quits from a text field too, where it used to copy.
+* **The TUI shows every wait, and Escape stops any of them** ([#514]).
+  Past a quarter of a second a request shows on the status line what it
+  is doing, a moving indicator and the seconds so far; the footer names
+  Escape "Stop" while it lasts. Stopping asks mailctl to stop the request
+  and gives the screen back at once, then says what came of it: "Stopped;
+  nothing was changed", or, for a save that had already started writing,
+  that it finished, with what it did. Going to another section stops the
+  screen's reads. Quitting no longer waits out a request that never
+  answers: it took about seven seconds, and now takes about one. A
+  refused login asks for the password again, saying the server refused
+  it; a declined prompt says which key asks again, and a later login
+  reads again whatever the refusal left unread. The prompt fits a
+  terminal 40 columns wide. A burst of server alerts raises one toast,
+  the line under the sections counts the rest, and Account lists every
+  alert this session. With no settings to connect with, the TUI opens on
+  Account naming the missing ones and where to give them. If mailctl
+  ends, one screen says so, with what it last wrote, and `Ctrl+R` starts
+  it again. An empty folder, a search matching nothing and an empty
+  filter set each say what to do next.
 
 BUG FIXES:
 
@@ -2336,4 +2355,5 @@ NOTES:
 [#511]: https://github.com/harleypig/mailctl/issues/511
 [#512]: https://github.com/harleypig/mailctl/issues/512
 [#513]: https://github.com/harleypig/mailctl/issues/513
+[#514]: https://github.com/harleypig/mailctl/issues/514
 [#530]: https://github.com/harleypig/mailctl/issues/530

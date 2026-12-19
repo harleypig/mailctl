@@ -19,6 +19,7 @@ __all__ = [
     "alert_line",
     "condition",
     "criteria",
+    "error_code",
     "event_line",
     "failure",
     "findings",
@@ -26,6 +27,7 @@ __all__ = [
     "marks",
     "message_marks",
     "missing_extensions",
+    "needs_settings",
     "old_name_line",
     "placement",
     "quoted",
@@ -488,10 +490,27 @@ def old_name_line(document: object) -> str:
 
 
 # ----------------------------------------------------------------------------
-def failure(exc: ApiError | ApiGone) -> str:
+def error_code(exc: ApiError | ApiGone) -> str:
+    """The condition a refusal names, its ``data``'s ``error.code``; empty
+    where there is none (ADR 0008 *Errors keep their codes*)."""
+    if not isinstance(exc, ApiError):
+        return ""
+
+    error = exc.data.get("error")
+
+    return str(error.get("code") or "") if isinstance(error, dict) else ""
+
+
+# ----------------------------------------------------------------------------
+def failure(exc: ApiError | ApiGone, again: str = "Ctrl+R") -> str:
     """An error as the API worded it; its message names no front-end's
-    control, so it reads right here (ADR 0008 *Errors keep their codes*)."""
+    control, so it reads right here (ADR 0008 *Errors keep their codes*).
+    A declined password prompt is worded by its code, naming ``again``,
+    the key that asks again on the screen showing it (D17)."""
     if isinstance(exc, ApiError):
+        if error_code(exc) == "password_declined":
+            return f"No password given. {again} asks again."
+
         error = exc.data.get("error")
         message = (
             (error.get("message") if isinstance(error, dict) else None)
@@ -502,3 +521,28 @@ def failure(exc: ApiError | ApiGone) -> str:
         return f"mailctl refused: {one_line(str(message))}"
 
     return one_line(str(exc))
+
+
+# ----------------------------------------------------------------------------
+def needs_settings(exc: ApiError) -> str:
+    """What a first run with no settings says on every section: that
+    settings are needed, which, and where they are given, from the
+    refusal's ``fields`` (section 3.10)."""
+    error = exc.data.get("error")
+    fields = error.get("fields") if isinstance(error, dict) else None
+    fields = fields if isinstance(fields, dict) else {}
+    names = [one_line(str(name)) for name in fields.get("settings") or []]
+    where = one_line(str(fields.get("config") or ""))
+    words = "mailctl needs settings before it can connect."
+
+    if names:
+        words += f" Missing: {', '.join(names)}."
+
+    words += " Give them in " + (
+        f"{where}, or" if where else "the settings file, or"
+    )
+
+    return (
+        words + " as the matching MAILCTL_* variables, then start the TUI "
+        "again."
+    )

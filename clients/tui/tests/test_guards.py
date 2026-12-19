@@ -23,7 +23,7 @@ import pytest
 from conftest import FILTERS, SIZE, reach, settle
 from mailctl_tui import app as app_module
 from mailctl_tui import frame as frame_module
-from mailctl_tui.app import MailctlApp, PasswordScreen
+from mailctl_tui.app import MailctlApp, PasswordScreen, StoppedScreen
 from mailctl_tui.frame import GatedCommands, KeyMapScreen
 from mailctl_tui.offer import (
     ANYWHERE,
@@ -173,6 +173,7 @@ SCREENS = (
     FoldersScreen,
     AccountScreen,
     KeyMapScreen,
+    StoppedScreen,
 )
 
 # The widgets that bind Enter to their own action, and the screen each is

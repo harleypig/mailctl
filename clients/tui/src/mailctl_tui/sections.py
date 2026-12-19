@@ -9,14 +9,17 @@ what they will (#513).
 from typing import ClassVar
 
 from rich.text import Text
+from textual import work
 from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.widgets import DataTable, RichLog, Static
 
+from .client import ApiError, ApiGone
 from .frame import Framed
 from .offer import ACCOUNT, FILTERS, FOLDERS, bindings
-from .render import condition, findings, marks, steps
+from .render import condition, failure, findings, marks, steps
 from .text import one_line
+from .wait import Stopped
 
 __all__ = ["AccountScreen", "FiltersScreen", "FoldersScreen", "NotBuilt"]
 
@@ -103,7 +106,10 @@ class FiltersScreen(Framed):
             )
 
         if not filters:
-            self.show_status(f"Filter set {name!r} has no filters.")
+            self.show_status(
+                f"No filters yet in filter set {name!r}. 1 finds a message "
+                "to make one from."
+            )
 
         else:
             self.show_status(
@@ -128,7 +134,26 @@ class FiltersScreen(Framed):
 
     # ------------------------------------------------------------------------
     def action_reload(self) -> None:
-        self.mailctl.reload()
+        self.read_again()
+
+    # ------------------------------------------------------------------------
+    @work(exclusive=True, group="reload")
+    async def read_again(self) -> None:
+        """Read the filters again, the wait shown here."""
+        try:
+            document = await self.ask(
+                "filter.list", doing="Reading the filters"
+            )
+
+        except Stopped:
+            return
+
+        except (ApiError, ApiGone) as exc:
+            self.show_status(failure(exc))
+
+            return
+
+        self.mailctl.show_filters(document)
 
 
 class NotBuilt(Framed):
@@ -146,7 +171,11 @@ class NotBuilt(Framed):
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
-        yield Static(self.WORDS, id="not-built", markup=False)
+        yield Static(
+            self.mailctl.needs_settings or self.WORDS,
+            id="not-built",
+            markup=False,
+        )
 
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
@@ -177,14 +206,58 @@ class FoldersScreen(NotBuilt):
 
 
 class AccountScreen(NotBuilt):
+    """Not built yet but for one part: every server alert this session,
+    kept here to be read again (R18)."""
+
     SCREEN = ACCOUNT
     SECTION = "account"
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(ACCOUNT)]
     WORDS = (
-        "The account is not in the TUI yet. Its settings, the checks of "
-        "the connection and the mail servers, and every server alert will "
-        "be here. Until then, an alert shows above and on the Filters "
-        "screen.\n\n"
+        "The account is not in the TUI yet. Its settings and the checks of "
+        "the connection and the mail servers will be here; every server "
+        "alert this session is listed below.\n\n"
         "The command line has the checks: mailctl config test, mailctl "
         "server test, and mailctl help server for the rest."
     )
+
+    DEFAULT_CSS = """
+    AccountScreen #not-built {
+        height: auto;
+    }
+    AccountScreen #account-alerts {
+        height: 1fr;
+        padding: 0 1;
+    }
+    """
+
+    # ------------------------------------------------------------------------
+    def __init__(self) -> None:
+        super().__init__()
+        self.headed = False
+
+    # ------------------------------------------------------------------------
+    def compose_body(self) -> ComposeResult:
+        yield from super().compose_body()
+        yield RichLog(id="account-alerts", markup=False, wrap=True)
+
+    # ------------------------------------------------------------------------
+    def on_mount(self) -> None:
+        self.mailctl.account_screen = self
+        log = self.query_one("#account-alerts", RichLog)
+
+        if not self.mailctl.alerts:
+            log.write(Text("No server alerts this session."))
+
+        for words in self.mailctl.alerts:
+            self.add_alert(words)
+
+    # ------------------------------------------------------------------------
+    def add_alert(self, words: str) -> None:
+        log = self.query_one("#account-alerts", RichLog)
+
+        if not self.headed:
+            self.headed = True
+            log.clear()
+            log.write(Text("Server alerts this session:"))
+
+        log.write(Text(words))
