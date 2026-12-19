@@ -183,6 +183,10 @@ NOTES:
 * **docs/CI.md says what CI runs** ([#489]): each workflow, its jobs and
   what starts them, the two checks a merge needs, how each time limit was
   set, and what gates a published image.
+* **docs/CI.md ends with a generated description of the workflows**
+  ([#579]): what starts each one, the checks it reports, and its jobs'
+  order, conditions and matrices, generated from the workflow files
+  beside the hand-written sections, which are unchanged.
 * **The container tier has a mail submission server** ([#530]). Tests
   only; no change to the tool. Postfix runs beside the tier's Dovecot,
   taking mail on 587 (STARTTLS) and 465 (TLS) from a login checked by
@@ -2357,3 +2361,4 @@ NOTES:
 [#513]: https://github.com/harleypig/mailctl/issues/513
 [#514]: https://github.com/harleypig/mailctl/issues/514
 [#530]: https://github.com/harleypig/mailctl/issues/530
+[#579]: https://github.com/harleypig/mailctl/issues/579
