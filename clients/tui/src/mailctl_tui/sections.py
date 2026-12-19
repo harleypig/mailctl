@@ -9,12 +9,13 @@ what they will (#513).
 from typing import ClassVar
 
 from rich.text import Text
-from textual import work
+from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.widgets import DataTable, RichLog, Static
 
 from .client import ApiError, ApiGone
+from .fit import fill
 from .frame import Framed
 from .offer import ACCOUNT, FILTERS, FOLDERS, bindings
 from .render import condition, failure, findings, marks, steps
@@ -32,9 +33,19 @@ class FiltersScreen(Framed):
     SECTION = "filters"
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(FILTERS)]
 
+    # The list's columns: what the filter is and does share the width, and
+    # its number and marks keep theirs (R19).
+    HEADINGS = ("#", "Filter", "When", "Does", "Marks")
+    WEIGHTS = (0, 2, 3, 3, 0)
+
     DEFAULT_CSS = """
     FiltersScreen #filters {
         height: 1fr;
+    }
+    FiltersScreen #filter-detail {
+        padding: 0 1;
+        height: auto;
+        max-height: 4;
     }
     FiltersScreen #findings {
         padding: 0 1;
@@ -56,14 +67,14 @@ class FiltersScreen(Framed):
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
         yield DataTable(id="filters", cursor_type="row", zebra_stripes=True)
+        yield Static("", id="filter-detail", markup=False)
         yield Static("", id="findings", markup=False)
         yield RichLog(id="alerts", markup=False, wrap=True)
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
-        table = self.query_one("#filters", DataTable)
-        table.add_columns("#", "Filter", "When", "Does", "Marks")
-        table.focus()
+        self.rows: list[tuple[str, ...]] = []
+        self.query_one("#filters", DataTable).focus()
         self.mailctl.filters_screen = self
 
         for words in self.mailctl.alerts:
@@ -93,17 +104,17 @@ class FiltersScreen(Framed):
         """Lay out ``filter.list``'s document, as it is."""
         filters = document.get("filters", [])
         name = one_line(str(document.get("filterset") or ""))
-        table = self.query_one("#filters", DataTable)
-        table.clear()
-
-        for item in filters:
-            table.add_row(
-                Text(str(item.get("position", ""))),
-                Text(one_line(str(item.get("name", "")))),
-                Text(condition(item)),
-                Text(steps(item)),
-                Text(marks(item)),
+        self.rows = [
+            (
+                one_line(str(item.get("position", ""))),
+                one_line(str(item.get("name", ""))),
+                condition(item),
+                steps(item),
+                marks(item),
             )
+            for item in filters
+        ]
+        self.lay_out()
 
         if not filters:
             self.show_status(
@@ -125,6 +136,40 @@ class FiltersScreen(Framed):
                 )
             )
         )
+
+    # ------------------------------------------------------------------------
+    def lay_out(self) -> None:
+        """The list at the width there is, each cell cut to its column."""
+        fill(
+            self.query_one("#filters", DataTable),
+            self.HEADINGS,
+            [(None, row) for row in self.rows],
+            self.WEIGHTS,
+        )
+        self.show_detail()
+
+    # ------------------------------------------------------------------------
+    def on_resize(self, event: events.Resize) -> None:
+        self.call_after_refresh(self.lay_out)
+
+    # ------------------------------------------------------------------------
+    def on_data_table_row_highlighted(
+        self, event: DataTable.RowHighlighted
+    ) -> None:
+        self.show_detail()
+
+    # ------------------------------------------------------------------------
+    def show_detail(self) -> None:
+        """The filter under the cursor in full, where its row may be cut:
+        its name, when it acts, and what it does."""
+        row = self.query_one("#filters", DataTable).cursor_row
+        words = ""
+
+        if 0 <= row < len(self.rows):
+            _, name, when, does, _ = self.rows[row]
+            words = f"{name}: when {when}; does {does}"
+
+        self.query_one("#filter-detail", Static).update(Text(words))
 
     # ------------------------------------------------------------------------
     def add_alert(self, words: str) -> None:

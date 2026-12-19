@@ -11,12 +11,11 @@ import contextlib
 from typing import ClassVar
 
 from rich.text import Text
-from textual import work
+from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import (
-    Checkbox,
     DataTable,
     Input,
     Label,
@@ -26,6 +25,7 @@ from textual.widgets import (
 
 from . import render
 from .client import ApiError, ApiGone
+from .fit import fill
 from .frame import Framed, Gated
 from .offer import (
     ADD,
@@ -37,6 +37,7 @@ from .offer import (
     enter_binding,
 )
 from .text import block, one_line
+from .themes import Toggle
 from .wait import Stopped, Wait
 
 __all__ = [
@@ -115,12 +116,24 @@ class SearchScreen(Framed):
     SECTION = "mail"
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(SEARCH)]
 
+    # The list's columns: the state keeps its width, up to a cap, so it is
+    # on screen for every message; From and Subject share the rest (R19).
+    HEADINGS = ("UID", "Received", "From", "Subject", "State")
+    WEIGHTS = (0, 0, 2, 3, 0)
+    CAPS = (None, None, None, None, 20)
+
     DEFAULT_CSS = """
     SearchScreen Horizontal {
         height: auto;
+        padding: 0 1;
+    }
+    SearchScreen Horizontal > Label {
+        width: auto;
+        padding: 0 1 0 0;
     }
     SearchScreen Input {
         width: 1fr;
+        margin-right: 1;
     }
     SearchScreen #messages {
         height: 1fr;
@@ -145,25 +158,49 @@ class SearchScreen(Framed):
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
+        # Each field's label stays beside it once it has a value (R20).
         with Horizontal():
-            yield SearchField(
-                placeholder="Folder (the default one if empty)", id="folder"
-            )
+            yield Label("Folder")
+            yield SearchField(placeholder="the default one", id="folder")
 
             for header in SEARCH_HEADERS:
-                yield SearchField(
-                    placeholder=f"{header} contains",
-                    id=f"search-{header.lower()}",
-                )
+                yield Label(f"{header} has")
+                yield SearchField(id=f"search-{header.lower()}")
 
         yield MessageList(id="messages", cursor_type="row", zebra_stripes=True)
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
-        self.query_one("#messages", DataTable).add_columns(
-            "UID", "Received", "From", "Subject", "State"
-        )
+        self.lay_out()
         self.query_one("#messages", DataTable).focus()
+
+    # ------------------------------------------------------------------------
+    def on_resize(self, event: events.Resize) -> None:
+        self.call_after_refresh(self.lay_out)
+
+    # ------------------------------------------------------------------------
+    def lay_out(self) -> None:
+        """The listing at the width there is, each cell cut to its column;
+        Enter on a row shows the message whole."""
+        fill(
+            self.query_one("#messages", DataTable),
+            self.HEADINGS,
+            [
+                (
+                    str(item.get("uid")),
+                    (
+                        one_line(str(item.get("uid", ""))),
+                        render.received(item.get("received")),
+                        one_line(str(item.get("from") or "")),
+                        one_line(str(item.get("subject") or "")),
+                        render.message_marks(item),
+                    ),
+                )
+                for item in self.listing.get("messages", [])
+            ],
+            self.WEIGHTS,
+            self.CAPS,
+        )
 
     # ------------------------------------------------------------------------
     def on_input_submitted(self, event: Input.Submitted) -> None:
@@ -287,18 +324,8 @@ class SearchScreen(Framed):
         self.listing = listing
         messages = listing.get("messages", [])
         table = self.query_one("#messages", DataTable)
-        table.clear()
-
-        for item in messages:
-            table.add_row(
-                Text(str(item.get("uid", ""))),
-                Text(render.received(item.get("received"))),
-                Text(one_line(str(item.get("from") or ""))),
-                Text(one_line(str(item.get("subject") or ""))),
-                Text(render.message_marks(item)),
-                key=str(item.get("uid")),
-            )
-
+        table.move_cursor(row=0)
+        self.lay_out()
         self.show_status(self.listing_words())
 
         if messages:
@@ -577,31 +604,44 @@ class AddScreen(Framed):
     SECTION = "mail"
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(ADD)]
 
+    # Below this width a label goes above its field, so nothing scrolls
+    # sideways (R19).
+    NARROW = 70
+
     DEFAULT_CSS = """
     AddScreen VerticalScroll {
         padding: 0 1;
     }
+    AddScreen #add-title {
+        text-style: bold;
+    }
     AddScreen .row {
         height: auto;
-        margin-bottom: 1;
     }
     AddScreen .row > Label {
-        width: 28;
+        width: 14;
         padding: 0 1 0 0;
     }
-    AddScreen .row > Input, AddScreen .row > Select {
+    AddScreen .row > Input, AddScreen .row > Select, AddScreen #carried {
         width: 1fr;
+    }
+    AddScreen.-narrow .row {
+        layout: vertical;
+    }
+    AddScreen.-narrow .row > Label {
+        width: 100%;
     }
     AddScreen .note {
         color: $text-muted;
-        margin-bottom: 1;
     }
     AddScreen .part {
         text-style: bold;
-        margin-bottom: 1;
     }
-    AddScreen Checkbox {
-        margin-left: 28;
+    AddScreen Toggle {
+        margin-left: 13;
+    }
+    AddScreen.-narrow Toggle {
+        margin-left: 0;
     }
     AddScreen #add-status {
         color: $warning;
@@ -624,14 +664,11 @@ class AddScreen(Framed):
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
         with VerticalScroll():
+            yield Static("Add a filter", id="add-title", markup=False)
             yield Static(Text(self.note), classes="note", markup=False)
             yield from row(
                 "Name",
-                FormField(
-                    placeholder="made from the criteria",
-                    compact=True,
-                    id="name",
-                ),
+                FormField(placeholder="made from the criteria", id="name"),
             )
             yield Static("When", classes="part", markup=False)
             yield from row(
@@ -642,7 +679,6 @@ class AddScreen(Framed):
                     if self.match in ("any", "all")
                     else "any",
                     allow_blank=False,
-                    compact=True,
                     id="match",
                 ),
             )
@@ -658,7 +694,6 @@ class AddScreen(Framed):
                     if self.compare in ("contains", "is", "matches")
                     else "contains",
                     allow_blank=False,
-                    compact=True,
                     id="compare",
                 ),
             )
@@ -668,14 +703,13 @@ class AddScreen(Framed):
                     header,
                     FormField(
                         value=self.fields.get(header, ""),
-                        compact=True,
                         id=f"term-{header.lower()}",
                     ),
                 )
 
             if self.carried or self.carried_rest:
                 yield from row(
-                    "Also, as mailctl sent it",
+                    "Also, as sent",
                     Static(
                         Text(self.carried_words()), id="carried", markup=False
                     ),
@@ -692,30 +726,35 @@ class AddScreen(Framed):
         of an empty form, or what to do with mail like the message."""
         target = "#term-from" if not self.fields else "#move_to"
         found = self.query(target) or self.query("#name")
-        found.first().focus()
+        found.first().focus(scroll_visible=False)
+        self.narrow(self.size.width)
+
+    # ------------------------------------------------------------------------
+    def on_resize(self, event: events.Resize) -> None:
+        self.narrow(event.size.width)
+
+    # ------------------------------------------------------------------------
+    def narrow(self, width: int) -> None:
+        """Labels above their fields below ``NARROW`` columns."""
+        self.set_class(width < self.NARROW, "-narrow")
 
     # ------------------------------------------------------------------------
     def compose_actions(self) -> ComposeResult:
         """The options the provider declares, and no others."""
         if self.offers("move_to"):
-            yield from row(
-                "Move it to the folder", FormField(compact=True, id="move_to")
-            )
+            yield from row("Move it to", FormField(id="move_to"))
 
         for action in ("create_folder", "subscribe"):
             if self.offers(action):
-                yield Checkbox(
+                yield Toggle(
                     command(ADD, action).description,
                     value=action == "subscribe",
-                    compact=True,
                     id=action,
                 )
 
         for action in ("mark_read", "keep", "discard", "no_stop"):
             if self.offers(action):
-                yield Checkbox(
-                    command(ADD, action).description, compact=True, id=action
-                )
+                yield Toggle(command(ADD, action).description, id=action)
 
         if self.offers("placement"):
             yield from row(
@@ -728,7 +767,6 @@ class AddScreen(Framed):
                         ("after the filter", "after"),
                     ],
                     prompt="where mailctl puts it",
-                    compact=True,
                     id="where",
                 ),
             )
@@ -740,7 +778,6 @@ class AddScreen(Framed):
                         for name in self.mailctl.filter_names
                     ],
                     prompt="for before or after",
-                    compact=True,
                     id="anchor",
                 ),
             )
@@ -770,7 +807,7 @@ class AddScreen(Framed):
         self.clear_refusal()
 
     # ------------------------------------------------------------------------
-    def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
+    def on_checkbox_changed(self, event: Toggle.Changed) -> None:
         self.clear_refusal()
 
     # ------------------------------------------------------------------------
@@ -1149,6 +1186,15 @@ class PlanScreen(Framed):
         )
 
     # ------------------------------------------------------------------------
+    def on_resize(self, event: events.Resize) -> None:
+        """What a change did stays in view at the new size."""
+        if self.steps:
+            widget = self.query_one("#steps", Static)
+            self.call_after_refresh(
+                widget.scroll_visible, animate=False, top=True
+            )
+
+    # ------------------------------------------------------------------------
     def show_event(self, document: dict) -> None:
         self.add_step(render.event_line(document))
 
@@ -1160,6 +1206,9 @@ class PlanScreen(Framed):
         widget = self.query_one("#steps", Static)
         widget.add_class("shown")
         widget.update(Text("\n".join(self.steps)))
+        # What it did, the backup included, is shown without scrolling
+        # (R19), however long the change above it.
+        self.call_after_refresh(widget.scroll_visible, animate=False, top=True)
 
     # ------------------------------------------------------------------------
     def action_cancel(self) -> None:

@@ -12,6 +12,8 @@ from dataclasses import dataclass
 
 from textual.binding import Binding
 
+from .themes import NAMES as THEME_NAMES
+
 __all__ = [
     "ACCOUNT",
     "ADD",
@@ -66,12 +68,13 @@ class Command:
     runs, and the words the footer or the form shows for it.
 
     A command with no ``key`` is an option on a form, shown or hidden by
-    the same test. ``requires`` names a key of ``initialize``'s
-    ``capabilities`` that must be true; ``needs_action`` names an entry
-    its ``actions`` list must hold. Either may be None. A command not
-    ``shown`` works without a place in the footer. A ``priority`` key
-    works over a modal and in a text field. ``path`` is the CLI's command
-    path for the same operation, which the command list searches too.
+    the same test; on ANYWHERE, one only the command list offers.
+    ``requires`` names a key of ``initialize``'s ``capabilities`` that
+    must be true; ``needs_action`` names an entry its ``actions`` list
+    must hold. Either may be None. A command not ``shown`` works without
+    a place in the footer. A ``priority`` key works over a modal and in a
+    text field. ``path`` is the CLI's command path for the same
+    operation, which the command list searches too.
     """
 
     screen: str
@@ -156,6 +159,11 @@ COMMANDS: tuple[Command, ...] = (
         for number, (name, words) in enumerate(SECTIONS, 1)
     ),
     Command(ANYWHERE, "?", "keys", "Keys", shown=False),
+    # The theme has no key of its own; the command list reaches it (D16).
+    *(
+        Command(ANYWHERE, None, f"theme('{choice}')", f"Theme: {words}")
+        for choice, words in THEME_NAMES.items()
+    ),
     Command(ANYWHERE, "ctrl+p", "command_palette", "Commands", shown=False),
     Command(ANYWHERE, "q", "quit", "Quit", shown=False),
     Command(

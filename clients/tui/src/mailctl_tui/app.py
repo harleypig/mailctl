@@ -11,6 +11,7 @@ out here.
 
 import argparse
 import asyncio
+import os
 import shlex
 import sys
 import time
@@ -27,6 +28,7 @@ from textual.reactive import reactive
 from textual.screen import ModalScreen, Screen
 from textual.widgets import Footer, Input, Label, Static
 
+from . import prefs
 from .client import ApiClient, ApiError, ApiGone, Declined
 from .frame import Framed, Gated, GatedCommands, KeyMapScreen, action_name
 from .offer import ANYWHERE, COMMANDS, STOPPED, bindings, offered
@@ -40,6 +42,8 @@ from .render import (
 from .screens import AddScreen, PlanScreen, SearchScreen
 from .sections import AccountScreen, FiltersScreen, FoldersScreen
 from .text import block, one_line
+from .themes import CSS as THEME_CSS
+from .themes import NAMES, THEMES, theme_name
 
 __all__ = ["MailctlApp", "PasswordScreen", "StoppedScreen", "main"]
 
@@ -197,6 +201,7 @@ class MailctlApp(App[None]):
     notice line."""
 
     TITLE = "mailctl"
+    CSS = THEME_CSS
     # The command list's one provider: the gated commands, never Textual's
     # own system commands (D4, amending ADR 0009).
     COMMANDS: ClassVar[set[type[Provider] | Callable[[], type[Provider]]]] = {
@@ -217,7 +222,18 @@ class MailctlApp(App[None]):
 
     # ------------------------------------------------------------------------
     def __init__(self, command: list[str], env: dict[str, str] | None = None):
-        super().__init__()
+        # Under NO_COLOR, Textual strips every colour only where it was
+        # told the colours are the terminal's own; else it draws grey.
+        super().__init__(
+            ansi_color=True if os.environ.get("NO_COLOR") is not None else None
+        )
+
+        for theme in THEMES.values():
+            self.register_theme(theme)
+
+        self.prefs_path = prefs.path()
+        self.prefs = prefs.load(self.prefs_path)
+        self.theme = theme_name(self.prefs.theme, self.no_color)
         self.command = command
         self.env = env
         self.capabilities: dict = {}
@@ -466,6 +482,31 @@ class MailctlApp(App[None]):
             self.screen.leave()
 
         await self.switch_mode(name)
+
+    # ------------------------------------------------------------------------
+    def action_theme(self, choice: str) -> None:
+        """Put the theme ``choice`` in force and keep it for the next run
+        (D16); the status line says where, or why it could not be."""
+        self.prefs.theme = choice
+        self.theme = theme_name(choice, self.no_color)
+
+        try:
+            prefs.save(self.prefs_path, self.prefs)
+
+        except OSError as exc:
+            words = (
+                f"Theme: {NAMES[choice]}, for this run only; it could not be "
+                f"kept in {self.prefs_path}: {exc.strerror or exc}."
+            )
+
+        else:
+            words = f"Theme: {NAMES[choice]}. Kept in {self.prefs_path}."
+
+        if self.no_color:
+            words += " NO_COLOR is set, so the terminal's colours stay."
+
+        if isinstance(self.screen, Gated):
+            self.screen.show_status(words)
 
     # ------------------------------------------------------------------------
     def action_keys(self) -> None:

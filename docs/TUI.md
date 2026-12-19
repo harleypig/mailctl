@@ -48,6 +48,33 @@ started writing, that it finished, with what it did. Going to another
 section stops what the screen was reading; a save is left to finish.
 Quitting never waits long for a request that does not answer.
 
+**It fits an 80x24 terminal, and reads without colour.** A list never
+scrolls sideways: each column gets a share of the width, a cell too long
+for its column ends in `…`, and on Filters the filter under the cursor is
+shown whole below the list. Every field is boxed, empty or not, and the
+one with the focus has doubled sides; a toggle reads `[x]` or `[ ]`; the
+cursor row is drawn by more than its colour; and the search fields keep
+their labels once they hold text. Below 70 columns the add form puts its
+labels above their fields. With `NO_COLOR` set, no colour is drawn at all
+and every state still reads.
+
+**The theme follows your terminal** by default: every word is drawn in
+your terminal's own colours, so its text is as legible as the rest of
+your terminal. `Ctrl+P` then `theme` offers the TUI's own dark and light
+themes instead, each with text at 4.5:1 or better and the focused field's
+border at 3:1 or better; choosing one puts it in force at once.
+
+**The TUI keeps its preferences** in `tui.toml` in mailctl's
+configuration directory, `~/.config/mailctl/` (or
+`$XDG_CONFIG_HOME/mailctl/`), beside mailctl's own settings, which never
+read it. The theme is the one preference so far, kept from one run to
+the next. Delete the file and the defaults come back; a file it cannot
+read, or a theme it does not offer, is set aside for the defaults, and
+the status line says so when the TUI starts. Under the published image
+the file is in `/config/mailctl/`, the directory the image requires you
+to mount, so it is kept only because that directory is a mount
+([DOCKER.md][docker]).
+
 **Errors show where you are looking**, in mailctl's own words: on the
 form that sent them, until you change a field, or on the status line.
 Where mailctl has no password configured, the TUI asks for it in a masked
@@ -107,3 +134,4 @@ and runs its tests, are in [clients/tui/README.md][tui].
 [adr9]: ../adr/0009-python-textual-tui-as-a-separate-package.md
 [tui]: ../clients/tui/README.md
 [uninstall]: ../README.md#uninstalling
+[docker]: DOCKER.md

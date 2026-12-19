@@ -310,6 +310,18 @@ class Scene:
 
 
 # ----------------------------------------------------------------------------
+@pytest.fixture(autouse=True)
+def own_config(tmp_path, monkeypatch) -> Path:
+    """Every test keeps the TUI's preferences in a directory of its own,
+    never the user's, and starts with colour as a terminal has it."""
+    config = tmp_path / "config"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config))
+    monkeypatch.delenv("NO_COLOR", raising=False)
+
+    return config
+
+
+# ----------------------------------------------------------------------------
 @pytest.fixture
 def scene(tmp_path) -> Scene:
     return Scene(tmp_path / "scene.json")

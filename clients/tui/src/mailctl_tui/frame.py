@@ -391,6 +391,11 @@ class Framed(Gated):
         elif self.mailctl.start_failure:
             self.show_status(self.mailctl.start_failure)
 
+        elif self.mailctl.prefs.note:
+            # Said once, on the first screen shown.
+            self.show_status(self.mailctl.prefs.note)
+            self.mailctl.prefs.note = ""
+
     # ------------------------------------------------------------------------
     def waiting(self, wait: Wait) -> None:
         """Show the wait on the status line once it has lasted a moment,
@@ -585,7 +590,12 @@ class GatedCommands(Provider):
         seen: set[str] = set()
 
         for item in COMMANDS:
-            if item.key is None or item.action == "command_palette":
+            if item.action == "command_palette":
+                continue
+
+            # A command with no key is a form's option, but on ANYWHERE,
+            # where only this list offers it.
+            if item.key is None and item.screen != ANYWHERE:
                 continue
 
             target: DOMNode
@@ -623,7 +633,7 @@ class GatedCommands(Provider):
     # ------------------------------------------------------------------------
     @staticmethod
     def help(item: Command) -> str:
-        words = f"Key: {key_words(item.key or '')}"
+        words = f"Key: {key_words(item.key)}" if item.key else "No key"
 
         if item.path:
             words += f". On the command line: mailctl {item.path}"

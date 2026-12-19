@@ -98,6 +98,10 @@ docker run --rm -it \
   server exactly as the command line does, and its `--api` option is
   refused. Without a password file it asks for the password in a masked
   field. `q` quits.
+- **The TUI's preferences, such as its theme, are kept in the mount**, as
+  `/config/mailctl/tui.toml`, so they last from one run to the next only
+  because that directory is mounted; a directory not mounted would lose
+  them with the container.
 - **The API is for a program outside the container.** Run the same command
   with `-i` in place of `-it` and `api` in place of `tui`; the API reads
   one JSON-RPC message per line on stdin and answers on stdout until
