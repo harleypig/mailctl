@@ -47,6 +47,12 @@ async def to_filters(pilot, app) -> None:
 
 
 # ----------------------------------------------------------------------------
+# Wide enough that no cell of these lists is cut, so a cell reads as the
+# document has it; cutting is tested in test_legibility.py.
+WIDE = (240, 40)
+
+
+# ----------------------------------------------------------------------------
 def cells(app) -> list[list[str]]:
     """Each row's cells as the characters shown. A cell must be plain
     ``Text``: a str would be read as markup, and a span is a style the
@@ -71,7 +77,7 @@ async def test_lists_the_filters_as_the_document_has_them(scene):
     scene.write(capabilities={}, filters=FILTERS)
     app = scene.app()
 
-    async with app.run_test(size=SIZE) as pilot:
+    async with app.run_test(size=WIDE) as pilot:
         await to_filters(pilot, app)
         await settle(pilot, lambda: len(cells(app)) == 2)
 
@@ -122,7 +128,7 @@ async def test_what_a_filter_does_is_its_steps_never_its_actions(scene):
     )
     app = scene.app()
 
-    async with app.run_test(size=SIZE) as pilot:
+    async with app.run_test(size=WIDE) as pilot:
         await to_filters(pilot, app)
         await settle(pilot, lambda: len(cells(app)) == 2)
 

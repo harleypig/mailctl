@@ -131,6 +131,18 @@ ENHANCEMENTS:
   Reload is now `Ctrl+R`, Escape is Back everywhere and leaves a text
   field, and `q` quits from any screen outside a text field. `Ctrl+C`
   now quits from a text field too, where it used to copy.
+* **The TUI fits an 80x24 terminal, reads without colour, and has a
+  theme it keeps** ([#515]). Its lists no longer scroll sideways: each
+  column gets a share of the width and a cut cell ends in `…`, with the
+  filter under the cursor shown whole below the Filters list. Fields are
+  boxed, the focused one with doubled sides; toggles read `[x]` and
+  `[ ]`; the search fields keep their labels; the add form opens on its
+  title, with its labels above the fields under 70 columns; and a save's
+  outcome is scrolled into view. The theme follows the terminal by
+  default; `Ctrl+P` offers the TUI's own dark and light themes, each with
+  text at 4.5:1 or better. The choice is kept in
+  `~/.config/mailctl/tui.toml`, which only the TUI reads; under
+  `NO_COLOR` no colour is drawn and every state still reads.
 * **The TUI shows every wait, and Escape stops any of them** ([#514]).
   Past a quarter of a second a request shows on the status line what it
   is doing, a moving indicator and the seconds so far; the footer names
@@ -2372,5 +2384,6 @@ NOTES:
 [#512]: https://github.com/harleypig/mailctl/issues/512
 [#513]: https://github.com/harleypig/mailctl/issues/513
 [#514]: https://github.com/harleypig/mailctl/issues/514
+[#515]: https://github.com/harleypig/mailctl/issues/515
 [#530]: https://github.com/harleypig/mailctl/issues/530
 [#579]: https://github.com/harleypig/mailctl/issues/579
