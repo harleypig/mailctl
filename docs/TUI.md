@@ -35,15 +35,34 @@ can do there, searchable by its name or by the `mailctl` command that does
 the same (`filter list`, say). `Ctrl+R` reads the screen's data again,
 Escape goes back a screen, or out of a text field, and `q` quits outside
 a text field; `Ctrl+Q` and `Ctrl+C` quit from any screen. A key that
-cannot be used yet is shown dimmed, and pressing it says why. While a
-message or a filter like it is opening, the status line says so and
-Escape stops waiting; going to another section stops it too. The keys on
-each screen are in [clients/tui/README.md][tui]. An alert from the mail
-server is shown as it arrives on the line under the sections, whichever
-screen is up, and kept on the Filters screen; so is a setting still under
-mailctl's old name. Where mailctl
-has no password configured, the TUI asks for it in a masked field, hands
-it to mailctl, and keeps no copy.
+cannot be used yet is shown dimmed, and pressing it says why. The keys on
+each screen are in [clients/tui/README.md][tui].
+
+**Waiting never takes your keys.** Once a request has taken a moment, the
+status line shows what it is doing, a moving indicator and the seconds so
+far, such as `⠋ Opening message 3 in 'INBOX' ... 4 s  Esc stops it`, and
+the footer names Escape "Stop". Escape asks mailctl to stop and gives you
+the screen back at once; when mailctl answers, the status line says what
+came of it: "Stopped; nothing was changed", or, where a save had already
+started writing, that it finished, with what it did. Going to another
+section stops what the screen was reading; a save is left to finish.
+Quitting never waits long for a request that does not answer.
+
+**Errors show where you are looking**, in mailctl's own words: on the
+form that sent them, until you change a field, or on the status line.
+Where mailctl has no password configured, the TUI asks for it in a masked
+field, hands it to mailctl, and keeps no copy. If the server refuses it,
+the prompt comes back saying so; if you cancel it, the screen says which
+key asks again, and once you log in anywhere, what the refusal left
+unread is read again.
+
+An alert from the mail server is shown as it arrives on the line under
+the sections, whichever screen is up, counting any others; Account lists
+every alert this session, and Filters keeps them too. A setting still
+under mailctl's old name shows on the same line. Started with no settings
+to connect with, the TUI opens on Account, naming the missing ones and
+where to give them. If mailctl itself stops, one screen says so, with the
+last it wrote; `Ctrl+R` starts it again and `q` quits.
 
 ```bash
 uv tool install .                   # mailctl, for the mailctl-api command

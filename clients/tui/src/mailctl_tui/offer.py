@@ -25,6 +25,7 @@ __all__ = [
     "PLAN",
     "SEARCH",
     "SECTIONS",
+    "STOPPED",
     "Command",
     "bindings",
     "command",
@@ -45,6 +46,7 @@ PLAN = "plan"
 FOLDERS = "folders"
 ACCOUNT = "account"
 KEYS = "keys"
+STOPPED = "stopped"
 ANYWHERE = "anywhere"
 
 # The four sections, in the order of their number keys: each a Textual
@@ -83,11 +85,16 @@ class Command:
     path: str | None = None
 
 
+# Escape stops what a screen waits on while it waits, and is Back the rest
+# of the time: two commands on one key, of which only one is ever offered
+# (``Gated.check_action``), so the footer names what Escape will do (#514).
 COMMANDS: tuple[Command, ...] = (
     Command(FILTERS, "ctrl+r", "reload", "Reload", path="filter list"),
+    Command(FILTERS, "escape", "stop", "Stop"),
     Command(FILTERS, "escape", "back", "Back"),
     Command(SEARCH, "s", "find", "Search fields", path="mail search"),
     Command(SEARCH, "ctrl+r", "reload", "Search again", path="mail search"),
+    Command(SEARCH, "escape", "stop", "Stop"),
     Command(SEARCH, "escape", "back", "Back"),
     Command(
         MESSAGE,
@@ -96,10 +103,12 @@ COMMANDS: tuple[Command, ...] = (
         "Add a filter like this",
         path="filter add --like",
     ),
+    Command(MESSAGE, "escape", "stop", "Stop"),
     Command(MESSAGE, "escape", "back", "Back"),
     Command(
         ADD, "ctrl+s", "plan", "Show what would change", path="filter add"
     ),
+    Command(ADD, "escape", "stop", "Stop"),
     Command(ADD, "escape", "back", "Back"),
     Command(ADD, None, "move_to", "Move it to", needs_action="fileinto"),
     Command(
@@ -127,6 +136,7 @@ COMMANDS: tuple[Command, ...] = (
     ),
     Command(ADD, None, "placement", "Where it goes", requires="ordering"),
     Command(PLAN, "y", "save", "Save it"),
+    Command(PLAN, "escape", "stop", "Stop"),
     Command(PLAN, "escape", "back", "Back"),
     Command(PLAN, "enter", "done", "Done"),
     Command(FOLDERS, "escape", "back", "Back"),
@@ -134,6 +144,7 @@ COMMANDS: tuple[Command, ...] = (
     Command(KEYS, "escape", "back", "Back"),
     Command(KEYS, "?", "back", "Close", shown=False),
     Command(KEYS, "q", "app.quit", "Quit", shown=False),
+    Command(STOPPED, "ctrl+r", "restart", "Start it again"),
     *(
         Command(
             ANYWHERE,

@@ -269,11 +269,8 @@ async def test_escape_is_back_on_every_screen(scene):
 
 # ----------------------------------------------------------------------------
 def escape_label(screen) -> str:
-    return next(
-        binding.description
-        for binding in screen.BINDINGS
-        if binding.key == "escape"
-    )
+    """What the footer names Escape on ``screen`` as it stands."""
+    return screen.active_bindings["escape"].binding.description
 
 
 # ----------------------------------------------------------------------------

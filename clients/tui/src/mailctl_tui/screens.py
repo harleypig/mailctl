@@ -8,7 +8,7 @@ answer is laid out by :mod:`.render`.
 """
 
 import contextlib
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
 
 from rich.text import Text
 from textual import work
@@ -37,9 +37,7 @@ from .offer import (
     enter_binding,
 )
 from .text import block, one_line
-
-if TYPE_CHECKING:
-    from .app import MailctlApp
+from .wait import Stopped, Wait
 
 __all__ = [
     "FILTER_VERSION",
@@ -101,8 +99,9 @@ class MessageList(DataTable):
     def check_action(
         self, action: str, parameters: tuple[object, ...]
     ) -> bool | None:
-        # Dimmed while a message opens: Enter would open nothing (#401).
-        if action == "select_cursor" and getattr(self.screen, "opening", 0):
+        # Dimmed while the list waits on an answer: a message about to
+        # open, or a listing about to replace it (#401, #514).
+        if action == "select_cursor" and getattr(self.screen, "wait", None):
             return None
 
         return True
@@ -133,11 +132,16 @@ class SearchScreen(Framed):
         super().__init__()
         self.listing: dict = {}
         self.searched: dict | None = None
-        self.opening = False
         self.opening_uid: int | None = None
         self.status_words = (
             "s goes to the search fields; Enter there lists the messages."
         )
+
+    # ------------------------------------------------------------------------
+    @property
+    def opening(self) -> bool:
+        """Whether a message is on its way to be opened."""
+        return self.wait is not None and self.wait.call.method == "mail.view"
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
@@ -178,7 +182,7 @@ class SearchScreen(Framed):
         # the message is about to be pushed over (#401); Escape stops the
         # wait instead (#502).
         if self.opening:
-            return action == "back"
+            return False
 
         if action == "back":
             return self.in_field()
@@ -191,7 +195,7 @@ class SearchScreen(Framed):
     # ------------------------------------------------------------------------
     def why(self, action: str) -> str | None:
         if self.opening:
-            return f"waiting for message {self.opening_uid}; Escape stops it."
+            return f"waiting for message {self.opening_uid}; Esc stops it."
 
         if action == "reload":
             return "nothing has been searched yet; s goes to the fields."
@@ -212,25 +216,16 @@ class SearchScreen(Framed):
 
     # ------------------------------------------------------------------------
     def action_back(self) -> None:
-        """Stop waiting for a message; else leave the search field."""
-        if self.opening:
-            self.stop_opening()
-
-        elif self.in_field():
+        """Leave the search field."""
+        if self.in_field():
             self.query_one("#messages", DataTable).focus()
             self.refresh_bindings()
 
     # ------------------------------------------------------------------------
-    def leave(self) -> None:
-        if self.opening:
-            self.stop_opening()
+    def read_again(self) -> object:
+        self.action_reload()
 
-    # ------------------------------------------------------------------------
-    def stop_opening(self) -> None:
-        self.workers.cancel_group(self, "view")
-        self.opening = False
-        self.refresh_bindings()
-        self.show_status(f"Stopped opening message {self.opening_uid}.")
+        return None
 
     # ------------------------------------------------------------------------
     def on_descendant_focus(self) -> None:
@@ -265,10 +260,18 @@ class SearchScreen(Framed):
     async def search(self, params: dict) -> None:
         self.searched = params
         self.refresh_bindings()
-        self.show_status("Searching ...")
+        folder = params.get("folder")
+        doing = (
+            f"Searching {render.quoted(folder)}"
+            if folder
+            else "Searching the default folder"
+        )
 
         try:
-            listing = await self.mailctl.client.request("mail.search", params)
+            listing = await self.ask("mail.search", params, doing=doing)
+
+        except Stopped:
+            return
 
         except (ApiError, ApiGone) as exc:
             self.show_status(render.failure(exc))
@@ -303,12 +306,19 @@ class SearchScreen(Framed):
 
     # ------------------------------------------------------------------------
     def listing_words(self) -> str:
-        """The status line for the listing shown."""
+        """The status line for the listing shown; an empty one names the
+        next step (section 3.10)."""
         messages = self.listing.get("messages", [])
         folder = render.quoted(self.listing.get("folder", ""))
 
+        if not messages and (self.searched or {}).get("filter"):
+            return (
+                f"Nothing in {folder} matches. Change the criteria, or s for "
+                "another folder."
+            )
+
         if not messages:
-            return f"No messages found in {folder}."
+            return f"{folder} is empty. s opens another folder."
 
         if self.listing.get("more"):
             return (
@@ -322,13 +332,8 @@ class SearchScreen(Framed):
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         event.stop()
 
-        if event.row_key.value is not None and not self.opening:
-            self.opening = True
+        if event.row_key.value is not None and self.wait is None:
             self.opening_uid = int(event.row_key.value)
-            self.refresh_bindings()
-            self.show_status(
-                f"Opening message {self.opening_uid} ... Escape stops waiting."
-            )
             self.view(self.opening_uid)
 
     # ------------------------------------------------------------------------
@@ -337,22 +342,26 @@ class SearchScreen(Framed):
         """Read one message from the folder the listing came from, pinned
         to the UIDVALIDITY the listing reported, so the API refuses it
         should the folder have been renumbered since."""
-        params: dict = {"uid": uid, "folder": self.listing.get("folder")}
+        folder = self.listing.get("folder")
+        params: dict = {"uid": uid, "folder": folder}
 
         if self.listing.get("uidvalidity") is not None:
             params["uidvalidity"] = self.listing["uidvalidity"]
 
         try:
-            document = await self.mailctl.client.request("mail.view", params)
+            document = await self.ask(
+                "mail.view",
+                params,
+                doing=f"Opening message {uid} in {render.quoted(folder)}",
+            )
+
+        except Stopped:
+            return
 
         except (ApiError, ApiGone) as exc:
             self.show_status(render.failure(exc))
 
             return
-
-        finally:
-            self.opening = False
-            self.refresh_bindings()
 
         self.show_status(self.listing_words())
         self.app.push_screen(MessageScreen(document))
@@ -389,7 +398,12 @@ class MessageScreen(Framed):
     def __init__(self, document: dict):
         super().__init__()
         self.message: dict = document.get("message", {})
-        self.asking = False
+
+    # ------------------------------------------------------------------------
+    @property
+    def asking(self) -> bool:
+        """Whether the filter like this message is on its way."""
+        return self.wait is not None
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
@@ -451,70 +465,37 @@ class MessageScreen(Framed):
         # While ``like`` is on its way, a key would ask again or leave the
         # screen the form is about to be pushed over (#381); Escape stops
         # the wait instead (#502).
-        return not self.asking or action == "back"
+        return not self.asking
 
     # ------------------------------------------------------------------------
     def why(self, action: str) -> str | None:
         if self.asking:
-            return "waiting for mailctl; Escape stops it."
+            return "waiting for mailctl; Esc stops it."
 
         return None
 
     # ------------------------------------------------------------------------
-    def action_back(self) -> None:
-        if not self.asking:
-            self.dismiss()
-
-            return
-
-        self.stop_asking()
-
-    # ------------------------------------------------------------------------
-    def leave(self) -> None:
-        if self.asking:
-            self.stop_asking()
-
-    # ------------------------------------------------------------------------
-    def stop_asking(self) -> None:
-        self.workers.cancel_group(self, "like")
-        self.asking = False
-        self.refresh_bindings()
-        self.query_one("#message-status", Static).update(self.heading())
-
-    # ------------------------------------------------------------------------
     def action_add_like(self) -> None:
-        self.asking = True
-        self.refresh_bindings()
         self.add_like()
 
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="like")
     async def add_like(self) -> None:
-        status = self.query_one("#message-status", Static)
-        status.update(
-            Text(
-                "Reading what makes mail like this one ... Escape stops "
-                "waiting."
-            )
-        )
-
         try:
-            document, note = await like_filter(self.mailctl, self.message)
+            document, note = await like_filter(self, self.message)
 
-        finally:
-            self.asking = False
-            self.refresh_bindings()
+        except Stopped:
+            return
 
-        status.update(self.heading())
+        self.show_status("")
         self.app.push_screen(AddScreen(document=document, note=note))
 
 
 # ----------------------------------------------------------------------------
-async def like_filter(
-    app: "MailctlApp", message: dict
-) -> tuple[dict | None, str]:
+async def like_filter(screen: Gated, message: dict) -> tuple[dict | None, str]:
     """The filter document for mail like ``message``, as the API derives
-    it, and a line saying where the form's criteria came from.
+    it, and a line saying where the form's criteria came from; the wait
+    shows on ``screen``, and stopping it raises ``Stopped``.
 
     The seam for ``--like``: which headers identify a message, and what
     of each one a filter matches, is the core's decision, never this
@@ -532,7 +513,11 @@ async def like_filter(
         params["like"]["uidvalidity"] = message["uidvalidity"]
 
     try:
-        document = await app.client.request("mail.search", params)
+        document = await screen.ask(
+            "mail.search",
+            params,
+            doing="Reading what makes mail like this one",
+        )
 
     except ApiError as exc:
         if predates_like(exc):
@@ -541,7 +526,7 @@ async def like_filter(
                 "so the criteria are empty."
             )
 
-        return None, render.failure(exc)
+        return None, render.failure(exc, again="a")
 
     except ApiGone as exc:
         return None, render.failure(exc)
@@ -777,6 +762,25 @@ class AddScreen(Framed):
         self.action_plan()
 
     # ------------------------------------------------------------------------
+    def on_input_changed(self, event: Input.Changed) -> None:
+        self.clear_refusal()
+
+    # ------------------------------------------------------------------------
+    def on_select_changed(self, event: Select.Changed) -> None:
+        self.clear_refusal()
+
+    # ------------------------------------------------------------------------
+    def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
+        self.clear_refusal()
+
+    # ------------------------------------------------------------------------
+    def clear_refusal(self) -> None:
+        """A refusal shown on the form goes as soon as any field changes,
+        since it was about what the form held then (R16)."""
+        for widget in self.query("#add-status").results(Static):
+            widget.update(Text(""))
+
+    # ------------------------------------------------------------------------
     def action_plan(self) -> None:
         self.plan()
 
@@ -858,19 +862,25 @@ class AddScreen(Framed):
     @work(exclusive=True, group="plan")
     async def plan(self) -> None:
         status = self.query_one("#add-status", Static)
-        status.update(Text("Working out what would change ..."))
+        status.update(Text(""))
 
         try:
-            reply = await self.mailctl.client.request(
-                "filter.add.plan", self.params()
+            reply = await self.ask(
+                "filter.add.plan",
+                self.params(),
+                doing="Working out what would change",
             )
 
+        except Stopped:
+            return
+
         except (ApiError, ApiGone) as exc:
-            status.update(Text(render.failure(exc)))
+            status.update(Text(render.failure(exc, again="Ctrl+S")))
+            self.show_status("")
 
             return
 
-        status.update(Text(""))
+        self.show_status("")
         self.app.push_screen(
             PlanScreen(
                 str(reply.get("plan_id", "")), reply.get("document", {})
@@ -1071,7 +1081,7 @@ class PlanScreen(Framed):
 
     # ------------------------------------------------------------------------
     def action_save(self) -> None:
-        self.set_state(self.SAVING, "Saving ...")
+        self.set_state(self.SAVING, "Saving ... Esc stops it.")
         self.save()
 
     # ------------------------------------------------------------------------
@@ -1080,24 +1090,63 @@ class PlanScreen(Framed):
         self.mailctl.event_sink = self.show_event
 
         try:
-            result = await self.mailctl.client.request(
-                "filter.add.execute", {"plan_id": self.plan_id}
+            result = await self.ask(
+                "filter.add.execute",
+                {"plan_id": self.plan_id},
+                doing="Saving",
+                write=True,
             )
+
+        except Stopped:
+            self.set_state(self.FAILED, "Stopping ...")
+
+            return
 
         except (ApiError, ApiGone) as exc:
             self.set_state(
-                self.FAILED, f"{render.failure(exc)}  Enter goes back."
+                self.FAILED,
+                f"{render.failure(exc, again='y')}  Enter goes back.",
             )
+            self.show_status("")
 
             return
 
         finally:
             self.mailctl.event_sink = None
 
-        for line in render.result_lines(result):
+        self.show_status("")
+        self.finished(result)
+
+    # ------------------------------------------------------------------------
+    def finished(self, result: object) -> None:
+        """What saving did, under the plan, and the way on."""
+        for line in render.result_lines(
+            result if isinstance(result, dict) else {}
+        ):
             self.add_step(line)
 
         self.set_state(self.SAVED, "Saved. Enter goes back to the filters.")
+
+    # ------------------------------------------------------------------------
+    def stopped_answer(self, words: str) -> None:
+        """A stopped save's answer, where the decision was asked for."""
+        self.show_status(words)
+        self.set_state(self.FAILED, f"{words}  Enter goes back.")
+
+    # ------------------------------------------------------------------------
+    def ran_anyway(self, wait: Wait, result: object) -> None:
+        """Stopped too late: it saved, so say what it did, as a save that
+        was not stopped does, after the words that say it ran."""
+        for line in render.result_lines(
+            result if isinstance(result, dict) else {}
+        ):
+            self.add_step(line)
+
+        self.set_state(
+            self.SAVED,
+            "It had already started writing, so it finished. Saved. Enter "
+            "goes back to the filters.",
+        )
 
     # ------------------------------------------------------------------------
     def show_event(self, document: dict) -> None:

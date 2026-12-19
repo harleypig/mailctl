@@ -11,9 +11,10 @@ API says. ``STUB_SCENE`` names a JSON file holding:
 - ``alerts``: ``server.alert`` documents sent before ``filter.list``
   answers, or before the method ``alerts_on`` names, as the real API
   sends one that arrives during a request;
-- ``password_sha256``: where present, ``filter.list`` first asks for the
-  password with ``credentials.prompt`` and refuses unless the answer's
-  SHA-256 is this one;
+- ``password_sha256``: where present, ``filter.list``, or each method
+  ``password_on`` lists, first asks for the password with
+  ``credentials.prompt`` and refuses unless the answer's SHA-256 is this
+  one; once one matches, none asks again;
 - ``listing``: the ``mail.search`` document, and ``like``: what
   ``mail.search`` returns for ``like`` with ``build_filter``; null or
   absent refuses those parameters, as an API without them does, and
@@ -23,10 +24,22 @@ API says. ``STUB_SCENE`` names a JSON file holding:
 - ``events`` and ``result``: the ``event`` documents
   ``filter.add.execute`` sends, in order, and its result;
 - ``refuse``: a method name to answer with a refusal, as mailctl words
-  one, from ``refusal_message``;
+  one, from ``refusal_message``, coded ``refusal_code`` (``refused``
+  where absent) with ``refusal_fields``;
 - ``hold``: a method name whose first request carrying the parameter
   ``hold_with`` names (any, where that is absent) is held unanswered,
-  noted under ``seen`` as ``held``, until the test sets ``release`` true.
+  noted under ``seen`` as ``held``, until the test sets ``release`` true,
+  a ``$/cancelRequest`` for it arrives, or the input ends. A cancel is
+  answered as the API answers one: ``-32800``, nothing written, or, where
+  ``cancel_answer`` is ``"result"``, the request's result, as one that
+  had already written;
+- ``hold_deaf``: true holds through a cancel and the input ending too,
+  as a request stuck on a server that never answers;
+- ``die_on``: a method name on which the stub writes ``die_said`` to
+  stderr and exits 3, as an API that crashed.
+
+Notifications (``$/cancelRequest``) are noted under ``seen`` in the order
+they came and are not answered, as the API answers none.
 
 What happened is written back to the file under ``seen``: the methods
 called, each request's parameters by method, and whether a password was
@@ -39,7 +52,9 @@ one.
 import hashlib
 import json
 import os
+import queue
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -68,31 +83,118 @@ def record(**seen) -> None:
     replace(scene)
 
 
+# Every line of input, read on a thread of its own, so a held request
+# still sees a cancel, or the input ending, while it is held. None marks
+# the end.
+LINES: "queue.Queue[str | None]" = queue.Queue()
+AHEAD: list[str | None] = []
+
+
 # ----------------------------------------------------------------------------
-def hold(method: str) -> None:
-    """Answer nothing until the test releases the request; bounded, so a
-    test that never releases fails rather than hangs the stub."""
+def read_lines() -> None:
+    for line in sys.stdin:
+        LINES.put(line)
+
+    LINES.put(None)
+
+
+# ----------------------------------------------------------------------------
+def next_line() -> str | None:
+    """The next line of input, a line looked at while holding first."""
+    if AHEAD:
+        return AHEAD.pop(0)
+
+    return LINES.get()
+
+
+# ----------------------------------------------------------------------------
+def hold(method: str, ident: object, seen: list[str], deaf: bool) -> str:
+    """Answer nothing until the test releases the request, a cancel for
+    it arrives, or the input ends; bounded, so a test that never releases
+    fails rather than hangs the stub. Returns which: ``released``,
+    ``cancelled`` or ``ended``. Other lines read meanwhile wait their
+    turn, in order."""
     record(held=method)
 
     for _ in range(600):
         if json.loads(SCENE.read_text(encoding="utf-8")).get("release"):
-            return
+            return "released"
 
-        time.sleep(0.05)
+        try:
+            line = LINES.get(timeout=0.05)
+
+        except queue.Empty:
+            continue
+
+        if line is None:
+            AHEAD.append(None)
+
+            if deaf:
+                time.sleep(0.05)
+
+                continue
+
+            return "ended"
+
+        message = json.loads(line)
+
+        if message.get("method") == "$/cancelRequest":
+            seen.append("$/cancelRequest")
+            noted(seen, message)
+
+            if (message.get("params") or {}).get("id") == ident and not deaf:
+                return "cancelled"
+
+            continue
+
+        AHEAD.append(line)
+
+    return "released"
 
 
 # ----------------------------------------------------------------------------
-def refusal(ident: object, message: str, code: str) -> dict:
+GIVEN: dict[str, list] = {}
+
+
+# ----------------------------------------------------------------------------
+def noted(called: list[str], message: dict) -> None:
+    GIVEN.setdefault(str(message.get("method")), []).append(
+        message.get("params", {})
+    )
+    record(methods=called, params=GIVEN)
+
+
+# ----------------------------------------------------------------------------
+def cancelled(ident: object) -> dict:
+    """A request stopped in time, as the API refuses one."""
+    return {
+        "jsonrpc": "2.0",
+        "id": ident,
+        "error": {
+            "code": -32800,
+            "message": "the request was cancelled; nothing on the server "
+            "was changed",
+            "data": {"written": False},
+        },
+    }
+
+
+# ----------------------------------------------------------------------------
+def refusal(
+    ident: object, message: str, code: str, fields: dict | None = None
+) -> dict:
+    error: dict = {"message": message, "code": code}
+
+    if fields:
+        error["fields"] = fields
+
     return {
         "jsonrpc": "2.0",
         "id": ident,
         "error": {
             "code": 1,
             "message": message,
-            "data": {
-                "version": 2,
-                "error": {"message": message, "code": code},
-            },
+            "data": {"version": 2, "error": error},
         },
     }
 
@@ -118,7 +220,8 @@ def ask_password(ident: object, digest: str) -> dict | None:
             "params": {"request": ident, "prompt": "Password for stub:"},
         }
     )
-    answer = json.loads(sys.stdin.readline())
+    line = next_line()
+    answer = json.loads(line) if line else {}
     password = (answer.get("result") or {}).get("password")
 
     if not isinstance(password, str):
@@ -144,24 +247,41 @@ def ask_password(ident: object, digest: str) -> dict | None:
 def main() -> int:
     scene = json.loads(SCENE.read_text(encoding="utf-8"))
     called: list[str] = []
-    given: dict[str, list] = {}
     plans = set()
+    logged_in = False
+    threading.Thread(target=read_lines, daemon=True).start()
 
-    for line in sys.stdin:
+    while (line := next_line()) is not None:
         message = json.loads(line)
         method, ident = message.get("method"), message.get("id")
         params = message.get("params", {})
         called.append(method)
-        given.setdefault(method, []).append(params)
-        record(methods=called, params=given)
+        noted(called, message)
+
+        if ident is None:
+            continue
+
+        if method == scene.get("die_on"):
+            sys.stderr.write(scene.get("die_said", "") + "\n")
+            sys.stderr.flush()
+
+            return 3
 
         if (
             method == scene.get("hold")
             and scene.get("hold_with", method) in (params.keys() | {method})
             and not scene.get("released")
         ):
-            hold(method)
             scene["released"] = True
+            ended = hold(method, ident, called, bool(scene.get("hold_deaf")))
+
+            if ended == "ended":
+                return 0
+
+            if ended == "cancelled" and scene.get("cancel_answer") != "result":
+                send(cancelled(ident))
+
+                continue
 
         if method == scene.get("alerts_on", "filter.list"):
             for alert in scene.get("alerts", []):
@@ -173,8 +293,33 @@ def main() -> int:
                     }
                 )
 
+        # Asked until a login succeeds, then kept, as the API keeps a
+        # prompted password the server took.
+        digest = scene.get("password_sha256")
+
+        if (
+            digest
+            and not logged_in
+            and method in scene.get("password_on", ["filter.list"])
+        ):
+            refused = ask_password(ident, digest)
+
+            if refused:
+                send(refused)
+
+                continue
+
+            logged_in = True
+
         if method == scene.get("refuse"):
-            send(refusal(ident, scene["refusal_message"], "refused"))
+            send(
+                refusal(
+                    ident,
+                    scene["refusal_message"],
+                    scene.get("refusal_code", "refused"),
+                    scene.get("refusal_fields"),
+                )
+            )
 
             continue
 
@@ -191,14 +336,6 @@ def main() -> int:
             }
 
         elif method == "filter.list":
-            digest = scene.get("password_sha256")
-            refused = digest and ask_password(ident, digest)
-
-            if refused:
-                send(refused)
-
-                continue
-
             result = scene["filters"]
 
         elif method == "mail.search" and "build_filter" in params:

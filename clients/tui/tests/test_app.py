@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 from conftest import FILTERS, SIZE, STUB, digest, reach, settle
-from mailctl_tui.app import MailctlApp, PasswordScreen
+from mailctl_tui.app import MailctlApp, PasswordScreen, StoppedScreen
 from mailctl_tui.sections import FiltersScreen
 from rich.text import Text
 from textual.widgets import DataTable, Input, RichLog, Static
@@ -143,9 +143,13 @@ async def test_an_empty_filter_set_says_so(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await to_filters(pilot, app)
-        await settle(pilot, lambda: "no filters" in shown(app, "#status"))
+        await settle(pilot, lambda: "No filters" in shown(app, "#status"))
 
         assert cells(app) == []
+        assert shown(app, "#status") == (
+            "No filters yet in filter set 'managesieve'. 1 finds a message "
+            "to make one from."
+        )
         assert shown(app, "#findings") == ""
 
 
@@ -260,6 +264,9 @@ def _holds(container, value: str) -> bool:
 
 # ----------------------------------------------------------------------------
 async def test_a_declined_prompt_is_answered_as_declined(scene):
+    """A declined prompt is worded by its code, naming the key that asks
+    again, and that key does (D17). Break: word it from the message and
+    this goes red."""
     scene.write(capabilities={}, filters=FILTERS, password_sha256=digest("x"))
     app = scene.app()
 
@@ -267,22 +274,29 @@ async def test_a_declined_prompt_is_answered_as_declined(scene):
         await reach(pilot, app, PasswordScreen)
         await pilot.press("escape")
         await to_filters(pilot, app)
-        await settle(pilot, lambda: "refused" in shown(app, "#status"))
+        await settle(pilot, lambda: "No password" in shown(app, "#status"))
 
         assert cells(app) == []
-        assert shown(app, "#status") == (
-            "mailctl refused: no password was supplied for this request"
-        )
+        assert shown(app, "#status") == "No password given. Ctrl+R asks again."
+        assert scene.seen()["password"] == "declined"
 
-    assert scene.seen()["password"] == "declined"
+        await pilot.press("ctrl+r")
+        await reach(pilot, app, PasswordScreen)
+        await pilot.press(*"x", "enter")
+        await settle(pilot, lambda: len(cells(app)) == 2)
+
+    assert scene.seen()["password"] == "matched"
 
 
 # ----------------------------------------------------------------------------
 async def test_an_api_that_will_not_start_is_reported(tmp_path):
+    """On the "mailctl stopped" screen, with its cause (section 3.10)."""
     app = MailctlApp([str(tmp_path / "no-such-api")])
 
     async with app.run_test(size=SIZE) as pilot:
-        await settle(pilot, lambda: "could not start" in shown(app, "#status"))
+        await reach(pilot, app, StoppedScreen)
+
+        assert "could not start" in shown(app, "#cause")
 
 
 # ----------------------------------------------------------------------------

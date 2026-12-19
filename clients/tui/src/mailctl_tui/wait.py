@@ -1,0 +1,84 @@
+"""A request a screen waits on, and how the wait and its stopping read.
+
+A wait never takes the keyboard (R15, D14): the screen that sent the
+request shows what it is doing, a moving indicator and the seconds so far,
+and Escape stops it at once. Stopping sends ``$/cancelRequest`` and gives
+the screen back; the API still answers, and its answer decides the words,
+since a request that had already written ran to its end (section 3.10).
+"""
+
+import asyncio
+import time
+
+from .client import CANCELLED, ApiError, Call
+from .text import one_line
+
+__all__ = [
+    "INDICATOR",
+    "SHOW_AFTER",
+    "Stopped",
+    "Wait",
+    "stopped_words",
+    "wait_line",
+]
+
+# Under about a quarter of a second a wait shows nothing, so a quick answer
+# does not flicker the status line.
+SHOW_AFTER = 0.25
+
+# The moving indicator, one frame a tick; the seconds beside it change on
+# their own, so the wait reads as alive without colour too.
+INDICATOR = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+
+
+class Stopped(Exception):
+    """The user stopped the wait: the screen is theirs again."""
+
+
+class Wait:
+    """One request a screen waits on: what it is doing, in the user's
+    words, since when, and whether it changes anything."""
+
+    # ------------------------------------------------------------------------
+    def __init__(self, call: Call, doing: str, write: bool):
+        self.call = call
+        self.doing = doing
+        self.write = write
+        self.started = time.monotonic()
+        self.stopped: asyncio.Future[None] = (
+            asyncio.get_running_loop().create_future()
+        )
+
+    # ------------------------------------------------------------------------
+    def elapsed(self) -> float:
+        return time.monotonic() - self.started
+
+
+# ----------------------------------------------------------------------------
+def wait_line(wait: Wait, tick: int) -> str:
+    """The status line while ``wait`` goes on, e.g. ``⠋ Opening message 3
+    in 'INBOX' ... 4 s  Esc stops it``."""
+    frame = INDICATOR[tick % len(INDICATOR)]
+
+    return f"{frame} {wait.doing} ... {int(wait.elapsed())} s  Esc stops it"
+
+
+# ----------------------------------------------------------------------------
+def stopped_words(wait: Wait, answer: object) -> str:
+    """What a stopped request did, from the API's answer to it: refused as
+    cancelled, nothing changed; or a result, so it ran. A request that ran
+    is never called stopped."""
+    if isinstance(answer, ApiError) and answer.code == CANCELLED:
+        backup = answer.data.get("backup")
+        kept = (
+            f" A backup was written first: {one_line(str(backup))}."
+            if backup
+            else ""
+        )
+
+        return f"Stopped; nothing was changed.{kept}"
+
+    if wait.write:
+        return "It had already started writing, so it finished."
+
+    return "It had already finished; nothing was changed."

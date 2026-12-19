@@ -9,7 +9,8 @@ command list (:class:`GatedCommands`); both are built from
 provider withholds, nor any of Textual's own commands.
 """
 
-from typing import TYPE_CHECKING, ClassVar, cast
+import asyncio
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from rich.text import Text
 from textual import events
@@ -20,8 +21,10 @@ from textual.command import DiscoveryHit, Hit, Hits, Provider
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.dom import DOMNode
 from textual.screen import ModalScreen, Screen
+from textual.timer import Timer
 from textual.widgets import Footer, Static
 
+from .client import ApiError
 from .offer import (
     ANYWHERE,
     COMMANDS,
@@ -33,6 +36,7 @@ from .offer import (
     key_words,
     offered,
 )
+from .wait import SHOW_AFTER, Stopped, Wait, stopped_words, wait_line
 
 if TYPE_CHECKING:
     from .app import MailctlApp
@@ -77,14 +81,28 @@ class Gated(Screen):
     def mailctl(self) -> "MailctlApp":
         return cast("MailctlApp", self.app)
 
+    # The request this screen waits on, if any: one at a time.
+    wait: Wait | None = None
+
     # ------------------------------------------------------------------------
     def check_action(
         self, action: str, parameters: tuple[object, ...]
     ) -> bool | None:
+        # Escape is Stop while a wait is on and Back otherwise, and only
+        # the one in force is offered, so the footer says which (#514).
+        if action == "stop":
+            return self.wait is not None
+
+        if action == "back" and self.wait is not None:
+            return False
+
         for item in COMMANDS:
             if item.screen == self.SCREEN and item.action == action:
                 if not offered(item, self.mailctl.capabilities):
                     return False
+
+                if self.mailctl.needs_settings and action != "back":
+                    return None
 
                 return True if self.wanted(action) else None
 
@@ -113,11 +131,132 @@ class Gated(Screen):
     # ------------------------------------------------------------------------
     def leave(self) -> None:
         """Stop what this screen waits on to read, as the user goes to
-        another section; a change under way is left to finish."""
+        another section, so the API's one-at-a-time queue is not held by an
+        answer nobody will see; a change under way is left to finish."""
+        if self.wait is not None and not self.wait.write:
+            self.action_stop()
 
     # ------------------------------------------------------------------------
     def action_back(self) -> None:
         self.dismiss()
+
+    # ------------------------------------------------------------------------
+    def action_stop(self) -> None:
+        """Stop the wait: ask the API to stop the request, and give the
+        screen back at once. Its answer, when it comes, says what it did."""
+        wait = self.wait
+
+        if wait is None:
+            return
+
+        self.mailctl.client.cancel(wait.call)
+        self.wait = None
+
+        if not wait.stopped.done():
+            wait.stopped.set_result(None)
+
+        self.waited(wait)
+        self.show_status(f"Stopping: {wait.doing} ...")
+        self.refresh_bindings()
+        self.app.run_worker(self._stopped(wait), group="stopped")
+
+    # ------------------------------------------------------------------------
+    async def _stopped(self, wait: Wait) -> None:
+        try:
+            answer: Any = await wait.call.future
+
+        except ApiError as exc:
+            answer = exc
+
+        except Exception:
+            # The API ended: the app says so on a screen of its own.
+            return
+
+        self.stopped_answer(stopped_words(wait, answer))
+
+        if not isinstance(answer, ApiError):
+            self.ran_anyway(wait, answer)
+
+    # ------------------------------------------------------------------------
+    def stopped_answer(self, words: str) -> None:
+        """Say what a stopped request did, once the API has answered."""
+        self.show_status(words)
+
+    # ------------------------------------------------------------------------
+    def ran_anyway(self, wait: Wait, result: object) -> None:
+        """A stopped request that ran to its end: show what it did, where
+        that is more than the status line says."""
+
+    # ------------------------------------------------------------------------
+    def waiting(self, wait: Wait) -> None:
+        """A wait has begun on this screen."""
+
+    # ------------------------------------------------------------------------
+    def waited(self, wait: Wait) -> None:
+        """A wait has ended on this screen, answered or stopped."""
+
+    # ------------------------------------------------------------------------
+    def show_status(self, words: str) -> None:
+        """Say what is happening on the screen; a framed screen has a
+        status line for it."""
+
+    # ------------------------------------------------------------------------
+    async def ask(
+        self,
+        method: str,
+        params: dict | None = None,
+        *,
+        doing: str,
+        write: bool = False,
+    ) -> Any:
+        """Send a request and wait for its answer, showing the wait.
+
+        Returns the result; raises ``ApiError`` or ``ApiGone`` as the client
+        does, and ``Stopped`` once the user has stopped it. A worker that is
+        cancelled, as quitting does, asks the API to stop it too. A login
+        the server refuses for a password just typed is asked again, by the
+        app (section 3.10)."""
+        return await self.mailctl.logging_in(
+            lambda: self._ask_once(method, params, doing, write), self
+        )
+
+    # ------------------------------------------------------------------------
+    async def _ask_once(
+        self, method: str, params: dict | None, doing: str, write: bool
+    ) -> Any:
+        call = await self.mailctl.client.send(method, params)
+        wait = Wait(call, doing, write)
+        self.wait = wait
+        self.waiting(wait)
+        self.refresh_bindings()
+
+        try:
+            await asyncio.wait(
+                {call.future, wait.stopped},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+
+        except asyncio.CancelledError:
+            self.mailctl.client.cancel(call)
+
+            raise
+
+        finally:
+            if self.wait is wait:
+                self.wait = None
+                self.waited(wait)
+                self.refresh_bindings()
+
+        if wait.stopped.done():
+            raise Stopped
+
+        return call.future.result()
+
+    # ------------------------------------------------------------------------
+    def read_again(self) -> object:
+        """Read again what this screen shows, after a login that came too
+        late for its own request."""
+        return None
 
 
 # ############################################################################
@@ -232,6 +371,8 @@ class Framed(Gated):
     def __init__(self) -> None:
         super().__init__()
         self.status_words = ""
+        self.ticker: Timer | None = None
+        self.tick = 0
 
     # ------------------------------------------------------------------------
     def compose(self) -> ComposeResult:
@@ -244,8 +385,34 @@ class Framed(Gated):
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
-        if self.mailctl.start_failure:
+        if self.mailctl.needs_settings:
+            self.show_status(self.mailctl.needs_settings)
+
+        elif self.mailctl.start_failure:
             self.show_status(self.mailctl.start_failure)
+
+    # ------------------------------------------------------------------------
+    def waiting(self, wait: Wait) -> None:
+        """Show the wait on the status line once it has lasted a moment,
+        moving, its seconds counting (R15)."""
+        self.tick = 0
+        self.ticker = self.set_interval(0.1, self.show_wait)
+
+    # ------------------------------------------------------------------------
+    def waited(self, wait: Wait) -> None:
+        if self.ticker is not None:
+            self.ticker.stop()
+            self.ticker = None
+
+    # ------------------------------------------------------------------------
+    def show_wait(self) -> None:
+        wait = self.wait
+
+        if wait is None or wait.elapsed() < SHOW_AFTER:
+            return
+
+        self.tick += 1
+        self.show_status(wait_line(wait, self.tick))
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
