@@ -1029,6 +1029,32 @@ def mark_plan(record) -> dict:
 
 
 # ----------------------------------------------------------------------------
+def message_move_plan(record) -> dict:
+    """``mail move``: the one message, and the folders it leaves and goes
+    to; ``uidvalidity`` is what its UID is valid under in ``folder``."""
+    return plan(
+        "mail move",
+        changes=True,
+        folder=record.source,
+        uidvalidity=record.uidvalidity,
+        destination=record.destination,
+        message=_summary(record.messages[0]),
+    )
+
+
+# ----------------------------------------------------------------------------
+def message_delete_plan(record) -> dict:
+    """``mail delete``: the one message, deleted from ``folder`` for good."""
+    return plan(
+        "mail delete",
+        changes=True,
+        folder=record.source,
+        uidvalidity=record.uidvalidity,
+        message=_summary(record.messages[0]),
+    )
+
+
+# ----------------------------------------------------------------------------
 def baseline_save_plan(record, user: str) -> dict:
     """``server baseline save``: the file that would be written, and,
     where one is saved already, when ``user``'s part of it was taken,
@@ -1304,6 +1330,35 @@ def mark_result(record, result) -> dict:
             "folder": record.folder,
             "added": result.added,
             "removed": result.removed,
+        }
+    )
+
+
+# ----------------------------------------------------------------------------
+def message_move_result(record, result) -> dict:
+    """What ``mail move`` did: ``moved`` is 1 once the message is in
+    ``destination``."""
+    return _document(
+        result={
+            "command": "mail move",
+            "folder": record.source,
+            "destination": record.destination,
+            "uid": record.uids[0],
+            "moved": result.moved,
+        }
+    )
+
+
+# ----------------------------------------------------------------------------
+def message_delete_result(record, result) -> dict:
+    """What ``mail delete`` did: ``deleted`` is 1 once the message is
+    gone from ``folder``."""
+    return _document(
+        result={
+            "command": "mail delete",
+            "folder": record.source,
+            "uid": record.uids[0],
+            "deleted": result.deleted,
         }
     )
 

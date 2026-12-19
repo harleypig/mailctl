@@ -109,6 +109,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `uid_below_one` | a UID is below 1 |
 | `no_such_message` | the folder holds no message with that UID; `fields` name the folder and the UIDs |
 | `no_uids` | `mail mark` was given no UID |
+| `move_same_folder` | `mail move` was asked to move a message into the folder it is in |
 | `uidvalidity_out_of_range` | a UIDVALIDITY is not a number the server could give |
 | `uidvalidity_changed` | the folder has been renumbered since the UIDs were read |
 | `no_uidvalidity` | the server reports no UIDVALIDITY, so a pinned UID cannot be checked |

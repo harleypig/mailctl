@@ -106,6 +106,8 @@ The pairs. Every `.plan` returns `{"plan_id", "document"}`, and every
 | `folder.rename` | `old`, `new` | `{"command", "old", "new", "filterset", "backup", "subscribed", "unsubscribed", "subscription_errors", "ok", "checks"}` |
 | `folder.subscribe`, `folder.unsubscribe` | `folder` | `{"command", "folder", "subscribed"}` |
 | `mail.mark` | `uids`, `folder?`, `uidvalidity?`, `read?`, `flagged?`, `keywords?`, `no_keywords?` | `{"command", "folder", "added", "removed"}` |
+| `mail.move` | `uid`, `destination`, `folder?`, `uidvalidity?` | `{"command", "folder", "destination", "uid", "moved"}` |
+| `mail.delete` | `uid`, `folder?`, `uidvalidity?` | `{"command", "folder", "uid", "deleted"}` |
 | `server.baseline.save` | | `{"command", "host", "path", "taken"}` |
 | `config.migrate` | | `{"command", "old", "new", "restart"}` |
 
@@ -276,9 +278,10 @@ was shown is what runs.
   `folder.rename.execute` with no filter to repoint uploads nothing and is
   refused the same way, before the folder is touched.
   Make a new plan.
-* `filter.apply.execute` holds the plan to its own ceiling again, and it
-  and `mail.mark.execute` check the folder's UIDVALIDITY again, refusing
-  with `max_messages` or `uidvalidity_changed` and touching nothing.
+* `filter.apply.execute` holds the plan to its own ceiling again, and it,
+  `mail.mark.execute`, `mail.move.execute`, and `mail.delete.execute`
+  check the folder's UIDVALIDITY again, refusing with `max_messages` or
+  `uidvalidity_changed` and touching nothing.
 * **`filter.add.plan`** takes `filter`, a filter document, and `actions`,
   both required; then `name?`, `filterset?`, `replace?`, `activate?`,
   `create_folder?`, and `subscribe?` (true unless given, and false only
@@ -352,6 +355,12 @@ was shown is what runs.
   `no_keywords` cleared. With none of them it is refused with `no_marks`,
   and a `uid` the folder does not hold with `no_such_message`, marking
   nothing.
+* **`mail.move.plan`** and **`mail.delete.plan`** take one `uid`. A `uid`
+  the folder does not hold is refused with `no_such_message`, a
+  `destination` that does not exist with `no_such_folder`, and the folder
+  the message is already in with `move_same_folder`, each before anything
+  is sent. `mail.delete` removes the message from the server, as a
+  filter's `discard` does; it is not moved to a trash folder.
 * **`server.baseline.save.execute`** writes the configured host's file
   under the config directory, never a path the client gave. It is refused
   with `baseline_changed`, writing nothing, where the file changed after

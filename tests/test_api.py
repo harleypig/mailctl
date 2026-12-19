@@ -2731,6 +2731,13 @@ def test_group_parameters_are_refused_as_parameters(start):
         ("mail.mark.plan", {"uids": [True], "read": True}),
         ("mail.mark.plan", {"uids": [1], "read": "yes"}),
         ("mail.mark.plan", {"uids": [1], "keywords": [1]}),
+        ("mail.move.plan", {"uid": 1}),
+        ("mail.move.plan", {"destination": "INBOX.Lists"}),
+        ("mail.move.plan", {"uid": "1", "destination": "INBOX.Lists"}),
+        ("mail.move.plan", {"uid": 1, "destination": "INBOX.Lists", "yes": 1}),
+        ("mail.delete.plan", {}),
+        ("mail.delete.plan", {"uid": [1]}),
+        ("mail.delete.plan", {"uid": 1, "dry_run": True}),
         ("mail.senders", {"top": "all"}),
         ("mail.senders", {"by": 1}),
         ("server.test", {"verbose": True}),
@@ -2760,6 +2767,8 @@ GROUP_EXECUTES = {
     "filterset.restore": {"file": "restore.sieve"},
     "filterset.deactivate": {},
     "mail.mark": {"uids": [1], "read": True},
+    "mail.move": {"uid": 1, "destination": "INBOX.Lists"},
+    "mail.delete": {"uid": 1},
     "server.baseline.save": {},
 }
 
@@ -3216,6 +3225,128 @@ def test_mail_mark_refuses_a_pin_the_folder_no_longer_has(start):
     )
 
     assert error["code"] == "uidvalidity_changed"
+    assert "imap_writes" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+def test_mail_move_plans_then_moves_the_one_message_once(start):
+    """#547: red if the plan writes, if execute sends more than the one
+    MOVE, if the rules half is opened, or if the id runs twice."""
+    client = initialized(start)
+    planned = client.request(
+        "mail.move.plan", {"uid": 2, "destination": "Lists"}
+    )["result"]
+    plan = planned["document"]["plan"]
+
+    assert plan["command"] == "mail move"
+    assert plan["changes"] is True
+    assert (plan["folder"], plan["destination"]) == ("INBOX", "INBOX.Lists")
+    assert plan["uidvalidity"] is not None
+    assert plan["message"]["uid"] == 2
+    assert "imap_writes" not in client.read_state()
+
+    done = client.request(
+        "mail.move.execute", {"plan_id": planned["plan_id"]}
+    )["result"]["result"]
+    again = client.request(
+        "mail.move.execute", {"plan_id": planned["plan_id"]}
+    )
+
+    assert done == {
+        "command": "mail move",
+        "folder": "INBOX",
+        "destination": "INBOX.Lists",
+        "uid": 2,
+        "moved": 1,
+    }
+    assert client.read_state()["imap_writes"] == [["move", [2], "INBOX.Lists"]]
+    assert refusal(again)["code"] == "plan_unknown"
+    assert "sieve_connects" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+def test_mail_delete_plans_then_deletes_the_one_message_once(start):
+    client = initialized(start)
+    planned = client.request("mail.delete.plan", {"uid": 2})["result"]
+    plan = planned["document"]["plan"]
+
+    assert plan["command"] == "mail delete"
+    assert (plan["folder"], plan["message"]["uid"]) == ("INBOX", 2)
+    assert "destination" not in plan
+    assert "imap_writes" not in client.read_state()
+
+    done = client.request(
+        "mail.delete.execute", {"plan_id": planned["plan_id"]}
+    )["result"]["result"]
+
+    assert done == {
+        "command": "mail delete",
+        "folder": "INBOX",
+        "uid": 2,
+        "deleted": 1,
+    }
+    assert client.read_state()["imap_writes"] == [
+        ["add_flags", [2], [repr(b"\\Deleted")]],
+        ["uid_expunge", [2]],
+    ]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("method", "params"),
+    [
+        ("mail.move", {"uid": 1, "destination": "INBOX.Lists"}),
+        ("mail.delete", {"uid": 1}),
+    ],
+)
+def test_mail_move_and_delete_refuse_a_folder_renumbered_since_the_plan(
+    start, method, params
+):
+    """#547 at execute: red if the message is moved or deleted after the
+    folder's UIDVALIDITY changed, whatever the plan read."""
+    client = initialized(start)
+    plan_id = client.request(f"{method}.plan", params)["result"]["plan_id"]
+
+    state = client.read_state()
+    state["uidvalidity"] = {"INBOX": 7}
+    client.write_state(state)
+
+    # A folder is renumbered only while this connection holds another
+    # selected, as in the mail.mark case.
+    assert "result" in client.request("mail.search", {"folder": "INBOX.Lists"})
+
+    error = refusal(client.request(f"{method}.execute", {"plan_id": plan_id}))
+
+    assert error["code"] == "uidvalidity_changed"
+    assert "imap_writes" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("method", "params"),
+    [
+        ("mail.move.plan", {"uid": 1, "destination": "INBOX.Lists"}),
+        ("mail.delete.plan", {"uid": 1}),
+    ],
+)
+def test_mail_move_and_delete_refuse_a_pin_the_folder_no_longer_has(
+    start, method, params
+):
+    client = initialized(start)
+    error = refusal(client.request(method, {**params, "uidvalidity": 9}))
+
+    assert error["code"] == "uidvalidity_changed"
+    assert "imap_writes" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+def test_mail_move_refuses_a_destination_that_does_not_exist(start):
+    client = initialized(start)
+    error = refusal(
+        client.request("mail.move.plan", {"uid": 1, "destination": "Nowhere"})
+    )
+
+    assert error["code"] == "no_such_folder"
     assert "imap_writes" not in client.read_state()
 
 

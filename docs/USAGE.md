@@ -369,6 +369,30 @@ before may then name other mail. A bare UID works unchecked. Within one
 run, `mark` and `apply` check the value again just before writing, so a
 folder renumbered while the confirmation was open is refused too.
 
+## Move or delete one message
+
+```bash
+# Move one message into another folder, which must exist. The message is
+# shown first, then you confirm.
+mailctl mail move 4127 Lists/News
+mailctl mail move 4127 INBOX --folder Lists/News --dry-run
+
+# Delete one message. It is removed from the server, not moved to a trash
+# folder, and cannot be undone; the question says so.
+mailctl mail delete 4127
+mailctl mail delete 4127 --folder Lists/Noisy --yes
+
+# Either takes the UIDVALIDITY 'search' showed, as 'mark' does.
+mailctl mail move 4127 Archive --uidvalidity 1727000000
+```
+
+Each takes one UID, from `--folder` (the source folder by default). A UID
+the folder does not hold, a folder that is not there, and a move into the
+folder the message is already in are each refused before anything is
+sent. A moved message has a new UID in the folder it moved to: list that
+folder again before using it. To keep a deleted message for a while, move
+it to the trash folder instead.
+
 ## Manage folders
 
 ```bash

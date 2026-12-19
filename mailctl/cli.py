@@ -4032,6 +4032,90 @@ def describe_marks(add, remove) -> str:
     return "; ".join(parts)
 
 
+# ----------------------------------------------------------------------------
+def cmd_move(args) -> int:
+    """Move one message, by UID, into another folder."""
+    config = configure(args)
+
+    with connect(config, args, rules=False, mail=True) as sessions:
+        plan = utilities.move_delete.plan_move(
+            sessions,
+            config.source_folder,
+            args.uid,
+            args.destination,
+            args.uidvalidity,
+        )
+
+        if args.json:
+            return emit_json(args, json_output.message_move_plan(plan))
+
+        source, destination = (
+            safe_line(plan.source),
+            safe_line(plan.destination),
+        )
+
+        print(f"Moving from {source!r} to {destination!r}:")
+        print(format_summary(plan.messages[0]))
+
+        if args.dry_run:
+            print("[dry-run] would move 1 message; nothing was moved.")
+
+            return 0
+
+        if not confirm(
+            f"Move message {args.uid} from {source!r} to {destination!r}?",
+            args.yes,
+        ):
+            print("Aborted; nothing was moved.")
+
+            return 0
+
+        utilities.move_delete.execute_message(sessions, plan)
+
+    print(f"Moved message {args.uid} from {source!r} to {destination!r}.")
+
+    return 0
+
+
+# ----------------------------------------------------------------------------
+def cmd_delete(args) -> int:
+    """Delete one message, by UID, permanently."""
+    config = configure(args)
+
+    with connect(config, args, rules=False, mail=True) as sessions:
+        plan = utilities.move_delete.plan_delete(
+            sessions, config.source_folder, args.uid, args.uidvalidity
+        )
+
+        if args.json:
+            return emit_json(args, json_output.message_delete_plan(plan))
+
+        source = safe_line(plan.source)
+
+        print(f"Deleting from {source!r}:")
+        print(format_summary(plan.messages[0]))
+
+        if args.dry_run:
+            print("[dry-run] would delete 1 message; nothing was deleted.")
+
+            return 0
+
+        if not confirm(
+            f"PERMANENTLY DELETE message {args.uid} from {source!r}? This "
+            f"cannot be undone",
+            args.yes,
+        ):
+            print("Aborted; nothing was deleted.")
+
+            return 0
+
+        utilities.move_delete.execute_message(sessions, plan)
+
+    print(f"Deleted message {args.uid} from {source!r}.")
+
+    return 0
+
+
 # Rows 'senders' shows unless --top says otherwise; --top 0 shows every one.
 DEFAULT_SENDERS_TOP = utilities.senders.DEFAULT_TOP
 
@@ -4633,7 +4717,7 @@ def build_parser(
 
         return sub
 
-    branch("mail", "find, read, and mark messages")
+    branch("mail", "find, read, mark, move, and delete messages")
 
     search = command(
         "mail search",
@@ -4643,7 +4727,8 @@ def build_parser(
         "and list them newest first. With --like the criteria are built "
         "from a message, and --build-filter prints the filter they make "
         "instead of a listing. Each message is listed with its UID, which "
-        "'mail view', 'mail mark', and --like take. Nothing is marked read, "
+        "'mail view', 'mail mark', 'mail move', 'mail delete', and --like "
+        "take. Nothing is marked read, "
         "and nothing is changed.",
     )
     search.add_argument(
@@ -4802,6 +4887,43 @@ def build_parser(
         help="clear keyword K; repeatable",
     )
     mark.set_defaults(handler=cmd_mark)
+
+    move = command(
+        "mail move",
+        parents=[common, connection, safety],
+        help="move one message into another folder",
+        description="Move one message, by UID ('mail search' lists them), "
+        "from --folder into FOLDER, which must exist. The message is shown "
+        "first, then --dry-run stops, or you are asked to confirm (--yes "
+        "skips the question). A move can be undone by moving it back; its "
+        "UID in FOLDER is a new one.",
+    )
+    move.add_argument("uid", type=int, help="the message UID ('mail search')")
+    move.add_argument("destination", metavar="FOLDER", help="where it goes")
+    move.add_argument(
+        "--folder", help=f"folder holding it; {FOLDER_DEFAULT_HELP}"
+    )
+    add_uidvalidity(move, offer, "the UID")
+    move.set_defaults(handler=cmd_move)
+
+    delete = command(
+        "mail delete",
+        parents=[common, connection, safety],
+        help="delete one message, permanently",
+        description="Delete one message, by UID ('mail search' lists "
+        "them), from --folder. It is removed from the server, not moved to "
+        "a trash folder, and cannot be undone; 'mail move' moves it to "
+        "one instead. The message is shown first, then --dry-run stops, "
+        "or you are asked to confirm (--yes skips the question).",
+    )
+    delete.add_argument(
+        "uid", type=int, help="the message UID ('mail search')"
+    )
+    delete.add_argument(
+        "--folder", help=f"folder holding it; {FOLDER_DEFAULT_HELP}"
+    )
+    add_uidvalidity(delete, offer, "the UID")
+    delete.set_defaults(handler=cmd_delete)
 
     senders = command(
         "mail senders",
@@ -6305,6 +6427,7 @@ ERROR_TEXT = {
     "migration_appeared": lambda message, _: message,
     "migration_failed": lambda message, _: message,
     "move_failed": lambda message, _: message,
+    "move_same_folder": lambda message, _: message,
     "no_such_filter": lambda message, _: message,
     "no_such_message": lambda message, _: message,
     "no_uids": lambda message, _: message,

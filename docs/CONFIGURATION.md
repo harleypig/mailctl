@@ -66,7 +66,8 @@ not a file. `config migrate` reads no settings and takes neither option.
 ## Folder and provider
 
 `--folder`, on the commands that read mail (`filter apply`, `mail search`,
-`mail senders`, `mail view`, `mail mark`, and `filter add --like`),
+`mail senders`, `mail view`, `mail mark`, `mail move`, `mail delete`,
+and `filter add --like`),
 resolves the same way:
 `MAILCTL_SOURCE_FOLDER`, then `source_folder` in the config file, then
 `INBOX`.

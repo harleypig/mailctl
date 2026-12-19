@@ -87,7 +87,9 @@ readonly MUTATING=(
   'folder rename'
   'folder subscribe'
   'folder unsubscribe'
+  'mail delete'
   'mail mark'
+  'mail move'
   'server baseline save'
 )
 
