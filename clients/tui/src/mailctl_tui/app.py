@@ -112,7 +112,7 @@ class PasswordScreen(ModalScreen[str | None]):
 
             yield Label(Text(one_line(self.prompt) or "Password:"))
             yield Input(password=True, id="password")
-            yield Label(Text("Enter sends it, Escape cancels."))
+            yield Label(Text("Enter to send it, Escape to cancel."))
 
     # ------------------------------------------------------------------------
     def on_input_submitted(self, event: Input.Submitted) -> None:
