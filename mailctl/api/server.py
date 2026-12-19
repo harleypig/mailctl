@@ -1572,6 +1572,79 @@ def mail_mark_execute(server: Server, params: Params, _ident: object) -> dict:
 
 
 # ----------------------------------------------------------------------------
+def mail_move_plan(server: Server, params: Params, _ident: object) -> dict:
+    """Plan ``mail move``: message ``uid`` in ``folder`` moved into
+    ``destination``, which must exist; the message's listing read and
+    nothing marked read. ``uidvalidity`` refuses the plan where the
+    folder's is now another; the execute checks the folder's again
+    either way."""
+    session, config = server._open()
+    uid = params.take("uid", int)
+    destination = params.take("destination", str)
+    folder = params.take("folder", str, config.source_folder)
+    uidvalidity = params.take("uidvalidity", int, None)
+    params.done()
+
+    plan = utilities.move_delete.plan_move(
+        session, folder, uid, destination, uidvalidity
+    )
+
+    return {
+        "plan_id": server._keep("mail move", plan),
+        "document": json_output.message_move_plan(plan),
+    }
+
+
+# ----------------------------------------------------------------------------
+def mail_move_execute(server: Server, params: Params, _ident: object) -> dict:
+    """Carry out a ``mail.move.plan``. Refused, moving nothing, once the
+    folder's UIDs have been renumbered since the plan."""
+    session, _config = server._open()
+    plan_id = params.take("plan_id", str)
+    params.done()
+    record = server._take_plan(plan_id, "mail move").record
+
+    result = utilities.move_delete.execute_message(session, record)
+
+    return json_output.message_move_result(record, result)
+
+
+# ----------------------------------------------------------------------------
+def mail_delete_plan(server: Server, params: Params, _ident: object) -> dict:
+    """Plan ``mail delete``: message ``uid`` in ``folder`` deleted for
+    good, not moved to a trash folder; the message's listing read and
+    nothing marked read. ``uidvalidity`` as for ``mail.move.plan``."""
+    session, config = server._open()
+    uid = params.take("uid", int)
+    folder = params.take("folder", str, config.source_folder)
+    uidvalidity = params.take("uidvalidity", int, None)
+    params.done()
+
+    plan = utilities.move_delete.plan_delete(session, folder, uid, uidvalidity)
+
+    return {
+        "plan_id": server._keep("mail delete", plan),
+        "document": json_output.message_delete_plan(plan),
+    }
+
+
+# ----------------------------------------------------------------------------
+def mail_delete_execute(
+    server: Server, params: Params, _ident: object
+) -> dict:
+    """Carry out a ``mail.delete.plan``. Refused, deleting nothing, once
+    the folder's UIDs have been renumbered since the plan."""
+    session, _config = server._open()
+    plan_id = params.take("plan_id", str)
+    params.done()
+    record = server._take_plan(plan_id, "mail delete").record
+
+    result = utilities.move_delete.execute_message(session, record)
+
+    return json_output.message_delete_result(record, result)
+
+
+# ----------------------------------------------------------------------------
 def mail_senders(server: Server, params: Params, _ident: object) -> dict:
     """``mail senders``: the mail in ``folder`` that ``filter`` (a filter
     document; absent for all of it) selects, counted by ``by`` (address,
@@ -1951,6 +2024,10 @@ METHODS: dict[str, Callable[[Server, Params, object], Any]] = {
     "folder.unsubscribe.execute": subscription_execute(False),
     "mail.mark.plan": mail_mark_plan,
     "mail.mark.execute": mail_mark_execute,
+    "mail.move.plan": mail_move_plan,
+    "mail.move.execute": mail_move_execute,
+    "mail.delete.plan": mail_delete_plan,
+    "mail.delete.execute": mail_delete_execute,
     "mail.senders": mail_senders,
     "server.test": server_test,
     "server.probe": server_probe,

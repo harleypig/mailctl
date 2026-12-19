@@ -9,7 +9,7 @@ Read, sort, and filter the mail on your account.
 
 positional arguments:
   {mail,folder,filter,filterset,server,config,help}
-    mail                find, read, and mark messages
+    mail                find, read, mark, move, and delete messages
     folder              list, create, rename, and subscribe to folders
     filter              save filters, and apply them to mail already delivered
     filterset           list, show, back up, restore, and activate sets of

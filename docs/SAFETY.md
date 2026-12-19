@@ -4,7 +4,8 @@
   that command would have changed: the diff for `filter add`,
   `filter remove`, `filter move`, `filter disable`, `filter enable`, and
   `filter rename`; the list of matching messages for `filter apply`; each
-  message's flags and what would change for `mail mark`; the file that
+  message's flags and what would change for `mail mark`; the message and
+  where it would go for `mail move` and `mail delete`; the file that
   would have been written for `filterset backup`; the folders that would
   move, and the diff, for `folder rename`; each proposed change, and the
   diff, for `filter optimize`.
@@ -47,6 +48,16 @@
   of plain ASCII (`$Todo`, `Work-1`); a space, a bracket, or a leading `\`
   is refused, since `\Seen` and `\Flagged` are set by name and no other
   system flag is.
+* `mail move` and `mail delete` act on **one message you name by UID**,
+  and show it first — its date, sender, and subject — then `--dry-run`
+  stops, or you confirm. A UID the folder does not hold, a destination
+  that does not exist, and a move into the folder the message is in are
+  refused before anything is sent; no folder is made. `mail delete`
+  removes the message from the server for good, and its question says so
+  (`PERMANENTLY DELETE`); to keep it a while, `mail move` it to the trash
+  folder instead. Only that UID is expunged, never other mail another
+  client marked deleted. Both take `--uidvalidity`, and both check the
+  folder's again just before the write, as `mail mark` does.
 * **Mail content is treated as hostile on the way to your terminal.** A sender
   controls every header, the body, and the attachment names, and escape
   sequences in them can recolour your terminal, retitle it, or plant a link

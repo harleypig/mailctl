@@ -1,0 +1,15 @@
+$ mailctl mail delete 2 --dry-run
+exit: 0
+--- stdout
+Deleting from 'INBOX':
+  uid 2        2026-02-03 04:05:06  Someone <noreply@github.com>   Issue closed
+[dry-run] would delete 1 message; nothing was deleted.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (2,))
+('logout',)
