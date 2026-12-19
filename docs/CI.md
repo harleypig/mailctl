@@ -5,7 +5,8 @@ request and `master`, or between a tag and a published image. Read it to
 tell, from a check on a pull request, which workflow and job it is, why
 it ran, and whether it blocks anything. The workflows themselves are in
 [`.github/workflows/`][workflows], and the comments in them say why each
-setting is what it is.
+setting is what it is. The last section, *The generated description*, is
+generated from those files rather than written by hand.
 
 ## What blocks a merge
 
@@ -149,6 +150,200 @@ test ([#489]).
 `pre-commit run --all-files` runs the same ruff, actionlint and zizmor
 checks locally, with yamllint, markdownlint, hadolint and gitleaks
 besides; `make` runs format, lint, type-check and the unit tier.
+
+## The generated description
+
+Everything from here to the end marker is generated from the workflow
+files, not written by hand: the occasions that start each workflow, the
+checks each one reports, and, per workflow, its triggers, the jobs'
+order, conditions and matrices, and a digest of the file. The sections
+above are written by hand and say why; this one only says what. Where
+the two disagree, the workflow files are right.
+
+Nobody edits it here. Whenever a workflow changes, the maintainer
+regenerates it with a CI-description tool of their own, which this
+repository does not hold, and the regenerated section lands beside the
+workflow change. A pull request that changes a workflow and not this
+section is fine: the tool's check reports the section stale, and the
+next regeneration brings it up to date. Its long lines are the tool's,
+so markdownlint's line-length rule is switched off around it.
+
+<!-- markdownlint-disable MD013 -->
+<!-- BEGIN GENERATED CI DESCRIPTION -->
+
+This section is generated from the workflow files in `.github/workflows/`. Do not edit between the two marker lines: a change here is refused the next time it is regenerated. Anything outside the markers is kept as written. Each workflow's file digest below goes out of date with any change to that file, including a change to a step this section does not describe.
+
+## What CI does
+
+- When a pull request is opened, updated with new commits or reopened, and it changes files matching `mailctl/**`, `pyproject.toml`, `clients/tui/pyproject.toml`, `clients/tui/src/**`, `Dockerfile`, `.dockerignore`, `docker/**`, `tests/container/**`, `tests/live/**`, `tests/live_write.py`, `tests/dovecot_support.py`, `tests/conftest.py`, `tests/utilities_support.py`, `tests/api_support.py`, `Makefile` or `.github/workflows/container-tests.yml` →
+  - the "Container tests / Container tier" check runs
+- On a schedule, every Tuesday, at 06:43 UTC (`43 6 * * 2`) →
+  - the "Container tests / Container tier" check runs
+- When someone starts the `Container tests` workflow by hand →
+  - the "Container tests / Container tier" check runs
+- When a pull request is opened, updated with new commits or reopened, and it changes files matching `pyproject.toml`, `mailctl/**`, `clients/tui/pyproject.toml`, `clients/tui/src/**`, `Dockerfile`, `.dockerignore`, `docker/**`, `tests/e2e/**`, `tests/container/image/**`, `tests/dovecot_support.py`, `tests/conftest.py`, `tests/utilities_support.py`, `Makefile` or `.github/workflows/e2e.yml` →
+  - the "E2E tests / E2E (<route>)" check runs (once per matrix entry)
+  - the "E2E tests / Report a failed weekly run" check runs (after "E2E (<route>)" finishes; only when its condition holds)
+- On a schedule, every Tuesday, at 07:17 UTC (`17 7 * * 2`) →
+  - the "E2E tests / E2E (<route>)" check runs (once per matrix entry)
+  - the "E2E tests / Report a failed weekly run" check runs (after "E2E (<route>)" finishes; only when its condition holds)
+- When someone starts the `E2E tests` workflow by hand →
+  - the "E2E tests / E2E (<route>)" check runs (once per matrix entry)
+  - the "E2E tests / Report a failed weekly run" check runs (after "E2E (<route>)" finishes; only when its condition holds)
+- On a schedule, every Monday, at 06:17 UTC (`17 6 * * 1`) →
+  - the "Image scan / Trivy (report only)" check runs
+- When someone starts the `Image scan` workflow by hand →
+  - the "Image scan / Trivy (report only)" check runs
+- When a pull request is opened, updated with new commits or reopened, and it changes files matching `Dockerfile`, `.dockerignore`, `docker/**`, `pyproject.toml`, `clients/tui/pyproject.toml`, `clients/tui/src/**` or `.github/workflows/image-scan.yml` →
+  - the "Image scan / Trivy (report only)" check runs
+- When commits that change files matching `Dockerfile`, `.dockerignore`, `docker/**`, `pyproject.toml`, `clients/tui/pyproject.toml`, `clients/tui/src/**` or `.github/workflows/image-scan.yml` are pushed to `master` →
+  - the "Image scan / Trivy (report only)" check runs
+- When a tag matching `v[0-9]+.[0-9]+.[0-9]+` is pushed →
+  - the "Publish image / Gate" check runs
+  - the "Publish image / Build (dry run)" check runs (only when its condition holds)
+  - the "Publish image / Push by digest" check runs (after "Gate" finishes; only when its condition holds)
+  - the "Publish image / Run (<platform>)" check runs (after "Push by digest" finishes; once per matrix entry)
+  - the "Publish image / Promote" check runs (after "Gate", "Push by digest" and "Run (<platform>)" finish)
+- When someone starts the `Publish image` workflow by hand →
+  - the "Publish image / Gate" check runs
+  - the "Publish image / Build (dry run)" check runs (only when its condition holds)
+  - the "Publish image / Push by digest" check runs (after "Gate" finishes; only when its condition holds)
+  - the "Publish image / Run (<platform>)" check runs (after "Push by digest" finishes; once per matrix entry)
+  - the "Publish image / Promote" check runs (after "Gate", "Push by digest" and "Run (<platform>)" finish)
+- When a pull request is opened, updated with new commits or reopened, and it changes files matching `Dockerfile`, `.dockerignore`, `docker/**`, `pyproject.toml`, `clients/tui/pyproject.toml`, `clients/tui/src/**`, `scripts/publish_gate.py` or `.github/workflows/publish-image.yml` →
+  - the "Publish image / Gate" check runs
+  - the "Publish image / Build (dry run)" check runs (only when its condition holds)
+  - the "Publish image / Push by digest" check runs (after "Gate" finishes; only when its condition holds)
+  - the "Publish image / Run (<platform>)" check runs (after "Push by digest" finishes; once per matrix entry)
+  - the "Publish image / Promote" check runs (after "Gate", "Push by digest" and "Run (<platform>)" finish)
+- When a pull request is opened, updated with new commits or reopened →
+  - the "Tests / Lint" check runs
+  - the "Tests / Test (<python>)" check runs (once per matrix entry)
+  - the "Tests / TUI (<python>)" check runs (once per matrix entry)
+  - the "Tests / Test" check runs (after "Lint", "Test (<python>)" and "TUI (<python>)" finish; only when its condition holds)
+- When commits are pushed to `master` →
+  - the "Tests / Lint" check runs
+  - the "Tests / Test (<python>)" check runs (once per matrix entry)
+  - the "Tests / TUI (<python>)" check runs (once per matrix entry)
+  - the "Tests / Test" check runs (after "Lint", "Test (<python>)" and "TUI (<python>)" finish; only when its condition holds)
+
+## Details
+
+### Container tests (`container-tests.yml`)
+
+File digest: `sha256:da6413429b5a85ae`
+
+Runs on:
+
+- `pull_request`
+  - Paths: `mailctl/**`, `pyproject.toml`, `clients/tui/pyproject.toml`, `clients/tui/src/**`, `Dockerfile`, `.dockerignore`, `docker/**`, `tests/container/**`, `tests/live/**`, `tests/live_write.py`, `tests/dovecot_support.py`, `tests/conftest.py`, `tests/utilities_support.py`, `tests/api_support.py`, `Makefile` and `.github/workflows/container-tests.yml`
+- `schedule`
+  - every Tuesday, at 06:43 UTC (`43 6 * * 2`)
+- `workflow_dispatch` — started by hand
+
+#### Container tier (`container`)
+
+### E2E tests (`e2e.yml`)
+
+File digest: `sha256:d5b71c8447a32f23`
+
+Runs on:
+
+- `pull_request`
+  - Paths: `pyproject.toml`, `mailctl/**`, `clients/tui/pyproject.toml`, `clients/tui/src/**`, `Dockerfile`, `.dockerignore`, `docker/**`, `tests/e2e/**`, `tests/container/image/**`, `tests/dovecot_support.py`, `tests/conftest.py`, `tests/utilities_support.py`, `Makefile` and `.github/workflows/e2e.yml`
+- `schedule`
+  - every Tuesday, at 07:17 UTC (`17 7 * * 2`)
+- `workflow_dispatch` — started by hand
+
+#### E2E (<route>) (`e2e`)
+
+- Matrix:
+  - `route`: `pipx`, `uv` and `docker`
+
+#### Report a failed weekly run (`report`)
+
+- Waits on: `e2e`
+- Runs only when: `failure() && github.event_name == 'schedule'`
+
+### Image scan (`image-scan.yml`)
+
+File digest: `sha256:9331b6e5f9cf2564`
+
+Runs on:
+
+- `schedule`
+  - every Monday, at 06:17 UTC (`17 6 * * 1`)
+- `workflow_dispatch` — started by hand
+- `pull_request`
+  - Paths: `Dockerfile`, `.dockerignore`, `docker/**`, `pyproject.toml`, `clients/tui/pyproject.toml`, `clients/tui/src/**` and `.github/workflows/image-scan.yml`
+- `push`
+  - Branches: `master`
+  - Paths: `Dockerfile`, `.dockerignore`, `docker/**`, `pyproject.toml`, `clients/tui/pyproject.toml`, `clients/tui/src/**` and `.github/workflows/image-scan.yml`
+
+#### Trivy (report only) (`trivy`)
+
+### Publish image (`publish-image.yml`)
+
+File digest: `sha256:298bce72e7144b9a`
+
+Runs on:
+
+- `push`
+  - Tags: `v[0-9]+.[0-9]+.[0-9]+`
+- `workflow_dispatch` — started by hand
+- `pull_request`
+  - Paths: `Dockerfile`, `.dockerignore`, `docker/**`, `pyproject.toml`, `clients/tui/pyproject.toml`, `clients/tui/src/**`, `scripts/publish_gate.py` and `.github/workflows/publish-image.yml`
+
+#### Gate (`gate`)
+
+#### Build (dry run) (`dry-run`)
+
+- Runs only when: `github.event_name != 'push'`
+
+#### Push by digest (`push`)
+
+- Waits on: `gate`
+- Runs only when: `github.event_name == 'push'`
+
+#### Run (<platform>) (`run-digest`)
+
+- Waits on: `push`
+- Matrix:
+  - `platform`: `linux/amd64` and `linux/arm64`
+
+#### Promote (`promote`)
+
+- Waits on: `gate`, `push` and `run-digest`
+
+### Tests (`test.yml`)
+
+File digest: `sha256:14491c57910147d3`
+
+Runs on:
+
+- `pull_request`
+- `push`
+  - Branches: `master`
+
+#### Lint (`lint`)
+
+#### Test (<python>) (`tests`)
+
+- Matrix:
+  - `python`: `3.11`, `3.12`, `3.13` and `3.14`
+
+#### TUI (<python>) (`tui`)
+
+- Matrix:
+  - `python`: `3.11` and `3.14`
+
+#### Test (`test`)
+
+- Waits on: `lint`, `tests` and `tui`
+- Runs only when: `always()`
+
+<!-- END GENERATED CI DESCRIPTION sha256:3f7035a9f475426f -->
+<!-- markdownlint-enable MD013 -->
 
 [#489]: https://github.com/harleypig/mailctl/issues/489
 [dependabot]: ../.github/dependabot.yml
