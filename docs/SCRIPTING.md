@@ -51,6 +51,9 @@ exit status. `server probe --json` prints its own versioned document (see
   it as mail arrives), `create-and-on-delivery` (both), or
   `uncreatable`. `diff.label` names the language the diff's text is in
   (`sieve` on MXroute).
+* A `mail move` plan holds `folder`, `uidvalidity`, `destination`, and
+  `message`, the one message, as in `search`; a `mail delete` plan holds
+  the same without `destination`. Each always changes something.
 * A `filter optimize` plan lists `removals` (`{"filter", "covered_by"}`),
   `reorders` (`{"filter", "before"}`), `merges` (`{"into", "absorbed",
   "header", "match_type", "keys"}`), and `uncertain` (`{"kind", "filters",
@@ -75,8 +78,8 @@ exit status. `server probe --json` prints its own versioned document (see
   `messages` are in that order. `more` is `true` when there may be
   matches past `--limit`.
 * `uidvalidity` is what the UIDs are valid under in that folder, `null`
-  where the server reports none; `search`, `view`, and the `mark` and
-  `apply` plans carry it. Pass it back as `--uidvalidity` to have a UID
+  where the server reports none; `search`, `view`, and the `mark`,
+  `move`, `delete`, and `apply` plans carry it. Pass it back as `--uidvalidity` to have a UID
   checked before it is used.
 * `search --build-filter --json` prints a filter document instead (see
   [*Filter documents*][filterdoc]).

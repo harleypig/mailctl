@@ -747,6 +747,28 @@ JSON_SCENARIOS = {
         ],
         MARKED,
     ),
+    "mail-move-dry-json": (
+        ["mail", "move", "2", "Lists", "--dry-run", "--json"],
+        {},
+    ),
+    "mail-move-stale-uidvalidity-json": (
+        [
+            "mail",
+            "move",
+            "2",
+            "Lists",
+            "--uidvalidity",
+            STALE,
+            "--dry-run",
+            "--json",
+        ],
+        {},
+    ),
+    "mail-delete-dry-json": (
+        ["mail", "delete", "2", "--dry-run", "--json"],
+        {},
+    ),
+    "mail-delete-json-nodry": (["mail", "delete", "2", "--yes", "--json"], {}),
     "list-json": (
         ["filterset", "list", "--json"],
         {"others": {"spare": ONE_RULE}},
@@ -1358,6 +1380,37 @@ SCENARIOS = {
     "mark-uidvalidity-range": (
         ["mail", "mark", "1", "--read", "--uidvalidity", "0", "--yes"],
         MARKED,
+    ),
+    # #547: one message moved or deleted by UID. A stale pin, a missing
+    # UID, or a folder that is not there refuses with no write.
+    "mail-move-dry": (["mail", "move", "2", "Lists", "--dry-run"], {}),
+    "mail-move-yes": (["mail", "move", "2", "Lists", "--yes"], {}),
+    "mail-move-notty": (["mail", "move", "2", "Lists"], {}),
+    "mail-move-folder-yes": (
+        ["mail", "move", "1", "INBOX", "--folder", "Lists", "--yes"],
+        {},
+    ),
+    "mail-move-no-destination": (
+        ["mail", "move", "2", "Archive", "--yes"],
+        {},
+    ),
+    "mail-move-same-folder": (["mail", "move", "2", "INBOX", "--yes"], {}),
+    "mail-move-missing": (["mail", "move", "99", "Lists", "--yes"], {}),
+    "mail-move-stale-uidvalidity": (
+        ["mail", "move", "2", "Lists", "--uidvalidity", STALE, "--yes"],
+        {},
+    ),
+    "mail-move-uidvalidity-yes": (
+        ["mail", "move", "2", "Lists", "--uidvalidity", CURRENT, "--yes"],
+        {},
+    ),
+    "mail-delete-dry": (["mail", "delete", "2", "--dry-run"], {}),
+    "mail-delete-yes": (["mail", "delete", "2", "--yes"], {}),
+    "mail-delete-notty": (["mail", "delete", "2"], {}),
+    "mail-delete-missing": (["mail", "delete", "99", "--yes"], {}),
+    "mail-delete-stale-uidvalidity": (
+        ["mail", "delete", "2", "--uidvalidity", STALE, "--yes"],
+        {},
     ),
     "view-stale-uidvalidity": (
         ["mail", "view", "4", "--uidvalidity", STALE],

@@ -1,0 +1,11 @@
+$ mailctl mail move 2 Archive --yes
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: no folder named 'INBOX.Archive' on the server, so there is nowhere to move the message to; nothing was moved. 'mailctl folder list' lists what exists.
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('logout',)
