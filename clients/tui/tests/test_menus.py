@@ -20,7 +20,13 @@ from conftest import (
 )
 from mailctl_tui import prefs
 from mailctl_tui.app import PasswordScreen
-from mailctl_tui.frame import KeyMapScreen, MenuBar, MenuScreen, menus_shown
+from mailctl_tui.frame import (
+    KeyMapScreen,
+    MenuBar,
+    MenuScreen,
+    menu_entries,
+    menus_shown,
+)
 from mailctl_tui.offer import ADD, COMMANDS, FILTERS, MAIL, PLAN
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.sections import FiltersScreen
@@ -740,3 +746,111 @@ def test_a_long_address_list_is_cut_to_three_lines_with_a_count():
     assert lines[3] == "Date: " + local_date("Wed, 17 Dec 2026 08:02:00 +0000")
     assert local_date("Wed, 17 Dec 2026 08:02:00 +0000")[:3] in ("Wed", "Thu")
     assert local_date("not a date") == "not a date"
+
+
+# ############################################################################
+# Left and Right: the message before and after (#584, the fifth note)
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+async def test_left_and_right_open_the_message_before_and_after(scene):
+    """From the list and from the message, Right opens the message after
+    the one highlighted and Left the one before, the focus staying where
+    it is; at either end they say so, and [ and ] do nothing. Break: bind
+    them on the list alone, and the message's half goes red."""
+    scene.flow(folders=FOLDERS)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await listed(pilot, app)
+        mail = app.screen
+        assert isinstance(mail, MailScreen)
+        table = mail.query_one("#messages", DataTable)
+        await pilot.press("right")
+        await settle(pilot, lambda: len(scene.params("mail.view")) == 1)
+
+        assert scene.params("mail.view")[-1]["uid"] == 40
+        assert table.cursor_row == 1
+        assert table.has_focus
+
+        await opened(pilot, app)
+        await pilot.press("right")
+        await pilot.pause(0.1)
+
+        assert "This is the last message." in mail.status_words
+
+        mail.query_one("#reader").focus()
+        await pilot.press("left")
+        await settle(pilot, lambda: len(scene.params("mail.view")) == 2)
+
+        assert scene.params("mail.view")[-1]["uid"] == 41
+        assert table.cursor_row == 0
+        assert mail.query_one("#reader").has_focus
+
+        await pilot.pause(0.2)
+        await pilot.press("left")
+        await pilot.pause(0.1)
+
+        assert "This is the first message." in mail.status_words
+
+        await pilot.press("right_square_bracket", "left_square_bracket")
+        await pilot.pause(0.2)
+
+        assert len(scene.params("mail.view")) == 2
+
+
+# ----------------------------------------------------------------------------
+async def test_the_message_menu_shows_left_and_right_where_they_step(scene):
+    """The Message menu names Left and Right while the list or the message
+    has the focus, and not while the tree does, where they open and close
+    a folder. Break: give the entries a key of their own."""
+    scene.flow(folders=FOLDERS)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await listed(pilot, app)
+        mail = app.screen
+        steps = {
+            entry.command.description: entry.keys
+            for entry in menu_entries(app, mail, "Message")
+            if "message" in entry.command.action
+        }
+
+        assert steps == {"Previous message": "Left", "Next message": "Right"}
+
+        mail.query_one("#tree").focus()
+        await pilot.pause(0.1)
+        steps = {
+            entry.command.description: entry.keys
+            for entry in menu_entries(app, mail, "Message")
+            if "message" in entry.command.action
+        }
+
+        assert steps == {"Previous message": "", "Next message": ""}
+
+
+# ----------------------------------------------------------------------------
+async def test_the_raw_source_never_scrolls_sideways(scene):
+    """The operator's fifth note: with Left and Right stepping, the
+    message must not scroll sideways, so a long raw line wraps. Break:
+    draw the source unwrapped, and this goes red."""
+    long = {
+        **SOURCE,
+        "source": {
+            **SOURCE["source"],
+            "text": "X-Long: " + "y" * 300 + "\r\n\r\nBody",
+        },
+    }
+    scene.flow(folders=FOLDERS, source=long)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await listed(pilot, app)
+        await pilot.press("enter")
+        await opened(pilot, app)
+        await pilot.press("u")
+        await settle(pilot, lambda: "Body" in shown(app, "#body"))
+        await pilot.pause(0.2)
+
+        assert app.screen.query_one("#reader").max_scroll_x == 0

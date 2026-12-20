@@ -27,7 +27,6 @@ from conftest import (
 )
 from mailctl_tui import prefs
 from mailctl_tui.app import MailctlApp, PasswordScreen
-from mailctl_tui.filterview import FilterView
 from mailctl_tui.fit import ELLIPSIS, budget, cut
 from mailctl_tui.frame import KeyMapScreen, MenuScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
@@ -214,12 +213,13 @@ async def every_screen(pilot, app, scene, check) -> dict[str, list[str]]:
     await pilot.press("escape", "2")
     await reach(pilot, app, FiltersScreen)
     look("filters")
-    # One filter read whole, its finding and its stop in words (#584).
+    # One filter read whole under the list, its finding and its stop in
+    # words, the focus in it (#584).
     await pilot.press("down", "enter")
-    await reach(pilot, app, FilterView)
+    await pilot.pause(0.2)
     look("filter view")
     await pilot.press("escape")
-    await reach(pilot, app, FiltersScreen)
+    await pilot.pause(0.1)
     await pilot.press("?")
     await reach(pilot, app, KeyMapScreen)
     look("key map")
@@ -503,11 +503,10 @@ async def test_the_filter_list_fits_and_cuts_with_an_ellipsis(scene):
         # The last column, left of the scroll bar.
         assert "stop" in first.split()[-2:], first
 
-        # The filter under the cursor is read whole on a screen of its own
-        # (#584 D1).
-        await pilot.press("down", "enter")
-        await reach(pilot, app, FilterView)
-        await pilot.pause(0.1)
+        # The filter under the cursor is read whole in the pane under the
+        # list (#584, the operator's fifth note).
+        await pilot.press("down")
+        await pilot.pause(0.2)
         detail = shown(app, "#filter-text")
 
         assert "a-filter-with-a-long-name-for-the-lists-2" in detail
@@ -781,9 +780,6 @@ async def test_what_this_issue_writes_uses_no_provider_word(scene):
         said.append(shown(app, "#status"))
         await pilot.press("2")
         await reach(pilot, app, FiltersScreen)
-        await pilot.pause(0.2)
-        await pilot.press("enter")
-        await reach(pilot, app, FilterView)
         await pilot.pause(0.2)
         said.append(shown(app, "#filter-text"))
 

@@ -221,6 +221,54 @@ async def test_new_folder_is_typed_and_sent(scene):
 
 
 # ----------------------------------------------------------------------------
+async def test_new_folder_ticks_create_and_it_can_be_unticked(scene):
+    """The operator's fifth note: choosing New folder... ticks Create the
+    folder if it is missing; unticked, it stays unticked and is not sent.
+    Break: leave the tick alone, and this goes red."""
+    scene.flow(folders=FOLDERS)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await open_scratch(pilot, app)
+        await filled(pilot, app)
+        create = app.screen.query_one("#create_folder")
+
+        assert not create.value
+
+        select = await chooser(pilot, app)
+        select.value = NEW_FOLDER
+        await settle(pilot, lambda: isinstance(cell(app), FormField))
+
+        assert create.value
+
+        await pilot.press(*"Brand")
+        create.value = False
+        await pilot.pause(0.1)
+        await saved_actions(pilot, app, scene)
+        params = scene.params("filter.add.plan")[-1]
+
+        assert params["actions"]["move_to"] == "Brand"
+        assert "create_folder" not in params
+
+
+# ----------------------------------------------------------------------------
+async def test_an_existing_folder_leaves_create_unticked(scene):
+    """Choosing a folder the account has ticks nothing. Break: tick it on
+    every choice."""
+    scene.flow(folders=FOLDERS)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await open_scratch(pilot, app)
+        await filled(pilot, app)
+        select = await chooser(pilot, app)
+        select.value = "Zeta"
+        await pilot.pause(0.2)
+
+        assert not app.screen.query_one("#create_folder").value
+
+
+# ----------------------------------------------------------------------------
 async def test_an_edit_shows_its_folder_chosen_or_typed(scene):
     """A filter's folder is chosen in the list where the account has it;
     one it no longer has shows as typed text, never a blank. Break: build

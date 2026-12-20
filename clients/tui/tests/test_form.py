@@ -7,6 +7,7 @@ Driven against the stub at 80x24, as the design's checks are written.
 
 import copy
 
+import pytest
 from conftest import FILTERS, LIKE, MESSAGE, PLAN, reach, settle
 from mailctl_tui.matches import BODY, DIVIDER, HeaderName, MatchRow
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
@@ -512,9 +513,10 @@ async def test_the_message_s_headers_follow_a_divider_a_to_z(scene):
 
 # ----------------------------------------------------------------------------
 async def test_from_scratch_the_list_is_the_common_group(scene):
-    """Check 18, as the operator ruled: from scratch the common headers
-    and Other header..., no divider and no values. Break: build the list
-    from a message regardless and this goes red."""
+    """Check 18, as the operator ruled, Message body among them (his
+    fifth note): from scratch the common headers, Message body and Other
+    header..., no divider and no values. Break: build the list from a
+    message regardless, or leave Message body out, and this goes red."""
     scene.flow()
     app = scene.app()
 
@@ -522,9 +524,7 @@ async def test_from_scratch_the_list_is_the_common_group(scene):
         await open_scratch(pilot, app)
         row = matches(app)[0]
 
-        assert listed(row) == [
-            name for name in GROUP if name != "Message body"
-        ]
+        assert listed(row) == GROUP
         assert all(
             str(overlay(row).get_option_at_index(index).prompt).strip()
             in GROUP
@@ -621,17 +621,25 @@ async def test_other_header_is_typed_and_checked(scene):
 
 
 # ----------------------------------------------------------------------------
-async def test_a_body_row_is_sent_as_body_and_needs_contains(scene):
-    """Checks 22 and 23. Break: send the body row as a term named
-    Message body and this goes red."""
+@pytest.mark.parametrize("start", ["message", "scratch"])
+async def test_a_body_row_is_sent_as_body_and_needs_contains(scene, start):
+    """Checks 22 and 23, from a message and from scratch. Break: send the
+    body row as a term named Message body and this goes red."""
     scene.flow()
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
-        await open_form(pilot, app)
-        await named(pilot, app)
-        await pilot.press("ctrl+n")
-        await pilot.pause(0.2)
+        if start == "message":
+            await open_form(pilot, app)
+            await named(pilot, app)
+            await pilot.press("ctrl+n")
+            await pilot.pause(0.2)
+
+        else:
+            # From scratch, the one empty row.
+            await open_scratch(pilot, app)
+            await named(pilot, app)
+
         row = matches(app)[-1]
         await choose_header(pilot, row, BODY)
         row.query_one(".value", Input).value = "invoice"
@@ -649,7 +657,9 @@ async def test_a_body_row_is_sent_as_body_and_needs_contains(scene):
     criteria = scene.params("filter.add.plan")[0]["filter"]["criteria"]
 
     assert criteria["body"] == ["invoice"]
-    assert all(term["header"] != "Message body" for term in criteria["terms"])
+    assert all(
+        term["header"] != "Message body" for term in criteria.get("terms", [])
+    )
 
 
 # ############################################################################

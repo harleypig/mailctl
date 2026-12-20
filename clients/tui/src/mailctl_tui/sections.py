@@ -13,17 +13,21 @@ from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.coordinate import Coordinate
-from textual.widgets import DataTable, RichLog, Static
+from textual.widgets import DataTable, RichLog, Rule, Static
 
+from . import tips
 from .apply import FiltersApplyScreen
 from .client import ApiError, ApiGone
 from .filterview import (
-    FilterView,
+    FilterText,
     cant_edit,
     edit_form,
     finding_marks,
+    has_source,
     on_cell,
+    readable,
     then_cell,
+    view_lines,
     when_cell,
 )
 from .fit import cut, fill
@@ -31,6 +35,8 @@ from .frame import Framed
 from .offer import (
     ACCOUNT,
     FILTER_LIST,
+    FILTER_PANE,
+    FILTER_STEPS,
     FILTERS,
     FOLDERS,
     bindings,
@@ -53,9 +59,10 @@ __all__ = [
 
 class FilterList(DataTable):
     """The filters, in the order they run; j and k move, g and G go to the
-    first and last (#584)."""
+    first and last, and Left and Right to the filter before and after, as
+    on the pane under it (#584)."""
 
-    OWN_KEYS = list_keys(FILTERS)
+    OWN_KEYS = (*list_keys(FILTERS), *FILTER_STEPS)
     BINDINGS: ClassVar[list[BindingType]] = [*widget_bindings(OWN_KEYS)]
 
     # ------------------------------------------------------------------------
@@ -76,11 +83,13 @@ class FilterList(DataTable):
 class FiltersScreen(Framed):
     """The filters in the filter set, in the order the server tries them,
     what each does, which are off, which stop and which cannot run, and
-    the server's alerts so far. Enter opens one, read whole (#584)."""
+    the server's alerts so far; under them, the filter highlighted, read
+    whole, following the highlight as it moves (#584)."""
 
     SCREEN = FILTERS
     SECTION = "filters"
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(FILTERS)]
+    TIPS = tips.FILTERS_TIPS
 
     # The list's columns: what the filter is and does share the width, and
     # its number and its state keep theirs, never cut (R19, D5, D7).
@@ -88,19 +97,15 @@ class FiltersScreen(Framed):
     WEIGHTS = (0, 0, 2, 3, 3, 0)
     CAPS = (None, None, 18, None, None, None)
 
-    # Below this width the list drops When; the view has it (D17).
+    # Below this width the list drops When; the pane has it (D17).
     NARROW = 70
 
+    # The list over the filter, half and half, a line between them as
+    # Mail has between its list and the message.
     DEFAULT_CSS = """
-    FiltersScreen #filters-heading, FiltersScreen #filters-legend {
+    FiltersScreen #filters-heading {
         padding: 0 1;
         height: auto;
-    }
-    FiltersScreen #filters-legend {
-        display: none;
-    }
-    FiltersScreen #filters-legend.shown {
-        display: block;
     }
     FiltersScreen #filters {
         height: 1fr;
@@ -117,6 +122,19 @@ class FiltersScreen(Framed):
     FiltersScreen #alerts.shown {
         display: block;
     }
+    FiltersScreen #between {
+        margin: 0;
+        color: $border-blurred;
+    }
+    FiltersScreen #filter-view {
+        height: 1fr;
+        scrollbar-gutter: stable;
+        overflow-x: hidden;
+    }
+    FiltersScreen #filter-text {
+        width: 100%;
+        text-wrap: nowrap;
+    }
     """
 
     # ------------------------------------------------------------------------
@@ -127,20 +145,21 @@ class FiltersScreen(Framed):
         self.row_styles: list[str] = []
         self.marks: dict[str, str] = {}
         self.heading = ""
-        # The filter open over the list, read whole, while it is.
-        self.view: FilterView | None = None
+        # The filter the pane shows, by name, and whether its code is.
+        self.shown = ""
+        self.code_shown = False
+        # The form an edit opened: it may rename the filter.
+        self.form: FiltersAddScreen | None = None
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
         yield Static("", id="filters-heading", markup=False)
-        yield Static(
-            "A filter marked stop keeps the mail it takes from the filters "
-            "below it.",
-            id="filters-legend",
-            markup=False,
-        )
         yield FilterList(id="filters", cursor_type="row", zebra_stripes=True)
         yield RichLog(id="alerts", markup=False, wrap=True)
+        yield Rule(id="between")
+
+        with FilterText(id="filter-view"):
+            yield Static("", id="filter-text", markup=False)
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
@@ -157,15 +176,30 @@ class FiltersScreen(Framed):
             if self.mailctl.filters_failed:
                 self.unread()
 
+            else:
+                self.draw()
+
             if self.mailctl.filters_words:
                 self.show_status(self.mailctl.filters_words)
 
     # ------------------------------------------------------------------------
     def pane_with_focus(self) -> str:
-        """The list, where it has the focus, for Open filter's Enter."""
+        """The list or the filter under it, whichever has the focus."""
         focused = self.focused
 
-        return FILTER_LIST if isinstance(focused, FilterList) else ""
+        if isinstance(focused, FilterList):
+            return FILTER_LIST
+
+        return FILTER_PANE if isinstance(focused, FilterText) else ""
+
+    # ------------------------------------------------------------------------
+    def on_descendant_focus(self) -> None:
+        # The line over the filter is heavy while the filter has the focus,
+        # as Mail's over the message is; Esc's use follows the focus.
+        self.query_one("#between", Rule).line_style = (
+            "heavy" if self.pane_with_focus() == FILTER_PANE else "solid"
+        )
+        self.refresh_bindings()
 
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
@@ -178,7 +212,16 @@ class FiltersScreen(Framed):
         if action == "next_finding":
             return any(name in self.marks for name in self.names)
 
-        return action != "back"
+        if action == "code":
+            return has_source(self.highlighted_filter())
+
+        if action in ("previous", "next"):
+            return self.step_to(action) is not None
+
+        if action == "back":
+            return self.pane_with_focus() == FILTER_PANE
+
+        return True
 
     # ------------------------------------------------------------------------
     def highlighted_filter(self) -> dict:
@@ -202,6 +245,7 @@ class FiltersScreen(Framed):
         """The highlighted filter in the form, filled in from its own
         document, to change it (#523)."""
         if (form := edit_form(self.highlighted_filter())) is not None:
+            self.form = form
             self.app.push_screen(form)
 
     # ------------------------------------------------------------------------
@@ -219,15 +263,59 @@ class FiltersScreen(Framed):
 
     # ------------------------------------------------------------------------
     def action_open(self) -> None:
-        """The highlighted filter, read whole, on a screen of its own."""
-        if name := self.highlighted():
-            self.app.push_screen(FilterView(name))
+        """The filter highlighted, to read: the focus to the pane under
+        the list, which already shows it."""
+        if self.highlighted():
+            self.query_one(FilterText).focus()
+
+    # ------------------------------------------------------------------------
+    def action_back(self) -> None:
+        """From the filter, back to the list."""
+        self.query_one("#filters", DataTable).focus()
 
     # ------------------------------------------------------------------------
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         """Enter on a row, or a click on the highlighted one, opens it."""
         event.stop()
         self.action_open()
+
+    # ------------------------------------------------------------------------
+    def on_data_table_row_highlighted(
+        self, event: DataTable.RowHighlighted
+    ) -> None:
+        """The pane follows the highlight."""
+        event.stop()
+        self.draw()
+
+    # ------------------------------------------------------------------------
+    def step_to(self, action: str) -> int | None:
+        """The row Left or Right goes to; None past either end."""
+        row = self.query_one("#filters", DataTable).cursor_row
+        row += 1 if action == "next" else -1
+
+        return row if 0 <= row < len(self.names) else None
+
+    # ------------------------------------------------------------------------
+    def action_previous(self) -> None:
+        if (row := self.step_to("previous")) is not None:
+            self.query_one("#filters", DataTable).move_cursor(row=row)
+
+    # ------------------------------------------------------------------------
+    def action_next(self) -> None:
+        if (row := self.step_to("next")) is not None:
+            self.query_one("#filters", DataTable).move_cursor(row=row)
+
+    # ------------------------------------------------------------------------
+    def action_code(self) -> None:
+        """Show the code, its heading scrolled into view; or hide it, the
+        scroll left where it was."""
+        self.code_shown = not self.code_shown
+        heading = self.draw()
+        self.refresh_bindings()
+
+        if heading is not None:
+            scroll = self.query_one(FilterText)
+            self.call_after_refresh(scroll.scroll_to, y=heading, animate=False)
 
     # ------------------------------------------------------------------------
     def action_next_finding(self) -> None:
@@ -271,13 +359,44 @@ class FiltersScreen(Framed):
         if action == "next_finding":
             return "No filter here is marked as unable to run."
 
+        if action == "code":
+            if not self.highlighted():
+                return "there is no filter to show."
+
+            return "mailctl doesn't send a filter's code yet."
+
+        if action in ("previous", "next") and not self.names:
+            return "there is no filter to go to."
+
+        if action == "previous":
+            return "This is the first filter."
+
+        if action == "next":
+            return "This is the last filter."
+
         return None
+
+    # ------------------------------------------------------------------------
+    def where(self) -> str:
+        """The filter highlighted, by its place in the list."""
+        if not (found := self.query("#filters")):
+            # Composing: the list is not there yet.
+            return ""
+
+        row = found.only_one(DataTable).cursor_row
+
+        if not 0 <= row < len(self.names):
+            return ""
+
+        return f"filter {row + 1} of {len(self.names)}"
 
     # ------------------------------------------------------------------------
     def show_filters(self, document: dict) -> None:
         """Lay out ``filter.list``'s document in the order it sends the
         filters, which is the order the server tries them: nothing here
-        sorts (#584)."""
+        sorts (#584). The filter shown stays highlighted, under its new
+        name where an edit renamed it."""
+        was = self.shown
         filters = [
             item
             for item in document.get("filters", []) or []
@@ -299,48 +418,115 @@ class FiltersScreen(Framed):
         self.row_styles = [
             "dim" if item.get("disabled") else "" for item in filters
         ]
-        name = one_line(str(document.get("filterset") or ""))
-
-        if not filters:
-            self.heading = (
-                f'No filters yet in filter set "{name}". a adds one; or, in '
-                "Mail, a makes one from a message."
-            )
-
-        else:
-            count = sum(1 for each in self.names if each in self.marks)
-            self.heading = self.counted(name, len(filters), count)
-
+        self.heading = self.counted(document)
         self.query_one("#filters", DataTable).set_class(not filters, "empty")
-        self.query_one("#filters-legend").set_class(
-            any(item.get("stops") for item in filters), "shown"
-        )
         self.lay_out()
         self.show_status(
             f"Read {len(filters)} filter{'' if len(filters) == 1 else 's'}."
         )
+        renamed = self.form.editing if self.form is not None else None
 
-        if self.view is not None:
-            self.view.read()
+        if was and was not in self.names and renamed in self.names:
+            self.shown = str(renamed)
+            self.move_to(self.shown)
+
+        elif was in self.names:
+            self.move_to(was)
+
+        elif was:
+            self.show_status(
+                f'"{one_line(was)}" is no longer in the filter set.'
+            )
+
+        self.draw()
 
     # ------------------------------------------------------------------------
-    def counted(self, name: str, total: int, marked: int) -> str:
-        """Row 2's words, the set's name cut to keep the rest whole."""
-        noun = "filter" if total == 1 else "filters"
-        rest = f": {total} {noun}, tried from the top down."
+    def counted(self, document: dict) -> str:
+        """Row 2's words: the set's name, cut to keep the counts whole; how
+        many filters, and how many are broken, where any is (#584, the
+        operator's fifth note)."""
+        name = one_line(str(document.get("filterset") or ""))
+        filters = [
+            item
+            for item in document.get("filters", []) or []
+            if isinstance(item, dict)
+        ]
+        broken = sum(
+            1
+            for item in filters
+            if self.marks.get(str(item.get("name", ""))) == "!"
+            or not readable(item)
+        )
+        total = len(filters)
+        rest = f" ({total} filter{'' if total == 1 else 's'}"
+        rest += f", {broken} broken)" if broken else ")"
+        room = max(self.size.width - 2, 40) - len("Filter set: ") - len(rest)
 
-        if marked:
-            rest += f" {marked} can never run."
-
-        room = max(self.size.width - 2, 40) - len('Filter set ""') - len(rest)
-
-        return f'Filter set "{cut(name, max(room, 3))}"{rest}'
+        return f"Filter set: {cut(name, max(room, 3))}{rest}"
 
     # ------------------------------------------------------------------------
     def unread(self) -> None:
         """The filters could not be read and none were before."""
         self.heading = "The filters could not be read. Ctrl+R tries again."
         self.query_one("#filters-heading", Static).update(Text(self.heading))
+        self.draw()
+
+    # ------------------------------------------------------------------------
+    def pane_width(self) -> int:
+        region = self.query_one(FilterText).scrollable_content_region
+
+        return (region.width or self.app.size.width - 2) - 1
+
+    # ------------------------------------------------------------------------
+    def draw(self) -> int | None:
+        """The pane: the filter highlighted at the width there is, at its
+        top and its code hidden, but where mailctl cannot read it back,
+        when it is another filter than was shown (D13); or, with none, why
+        not. The line the code's heading is on, where it is shown."""
+        item = self.highlighted_filter()
+        name = self.highlighted()
+        scroll = self.query_one(FilterText)
+        text = self.query_one("#filter-text", Static)
+        heading = None
+
+        if name != self.shown:
+            self.shown = name
+            self.code_shown = has_source(item) and not readable(item)
+            scroll.scroll_home(animate=False)
+
+        if name:
+            lines, heading = view_lines(
+                item,
+                self.mailctl.filters or {},
+                self.pane_width(),
+                self.code_shown,
+            )
+            text.update(Text("\n").join(lines))
+
+        else:
+            text.update(Text(self.nothing_shown()))
+
+        self.show_where()
+        self.refresh_bindings()
+
+        return heading
+
+    # ------------------------------------------------------------------------
+    def nothing_shown(self) -> str:
+        """Why the pane shows no filter, and what to do."""
+        if self.mailctl.filters is None:
+            if self.mailctl.filters_failed:
+                return (
+                    "No filter to show: the filters could not be read. "
+                    "Ctrl+R tries again."
+                )
+
+            return "The filters are being read."
+
+        return (
+            "No filters yet. a adds one; or, in Mail, a makes one from a "
+            "message."
+        )
 
     # ------------------------------------------------------------------------
     def lay_out(self) -> None:
@@ -361,21 +547,14 @@ class FiltersScreen(Framed):
         )
 
         if self.heading and self.mailctl.filters is not None:
-            document = self.mailctl.filters
-            filters = document.get("filters", []) or []
-
-            if filters:
-                self.heading = self.counted(
-                    one_line(str(document.get("filterset") or "")),
-                    len(filters),
-                    sum(1 for each in self.names if each in self.marks),
-                )
+            self.heading = self.counted(self.mailctl.filters)
 
         self.query_one("#filters-heading", Static).update(Text(self.heading))
 
     # ------------------------------------------------------------------------
     def on_resize(self, event: events.Resize) -> None:
         self.call_after_refresh(self.lay_out)
+        self.call_after_refresh(self.draw)
 
     # ------------------------------------------------------------------------
     def add_alert(self, words: str) -> None:

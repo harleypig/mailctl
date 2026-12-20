@@ -197,7 +197,9 @@ LIGHT = _own(
     error="#b0261c",
     success="#1c6e36",
     cursor_foreground="#ffffff",
-    blurred="#d5d9e0",
+    # Light enough that a dimmed row, one turned off, reads at 4.5:1 under
+    # the cursor of the list while the filter under it has the focus.
+    blurred="#dcdfe5",
     border_blurred="#7a808a",
 )
 

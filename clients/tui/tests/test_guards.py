@@ -25,7 +25,7 @@ from mailctl_tui import app as app_module
 from mailctl_tui import frame as frame_module
 from mailctl_tui.app import MailctlApp, PasswordScreen, StoppedScreen
 from mailctl_tui.apply import ApplyScreen, FiltersApplyScreen
-from mailctl_tui.filterview import FilterText, FilterView
+from mailctl_tui.filterview import FilterText
 from mailctl_tui.frame import GatedCommands, KeyMapScreen, MenuScreen
 from mailctl_tui.offer import (
     ANYWHERE,
@@ -180,7 +180,6 @@ SCREENS = (
     ApplyScreen,
     FiltersApplyScreen,
     FiltersScreen,
-    FilterView,
     FoldersScreen,
     AccountScreen,
     KeyMapScreen,
@@ -198,7 +197,7 @@ ENTER_WIDGETS = {
     FolderTree: "mail",
     Reader: "mail",
     FilterList: "filters",
-    FilterText: "view",
+    FilterText: "filters",
     FormField: "add",
 }
 

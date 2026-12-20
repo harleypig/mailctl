@@ -26,7 +26,6 @@ from mailctl_tui.app import (
     PasswordScreen,
     StoppedScreen,
 )
-from mailctl_tui.filterview import FilterView
 from mailctl_tui.sections import FiltersScreen
 from mailctl_tui.tips import TIPS
 from rich.text import Text
@@ -107,9 +106,10 @@ async def test_lists_the_filters_as_the_document_has_them(scene):
             ],
         ]
         assert shown(app, "#status") == "Read 2 filters."
+        # Both are broken: one can never run, and neither carries a
+        # document mailctl can read back.
         assert shown(app, "#filters-heading") == (
-            'Filter set "managesieve": 2 filters, tried from the top down. '
-            "1 can never run."
+            "Filter set: managesieve (2 filters, 2 broken)"
         )
 
     assert scene.seen()["methods"][:2] == ["initialize", "filter.list"]
@@ -158,13 +158,16 @@ async def test_an_empty_filter_set_says_so(scene):
     async with app.run_test(size=SIZE) as pilot:
         await to_filters(pilot, app)
         await settle(
-            pilot, lambda: "No filters" in shown(app, "#filters-heading")
+            pilot, lambda: "0 filters" in shown(app, "#filters-heading")
         )
 
         assert cells(app) == []
         assert shown(app, "#filters-heading") == (
-            'No filters yet in filter set "managesieve". a adds one; or, in '
-            "Mail, a makes one from a message."
+            "Filter set: managesieve (0 filters)"
+        )
+        assert shown(app, "#filter-text") == (
+            "No filters yet. a adds one; or, in Mail, a makes one from a "
+            "message."
         )
         assert shown(app, "#status") == "Read 0 filters."
 
@@ -190,9 +193,8 @@ async def test_server_text_is_neither_markup_nor_control(scene):
         # Cut to the Filter column's 18 (#584 2.2), as characters still.
         assert cells(app)[0][2] == "[bold red]x[/]\\x1…"
 
-        # And read whole, on the view's first line (#584).
-        await pilot.press("enter")
-        await reach(pilot, app, FilterView)
+        # And read whole, on the first line of the pane under the list
+        # (#584).
         await pilot.pause(0.1)
 
         assert shown(app, "#filter-text").splitlines()[0] == (

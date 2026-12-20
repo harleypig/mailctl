@@ -22,20 +22,21 @@ __all__ = [
     "COMMANDS",
     "ENTER",
     "FILTERS",
+    "FILTER_KEYS",
+    "FILTER_STEPS",
     "FOLDERS",
     "KEYS",
     "LIST_KEYS",
     "MAIL",
     "MENU",
     "MENUS",
+    "MESSAGE_STEPS",
     "PLAN",
     "READER_KEYS",
     "SECTIONS",
     "SETTINGS",
     "STOPPED",
     "TREE",
-    "VIEW",
-    "VIEW_KEYS",
     "Command",
     "bindings",
     "command",
@@ -51,8 +52,6 @@ __all__ = [
 # sections, the key map and the command list, which no screen and no wait
 # may take away (#502, #513).
 FILTERS = "filters"
-# One filter, read whole, over the list (#584).
-VIEW = "view"
 MAIL = "mail"
 ADD = "add"
 PLAN = "plan"
@@ -95,8 +94,10 @@ MENUS: tuple[tuple[str, str], ...] = (
 # The panes of Mail, for a menu entry whose key is the focused pane's.
 TREE_PANE = "folder-pane"
 LIST_PANE = "list-pane"
-# Filters' list, for Open filter's Enter.
+READER_PANE = "reader-pane"
+# Filters' list, for Open filter's Enter, and the filter shown under it.
 FILTER_LIST = "filters"
+FILTER_PANE = "filter-pane"
 
 
 @dataclass(frozen=True)
@@ -109,10 +110,10 @@ class Command:
     ``menu`` names the menu the command is listed in, if any, and
     ``group`` its group there, a line drawn between two groups.
     ``menu_key`` is the key a keyless entry shows, bound on a widget
-    rather than the screen, and ``pane`` the pane that widget is in: the
-    key is shown only while that pane has the focus, so the menu never
-    says Enter does what it will not (#584). ``checked`` names the
-    attribute of the screen that says whether a switch is on, for its
+    rather than the screen, and ``pane`` the pane, or panes, that widget
+    is in: the key is shown only while one of them has the focus, so the
+    menu never says Enter does what it will not (#584). ``checked`` names
+    the attribute of the screen that says whether a switch is on, for its
     menu entry's ``[x]``.
     ``requires`` names a key of ``initialize``'s ``capabilities`` that
     must be true; ``needs_action`` names an entry its ``actions`` list
@@ -136,7 +137,7 @@ class Command:
     menu: str | None = None
     group: int = 0
     menu_key: str | None = None
-    pane: str | None = None
+    pane: str | tuple[str, ...] | None = None
     checked: str | None = None
     retired: bool = False
 
@@ -203,42 +204,31 @@ COMMANDS: tuple[Command, ...] = (
     ),
     Command(FILTERS, "escape", "stop", "Stop", menu="Go", group=1),
     Command(FILTERS, "escape", "back", "Back", menu="Go", group=1),
-    # One filter's view: the list's verbs, a step to the filters on
-    # either side, and the filter's code (#584 D2, D13).
+    # The previous and next filter, Left and Right on the list and on the
+    # filter shown under it (#584, the operator's fifth note); and the
+    # filter's code, in the pane (D13).
     Command(
-        VIEW,
-        "e",
-        "edit",
-        "Edit filter...",
-        path="filter add --replace",
-        menu="Filter",
-    ),
-    Command(
-        VIEW,
-        "x",
-        "apply",
-        "Apply to mail already here...",
-        path="filter apply",
-        menu="Filter",
-    ),
-    Command(
-        VIEW,
-        "right_square_bracket",
-        "next",
-        "Next filter",
-        menu="Filter",
-        group=1,
-    ),
-    Command(
-        VIEW,
-        "left_square_bracket",
+        FILTERS,
+        None,
         "previous",
         "Previous filter",
         menu="Filter",
         group=1,
+        menu_key="left",
+        pane=(FILTER_LIST, FILTER_PANE),
     ),
     Command(
-        VIEW,
+        FILTERS,
+        None,
+        "next",
+        "Next filter",
+        menu="Filter",
+        group=1,
+        menu_key="right",
+        pane=(FILTER_LIST, FILTER_PANE),
+    ),
+    Command(
+        FILTERS,
         "v",
         "code",
         "Show the filter code",
@@ -246,17 +236,6 @@ COMMANDS: tuple[Command, ...] = (
         group=1,
         checked="code_shown",
     ),
-    Command(
-        VIEW,
-        "ctrl+r",
-        "reload",
-        "Reload",
-        path="filter list",
-        menu="Filter",
-        group=2,
-    ),
-    Command(VIEW, "escape", "stop", "Stop", menu="Go", group=1),
-    Command(VIEW, "escape", "back", "Back", menu="Go", group=1),
     # Mail's Folder menu: what the tree does, Enter's entry keyed while the
     # tree has the focus (#584).
     Command(
@@ -308,6 +287,29 @@ COMMANDS: tuple[Command, ...] = (
         menu="Message",
     ),
     Command(MAIL, "u", "source", "Raw source", menu="Message", checked="raw"),
+    # The message before or after the one highlighted, opened: Left and
+    # Right on the list and on the message (#584, the operator's fifth
+    # note).
+    Command(
+        MAIL,
+        None,
+        "previous_message",
+        "Previous message",
+        menu="Message",
+        group=1,
+        menu_key="left",
+        pane=(LIST_PANE, READER_PANE),
+    ),
+    Command(
+        MAIL,
+        None,
+        "next_message",
+        "Next message",
+        menu="Message",
+        group=1,
+        menu_key="right",
+        pane=(LIST_PANE, READER_PANE),
+    ),
     # Search on vim's keys, the operator's choice (#584).
     Command(MAIL, "/", "find", "Find...", path="mail search", menu="Search"),
     Command(
@@ -541,8 +543,22 @@ def list_keys(screen: str) -> tuple[Command, ...]:
     )
 
 
-# Mail's list's keys.
-LIST_KEYS = list_keys(MAIL)
+# ----------------------------------------------------------------------------
+def step_keys(screen: str, noun: str, suffix: str = "") -> tuple[Command, ...]:
+    """Left and Right on a list, or on what it shows, for the ``noun``
+    before and after: the screen's own commands, bound on the widget so
+    that a text field keeps them (#584)."""
+    return (
+        Command(
+            screen, "left", f"screen.previous{suffix}", f"Previous {noun}"
+        ),
+        Command(screen, "right", f"screen.next{suffix}", f"Next {noun}"),
+    )
+
+
+# Mail's list's keys, and the message's steps.
+MESSAGE_STEPS = step_keys(MAIL, "message", "_message")
+LIST_KEYS = (*list_keys(MAIL), *MESSAGE_STEPS)
 
 
 # ----------------------------------------------------------------------------
@@ -557,9 +573,11 @@ def reader_keys(screen: str) -> tuple[Command, ...]:
     )
 
 
-# The message's own keys, and one filter's view's.
-READER_KEYS = reader_keys(MAIL)
-VIEW_KEYS = reader_keys(VIEW)
+# The message's own keys, and the filter shown's; each steps as its list
+# does.
+FILTER_STEPS = step_keys(FILTERS, "filter")
+READER_KEYS = (*reader_keys(MAIL), *MESSAGE_STEPS)
+FILTER_KEYS = (*reader_keys(FILTERS), *FILTER_STEPS)
 
 # The folder tree's own keys, bound on the tree so they reach neither a
 # text field nor the list (#584).
@@ -589,8 +607,6 @@ KEY_WORDS = {
     "escape": "Esc",
     "question_mark": "?",
     "exclamation_mark": "!",
-    "left_square_bracket": "[",
-    "right_square_bracket": "]",
     "enter": "Enter",
     "f10": "F10",
     "f9": "F9",

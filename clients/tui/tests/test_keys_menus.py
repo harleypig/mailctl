@@ -263,6 +263,8 @@ def test_every_command_with_a_menu_is_in_it_on_its_own_screen():
         "next_finding": "Filter",
         "next": "Filter",
         "previous": "Filter",
+        "next_message": "Message",
+        "previous_message": "Message",
         "code": "Filter",
         "stop": "Go",
         "back": "Go",

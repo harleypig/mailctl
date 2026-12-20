@@ -78,12 +78,11 @@ def cut(words: str, width: int) -> str:
 
 
 # ----------------------------------------------------------------------------
-def choices(headers: Iterable[dict] | None, *, body: bool) -> list[Choice]:
-    """The drop-down's entries. From a message (``headers`` given): the
-    common ones, ``Message body`` and ``Other header...``, a divider, and
-    the message's other headers A to Z, each once, with its first value.
-    From scratch (``headers`` None): the common ones and ``Other
-    header...``, with ``Message body`` only where ``body`` says so."""
+def choices(headers: Iterable[dict] | None) -> list[Choice]:
+    """The drop-down's entries: the common ones, ``Message body`` and
+    ``Other header...``; from a message (``headers`` given), a divider
+    and the message's other headers A to Z after them, each once, with
+    its first value."""
     given: dict[str, tuple[str, str]] = {}
 
     for header in headers or ():
@@ -98,10 +97,7 @@ def choices(headers: Iterable[dict] | None, *, body: bool) -> list[Choice]:
 
     found: list[Choice] = [(name, name, value(name)) for name in COMMON]
 
-    if headers is not None or body:
-        found.append(
-            (BODY, BODY_WORDS, "the message's text" if headers else "")
-        )
+    found.append((BODY, BODY_WORDS, "the message's text" if headers else ""))
 
     found.append((OTHER, OTHER_WORDS, "a name you type" if headers else ""))
     common = {name.lower() for name in COMMON}

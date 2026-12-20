@@ -141,7 +141,8 @@ class SearchField(Input):
 
 class MessageList(DataTable):
     """The messages listed, whose Enter opens one; j and k move, g and G go
-    to the first and last."""
+    to the first and last, and Left and Right open the message before or
+    after."""
 
     OWN_KEYS = LIST_KEYS
     BINDINGS: ClassVar[list[BindingType]] = [
@@ -163,7 +164,8 @@ class MessageList(DataTable):
 
 class Reader(ScrollableContainer):
     """The message open, which j and k scroll a line, and g and G to its
-    top and bottom."""
+    top and bottom; Left and Right open the message before or after, so
+    it never scrolls sideways."""
 
     OWN_KEYS = READER_KEYS
     BINDINGS: ClassVar[list[BindingType]] = [*widget_bindings(READER_KEYS)]
@@ -270,6 +272,7 @@ class MailScreen(Framed):
     }
     MailScreen #reader {
         height: 1fr;
+        overflow-x: hidden;
     }
     MailScreen #headers {
         padding: 0 1;
@@ -279,10 +282,6 @@ class MailScreen(Framed):
     }
     MailScreen #body {
         padding: 0 1;
-    }
-    MailScreen #body.-raw {
-        width: auto;
-        text-wrap: nowrap;
     }
     """
 
@@ -630,6 +629,9 @@ class MailScreen(Framed):
         if action == "open":
             return bool(self.listing.get("messages"))
 
+        if action in ("previous_message", "next_message"):
+            return self.step_to(action) is not None
+
         if action == "open_folder":
             return self.folders_read
 
@@ -654,6 +656,18 @@ class MailScreen(Framed):
 
         if action == "open":
             return "the list is empty; choose a folder first."
+
+        if not self.listing.get("messages") and action in (
+            "previous_message",
+            "next_message",
+        ):
+            return "the list is empty; choose a folder first."
+
+        if action == "previous_message":
+            return "This is the first message."
+
+        if action == "next_message":
+            return "This is the last message."
 
         if action in ("open_folder", "toggle_folder", "open_all", "close_all"):
             return "the folders have not been read."
@@ -725,6 +739,35 @@ class MailScreen(Framed):
     # ------------------------------------------------------------------------
     def action_open(self) -> None:
         self.query_one("#messages", DataTable).action_select_cursor()
+
+    # ------------------------------------------------------------------------
+    def step_to(self, action: str) -> int | None:
+        """The row Left or Right goes to, from the one highlighted; None
+        past either end of the list."""
+        count = len(self.listing.get("messages", []))
+        row = self.query_one("#messages", DataTable).cursor_row
+        row += 1 if action == "next_message" else -1
+
+        return row if 0 <= row < count else None
+
+    # ------------------------------------------------------------------------
+    def step(self, action: str) -> None:
+        """Highlight the message before or after and open it, the focus
+        left where it is (#584)."""
+        if (row := self.step_to(action)) is None:
+            return
+
+        table = self.query_one("#messages", DataTable)
+        table.move_cursor(row=row)
+        table.action_select_cursor()
+
+    # ------------------------------------------------------------------------
+    def action_previous_message(self) -> None:
+        self.step("previous_message")
+
+    # ------------------------------------------------------------------------
+    def action_next_message(self) -> None:
+        self.step("next_message")
 
     # ------------------------------------------------------------------------
     def action_open_folder(self) -> None:
@@ -1083,7 +1126,6 @@ class MailScreen(Framed):
         headers = self.query_one("#headers", Static)
         body = self.query_one("#body", Static)
         headers.set_class(self.raw or not self.message, "-raw")
-        body.set_class(self.raw and bool(self.message), "-raw")
 
         if not self.message:
             body.update(
@@ -1390,7 +1432,7 @@ class AddScreen(Framed):
         given = dict((document or {}).get("criteria", {}))
         self.match = given.pop("match", "any")
         self.compare = given.pop("compare", "contains")
-        self.entries = choices(headers, body=editing is not None)
+        self.entries = choices(headers)
         self.rows, self.carried, self.carried_body = split_criteria(
             given.pop("terms", []), given.pop("body", []), self.entries
         )
@@ -1847,6 +1889,11 @@ class AddScreen(Framed):
                 match.chose(event.value)
 
         elif isinstance(select, FolderSelect) and event.value == NEW_FOLDER:
+            # A folder new to the account is one to create: ticked for
+            # the person, who can untick it; nothing after changes it.
+            for toggle in self.query("#create_folder").results(Toggle):
+                toggle.value = True
+
             self.run_worker(self.folder_choice("", typed=True))
 
         self.changed()

@@ -4,7 +4,8 @@ has happened (#584).
 A tip names its keys from :data:`.offer.COMMANDS`, so a key that moves is
 never named wrong, and one whose command the provider does not offer is
 not shown. One tip at a time, whole: a tip wider than the row is skipped,
-never cut and never joined to another.
+never cut and never joined to another. A screen may have tips of its own,
+shown ahead of these while it is (:func:`own`).
 """
 
 from dataclasses import dataclass
@@ -13,7 +14,7 @@ from rich.cells import cell_len
 
 from .offer import ANYWHERE, FILTERS, MAIL, command, key_words, offered
 
-__all__ = ["TIPS", "TIP_SECONDS", "Tip", "fits"]
+__all__ = ["FILTERS_TIPS", "TIPS", "TIP_SECONDS", "Tip", "fits", "own"]
 
 # How long a notification stays, how long the row is then blank, and how
 # long each tip shows.
@@ -102,6 +103,24 @@ TIPS: tuple[Tip, ...] = (
         "good."
     ),
 )
+
+
+# Filters' own: what its heading said before (#584, the operator's fifth
+# note).
+FILTERS_TIPS: tuple[Tip, ...] = (
+    Tip("Tip: The mail server tries the filters from the top down."),
+    Tip(
+        "Tip: A filter marked stop keeps the mail it takes from the filters "
+        "below it."
+    ),
+)
+
+
+# ----------------------------------------------------------------------------
+def own(screen: object) -> tuple[Tip, ...]:
+    """The tips ``screen`` has of its own, as its ``TIPS``; none where it
+    has none."""
+    return getattr(screen, "TIPS", ())
 
 
 # ----------------------------------------------------------------------------

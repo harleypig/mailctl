@@ -311,6 +311,10 @@ class MailctlApp(App[None]):
         self.row_state = "tip"
         self.row_timer: Timer | None = None
         self.reminders: list[str] = []
+        # The tips of the screen shown, still to come this round, ahead of
+        # the general ones; and which screen's they are.
+        self.own_tips: list[tips.Tip] = []
+        self.own_for: tuple[tips.Tip, ...] = ()
         self.client = self.new_client()
 
     # ------------------------------------------------------------------------
@@ -786,7 +790,12 @@ class MailctlApp(App[None]):
         columns = self.size.width
         tried = 0
 
-        while tried <= len(tips.TIPS) + len(self.reminders):
+        if (own := tips.own(self.screen)) is not self.own_for:
+            # Another screen: its own tips come next.
+            self.own_for = own
+            self.own_tips = list(own)
+
+        while tried <= len(tips.TIPS) + len(self.reminders) + len(own):
             tried += 1
 
             if self.reminders:
@@ -797,12 +806,18 @@ class MailctlApp(App[None]):
 
                 continue
 
-            tip = tips.TIPS[self.next_tip % len(tips.TIPS)]
-            self.next_tip = (self.next_tip + 1) % len(tips.TIPS)
+            if self.own_tips:
+                tip = self.own_tips.pop(0)
 
-            if self.next_tip == 0:
-                # A round is over; the next starts with the reminders.
-                self.reminders = self.reminders_now()
+            else:
+                tip = tips.TIPS[self.next_tip % len(tips.TIPS)]
+                self.next_tip = (self.next_tip + 1) % len(tips.TIPS)
+
+                if self.next_tip == 0:
+                    # A round is over; the next starts with the reminders,
+                    # then the screen's own tips.
+                    self.reminders = self.reminders_now()
+                    self.own_tips = list(own)
 
             words = tip.text()
 

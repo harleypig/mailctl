@@ -302,8 +302,9 @@ def shown_key(item: Command, under: Screen) -> str:
         return ""
 
     focused = getattr(under, "pane_with_focus", None)
+    panes = (item.pane,) if isinstance(item.pane, str) else item.pane
 
-    if item.pane is not None and (focused is None or focused() != item.pane):
+    if panes is not None and (focused is None or focused() not in panes):
         return ""
 
     return key_words(item.menu_key)
@@ -687,7 +688,13 @@ def key_map(app: "MailctlApp", under: Screen) -> list[tuple[str, list]]:
         if not offered(item, app.capabilities):
             continue
 
-        state = usable(under, item) if item in COMMANDS else True
+        # A widget's key for one of the screen's commands is dimmed as
+        # the command is.
+        state = (
+            usable(under, item)
+            if item in COMMANDS or item.action.startswith("screen.")
+            else True
+        )
 
         if state is False:
             continue

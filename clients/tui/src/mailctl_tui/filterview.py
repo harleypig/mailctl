@@ -1,5 +1,6 @@
-"""One filter, read whole: the list's cells, and a screen of its own laid
-out the way the form lays a filter out (#584, the operator's fourth note).
+"""One filter, read whole: the list's cells, and the pane under the list
+that shows the filter highlighted, laid out the way the form lays a filter
+out (#584, the operator's fourth and fifth notes).
 
 Every word here is built from what ``filter.list`` sends: a filter's
 ``document`` where mailctl can read it back, its ``tests`` and ``steps``
@@ -8,34 +9,25 @@ worked out here but the position of each filter it names.
 """
 
 import textwrap
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
 
 from rich.text import Text
-from textual import events, work
-from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.containers import VerticalScroll
-from textual.widgets import Static
 
-from .apply import FiltersApplyScreen
-from .client import ApiError, ApiGone
-from .frame import Framed
-from .offer import VIEW, VIEW_KEYS, bindings, widget_bindings
-from .render import failure, quoted
+from .offer import FILTER_KEYS, widget_bindings
+from .render import quoted
 from .screens import FiltersAddScreen
 from .text import block, one_line
-from .wait import Stopped
-
-if TYPE_CHECKING:
-    from .sections import FiltersScreen
 
 __all__ = [
     "FilterText",
-    "FilterView",
     "cant_edit",
     "edit_form",
     "finding_marks",
+    "has_source",
     "on_cell",
+    "readable",
     "then_cell",
     "view_lines",
     "when_cell",
@@ -515,6 +507,12 @@ def has_source(item: dict) -> bool:
 
 
 # ----------------------------------------------------------------------------
+def readable(item: dict) -> bool:
+    """Whether mailctl can read the filter back, to show and edit it."""
+    return isinstance(item.get("document"), dict)
+
+
+# ----------------------------------------------------------------------------
 def view_lines(
     item: dict, document: dict, width: int, code: bool
 ) -> tuple[list[Text], int | None]:
@@ -584,286 +582,15 @@ def view_lines(
 
 
 # ############################################################################
-# The screen
+# The pane
 # ############################################################################
 
 
 class FilterText(VerticalScroll):
-    """The filter's lines: j and k scroll a line, g and G go to its top
-    and bottom, as the arrows, PgUp, PgDn, Home and End do."""
+    """The filter highlighted, under the list: j and k scroll a line, g and
+    G go to its top and bottom, as the arrows, PgUp, PgDn, Home and End
+    do; Left and Right step to the filter before or after, as on the list,
+    so it never scrolls sideways (#584)."""
 
-    OWN_KEYS = VIEW_KEYS
-    BINDINGS: ClassVar[list[BindingType]] = [*widget_bindings(VIEW_KEYS)]
-
-
-class FilterView(Framed):
-    """One filter, read whole, over the list it came from (#584 D1): Esc
-    goes back to it, ``]`` and ``[`` step to the filters on either side."""
-
-    SCREEN = VIEW
-    SECTION = "filters"
-    BINDINGS: ClassVar[list[BindingType]] = [*bindings(VIEW)]
-
-    DEFAULT_CSS = """
-    FilterView #filter-view {
-        height: 1fr;
-        scrollbar-gutter: stable;
-        overflow-x: hidden;
-    }
-    FilterView #filter-text {
-        width: 100%;
-        text-wrap: nowrap;
-    }
-    """
-
-    # ------------------------------------------------------------------------
-    def __init__(self, name: str) -> None:
-        super().__init__()
-        # The filter shown, by its name as the server has it.
-        self.filter_name = name
-        self.code_shown = False
-        # The form opened from here: an edit may rename the filter.
-        self.form: FiltersAddScreen | None = None
-        self.gone = False
-
-    # ------------------------------------------------------------------------
-    def compose_body(self) -> ComposeResult:
-        with FilterText(id="filter-view"):
-            yield Static("", id="filter-text", markup=False)
-
-    # ------------------------------------------------------------------------
-    @property
-    def filters_screen(self) -> "FiltersScreen | None":
-        return self.mailctl.filters_screen
-
-    # ------------------------------------------------------------------------
-    def on_mount(self) -> None:
-
-        if (listing := self.filters_screen) is not None:
-            listing.view = self
-
-        self.query_one(FilterText).focus()
-        self.opened()
-
-    # ------------------------------------------------------------------------
-    def on_unmount(self) -> None:
-        if (
-            listing := self.filters_screen
-        ) is not None and listing.view is self:
-            listing.view = None
-
-    # ------------------------------------------------------------------------
-    def on_screen_resume(self) -> None:
-        if self.gone:
-            self.call_later(self.went)
-
-    # ------------------------------------------------------------------------
-    def document(self) -> dict:
-        return self.mailctl.filters or {}
-
-    # ------------------------------------------------------------------------
-    def names(self) -> list[str]:
-        return [
-            str(item.get("name", ""))
-            for item in self.document().get("filters", []) or []
-        ]
-
-    # ------------------------------------------------------------------------
-    def index(self) -> int:
-        names = self.names()
-
-        return (
-            names.index(self.filter_name) if self.filter_name in names else -1
-        )
-
-    # ------------------------------------------------------------------------
-    def item(self) -> dict:
-        index = self.index()
-
-        return self.document()["filters"][index] if index >= 0 else {}
-
-    # ------------------------------------------------------------------------
-    def opened(self) -> None:
-        """A filter shown afresh: at its top, its code hidden but where
-        mailctl cannot read it back (D13)."""
-        item = self.item()
-        self.code_shown = has_source(item) and not isinstance(
-            item.get("document"), dict
-        )
-        self.draw()
-        self.query_one(FilterText).scroll_home(animate=False)
-        self.say_where()
-        self.refresh_bindings()
-
-    # ------------------------------------------------------------------------
-    def say_where(self) -> None:
-        self.show_status(f"Filter {self.index() + 1} of {len(self.names())}.")
-
-    # ------------------------------------------------------------------------
-    def width(self) -> int:
-        region = self.query_one(FilterText).scrollable_content_region
-
-        return (region.width or self.app.size.width - 2) - 1
-
-    # ------------------------------------------------------------------------
-    def draw(self) -> int | None:
-        """Lay the filter out at the width there is; the line the code's
-        heading is on, where it is shown."""
-        lines, heading = view_lines(
-            self.item(), self.document(), self.width(), self.code_shown
-        )
-        self.query_one("#filter-text", Static).update(Text("\n").join(lines))
-
-        return heading
-
-    # ------------------------------------------------------------------------
-    def on_resize(self, event: events.Resize) -> None:
-        self.call_after_refresh(self.draw)
-
-    # ------------------------------------------------------------------------
-    def wanted(self, action: str) -> bool:
-        index = self.index()
-
-        if action == "next":
-            return 0 <= index < len(self.names()) - 1
-
-        if action == "previous":
-            return index > 0
-
-        if action == "code":
-            return has_source(self.item())
-
-        if action == "edit":
-            return isinstance(self.item().get("document"), dict)
-
-        if action == "apply":
-            return index >= 0
-
-        return True
-
-    # ------------------------------------------------------------------------
-    def why(self, action: str) -> str | None:
-        if action == "next":
-            return "This is the last filter."
-
-        if action == "previous":
-            return "This is the first filter."
-
-        if action == "code":
-            return "mailctl doesn't send a filter's code yet."
-
-        if action == "edit":
-            return cant_edit(self.item())
-
-        if action == "apply":
-            return "there is no filter to apply."
-
-        return None
-
-    # ------------------------------------------------------------------------
-    def step(self, by: int) -> None:
-        names = self.names()
-        index = self.index() + by
-
-        if 0 <= index < len(names):
-            self.filter_name = names[index]
-            self.opened()
-
-    # ------------------------------------------------------------------------
-    def action_next(self) -> None:
-        self.step(1)
-
-    # ------------------------------------------------------------------------
-    def action_previous(self) -> None:
-        self.step(-1)
-
-    # ------------------------------------------------------------------------
-    def action_code(self) -> None:
-        """Show the code, its heading scrolled into view; or hide it, the
-        scroll left where it was."""
-        self.code_shown = not self.code_shown
-        heading = self.draw()
-        self.refresh_bindings()
-
-        if heading is not None:
-            scroll = self.query_one(FilterText)
-            self.call_after_refresh(scroll.scroll_to, y=heading, animate=False)
-
-    # ------------------------------------------------------------------------
-    def action_edit(self) -> None:
-        if (form := edit_form(self.item())) is not None:
-            self.form = form
-            self.app.push_screen(form)
-
-    # ------------------------------------------------------------------------
-    def action_apply(self) -> None:
-        if self.index() >= 0:
-            self.app.push_screen(FiltersApplyScreen(self.filter_name))
-
-    # ------------------------------------------------------------------------
-    def action_back(self) -> None:
-        """Back to the list, its cursor on the filter shown."""
-        if (listing := self.filters_screen) is not None:
-            listing.move_to(self.filter_name)
-
-        self.dismiss()
-
-    # ------------------------------------------------------------------------
-    def action_reload(self) -> None:
-        self.read_again()
-
-    # ------------------------------------------------------------------------
-    @work(exclusive=True, group="reload")
-    async def read_again(self) -> None:
-        """Read the filters again, and show this one as read."""
-        try:
-            document = await self.ask(
-                "filter.list", doing="Reading the filters"
-            )
-
-        except Stopped:
-            return
-
-        except (ApiError, ApiGone) as exc:
-            self.show_status(failure(exc))
-
-            return
-
-        self.mailctl.show_filters(document)
-
-    # ------------------------------------------------------------------------
-    def read(self) -> None:
-        """The filters were read again: this one shown as read, under its
-        new name where an edit from here renamed it; where it is gone,
-        back to the list, saying so."""
-        names = self.names()
-
-        if (
-            self.filter_name not in names
-            and self.form is not None
-            and self.form.editing in names
-        ):
-            self.filter_name = str(self.form.editing)
-
-        if self.filter_name not in names:
-            self.gone = True
-
-            if self.is_current:
-                self.call_later(self.went)
-
-            return
-
-        self.draw()
-        self.say_where()
-        self.refresh_bindings()
-
-    # ------------------------------------------------------------------------
-    def went(self) -> None:
-        listing = self.filters_screen
-        self.dismiss()
-
-        if listing is not None:
-            listing.show_status(
-                f'"{one_line(self.filter_name)}" is no longer in the filter '
-                "set."
-            )
+    OWN_KEYS = FILTER_KEYS
+    BINDINGS: ClassVar[list[BindingType]] = [*widget_bindings(FILTER_KEYS)]
