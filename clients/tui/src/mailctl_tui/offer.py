@@ -23,9 +23,10 @@ __all__ = [
     "FILTERS",
     "FOLDERS",
     "KEYS",
-    "MESSAGE",
+    "MAIL",
+    "MENU",
+    "MENUS",
     "PLAN",
-    "SEARCH",
     "SECTIONS",
     "STOPPED",
     "Command",
@@ -41,14 +42,14 @@ __all__ = [
 # sections, the key map and the command list, which no screen and no wait
 # may take away (#502, #513).
 FILTERS = "filters"
-SEARCH = "search"
-MESSAGE = "message"
+MAIL = "mail"
 ADD = "add"
 PLAN = "plan"
 FOLDERS = "folders"
 ACCOUNT = "account"
 KEYS = "keys"
 STOPPED = "stopped"
+MENU = "menu"
 ANYWHERE = "anywhere"
 
 # The four sections, in the order of their number keys: each a Textual
@@ -61,6 +62,22 @@ SECTIONS: tuple[tuple[str, str], ...] = (
     ("account", "Account"),
 )
 
+# The menus of the menu bar, in the order they stand, each with the key
+# that opens it. A menu is on the bar only where the screen shown has an
+# entry for it (#584); its key stays the same whatever else is shown. F10
+# opens the first menu shown; Alt and a letter is a second way only, since
+# a terminal sends it as Escape and the letter, which can arrive apart.
+MENUS: tuple[tuple[str, str], ...] = (
+    ("Mail", "alt+m"),
+    ("Message", "alt+e"),
+    ("Filters", "alt+f"),
+    ("New filter", "alt+n"),
+    ("Plan", "alt+p"),
+    ("View", "alt+v"),
+    ("Go", "alt+g"),
+    ("Help", "alt+h"),
+)
+
 
 @dataclass(frozen=True)
 class Command:
@@ -69,6 +86,11 @@ class Command:
 
     A command with no ``key`` is an option on a form, shown or hidden by
     the same test; on ANYWHERE, one only the command list offers.
+    ``menu`` names the menu the command is listed in, if any, and
+    ``enter`` that a keyless one is what Enter does where the focus is,
+    so its menu entry shows Enter as its key. ``checked`` names the
+    attribute of the screen that says whether a switch is on, for its
+    menu entry's ``[x]``.
     ``requires`` names a key of ``initialize``'s ``capabilities`` that
     must be true; ``needs_action`` names an entry its ``actions`` list
     must hold. Either may be None. A command not ``shown`` works without
@@ -86,33 +108,63 @@ class Command:
     shown: bool = True
     priority: bool = False
     path: str | None = None
+    menu: str | None = None
+    enter: bool = False
+    checked: str | None = None
 
 
 # Escape stops what a screen waits on while it waits, and is Back the rest
 # of the time: two commands on one key, of which only one is ever offered
 # (``Gated.check_action``), so the footer names what Escape will do (#514).
 COMMANDS: tuple[Command, ...] = (
-    Command(FILTERS, "ctrl+r", "reload", "Reload", path="filter list"),
-    Command(FILTERS, "escape", "stop", "Stop"),
-    Command(FILTERS, "escape", "back", "Back"),
-    Command(SEARCH, "s", "find", "Search fields", path="mail search"),
-    Command(SEARCH, "ctrl+r", "reload", "Search again", path="mail search"),
-    Command(SEARCH, "escape", "stop", "Stop"),
-    Command(SEARCH, "escape", "back", "Back"),
     Command(
-        MESSAGE,
+        FILTERS,
+        "ctrl+r",
+        "reload",
+        "Reload",
+        path="filter list",
+        menu="Filters",
+    ),
+    Command(FILTERS, "escape", "stop", "Stop", menu="Go"),
+    Command(FILTERS, "escape", "back", "Back", menu="Go"),
+    Command(MAIL, "s", "find", "Find...", path="mail search", menu="Mail"),
+    Command(
+        MAIL,
+        "ctrl+r",
+        "reload",
+        "Search again",
+        path="mail search",
+        menu="Mail",
+    ),
+    Command(
+        MAIL, None, "open_folder", "Open the folder", menu="Mail", enter=True
+    ),
+    Command(MAIL, None, "open", "Open the message", menu="Mail", enter=True),
+    Command(
+        MAIL,
         "a",
         "add_like",
-        "Add a filter like this",
+        "Filter mail like this message",
         path="filter add --like",
+        menu="Message",
     ),
-    Command(MESSAGE, "escape", "stop", "Stop"),
-    Command(MESSAGE, "escape", "back", "Back"),
+    Command(MAIL, "u", "source", "Raw source", menu="Message", checked="raw"),
     Command(
-        ADD, "ctrl+s", "plan", "Show what would change", path="filter add"
+        MAIL, "t", "tree", "Folder tree", menu="View", checked="tree_shown"
     ),
-    Command(ADD, "escape", "stop", "Stop"),
-    Command(ADD, "escape", "back", "Back"),
+    Command(MAIL, "v", "flip", "Side by side", menu="View", checked="side"),
+    Command(MAIL, "escape", "stop", "Stop", menu="Go"),
+    Command(MAIL, "escape", "back", "Back", menu="Go"),
+    Command(
+        ADD,
+        "ctrl+s",
+        "plan",
+        "Show what would change",
+        path="filter add",
+        menu="New filter",
+    ),
+    Command(ADD, "escape", "stop", "Stop", menu="Go"),
+    Command(ADD, "escape", "back", "Back", menu="Go"),
     Command(ADD, None, "move_to", "Move it to", needs_action="fileinto"),
     Command(
         ADD,
@@ -138,16 +190,24 @@ COMMANDS: tuple[Command, ...] = (
         ADD, None, "no_stop", "Let later filters see it too", requires="stop"
     ),
     Command(ADD, None, "placement", "Where it goes", requires="ordering"),
-    Command(PLAN, "y", "save", "Save it"),
-    Command(PLAN, "escape", "stop", "Stop"),
-    Command(PLAN, "escape", "back", "Back"),
-    Command(PLAN, "enter", "done", "Done"),
-    Command(FOLDERS, "escape", "back", "Back"),
-    Command(ACCOUNT, "escape", "back", "Back"),
+    Command(PLAN, "y", "save", "Save it", menu="Plan"),
+    Command(PLAN, "escape", "stop", "Stop", menu="Go"),
+    Command(PLAN, "escape", "back", "Back", menu="Go"),
+    Command(PLAN, "enter", "done", "Done", menu="Plan"),
+    Command(FOLDERS, "escape", "back", "Back", menu="Go"),
+    Command(ACCOUNT, "escape", "back", "Back", menu="Go"),
     Command(KEYS, "escape", "back", "Back"),
     Command(KEYS, "?", "back", "Close", shown=False),
     Command(KEYS, "q", "app.quit", "Quit", shown=False),
     Command(STOPPED, "ctrl+r", "restart", "Start it again"),
+    # An open menu's own keys; Up, Down, Enter and Escape act in it, Left
+    # and Right go to the menu beside it.
+    Command(MENU, "escape", "close", "Close the menu"),
+    Command(MENU, "up", "up", "Up"),
+    Command(MENU, "down", "down", "Down"),
+    Command(MENU, "enter", "choose", "Choose"),
+    Command(MENU, "left", "beside(-1)", "Menu to the left"),
+    Command(MENU, "right", "beside(1)", "Menu to the right"),
     *(
         Command(
             ANYWHERE,
@@ -155,17 +215,46 @@ COMMANDS: tuple[Command, ...] = (
             f"section('{name}')",
             f"Go to {words}",
             shown=False,
+            menu="Go",
         )
         for number, (name, words) in enumerate(SECTIONS, 1)
     ),
-    Command(ANYWHERE, "?", "keys", "Keys", shown=False),
-    # The theme has no key of its own; the command list reaches it (D16).
+    Command(ANYWHERE, "q", "quit", "Quit", shown=False, menu="Go"),
+    Command(ANYWHERE, "?", "keys", "Keys", shown=False, menu="Help"),
+    Command(
+        ANYWHERE,
+        "ctrl+p",
+        "command_palette",
+        "Commands",
+        shown=False,
+        menu="Help",
+    ),
+    # The theme has no key of its own; the View menu and the command list
+    # reach it (D16).
     *(
-        Command(ANYWHERE, None, f"theme('{choice}')", f"Theme: {words}")
+        Command(
+            ANYWHERE,
+            None,
+            f"theme('{choice}')",
+            f"Theme: {words}",
+            menu="View",
+        )
         for choice, words in THEME_NAMES.items()
     ),
-    Command(ANYWHERE, "ctrl+p", "command_palette", "Commands", shown=False),
-    Command(ANYWHERE, "q", "quit", "Quit", shown=False),
+    Command(ANYWHERE, "f10", "menu", "Menus", shown=False, priority=True),
+    # F9 too, for a terminal that keeps F10 for its own menu.
+    Command(ANYWHERE, "f9", "menu", "Menus", shown=False, priority=True),
+    *(
+        Command(
+            ANYWHERE,
+            key,
+            f"menu('{name}')",
+            f"The {name} menu",
+            shown=False,
+            priority=True,
+        )
+        for name, key in MENUS
+    ),
     Command(
         ANYWHERE, "ctrl+q", "quit_now", "Quit", shown=False, priority=True
     ),
@@ -178,13 +267,23 @@ COMMANDS: tuple[Command, ...] = (
 # the footer and the key map (R2). Bound on the widget, so a field or a
 # list keeps Enter while it has the focus.
 ENTER: tuple[Command, ...] = (
-    Command(SEARCH, "enter", "submit", "Search"),
-    Command(SEARCH, "enter", "select_cursor", "Open"),
+    Command(MAIL, "enter", "submit", "Search"),
+    Command(MAIL, "enter", "select_cursor", "Open"),
     Command(ADD, "enter", "submit", "Show what would change"),
 )
 
 # How a key is written for the user, where Textual's name is not it.
-KEY_WORDS = {"escape": "Esc", "question_mark": "?", "enter": "Enter"}
+KEY_WORDS = {
+    "escape": "Esc",
+    "question_mark": "?",
+    "enter": "Enter",
+    "f10": "F10",
+    "f9": "F9",
+    "up": "Up",
+    "down": "Down",
+    "left": "Left",
+    "right": "Right",
+}
 
 
 # ----------------------------------------------------------------------------

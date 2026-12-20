@@ -4,7 +4,7 @@ user sees is the same for every provider*).
 Every screen of the first scope and of the frame is visited (the four
 sections, the key map and the command list), and every word on it that
 the TUI wrote is collected: labels, statuses, table cells, form options,
-the header, the section bar, the footer's keys, notices, and what the key
+the menu bar and every entry of its menus, notices, and what the key
 map and the command list name. What the server wrote is left out because it
 is shown as it is: the filter set's own text in the diff, and a message's
 headers and body. The test data is chosen so that nothing else from the
@@ -17,7 +17,7 @@ import pytest
 from conftest import FILTERS, SIZE, digest, reach, settle
 from mailctl_tui import render
 from mailctl_tui.app import PasswordScreen, StoppedScreen
-from mailctl_tui.frame import KeyMapScreen
+from mailctl_tui.frame import KeyMapScreen, MenuBar, menu_entries, menus_shown
 from mailctl_tui.sections import AccountScreen
 from test_flow import held_message, open_plan, ready, shown
 from test_guards import listed
@@ -82,6 +82,15 @@ def words_on(screen) -> list[str]:
         elif isinstance(widget, RichLog):
             found += [line.text for line in widget.lines]
 
+        elif isinstance(widget, MenuBar):
+            # The bar, and every entry of every menu on it (#584).
+            found.append(str(widget.render()))
+            found += [
+                entry.command.description
+                for name in menus_shown(screen.app, screen)
+                for entry in menu_entries(screen.app, screen, name)
+            ]
+
     return found + [
         binding.description
         for binding in [*screen.BINDINGS, *screen.app.BINDINGS]
@@ -102,7 +111,7 @@ async def collect(scene) -> dict[str, list[str]]:
 
     async with app.run_test(size=SIZE) as pilot:
         await open_plan(pilot, app)
-        names = ("search", "message", "add", "plan")
+        names = ("search", "add", "plan")
         seen = {
             name: words_on(screen)
             for name, screen in zip(names, app.screen_stack, strict=True)
@@ -238,9 +247,9 @@ async def test_the_walk_reaches_every_kind_of_text(scene):
 
     assert "Filter set 'managesieve'" in joined["filters"]
     assert "Go to Mail" in joined["filters"]
-    assert "1 Mail" in joined["filters"]
-    assert "? Keys  Ctrl+P Commands" in joined["filters"]
-    assert "mailctl  stub" in joined["filters"]
+    assert "Reload" in joined["filters"]
+    assert "stub  F10 menus" in joined["filters"]
+    assert "Filters  stub" in joined["filters"]
     assert "not in the TUI yet" in joined["folders"]
     assert "mailctl server test" in joined["account"]
     assert "This screen" in joined["keys"]
@@ -248,8 +257,9 @@ async def test_the_walk_reaches_every_kind_of_text(scene):
     assert "Theme: dark" in joined["commands"]
     assert "Subject" in joined["search"]
     assert "Folder" in joined["search"]
-    assert "the default one" in joined["search"]
-    assert "Add a filter like this" in joined["message"]
+    assert "the one listed" in joined["search"]
+    assert "Filter mail like this message" in joined["search"]
+    assert "F10 menus" in joined["search"]
     assert "Mark it read" in joined["add"]
     assert "Move it to" in joined["add"]
     assert "Add a filter" in joined["add"]

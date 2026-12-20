@@ -24,7 +24,7 @@ from conftest import FILTERS, SIZE, reach, settle
 from mailctl_tui import app as app_module
 from mailctl_tui import frame as frame_module
 from mailctl_tui.app import MailctlApp, PasswordScreen, StoppedScreen
-from mailctl_tui.frame import GatedCommands, KeyMapScreen
+from mailctl_tui.frame import GatedCommands, KeyMapScreen, MenuScreen
 from mailctl_tui.offer import (
     ANYWHERE,
     COMMANDS,
@@ -35,13 +35,13 @@ from mailctl_tui.offer import (
 from mailctl_tui.offer import FILTERS as FILTER_LIST
 from mailctl_tui.screens import (
     AddScreen,
+    FolderTree,
     FormField,
     Gated,
+    MailScreen,
     MessageList,
-    MessageScreen,
     PlanScreen,
     SearchField,
-    SearchScreen,
 )
 from mailctl_tui.sections import AccountScreen, FiltersScreen, FoldersScreen
 from textual.app import get_system_commands_provider
@@ -165,22 +165,23 @@ def test_the_import_guard_lets_the_tuis_own_name_through():
 
 
 SCREENS = (
-    SearchScreen,
-    MessageScreen,
+    MailScreen,
     AddScreen,
     PlanScreen,
     FiltersScreen,
     FoldersScreen,
     AccountScreen,
     KeyMapScreen,
+    MenuScreen,
     StoppedScreen,
 )
 
 # The widgets that bind Enter to their own action, and the screen each is
 # on (offer.ENTER).
 ENTER_WIDGETS = {
-    SearchField: "search",
-    MessageList: "search",
+    SearchField: "mail",
+    MessageList: "mail",
+    FolderTree: "mail",
     FormField: "add",
 }
 
@@ -240,7 +241,7 @@ def test_the_enter_guard_catches_a_widgets_stray_binding():
             Binding("ctrl+d", "delete", "Delete"),
         ]
 
-    ENTER_WIDGETS[Planted] = "search"
+    ENTER_WIDGETS[Planted] = "mail"
 
     try:
         assert stray_bindings(Planted) == ["Planted: ctrl+d"]
@@ -263,9 +264,9 @@ def test_the_binding_guard_catches_another_screens_command():
     """A key from the filter list bound on the search screen is stray
     there. Break: compare keys alone and this goes red."""
 
-    class Planted(SearchScreen):
+    class Planted(MailScreen):
         BINDINGS = [  # noqa: RUF012 -- a class built to break the guard
-            *SearchScreen.BINDINGS,
+            *MailScreen.BINDINGS,
             Binding("ctrl+r", "reload_filters", "Reload"),
         ]
 
@@ -278,9 +279,9 @@ def test_the_binding_guard_catches_a_quit_key_on_a_screen():
     it is stray. Break: let a screen bind the commands offered anywhere
     and this goes red."""
 
-    class Planted(SearchScreen):
+    class Planted(MailScreen):
         BINDINGS = [  # noqa: RUF012 -- a class built to break the guard
-            *SearchScreen.BINDINGS,
+            *MailScreen.BINDINGS,
             Binding("ctrl+q", "quit_now", "Quit"),
         ]
 
@@ -476,7 +477,7 @@ async def test_the_command_list_guard_catches_a_system_command(scene):
     found = await strays(scene, Planted)
 
     assert found
-    assert "SearchScreen: Theme" in found, found
+    assert "MailScreen: Theme" in found, found
 
 
 # ----------------------------------------------------------------------------
@@ -501,6 +502,6 @@ async def test_the_command_list_guard_catches_a_withheld_command(
     monkeypatch.setattr(app_module, "offered", lambda *_args: True)
 
     assert await strays(scene, Planted) == [
-        "SearchScreen: Mark",
+        "MailScreen: Mark",
         "FiltersScreen: Mark",
     ]

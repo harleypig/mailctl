@@ -14,12 +14,12 @@ background, or the two swapped, so its contrast is the terminal's own.
 """
 
 import pytest
-from conftest import FILTERS, LISTING, digest, reach, settle
+from conftest import FILTERS, LISTING, digest, opened, reach, settle
 from mailctl_tui import prefs
 from mailctl_tui.app import MailctlApp, PasswordScreen
 from mailctl_tui.fit import ELLIPSIS, budget, cut
-from mailctl_tui.frame import KeyMapScreen
-from mailctl_tui.screens import AddScreen, PlanScreen, SearchScreen
+from mailctl_tui.frame import KeyMapScreen, MenuScreen
+from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from mailctl_tui.sections import FiltersScreen
 from mailctl_tui.themes import THEMES, Toggle
 from rich.cells import cell_len
@@ -161,6 +161,11 @@ async def every_screen(pilot, app, scene, check) -> dict[str, list[str]]:
     found = {}
     await search(pilot, app)
     found["listing"] = check(app)
+    await pilot.press("f10")
+    await reach(pilot, app, MenuScreen)
+    found["menu"] = check(app)
+    await pilot.press("escape")
+    await reach(pilot, app, MailScreen)
     await pilot.press("s")
     await pilot.pause(0.1)
     found["search field"] = check(app)
@@ -193,10 +198,10 @@ async def every_screen(pilot, app, scene, check) -> dict[str, list[str]]:
 # ----------------------------------------------------------------------------
 async def open_form_from(pilot, app) -> None:
     """The add form, from the listing already shown."""
-    await reach(pilot, app, SearchScreen)
+    await reach(pilot, app, MailScreen)
     app.screen.query_one("#messages", DataTable).focus()
     await pilot.press("enter")
-    await settle(pilot, lambda: not isinstance(app.screen, SearchScreen))
+    await opened(pilot, app)
     await pilot.press("a")
     await reach(pilot, app, AddScreen)
     app.screen.query_one("#move_to", Input).value = "GitHub"
@@ -299,7 +304,8 @@ async def test_the_focus_reads_by_its_shape(scene, monkeypatch):
         assert app.theme == THEMES["terminal"].name
 
         await search(pilot, app)
-        cursor_row = app.screen._compositor.render_strips()[4]
+        # The menu bar, the list's title and its headings, then the row.
+        cursor_row = app.screen._compositor.render_strips()[3]
 
         assert all(
             segment.style is not None and segment.style.reverse
@@ -325,6 +331,7 @@ async def test_every_search_field_keeps_its_label(scene):
 
     async with app.run_test(size=SMALL) as pilot:
         await search(pilot, app, folder="Lists", sender="GitHub")
+        await pilot.press("s")
         app.screen.query_one("#search-subject", Input).value = "issue"
         await pilot.pause(0.1)
         line = text(app).splitlines()[2]
@@ -429,7 +436,7 @@ async def test_the_listing_keeps_the_state_on_screen(scene):
         lines = text(app).splitlines()
 
         for number in range(len(listing["messages"])):
-            assert "unread" in lines[4 + number], lines[4 + number]
+            assert "unread" in lines[3 + number], lines[3 + number]
 
 
 # ----------------------------------------------------------------------------
@@ -556,7 +563,9 @@ async def test_a_theme_chosen_is_in_force_after_a_restart(scene, own_config):
 
     kept = own_config / "mailctl" / "tui.toml"
 
-    assert kept.read_text(encoding="utf-8").endswith('theme = "light"\n')
+    assert (
+        kept.read_text(encoding="utf-8").splitlines()[1] == 'theme = "light"'
+    )
 
     again = scene.app()
 
@@ -579,7 +588,7 @@ async def test_deleting_the_preferences_brings_back_the_default(
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
-        await reach(pilot, app, SearchScreen)
+        await reach(pilot, app, MailScreen)
 
         assert app.theme == THEMES["terminal"].name
         assert "No preferences kept yet" in shown(app, "#status")
@@ -605,7 +614,7 @@ async def test_an_unreadable_preference_falls_back_and_says_so(
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
-        await reach(pilot, app, SearchScreen)
+        await reach(pilot, app, MailScreen)
 
         assert app.theme == THEMES["terminal"].name
         assert said in shown(app, "#status")

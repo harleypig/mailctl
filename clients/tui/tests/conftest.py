@@ -388,3 +388,16 @@ async def reach(pilot, app, screen_class: type) -> None:
         pilot,
         lambda: isinstance(app.screen, screen_class) and app.screen.is_mounted,
     )
+
+
+# ----------------------------------------------------------------------------
+async def opened(pilot, app) -> None:
+    """Let the app work until Mail shows a message in its reader."""
+    from mailctl_tui.screens import MailScreen
+
+    await settle(
+        pilot,
+        lambda: (
+            isinstance(app.screen, MailScreen) and bool(app.screen.message)
+        ),
+    )

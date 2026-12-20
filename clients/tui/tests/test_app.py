@@ -21,7 +21,12 @@ from pathlib import Path
 
 import pytest
 from conftest import FILTERS, SIZE, STUB, digest, reach, settle
-from mailctl_tui.app import MailctlApp, PasswordScreen, StoppedScreen
+from mailctl_tui.app import (
+    FIRST_HINT,
+    MailctlApp,
+    PasswordScreen,
+    StoppedScreen,
+)
 from mailctl_tui.sections import FiltersScreen
 from rich.text import Text
 from textual.widgets import DataTable, Input, RichLog, Static
@@ -209,7 +214,8 @@ async def test_no_alert_keeps_the_alert_panel_hidden(scene):
         await settle(pilot, lambda: len(cells(app)) == 2)
 
         assert not app.screen.query_one("#alerts", RichLog).has_class("shown")
-        assert not app.screen.query_one("Notice").has_class("shown")
+        # The notice line is always there; with no alert it holds the tip.
+        assert shown(app, "Notice") == FIRST_HINT
 
 
 # ----------------------------------------------------------------------------

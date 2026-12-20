@@ -1,5 +1,6 @@
-"""Mail, for now: searching a folder, reading a message, and adding a
-filter like it, through plan, decide, execute.
+"""Mail: the folders, a folder's messages, and the message read beside
+them in one view (#584); and adding a filter like a message, through plan,
+decide, execute.
 
 Each screen sits in the frame (:class:`.frame.Framed`), and its keys come
 from :data:`.offer.COMMANDS` and pass the capability test (:class:`Gated`).
@@ -14,24 +15,30 @@ from rich.text import Text
 from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import BindingType
-from textual.containers import Horizontal, VerticalScroll
+from textual.containers import (
+    Container,
+    Horizontal,
+    ScrollableContainer,
+    Vertical,
+    VerticalScroll,
+)
 from textual.widgets import (
     DataTable,
     Input,
     Label,
     Select,
     Static,
+    Tree,
 )
 
-from . import render
+from . import prefs, render
 from .client import ApiError, ApiGone
-from .fit import fill
+from .fit import cut, fill
 from .frame import Framed, Gated
 from .offer import (
     ADD,
-    MESSAGE,
+    MAIL,
     PLAN,
-    SEARCH,
     bindings,
     command,
     enter_binding,
@@ -43,10 +50,10 @@ from .wait import Stopped, Wait
 __all__ = [
     "FILTER_VERSION",
     "AddScreen",
+    "FolderTree",
     "Gated",
-    "MessageScreen",
+    "MailScreen",
     "PlanScreen",
-    "SearchScreen",
     "like_filter",
 ]
 
@@ -78,29 +85,28 @@ def criteria_document(terms: list[dict], match: str, compare: str) -> dict:
 
 
 # ############################################################################
-# Searching a folder
+# Mail: the folders, the list, and the message
 # ############################################################################
 
 
 class SearchField(Input):
-    """A search field, whose Enter, which searches, the footer shows."""
+    """A search field, whose Enter searches."""
 
-    BINDINGS: ClassVar[list[BindingType]] = [*enter_binding(SEARCH, "submit")]
+    BINDINGS: ClassVar[list[BindingType]] = [*enter_binding(MAIL, "submit")]
 
 
 class MessageList(DataTable):
-    """The messages listed, whose Enter, which opens one, the footer
-    shows."""
+    """The messages listed, whose Enter opens one."""
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        *enter_binding(SEARCH, "select_cursor")
+        *enter_binding(MAIL, "select_cursor")
     ]
 
     # ------------------------------------------------------------------------
     def check_action(
         self, action: str, parameters: tuple[object, ...]
     ) -> bool | None:
-        # Dimmed while the list waits on an answer: a message about to
+        # Dimmed while the view waits on an answer: a message about to
         # open, or a listing about to replace it (#401, #514).
         if action == "select_cursor" and getattr(self.screen, "wait", None):
             return None
@@ -108,35 +114,140 @@ class MessageList(DataTable):
         return True
 
 
-class SearchScreen(Framed):
-    """Mail, for now: a folder's newest messages, or those whose From or
-    Subject holds what is typed; Enter on one reads it."""
+class FolderTree(Tree[str]):
+    """The account's folders, nested by their delimiter; Enter on one
+    lists its messages."""
 
-    SCREEN = SEARCH
+    BINDINGS: ClassVar[list[BindingType]] = [
+        *enter_binding(MAIL, "select_cursor")
+    ]
+
+
+class TreeStrip(Static):
+    """What is left of the folder tree while it is hidden: a column that
+    says it is there, and opens it when clicked."""
+
+    # ------------------------------------------------------------------------
+    def on_click(self, event: events.Click) -> None:
+        event.stop()
+        self.app.call_later(self.app.run_action, "tree", self.screen)
+
+
+class MailScreen(Framed):
+    """Mail: the folder tree at the left, which can be hidden; the
+    folder's messages over the message open, or beside it; and the message
+    readable or as its raw source (#584)."""
+
+    SCREEN = MAIL
     SECTION = "mail"
-    BINDINGS: ClassVar[list[BindingType]] = [*bindings(SEARCH)]
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(MAIL)]
 
     # The list's columns: the state keeps its width, up to a cap, so it is
     # on screen for every message; From and Subject share the rest (R19).
+    # A narrow list keeps what tells messages apart.
     HEADINGS = ("UID", "Received", "From", "Subject", "State")
     WEIGHTS = (0, 0, 2, 3, 0)
     CAPS = (None, None, None, None, 20)
+    NARROW_HEADINGS = ("Received", "From", "Subject")
+    NARROW_WEIGHTS = (0, 2, 3)
+    NARROW = 60
+
+    # The tree is shown at the start on a terminal this wide or wider.
+    WIDE = 100
+
+    # The tree's width, and a folder's name cut to what is left of it.
+    TREE_WIDTH = 26
 
     DEFAULT_CSS = """
-    SearchScreen Horizontal {
+    MailScreen #mail {
+        height: 1fr;
+    }
+    MailScreen #folder-pane {
+        width: 26;
+        border-right: solid $border-blurred;
+    }
+    MailScreen.-tree-hidden #folder-pane {
+        display: none;
+    }
+    MailScreen #tree-strip {
+        width: 1;
+        height: 1fr;
+        display: none;
+    }
+    MailScreen.-tree-hidden #tree-strip {
+        display: block;
+    }
+    MailScreen #tree {
+        height: 1fr;
+    }
+    MailScreen #panes {
+        width: 1fr;
+        layout: vertical;
+    }
+    MailScreen.-side #panes {
+        layout: horizontal;
+    }
+    MailScreen #list-pane {
+        height: 40%;
+    }
+    MailScreen.-side #list-pane {
+        height: 1fr;
+        width: 1fr;
+    }
+    MailScreen #reader-pane {
+        height: 1fr;
+    }
+    MailScreen.-side #reader-pane {
+        width: 1fr;
+        border-left: solid $border-blurred;
+    }
+    MailScreen .title {
+        height: 1;
+        padding: 0 1;
+        background: $panel;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
+    }
+    MailScreen #folder-pane:focus-within > .title,
+    MailScreen #list-pane:focus-within > .title,
+    MailScreen #reader-pane:focus-within > .title {
+        text-style: bold reverse;
+    }
+    MailScreen #search {
         height: auto;
         padding: 0 1;
+        display: none;
     }
-    SearchScreen Horizontal > Label {
+    MailScreen #search.shown {
+        display: block;
+    }
+    MailScreen #search > Label {
         width: auto;
         padding: 0 1 0 0;
     }
-    SearchScreen Input {
+    MailScreen #search > Input {
         width: 1fr;
         margin-right: 1;
     }
-    SearchScreen #messages {
+    MailScreen #messages {
         height: 1fr;
+    }
+    MailScreen #reader {
+        height: 1fr;
+    }
+    MailScreen #headers {
+        padding: 0 1;
+        border-bottom: solid $primary;
+    }
+    MailScreen #headers.-raw {
+        display: none;
+    }
+    MailScreen #body {
+        padding: 0 1;
+    }
+    MailScreen #body.-raw {
+        width: auto;
+        text-wrap: nowrap;
     }
     """
 
@@ -146,9 +257,13 @@ class SearchScreen(Framed):
         self.listing: dict = {}
         self.searched: dict | None = None
         self.opening_uid: int | None = None
-        self.status_words = (
-            "s goes to the search fields; Enter there lists the messages."
-        )
+        self.message: dict = {}
+        self.source: dict | None = None
+        self.raw = False
+        self.side = False
+        self.tree_shown = True
+        self.folders_read = False
+        self.status_words = "Choose a folder, or s to find mail."
 
     # ------------------------------------------------------------------------
     @property
@@ -158,19 +273,50 @@ class SearchScreen(Framed):
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
-        # Each field's label stays beside it once it has a value (R20).
-        with Horizontal():
-            yield Label("Folder")
-            yield SearchField(placeholder="the default one", id="folder")
+        with Horizontal(id="mail"):
+            with Vertical(id="folder-pane"):
+                yield Static("Folders", id="folders-title", classes="title")
+                tree = FolderTree("Folders", id="tree")
+                tree.show_root = False
+                yield tree
 
-            for header in SEARCH_HEADERS:
-                yield Label(f"{header} has")
-                yield SearchField(id=f"search-{header.lower()}")
+            yield TreeStrip("+", id="tree-strip", markup=False)
 
-        yield MessageList(id="messages", cursor_type="row", zebra_stripes=True)
+            with Container(id="panes"):
+                with Vertical(id="list-pane"):
+                    yield Static("", id="list-title", classes="title")
+
+                    # Each field's label stays beside it once it has a
+                    # value (R20).
+                    with Horizontal(id="search"):
+                        yield Label("Folder")
+                        yield SearchField(
+                            placeholder="the one listed", id="folder"
+                        )
+
+                        for header in SEARCH_HEADERS:
+                            yield Label(f"{header} has")
+                            yield SearchField(id=f"search-{header.lower()}")
+
+                    yield MessageList(
+                        id="messages", cursor_type="row", zebra_stripes=True
+                    )
+
+                with Vertical(id="reader-pane"):
+                    yield Static("", id="reader-title", classes="title")
+
+                    with ScrollableContainer(id="reader"):
+                        yield Static("", id="headers", markup=False)
+                        yield Static("", id="body", markup=False)
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
+        self.side = self.mailctl.prefs.layout == "side"
+        self.tree_shown = self.app.size.width >= self.WIDE
+        self.set_class(self.side, "-side")
+        self.set_class(not self.tree_shown, "-tree-hidden")
+        self.show_message()
+        self.titles()
         self.lay_out()
         self.query_one("#messages", DataTable).focus()
 
@@ -179,35 +325,115 @@ class SearchScreen(Framed):
         self.call_after_refresh(self.lay_out)
 
     # ------------------------------------------------------------------------
-    def lay_out(self) -> None:
-        """The listing at the width there is, each cell cut to its column;
-        Enter on a row shows the message whole."""
-        fill(
-            self.query_one("#messages", DataTable),
-            self.HEADINGS,
-            [
-                (
-                    str(item.get("uid")),
-                    (
-                        one_line(str(item.get("uid", ""))),
-                        render.received(item.get("received")),
-                        one_line(str(item.get("from") or "")),
-                        one_line(str(item.get("subject") or "")),
-                        render.message_marks(item),
-                    ),
-                )
-                for item in self.listing.get("messages", [])
-            ],
-            self.WEIGHTS,
-            self.CAPS,
+    def on_descendant_focus(self) -> None:
+        # Escape's use follows the focus, and so does the pane marked.
+        self.titles()
+        self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def pane_with_focus(self) -> str:
+        focused = self.focused
+
+        for pane in ("folder-pane", "list-pane", "reader-pane"):
+            node = focused
+
+            while node is not None:
+                if node.id == pane:
+                    return pane
+
+                node = node.parent
+
+        return ""
+
+    # ------------------------------------------------------------------------
+    def titles(self) -> None:
+        """Each pane's title, saying what it shows; the one with the focus
+        starts with ``>``, so it reads without colour."""
+        focus = self.pane_with_focus()
+
+        def mark(pane: str, words: str) -> Text:
+            return Text(("> " if pane == focus else "  ") + words)
+
+        folder = self.listing.get("folder")
+        listed = (
+            f"Messages in {render.quoted(folder)}" if folder else "Messages"
+        )
+
+        if not self.tree_shown:
+            listed += "  (t shows the folders)"
+
+        self.query_one("#folders-title", Static).update(
+            mark("folder-pane", "Folders  (t hides them)")
+        )
+        self.query_one("#list-title", Static).update(mark("list-pane", listed))
+        self.query_one("#reader-title", Static).update(
+            mark("reader-pane", self.reader_title())
         )
 
     # ------------------------------------------------------------------------
-    def on_input_submitted(self, event: Input.Submitted) -> None:
-        event.stop()
+    def reader_title(self) -> str:
+        message = self.message
 
-        if not self.opening:
-            self.search(self.params())
+        if not message:
+            return "No message open"
+
+        state = render.message_marks(message)
+        mode = (
+            "raw source  (u: readable)"
+            if self.raw
+            else "readable  (u: raw source)"
+        )
+
+        return (
+            f"Message {one_line(str(message.get('uid', '')))} in "
+            f"{render.quoted(message.get('folder', ''))}"
+            + (f", {state}" if state else "")
+            + f": {mode}"
+        )
+
+    # ------------------------------------------------------------------------
+    def where(self) -> str:
+        folder = self.listing.get("folder")
+
+        if not folder:
+            return ""
+
+        words = render.quoted(folder)
+
+        if self.message:
+            words += f", message {one_line(str(self.message.get('uid')))}"
+
+        return words
+
+    # ------------------------------------------------------------------------
+    def lay_out(self) -> None:
+        """The listing at the width there is, each cell cut to its column;
+        a narrow list keeps the date, the sender and the subject."""
+        table = self.query_one("#messages", DataTable)
+        rows = [
+            (
+                str(item.get("uid")),
+                (
+                    one_line(str(item.get("uid", ""))),
+                    render.received(item.get("received")),
+                    one_line(str(item.get("from") or "")),
+                    one_line(str(item.get("subject") or "")),
+                    render.message_marks(item),
+                ),
+            )
+            for item in self.listing.get("messages", [])
+        ]
+
+        if table.size.width and table.size.width < self.NARROW:
+            fill(
+                table,
+                self.NARROW_HEADINGS,
+                [(key, cells[1:4]) for key, cells in rows],
+                self.NARROW_WEIGHTS,
+            )
+
+        else:
+            fill(table, self.HEADINGS, rows, self.WEIGHTS, self.CAPS)
 
     # ------------------------------------------------------------------------
     def in_field(self) -> bool:
@@ -215,10 +441,13 @@ class SearchScreen(Framed):
 
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
-        # While ``mail.view`` is on its way, a key would leave the screen
-        # the message is about to be pushed over (#401); Escape stops the
-        # wait instead (#502).
-        if self.opening:
+        # While an answer is on its way, a key that asks again or opens
+        # something would act on what is about to change (#401); Escape
+        # stops the wait instead (#502).
+        if action in ("tree", "flip", "find"):
+            return not self.opening
+
+        if self.wait is not None:
             return False
 
         if action == "back":
@@ -227,6 +456,15 @@ class SearchScreen(Framed):
         if action == "reload":
             return self.searched is not None
 
+        if action in ("add_like", "source"):
+            return bool(self.message)
+
+        if action == "open":
+            return bool(self.listing.get("messages"))
+
+        if action == "open_folder":
+            return self.folders_read
+
         return True
 
     # ------------------------------------------------------------------------
@@ -234,16 +472,29 @@ class SearchScreen(Framed):
         if self.opening:
             return f"waiting for message {self.opening_uid}; Esc stops it."
 
+        if self.wait is not None:
+            return "waiting for mailctl; Esc stops it."
+
         if action == "reload":
-            return "nothing has been searched yet; s goes to the fields."
+            return "nothing has been searched yet; s finds mail."
 
         if action == "back":
             return "this is the first screen of Mail; 1 to 4 go to a section."
+
+        if action in ("add_like", "source"):
+            return "no message is open; Enter on one in the list opens it."
+
+        if action == "open":
+            return "the list is empty; choose a folder first."
+
+        if action == "open_folder":
+            return "the folders have not been read."
 
         return None
 
     # ------------------------------------------------------------------------
     def action_find(self) -> None:
+        self.query_one("#search").add_class("shown")
         self.query_one("#folder", Input).focus()
 
     # ------------------------------------------------------------------------
@@ -253,26 +504,181 @@ class SearchScreen(Framed):
 
     # ------------------------------------------------------------------------
     def action_back(self) -> None:
-        """Leave the search field."""
-        if self.in_field():
+        """Leave the search field; the fields go when they are empty."""
+        if not self.in_field():
+            return
+
+        if not any(
+            field.value for field in self.query("#search Input").results(Input)
+        ):
+            self.query_one("#search").remove_class("shown")
+
+        self.query_one("#messages", DataTable).focus()
+        self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def action_open(self) -> None:
+        self.query_one("#messages", DataTable).action_select_cursor()
+
+    # ------------------------------------------------------------------------
+    def action_open_folder(self) -> None:
+        tree = self.query_one("#tree", FolderTree)
+
+        if tree.cursor_node is not None and tree.cursor_node.data:
+            self.open_folder(tree.cursor_node.data)
+
+    # ------------------------------------------------------------------------
+    def action_tree(self) -> None:
+        """Show or hide the folder tree; hiding it while it has the focus
+        gives the focus to the list."""
+        self.tree_shown = not self.tree_shown
+        self.set_class(not self.tree_shown, "-tree-hidden")
+
+        if not self.tree_shown and self.pane_with_focus() == "folder-pane":
             self.query_one("#messages", DataTable).focus()
-            self.refresh_bindings()
+
+        elif self.tree_shown:
+            self.query_one("#tree", FolderTree).focus()
+
+        self.titles()
+        self.refresh_bindings()
+        self.call_after_refresh(self.lay_out)
+
+    # ------------------------------------------------------------------------
+    def action_flip(self) -> None:
+        """The list and the message side by side, or one over the other;
+        kept for the next run."""
+        self.side = not self.side
+        self.set_class(self.side, "-side")
+        self.refresh_bindings()
+        self.call_after_refresh(self.lay_out)
+        app = self.mailctl
+        app.prefs.layout = "side" if self.side else "stacked"
+        words = "Side by side" if self.side else "The list over the message"
+
+        try:
+            prefs.save(app.prefs_path, app.prefs)
+
+        except OSError as exc:
+            self.show_status(
+                f"{words}, for this run only; it could not be kept in "
+                f"{app.prefs_path}: {exc.strerror or exc}."
+            )
+
+        else:
+            self.show_status(f"{words}. Kept in {app.prefs_path}.")
+
+    # ------------------------------------------------------------------------
+    def action_source(self) -> None:
+        """The message readable, or its raw source as the server has it."""
+        self.raw = not self.raw
+
+        if self.raw and self.source is None:
+            self.read_source()
+
+        self.show_message()
+        self.refresh_bindings()
 
     # ------------------------------------------------------------------------
     def read_again(self) -> object:
-        self.action_reload()
+        if self.searched is None and not self.folders_read:
+            self.read_folders()
+
+        else:
+            self.action_reload()
 
         return None
 
     # ------------------------------------------------------------------------
-    def on_descendant_focus(self) -> None:
-        # Escape's use follows the focus: it leaves a field, and nothing
-        # else on this screen.
+    @work(exclusive=True, group="folders")
+    async def read_folders(self) -> None:
+        """Read the account's folders into the tree, then list the default
+        one's messages."""
+        try:
+            listing = await self.ask(
+                "folder.list", doing="Reading the folders"
+            )
+
+        except Stopped:
+            return
+
+        except (ApiError, ApiGone) as exc:
+            # A first run says what settings are missing; that stays.
+            if not self.mailctl.needs_settings:
+                self.show_status(render.failure(exc))
+
+            return
+
+        self.show_folders(listing if isinstance(listing, dict) else {})
+
+        if self.searched is None:
+            self.search({})
+
+    # ------------------------------------------------------------------------
+    def show_folders(self, document: dict) -> None:
+        """The folders as a tree, each name split on the account's
+        delimiter; a name is cut to the tree's width, never wrapped."""
+        tree = self.query_one("#tree", FolderTree)
+        tree.clear()
+        delimiter = str(document.get("delimiter") or "")
+        names = sorted(
+            str(item.get("name", ""))
+            for item in document.get("folders", [])
+            if isinstance(item, dict)
+        )
+        nodes: dict = {}
+
+        for name in names:
+            parts = name.split(delimiter) if delimiter else [name]
+            parent = tree.root
+            path = ""
+
+            for depth, part in enumerate(parts):
+                path = part if depth == 0 else f"{path}{delimiter}{part}"
+                node = nodes.get(path)
+
+                if node is None:
+                    room = max(4, self.TREE_WIDTH - 6 - 4 * depth)
+                    node = parent.add(
+                        Text(cut(one_line(part), room)), data=path, expand=True
+                    )
+                    nodes[path] = node
+
+                parent = node
+
+        for node in nodes.values():
+            node.allow_expand = bool(node.children)
+
+        tree.root.expand()
+        self.folders_read = True
         self.refresh_bindings()
 
     # ------------------------------------------------------------------------
+    def on_tree_node_selected(self, event: Tree.NodeSelected) -> None:
+        event.stop()
+
+        if event.node.data and self.wait is None:
+            self.open_folder(str(event.node.data))
+
+    # ------------------------------------------------------------------------
+    def open_folder(self, folder: str) -> None:
+        """List ``folder``'s messages, its newest first."""
+        self.search({"folder": folder})
+
+    # ------------------------------------------------------------------------
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+
+        if self.wait is None:
+            self.search(self.params())
+
+    # ------------------------------------------------------------------------
     def params(self) -> dict:
-        folder = self.query_one("#folder", Input).value.strip()
+        """A search by what the fields hold, of the folder typed, or else
+        the one listed."""
+        folder = self.query_one(
+            "#folder", Input
+        ).value.strip() or self.listing.get("folder")
         terms = [
             {"header": header, "value": value}
             for header in SEARCH_HEADERS
@@ -327,9 +733,29 @@ class SearchScreen(Framed):
         table.move_cursor(row=0)
         self.lay_out()
         self.show_status(self.listing_words())
+        self.titles()
+        self.show_where()
+        self.mark_folder(str(listing.get("folder") or ""))
+        self.refresh_bindings()
 
         if messages:
             table.focus()
+
+    # ------------------------------------------------------------------------
+    def mark_folder(self, folder: str) -> None:
+        """Put the tree's cursor on the folder listed."""
+        tree = self.query_one("#tree", FolderTree)
+        stack = list(tree.root.children)
+
+        while stack:
+            node = stack.pop()
+
+            if node.data == folder:
+                tree.move_cursor(node)
+
+                return
+
+            stack.extend(node.children)
 
     # ------------------------------------------------------------------------
     def listing_words(self) -> str:
@@ -390,69 +816,82 @@ class SearchScreen(Framed):
 
             return
 
+        self.message = (
+            document.get("message", {}) if isinstance(document, dict) else {}
+        )
+        self.source = None
         self.show_status(self.listing_words())
-        self.app.push_screen(MessageScreen(document))
+        self.show_message()
+        self.show_where()
+        self.refresh_bindings()
 
-
-# ############################################################################
-# Reading a message
-# ############################################################################
-
-
-class MessageScreen(Framed):
-    """One message's headers, attachments, and text, as ``mail.view``'s
-    document has them; ``a`` adds a filter for mail like it."""
-
-    SCREEN = MESSAGE
-    SECTION = "mail"
-    BINDINGS: ClassVar[list[BindingType]] = [*bindings(MESSAGE)]
-
-    DEFAULT_CSS = """
-    MessageScreen #message-status {
-        padding: 0 1;
-        color: $text-muted;
-    }
-    MessageScreen #headers {
-        padding: 0 1;
-        border-bottom: solid $primary;
-    }
-    MessageScreen #body {
-        padding: 1 1;
-    }
-    """
+        if self.raw:
+            self.read_source()
 
     # ------------------------------------------------------------------------
-    def __init__(self, document: dict):
-        super().__init__()
-        self.message: dict = document.get("message", {})
-
-    # ------------------------------------------------------------------------
-    @property
-    def asking(self) -> bool:
-        """Whether the filter like this message is on its way."""
-        return self.wait is not None
-
-    # ------------------------------------------------------------------------
-    def compose_body(self) -> ComposeResult:
-        yield Static(self.heading(), id="message-status", markup=False)
-
-        with VerticalScroll():
-            yield Static(Text(self.headers()), id="headers", markup=False)
-            yield Static(Text(self.body()), id="body", markup=False)
-
-    # ------------------------------------------------------------------------
-    def heading(self) -> Text:
+    @work(exclusive=True, group="source")
+    async def read_source(self) -> None:
+        """Read the open message's raw source, as the server has it."""
         message = self.message
 
-        return Text(
-            f"Message {one_line(str(message.get('uid', '')))} in "
-            f"{render.quoted(message.get('folder', ''))}"
-            + (
-                f", {state}"
-                if (state := render.message_marks(message))
-                else ""
+        if not message:
+            return
+
+        params: dict = {
+            "uid": message.get("uid"),
+            "folder": message.get("folder"),
+            "raw": True,
+        }
+
+        if message.get("uidvalidity") is not None:
+            params["uidvalidity"] = message["uidvalidity"]
+
+        try:
+            document = await self.ask(
+                "mail.view",
+                params,
+                doing=f"Reading the source of message {message.get('uid')}",
             )
+
+        except Stopped:
+            return
+
+        except (ApiError, ApiGone) as exc:
+            self.show_status(render.failure(exc, again="u"))
+
+            return
+
+        if message is self.message and isinstance(document, dict):
+            self.source = document.get("source") or {}
+            self.show_message()
+
+    # ------------------------------------------------------------------------
+    def show_message(self) -> None:
+        """The message open, readable or as its source, in the reader."""
+        headers = self.query_one("#headers", Static)
+        body = self.query_one("#body", Static)
+        headers.set_class(self.raw or not self.message, "-raw")
+        body.set_class(self.raw and bool(self.message), "-raw")
+
+        if not self.message:
+            body.update(
+                Text(
+                    "Choose a message in the list and press Enter to read it "
+                    "here."
+                )
+            )
+
+        elif self.raw:
+            body.update(Text(self.source_text()))
+
+        else:
+            headers.update(Text(self.headers()))
+            body.update(Text(self.body()))
+
+        self.query_one("#reader", ScrollableContainer).scroll_home(
+            animate=False
         )
+        self.titles()
 
     # ------------------------------------------------------------------------
     def headers(self) -> str:
@@ -488,18 +927,23 @@ class MessageScreen(Framed):
         return note + block(body)
 
     # ------------------------------------------------------------------------
-    def wanted(self, action: str) -> bool:
-        # While ``like`` is on its way, a key would ask again or leave the
-        # screen the form is about to be pushed over (#381); Escape stops
-        # the wait instead (#502).
-        return not self.asking
+    def source_text(self) -> str:
+        """The raw source, its control characters escaped as the body's
+        are; where it was cut short, how much was left out."""
+        source = self.source
 
-    # ------------------------------------------------------------------------
-    def why(self, action: str) -> str | None:
-        if self.asking:
-            return "waiting for mailctl; Esc stops it."
+        if source is None:
+            return "Reading the source ..."
 
-        return None
+        text = block(str(source.get("text", "")))
+
+        if source.get("truncated"):
+            text += (
+                f"\n\n(The rest, {one_line(str(source.get('omitted')))} "
+                "bytes, is left out.)"
+            )
+
+        return text
 
     # ------------------------------------------------------------------------
     def action_add_like(self) -> None:

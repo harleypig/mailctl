@@ -19,7 +19,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, ClassVar
 
 from rich.text import Text
-from textual import work
+from textual import events, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
 from textual.command import Provider
@@ -30,7 +30,15 @@ from textual.widgets import Footer, Input, Label, Static
 
 from . import prefs
 from .client import ApiClient, ApiError, ApiGone, Declined
-from .frame import Framed, Gated, GatedCommands, KeyMapScreen, action_name
+from .frame import (
+    Framed,
+    Gated,
+    GatedCommands,
+    KeyMapScreen,
+    MenuScreen,
+    action_name,
+    menus_shown,
+)
 from .offer import ANYWHERE, COMMANDS, STOPPED, bindings, offered
 from .render import (
     alert_line,
@@ -39,7 +47,7 @@ from .render import (
     needs_settings,
     old_name_line,
 )
-from .screens import AddScreen, PlanScreen, SearchScreen
+from .screens import AddScreen, MailScreen, PlanScreen
 from .sections import AccountScreen, FiltersScreen, FoldersScreen
 from .text import block, one_line
 from .themes import CSS as THEME_CSS
@@ -56,6 +64,13 @@ TOAST_SECONDS = 5.0
 # The global commands the "mailctl stopped" screen leaves on: only the way
 # out, since nothing else has an API to talk to (section 3.10).
 WHILE_STOPPED = {"quit", "quit_now"}
+
+# What the notice line says at the start, until there is a notice: how to
+# find what the TUI can do (#584).
+FIRST_HINT = (
+    "Tip: F10 opens the menus; Alt and a menu's letter, or a click, does "
+    "too. Ctrl+P lists every command."
+)
 
 
 # ############################################################################
@@ -208,7 +223,7 @@ class MailctlApp(App[None]):
         GatedCommands
     }
     MODES: ClassVar[dict[str, str | Callable[[], Screen]]] = {
-        "mail": SearchScreen,
+        "mail": MailScreen,
         "filters": FiltersScreen,
         "folders": FoldersScreen,
         "account": AccountScreen,
@@ -218,7 +233,10 @@ class MailctlApp(App[None]):
 
     # The header's account, and the notice line's words, on every screen.
     account: reactive[str] = reactive("")
-    notice: reactive[str] = reactive("")
+    notice: reactive[str] = reactive(FIRST_HINT)
+    # The menu open, and the screen it is open over.
+    menu_open: reactive[str | None] = reactive(None)
+    menu_owner: Screen | None = None
 
     # ------------------------------------------------------------------------
     def __init__(self, command: list[str], env: dict[str, str] | None = None):
@@ -330,10 +348,27 @@ class MailctlApp(App[None]):
         self.capabilities = reply.get("capabilities", {})
         self.account = one_line(str(reply.get("provider", "")))
         self.old_name = old_name_line(reply.get("old_name"))
-        self.notice = self.old_name
+
+        if self.old_name:
+            self.notice = self.old_name
+
         self.refresh_bindings()
 
+        mail = self.mail_screen()
+
+        if mail is not None:
+            mail.read_folders()
+
         await self.load_filters()
+
+    # ------------------------------------------------------------------------
+    def mail_screen(self) -> MailScreen | None:
+        """Mail's first screen, where it has been made."""
+        for screen in self._screen_stacks.get("mail", []):
+            if isinstance(screen, MailScreen):
+                return screen
+
+        return None
 
     # ------------------------------------------------------------------------
     def filters_status(self, words: str) -> None:
@@ -475,6 +510,9 @@ class MailctlApp(App[None]):
     async def action_section(self, name: str) -> None:
         """Go to a section, as it was left; the screen left stops waiting
         for what it was reading."""
+        if isinstance(self.screen, MenuScreen):
+            self.screen.dismiss()
+
         if name == self.current_mode:
             return
 
@@ -510,7 +548,53 @@ class MailctlApp(App[None]):
 
     # ------------------------------------------------------------------------
     def action_keys(self) -> None:
-        self.push_screen(KeyMapScreen(self.screen))
+        under = self.screen
+
+        if isinstance(under, MenuScreen):
+            under.dismiss()
+            under = under.under
+
+        self.push_screen(KeyMapScreen(under))
+
+    # ------------------------------------------------------------------------
+    def action_menu(self, name: str | None = None) -> None:
+        """Open a menu: ``name``, or the first on the bar. Over an open
+        menu, its own key or F10 closes it and another's opens that one.
+        A menu the screen has nothing in says so (#584)."""
+        screen = self.screen
+
+        if isinstance(screen, MenuScreen):
+            if name is None or name == screen.name_open:
+                screen.dismiss()
+
+            elif name in menus_shown(self, screen.under):
+                screen.opened(name)
+
+            return
+
+        if not isinstance(screen, Framed):
+            return
+
+        names = menus_shown(self, screen)
+
+        if not names:
+            return
+
+        if name is None:
+            name = names[0]
+
+        if name not in names:
+            screen.show_status(f"The {name} menu has nothing for this screen.")
+
+            return
+
+        self.push_screen(MenuScreen(screen, name))
+
+    # ------------------------------------------------------------------------
+    def on_resize(self, event: events.Resize) -> None:
+        """A menu open is closed, rather than left where its title was."""
+        if isinstance(self.screen, MenuScreen):
+            self.screen.dismiss()
 
     # ------------------------------------------------------------------------
     async def saved(self) -> None:

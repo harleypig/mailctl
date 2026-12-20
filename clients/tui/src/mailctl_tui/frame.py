@@ -1,15 +1,17 @@
 """The frame every screen sits in, and how the user finds what it offers.
 
-A screen of a section is framed (:class:`Framed`): the header naming the
-account, the section bar, a notice line that shows only while it has
-something to say, the screen's own body, a one-line status line, and the
-footer. ``?`` opens the key map (:class:`KeyMapScreen`) and ``Ctrl+P`` the
-command list (:class:`GatedCommands`); both are built from
-:data:`.offer.COMMANDS` and nothing else, so neither offers what the
-provider withholds, nor any of Textual's own commands.
+A screen of a section is framed (:class:`Framed`): the menu bar across the
+top (:class:`MenuBar`), the screen's own body, and two lines across the
+bottom, the notice line over the status line (#584). F10, Alt and a
+menu's letter, or a click opens a menu (:class:`MenuScreen`); ``?`` opens
+the key map (:class:`KeyMapScreen`) and ``Ctrl+P`` the command list
+(:class:`GatedCommands`). All three are built from :data:`.offer.COMMANDS`
+and nothing else, so none offers what the provider withholds, nor any of
+Textual's own commands.
 """
 
 import asyncio
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from rich.text import Text
@@ -22,20 +24,25 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.dom import DOMNode
 from textual.screen import ModalScreen, Screen
 from textual.timer import Timer
-from textual.widgets import Footer, Static
+from textual.widget import Widget
+from textual.widgets import Static
 
 from .client import ApiError
+from .fit import cut
 from .offer import (
     ANYWHERE,
     COMMANDS,
     ENTER,
     KEYS,
+    MENU,
+    MENUS,
     SECTIONS,
     Command,
     bindings,
     key_words,
     offered,
 )
+from .text import one_line
 from .wait import SHOW_AFTER, Stopped, Wait, stopped_words, wait_line
 
 if TYPE_CHECKING:
@@ -46,7 +53,12 @@ __all__ = [
     "Gated",
     "GatedCommands",
     "KeyMapScreen",
+    "MenuBar",
+    "MenuEntry",
+    "MenuScreen",
     "key_map",
+    "menu_entries",
+    "menus_shown",
 ]
 
 # How a list and a form are moved around in, by Textual's own keys: no
@@ -264,65 +276,185 @@ class Gated(Screen):
 # ############################################################################
 
 
-class FrameHeader(Horizontal):
-    """mailctl and the account on the left; where the keys are, right."""
+@dataclass(frozen=True)
+class MenuEntry:
+    """One entry of an open menu: the command, what runs it, whether it
+    can be used now (None while it cannot), and its switch's state, None
+    for an entry that is no switch."""
 
-    DEFAULT_CSS = """
-    FrameHeader {
-        height: 1;
-        background: $panel;
-    }
-    FrameHeader #title {
-        width: 1fr;
-        padding: 0 1;
-        text-style: bold;
-        text-wrap: nowrap;
-        text-overflow: ellipsis;
-    }
-    FrameHeader #hints {
-        width: auto;
-        padding: 0 1;
-    }
-    """
+    command: Command
+    target: DOMNode
+    usable: bool
+    checked: bool | None
 
     # ------------------------------------------------------------------------
-    def compose(self) -> ComposeResult:
-        yield Static("mailctl", id="title", markup=False)
-        yield Static("? Keys  Ctrl+P Commands", id="hints", markup=False)
+    @property
+    def keys(self) -> str:
+        if self.command.key:
+            return key_words(self.command.key)
 
-    # ------------------------------------------------------------------------
-    def on_mount(self) -> None:
-        self.watch(self.app, "account", self.show_account)
-
-    # ------------------------------------------------------------------------
-    def show_account(self, account: str) -> None:
-        words = f"mailctl  {account}" if account else "mailctl"
-        self.query_one("#title", Static).update(Text(words))
+        return "Enter" if self.command.enter else ""
 
 
 # ----------------------------------------------------------------------------
-def section_bar(current: str) -> Text:
-    """Every section with its number key; the one shown is marked by more
-    than colour, so it reads without it (R1, R20)."""
-    bar = Text()
+def menu_entries(
+    app: "MailctlApp", under: Screen, menu: str
+) -> list[MenuEntry]:
+    """The entries of ``menu`` over the screen ``under``: its own commands
+    and those offered anywhere, each offered by the provider. One the
+    screen hides, as Stop while nothing waits, is left out; one it has no
+    use for now is listed, to say why when chosen."""
+    screen = getattr(under, "SCREEN", None)
+    found: list[MenuEntry] = []
+    seen: set[str] = set()
 
-    for number, (name, words) in enumerate(SECTIONS, 1):
-        label = f"{number} {words}"
+    for item in COMMANDS:
+        if item.menu != menu or item.description in seen:
+            continue
 
-        if name == current:
-            bar.append(f"[{label}]", style="bold reverse")
+        target: DOMNode
+
+        if item.screen == ANYWHERE:
+            target = app
+
+        elif item.screen == screen:
+            target = under
 
         else:
-            bar.append(f" {label} ")
+            continue
 
-        bar.append(" ")
+        if not offered(item, app.capabilities):
+            continue
 
-    return bar
+        state = usable(target, item)
+
+        if state is False:
+            continue
+
+        _namespace, name, parameters = parse(item.action)
+
+        if name == "section":
+            # The Go menu marks the section shown.
+            checked = parameters[:1] == (app.current_mode,)
+
+        elif item.checked:
+            checked = bool(getattr(under, item.checked, False))
+
+        else:
+            checked = None
+
+        seen.add(item.description)
+        found.append(MenuEntry(item, target, state is True, checked))
+
+    return found
+
+
+# ----------------------------------------------------------------------------
+def menus_shown(app: "MailctlApp", under: Screen) -> list[str]:
+    """The menus with an entry over ``under``, in the bar's order: a menu
+    the screen has no use for is not on the bar (#584)."""
+    return [name for name, _key in MENUS if menu_entries(app, under, name)]
+
+
+class MenuBar(Widget):
+    """The menus the screen offers, across the top, and how to open them;
+    the account at the right. The open menu's title is bracketed and
+    reversed, so it reads without colour (R20)."""
+
+    DEFAULT_CSS = """
+    MenuBar {
+        height: 1;
+        width: 1fr;
+        background: $panel;
+    }
+    """
+
+    # What opens a menu, said on the bar itself.
+    HINT = "F10 menus"
+
+    # ------------------------------------------------------------------------
+    def __init__(self) -> None:
+        super().__init__()
+        self.spans: list[tuple[str, int, int]] = []
+
+    # ------------------------------------------------------------------------
+    def on_mount(self) -> None:
+        self.screen.bindings_updated_signal.subscribe(self, self.changed)
+        self.watch(self.app, "account", self.changed, init=False)
+        self.watch(self.app, "menu_open", self.changed, init=False)
+
+    # ------------------------------------------------------------------------
+    def on_unmount(self) -> None:
+        self.screen.bindings_updated_signal.unsubscribe(self)
+
+    # ------------------------------------------------------------------------
+    def changed(self, *_args: object) -> None:
+        self.refresh()
+
+    # ------------------------------------------------------------------------
+    def render(self) -> Text:
+        app = cast("MailctlApp", self.app)
+        bar = Text(" ")
+        self.spans = []
+        open_name = app.menu_open if app.menu_owner is self.screen else None
+
+        for name in menus_shown(app, self.screen):
+            start = bar.cell_len
+
+            if name == open_name:
+                bar.append(f"[{name}]", style="bold reverse")
+
+            else:
+                bar.append(f" {name} ")
+
+            self.spans.append((name, start, bar.cell_len))
+            bar.append(" ")
+
+        right = self.HINT
+        account = one_line(app.account)
+
+        if account:
+            right = f"{account}  {right}"
+
+        room = self.size.width - bar.cell_len - 1
+
+        if room > len(self.HINT):
+            right = cut(right, room)
+            bar.append(" " * (room - Text(right).cell_len))
+            bar.append(right)
+
+        return bar
+
+    # ------------------------------------------------------------------------
+    def name_at(self, x: int) -> str | None:
+        """The menu whose title is at column ``x``, if any."""
+        for name, start, end in self.spans:
+            if start <= x < end:
+                return name
+
+        return None
+
+    # ------------------------------------------------------------------------
+    def start_of(self, name: str) -> int:
+        for each, start, _end in self.spans:
+            if each == name:
+                return start
+
+        return 0
+
+    # ------------------------------------------------------------------------
+    async def on_click(self, event: events.Click) -> None:
+        name = self.name_at(event.x)
+
+        if name is not None:
+            event.stop()
+            await self.app.run_action(f"menu({name!r})")
 
 
 class Notice(Static):
-    """One line, shown only while the app has a notice: a server's alert,
-    or what the old name left behind."""
+    """The notice line: a server's alert, or what the old name left
+    behind, above the status line. Always there, blank when there is
+    nothing to say, so the panes never move (#584)."""
 
     DEFAULT_CSS = """
     Notice {
@@ -331,10 +463,6 @@ class Notice(Static):
         color: $warning;
         text-wrap: nowrap;
         text-overflow: ellipsis;
-        display: none;
-    }
-    Notice.shown {
-        display: block;
     }
     """
 
@@ -354,13 +482,20 @@ class Framed(Gated):
     SECTION: ClassVar[str]
 
     DEFAULT_CSS = """
-    Framed #section-bar {
+    Framed #status-line {
         height: 1;
         padding: 0 1;
     }
+    Framed #place {
+        width: auto;
+        max-width: 60%;
+        padding: 0 2 0 0;
+        text-style: bold;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
+    }
     Framed #status {
-        height: 1;
-        padding: 0 1;
+        width: 1fr;
         color: $text-muted;
         text-wrap: nowrap;
         text-overflow: ellipsis;
@@ -376,15 +511,43 @@ class Framed(Gated):
 
     # ------------------------------------------------------------------------
     def compose(self) -> ComposeResult:
-        yield FrameHeader()
-        yield Static(section_bar(self.SECTION), id="section-bar", markup=False)
-        yield Notice(markup=False)
+        yield MenuBar()
         yield from self.compose_body()
-        yield Static(Text(self.status_words), id="status", markup=False)
-        yield Footer(show_command_palette=False)
+        yield Notice(markup=False)
+
+        with Horizontal(id="status-line"):
+            yield Static(self.where_words(), id="place", markup=False)
+            yield Static(Text(self.status_words), id="status", markup=False)
+
+    # ------------------------------------------------------------------------
+    def where_words(self) -> Text:
+        """The status line's start: the section, the account, and where in
+        it the screen is. Cut from its end, so the section's name stays."""
+        words = dict(SECTIONS).get(self.SECTION, "")
+        account = one_line(self.mailctl.account)
+
+        if account:
+            words += f"  {account}"
+
+        if where := self.where():
+            words += f"  {where}"
+
+        return Text(words)
+
+    # ------------------------------------------------------------------------
+    def where(self) -> str:
+        """Where in the section the screen is, for the status line."""
+        return ""
+
+    # ------------------------------------------------------------------------
+    def show_where(self) -> None:
+        for widget in self.query("#place").results(Static):
+            widget.update(self.where_words())
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
+        self.watch(self.app, "account", self.show_where, init=False)
+
         if self.mailctl.needs_settings:
             self.show_status(self.mailctl.needs_settings)
 
@@ -491,6 +654,9 @@ def key_map(app: "MailctlApp", under: Screen) -> list[tuple[str, list]]:
         if item.screen != ANYWHERE or item.key is None:
             continue
 
+        if action_name(item.action) == "menu" and item.action != "menu":
+            continue
+
         if action_name(item.action) == "section":
             go_to.append((item.key, item.description))
 
@@ -590,7 +756,7 @@ class GatedCommands(Provider):
         seen: set[str] = set()
 
         for item in COMMANDS:
-            if item.action == "command_palette":
+            if action_name(item.action) in ("command_palette", "menu"):
                 continue
 
             # A command with no key is a form's option, but on ANYWHERE,
@@ -668,3 +834,232 @@ class GatedCommands(Provider):
                     text=item.description,
                     help=self.help(item),
                 )
+
+
+# ############################################################################
+# The menus
+# ############################################################################
+
+
+class MenuList(Widget, can_focus=True):
+    """An open menu's entries, one a line: each with its key, a switch
+    with ``[x]`` or ``[ ]``, and one not usable now ending ``(not now)``.
+    The entry the cursor is on starts with ``>`` and is reversed, so it
+    reads without colour (R20)."""
+
+    DEFAULT_CSS = """
+    MenuList {
+        width: auto;
+        height: auto;
+        border: solid $border;
+        padding: 0 1 0 0;
+        background: $panel;
+    }
+    """
+
+    # ------------------------------------------------------------------------
+    def __init__(self, entries: list[MenuEntry], highlighted: int = 0):
+        super().__init__()
+        self.entries = entries
+        self.highlighted = highlighted
+
+    # ------------------------------------------------------------------------
+    def lines(self) -> list[str]:
+        boxed = any(entry.checked is not None for entry in self.entries)
+        words = []
+
+        for entry in self.entries:
+            box = ""
+
+            if boxed:
+                box = {True: "[x] ", False: "[ ] ", None: "    "}[
+                    entry.checked
+                ]
+
+            words.append(box + entry.command.description)
+
+        width = max((len(word) for word in words), default=0)
+        keys = max((len(entry.keys) for entry in self.entries), default=0)
+
+        return [
+            f"{word:<{width}}  {entry.keys:<{keys}}"
+            + ("" if entry.usable else "  (not now)")
+            for word, entry in zip(words, self.entries, strict=True)
+        ]
+
+    # ------------------------------------------------------------------------
+    def get_content_width(self, container, viewport) -> int:
+        return max((len(line) for line in self.lines()), default=0) + 2
+
+    # ------------------------------------------------------------------------
+    def get_content_height(self, container, viewport, width: int) -> int:
+        return len(self.entries)
+
+    # ------------------------------------------------------------------------
+    def render(self) -> Text:
+        text = Text()
+
+        for index, line in enumerate(self.lines()):
+            if index:
+                text.append("\n")
+
+            if index == self.highlighted:
+                text.append(f"> {line}", style="bold reverse")
+
+            else:
+                text.append(f"  {line}")
+
+        return text
+
+    # ------------------------------------------------------------------------
+    async def on_click(self, event: events.Click) -> None:
+        event.stop()
+
+        if 0 <= event.y < len(self.entries):
+            self.highlighted = event.y
+            self.refresh()
+            await cast(MenuScreen, self.screen).action_choose()
+
+
+class MenuScreen(Gated, ModalScreen[None]):
+    """An open menu, drawn over the screen under it below its title, so
+    the panes do not move. Up and Down move in it, Enter or a click runs
+    the entry, Left and Right go to the menu beside it, and Escape, F10
+    or a click outside closes it; the focus goes back to where it was."""
+
+    SCREEN = MENU
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(MENU)]
+
+    DEFAULT_CSS = """
+    MenuScreen {
+        background: $background 0%;
+        align: left top;
+    }
+    """
+
+    # ------------------------------------------------------------------------
+    def __init__(self, under: Screen, name: str):
+        super().__init__()
+        self.under = under
+        self.name_open = name
+
+    # ------------------------------------------------------------------------
+    def compose(self) -> ComposeResult:
+        yield MenuList(self.entries())
+
+    # ------------------------------------------------------------------------
+    def on_mount(self) -> None:
+        self.opened(self.name_open)
+
+    # ------------------------------------------------------------------------
+    def on_unmount(self) -> None:
+        if self.mailctl.menu_owner is self.under:
+            self.mailctl.menu_open = None
+            self.mailctl.menu_owner = None
+
+    # ------------------------------------------------------------------------
+    def entries(self) -> list[MenuEntry]:
+        return menu_entries(self.mailctl, self.under, self.name_open)
+
+    # ------------------------------------------------------------------------
+    def bar(self) -> MenuBar | None:
+        found = self.under.query(MenuBar)
+
+        return found.first() if found else None
+
+    # ------------------------------------------------------------------------
+    def opened(self, name: str) -> None:
+        """Show ``name``'s entries, under its title on the bar."""
+        self.name_open = name
+        listing = self.query_one(MenuList)
+        listing.entries = self.entries()
+        listing.highlighted = 0
+        self.mailctl.menu_owner = self.under
+        self.mailctl.menu_open = name
+        bar = self.bar()
+        start = bar.start_of(name) if bar else 0
+        width = max((len(line) for line in listing.lines()), default=0) + 4
+        listing.styles.offset = (
+            max(0, min(start, self.size.width - width)),
+            1,
+        )
+        listing.refresh(layout=True)
+        listing.focus()
+
+    # ------------------------------------------------------------------------
+    def action_close(self) -> None:
+        self.dismiss()
+
+    # ------------------------------------------------------------------------
+    def action_up(self) -> None:
+        self.move(-1)
+
+    # ------------------------------------------------------------------------
+    def action_down(self) -> None:
+        self.move(1)
+
+    # ------------------------------------------------------------------------
+    def move(self, step: int) -> None:
+        listing = self.query_one(MenuList)
+
+        if listing.entries:
+            listing.highlighted = (listing.highlighted + step) % len(
+                listing.entries
+            )
+            listing.refresh()
+
+    # ------------------------------------------------------------------------
+    def action_beside(self, step: int) -> None:
+        """The menu beside this one on the bar, round from the end."""
+        names = menus_shown(self.mailctl, self.under)
+
+        if self.name_open in names:
+            index = names.index(self.name_open)
+            self.opened(names[(index + step) % len(names)])
+
+    # ------------------------------------------------------------------------
+    async def action_choose(self) -> None:
+        """Run the entry the cursor is on, as its key does, on the screen
+        under the menu; one not usable now says why on its status line."""
+        listing = self.query_one(MenuList)
+
+        if not listing.entries:
+            return
+
+        entry = listing.entries[listing.highlighted]
+        under = self.under
+        self.dismiss()
+
+        if not entry.usable:
+            reason = (
+                under.why(action_name(entry.command.action))
+                if (isinstance(under, Gated))
+                else None
+            )
+
+            if isinstance(under, Framed):
+                under.show_status(
+                    f"{entry.command.description}: {reason or 'not now.'}"
+                )
+
+            return
+
+        self.app.call_later(
+            self.app.run_action, entry.command.action, entry.target
+        )
+
+    # ------------------------------------------------------------------------
+    async def on_click(self, event: events.Click) -> None:
+        """A click on another title opens that menu; anywhere else outside
+        the menu closes it."""
+        bar = self.bar()
+
+        if event.screen_y == 0 and bar is not None:
+            name = bar.name_at(event.screen_x)
+
+            if name is not None and name != self.name_open:
+                self.opened(name)
+
+                return
+
+        self.dismiss()

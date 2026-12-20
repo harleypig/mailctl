@@ -19,7 +19,10 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   ``mail.search`` returns for ``like`` with ``build_filter``; null or
   absent refuses those parameters, as an API without them does, and
   ``like_refusal`` refuses with that -32602 message instead;
-- ``message``: the ``mail.view`` document;
+- ``message``: the ``mail.view`` document, and ``source``: what it
+  returns with ``raw``;
+- ``folders``: the ``folder.list`` document; absent, the method is
+  refused as one the stub does not have;
 - ``plan``: the ``filter.add.plan`` document, kept under the id ``p-1``;
 - ``events`` and ``result``: the ``event`` documents
   ``filter.add.execute`` sends, in order, and its result;
@@ -220,7 +223,18 @@ def ask_password(ident: object, digest: str) -> dict | None:
             "params": {"request": ident, "prompt": "Password for stub:"},
         }
     )
-    line = next_line()
+    # A request sent meanwhile waits its turn, as the API queues one.
+    waiting: list[str | None] = []
+
+    while True:
+        line = next_line()
+
+        if line is None or "method" not in json.loads(line):
+            break
+
+        waiting.append(line)
+
+    AHEAD[:0] = waiting
     answer = json.loads(line) if line else {}
     password = (answer.get("result") or {}).get("password")
 
@@ -358,8 +372,14 @@ def main() -> int:
         elif method == "mail.search":
             result = scene["listing"]
 
+        elif method == "mail.view" and params.get("raw"):
+            result = scene["source"]
+
         elif method == "mail.view":
             result = scene["message"]
+
+        elif method == "folder.list" and "folders" in scene:
+            result = scene["folders"]
 
         elif method == "filter.add.plan":
             plans.add("p-1")

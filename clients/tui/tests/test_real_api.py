@@ -13,10 +13,10 @@ import json
 import os
 import sys
 
-from conftest import API_CHILD, SIZE, digest, reach, settle
+from conftest import API_CHILD, SIZE, digest, opened, reach, settle
 from mailctl_tui.app import MailctlApp, PasswordScreen
 from mailctl_tui.offer import COMMANDS
-from mailctl_tui.screens import AddScreen, MessageScreen, PlanScreen
+from mailctl_tui.screens import AddScreen, PlanScreen
 from test_app import _holds, cells, to_filters
 from test_flow import rows, search, shown, steps
 from textual.widgets import Input
@@ -100,7 +100,9 @@ async def test_the_filters_come_from_the_real_api(tmp_path):
 
     state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
 
-    assert state["logins"] == 1
+    # One for the filters, one for the folders Mail reads at the start
+    # (#584).
+    assert state["logins"] == 2
 
 
 # ----------------------------------------------------------------------------
@@ -150,7 +152,7 @@ async def test_the_first_scope_against_the_real_api(tmp_path):
         )
 
         await pilot.press("enter")
-        await reach(pilot, app, MessageScreen)
+        await opened(pilot, app)
 
         assert "All green." in shown(app, "#body")
 

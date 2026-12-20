@@ -15,9 +15,13 @@ from pathlib import Path
 
 from .themes import DEFAULT, NAMES
 
-__all__ = ["FILE_NAME", "Prefs", "load", "path", "save"]
+__all__ = ["FILE_NAME", "LAYOUTS", "Prefs", "load", "path", "save"]
 
 FILE_NAME = "tui.toml"
+
+# How Mail lays out the message list and the message: one over the other,
+# or side by side (#584).
+LAYOUTS = ("stacked", "side")
 
 
 @dataclass
@@ -26,6 +30,7 @@ class Prefs:
     empty when they were read as kept."""
 
     theme: str = DEFAULT
+    layout: str = LAYOUTS[0]
     note: str = field(default="", compare=False)
 
 
@@ -57,15 +62,34 @@ def load(where: Path) -> Prefs:
             "so the defaults are in force."
         )
 
+    # Each preference falls back on its own, so one spoilt value leaves
+    # the others as they were kept.
+    prefs = Prefs()
     theme = data.get("theme", DEFAULT)
+    layout = data.get("layout", LAYOUTS[0])
+    notes = []
 
-    if not isinstance(theme, str) or theme not in NAMES:
-        return Prefs(
-            note=f"The theme in {where} is not one the TUI offers, "
+    if isinstance(theme, str) and theme in NAMES:
+        prefs.theme = theme
+
+    else:
+        notes.append(
+            f"The theme in {where} is not one the TUI offers, "
             "so it follows the terminal."
         )
 
-    return Prefs(theme=theme)
+    if isinstance(layout, str) and layout in LAYOUTS:
+        prefs.layout = layout
+
+    else:
+        notes.append(
+            f"The layout in {where} is not one the TUI offers, "
+            "so the list is over the message."
+        )
+
+    prefs.note = " ".join(notes)
+
+    return prefs
 
 
 # ----------------------------------------------------------------------------
@@ -78,7 +102,8 @@ def save(where: Path, prefs: Prefs) -> None:
     try:
         staged.write_text(
             "# The mailctl TUI's preferences; the TUI writes this file.\n"
-            f"theme = {json.dumps(prefs.theme)}\n",
+            f"theme = {json.dumps(prefs.theme)}\n"
+            f"layout = {json.dumps(prefs.layout)}\n",
             encoding="utf-8",
         )
         os.replace(staged, where)

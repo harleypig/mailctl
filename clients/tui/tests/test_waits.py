@@ -12,7 +12,7 @@ import time
 
 from conftest import FILTERS, LISTING, SIZE, digest, reach, settle
 from mailctl_tui.app import PasswordScreen, StoppedScreen
-from mailctl_tui.screens import AddScreen, MessageScreen, SearchScreen
+from mailctl_tui.screens import AddScreen, MailScreen
 from mailctl_tui.sections import AccountScreen, FiltersScreen
 from mailctl_tui.wait import INDICATOR
 from test_app import cells, to_filters
@@ -105,7 +105,7 @@ async def test_a_wait_moves_counts_seconds_and_escape_stops_it(scene):
 
         assert cancel_ids(scene) == [request_id(scene, "mail.view")]
         assert shown(app, "#status") == "Stopped; nothing was changed."
-        assert not isinstance(app.screen, MessageScreen)
+        assert not getattr(app.screen, "message", None)
 
 
 # ----------------------------------------------------------------------------
@@ -390,7 +390,7 @@ async def test_a_later_login_reads_again_what_a_refused_one_left(scene):
         await reach(pilot, app, PasswordScreen)
         await pilot.press("escape")
         await settle(pilot, lambda: "No password" in app.filters_words)
-        await reach(pilot, app, SearchScreen)
+        await reach(pilot, app, MailScreen)
         app.screen.query_one("#folder", Input).focus()
         await pilot.press("enter")
         await reach(pilot, app, PasswordScreen)
@@ -498,7 +498,7 @@ async def test_a_first_run_opens_on_account_naming_the_settings(scene):
         )
 
         await pilot.press("1")
-        await reach(pilot, app, SearchScreen)
+        await reach(pilot, app, MailScreen)
 
         assert shown(app, "#status") == said
         assert not app.screen.active_bindings["s"].enabled

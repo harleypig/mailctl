@@ -17,14 +17,14 @@ from conftest import (
     LISTING,
     PLAN,
     SIZE,
+    opened,
     reach,
     settle,
 )
 from mailctl_tui.screens import (
     AddScreen,
-    MessageScreen,
+    MailScreen,
     PlanScreen,
-    SearchScreen,
 )
 from rich.text import Text
 from textual.widgets import Checkbox, DataTable, Input, RichLog, Select, Static
@@ -63,7 +63,7 @@ def steps(app) -> list[str]:
 async def ready(pilot, app) -> None:
     """The app has started on Mail and read the filters."""
     await settle(pilot, lambda: app.filters is not None)
-    await reach(pilot, app, SearchScreen)
+    await reach(pilot, app, MailScreen)
 
 
 # ----------------------------------------------------------------------------
@@ -80,7 +80,7 @@ async def search(pilot, app, folder: str = "Lists", sender: str = "") -> None:
 async def open_message(pilot, app) -> None:
     await search(pilot, app)
     await pilot.press("enter")
-    await reach(pilot, app, MessageScreen)
+    await opened(pilot, app)
 
 
 # ----------------------------------------------------------------------------
@@ -164,7 +164,7 @@ async def test_an_empty_search_leaves_the_folder_to_the_api(scene):
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
         await pilot.press("s")
-        await reach(pilot, app, SearchScreen)
+        await reach(pilot, app, MailScreen)
         await pilot.press("enter")
         await settle(pilot, lambda: "empty" in shown(app, "#status"))
 
@@ -218,14 +218,13 @@ async def test_keys_while_a_message_opens_reach_nothing(scene):
         await pilot.pause(0.3)
 
         scene.release()
-        await reach(pilot, app, MessageScreen)
+        await opened(pilot, app)
         await pilot.pause(0.3)
-        assert isinstance(app.screen, MessageScreen)
+        assert app.screen.message
 
-        await pilot.press("escape")
-        await reach(pilot, app, SearchScreen)
-        # Back to the folder field, where Escape leaves it and s types.
-        assert footer_keys(app) == {"escape", "enter", "ctrl+r"}
+        # The message is read in Mail's reader (#584), the folder field
+        # keeping the focus, and the keys are back.
+        assert {"escape", "enter", "ctrl+r"} <= footer_keys(app)
 
     assert scene.params("mail.view") == [
         {"uid": 41, "folder": "INBOX.Lists", "uidvalidity": 1700}
@@ -248,7 +247,8 @@ async def test_a_refused_message_says_so_and_gives_the_keys_back(scene):
         await settle(pilot, lambda: "no such message" in shown(app, "#status"))
 
         assert app.screen is searching
-        assert footer_keys(app) == {"enter", "s", "ctrl+r"}
+        assert {"enter", "s", "ctrl+r"} <= footer_keys(app)
+        assert "a" not in footer_keys(app)
 
         await pilot.press("s")
         await settle(pilot, lambda: isinstance(app.focused, Input))
@@ -274,8 +274,8 @@ async def test_a_message_body_keeps_its_lines_and_loses_its_controls(scene):
             "Subject: [repo] New issue",
             "Attachment: 'log.txt', text/plain, 12 bytes",
         ]
-        assert shown(app, "#message-status") == (
-            "Message 41 in 'INBOX.Lists', unread"
+        assert "Message 41 in 'INBOX.Lists', unread: readable" in shown(
+            app, "#reader-title"
         )
 
 
@@ -355,7 +355,9 @@ async def test_keys_while_the_like_request_waits_reach_nothing(scene):
         await pilot.pause(0.3)
 
         assert app.screen is message
-        assert footer_keys(app) == {"escape"}
+        # Enter on the list is refused while the view waits
+        # (``on_data_table_row_selected``); every key here is.
+        assert footer_keys(app) - {"enter"} == {"escape"}
 
         scene.release()
         await reach(pilot, app, AddScreen)
@@ -430,7 +432,7 @@ async def test_escape_while_a_message_opens_stops_waiting(scene):
         assert shown(app, "#status") == "Stopped; nothing was changed."
 
         assert app.screen is searching
-        assert not isinstance(app.screen, MessageScreen)
+        assert not getattr(app.screen, "message", None)
 
         await pilot.press("2")
         await settle(pilot, lambda: app.screen is not searching)
@@ -456,11 +458,11 @@ async def test_escape_while_the_like_request_waits_stops_waiting(scene):
         )
 
         await pilot.press("escape")
-        await settle(pilot, lambda: not message.asking)
+        await settle(pilot, lambda: message.wait is None)
 
         assert app.screen is message
-        assert shown(app, "#message-status") == (
-            "Message 41 in 'INBOX.Lists', unread"
+        assert "Message 41 in 'INBOX.Lists', unread: readable" in shown(
+            app, "#reader-title"
         )
 
         await settle(pilot, lambda: bool(cancelled(scene)))
@@ -630,7 +632,7 @@ async def test_plan_decide_execute(scene):
         )
 
         await pilot.press("1")
-        await reach(pilot, app, MessageScreen)
+        await opened(pilot, app)
 
     assert scene.params("filter.add.plan") == [
         {
