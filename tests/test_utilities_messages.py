@@ -901,3 +901,69 @@ def test_a_listing_stopped_at_its_checkpoint_fetches_no_further_page(
 
     assert len(fake_imap.fetches) == 1
     assert checkpoint.asked == [False] * 4
+
+
+# ############################################################################
+# html_to_text: an HTML-only body made readable (#584)
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def test_html_table_rows_are_one_line_each():
+    """Break: put each cell on its own line and this goes red."""
+    markup = (
+        "<table><tr><td>Item</td><td>Price</td></tr>"
+        "<tr><td>Tea</td><td>3</td></tr></table>"
+    )
+
+    assert utilities.messages.html_to_text(markup) == "Item  Price\nTea  3"
+
+
+# ----------------------------------------------------------------------------
+def test_html_links_keep_their_addresses_numbered_at_the_end():
+    """A link's text, then its number; one whose text is its address is
+    written once. Break: drop the href and this goes red."""
+    markup = (
+        '<p><a href="https://track.example/1">Track it</a> or '
+        '<a href="https://help.example">https://help.example</a> or '
+        '<a href="https://track.example/1">again</a></p>'
+    )
+
+    assert utilities.messages.html_to_text(markup) == (
+        "Track it [1] or https://help.example or again [1]\n\n"
+        "[1] https://track.example/1"
+    )
+
+
+# ----------------------------------------------------------------------------
+def test_html_images_show_their_alt_text_and_nothing_else():
+    markup = (
+        '<p><img src="logo.png" alt="Acme logo"><img src="pixel.gif">Hi</p>'
+    )
+
+    assert utilities.messages.html_to_text(markup) == "[image: Acme logo]Hi"
+
+
+# ----------------------------------------------------------------------------
+def test_html_lists_are_marked():
+    markup = (
+        "<ul><li>one</li><li>two</li></ul>"
+        "<ol><li>first</li><li>second</li></ol>"
+    )
+
+    assert (
+        utilities.messages.html_to_text(markup)
+        == "- one\n- two\n\n1. first\n2. second"
+    )
+
+
+# ----------------------------------------------------------------------------
+def test_html_hidden_and_invisible_text_is_left_out():
+    """Preview text hidden by style, and zero-width filler, are not
+    shown. Break: pass either through and this goes red."""
+    markup = (
+        '<div style="display: none; max-height: 0">Preview <b>text</b>'
+        "<br>\u200b\u200c\u00ad</div><p>Hel\u200blo\ufeff</p>"
+    )
+
+    assert utilities.messages.html_to_text(markup) == "Hello"

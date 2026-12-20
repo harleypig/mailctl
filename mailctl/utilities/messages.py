@@ -87,14 +87,42 @@ HTML_BREAKS = frozenset(
         "pre",
         "section",
         "table",
-        "td",
-        "th",
         "tr",
         "ul",
     )
 )
 
 HTML_HIDDEN = frozenset(("head", "script", "style", "template", "title"))
+
+# Elements with no end tag, so never counted into or out of a hidden one.
+HTML_VOID = frozenset(
+    (
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "source",
+        "track",
+        "wbr",
+    )
+)
+
+# Characters that take no room and say nothing: zero-width spaces and
+# joiners, the soft hyphen, the byte-order mark, and the like, which
+# marketing mail pads its preview text with.
+HTML_INVISIBLE = re.compile(
+    "[\u00ad\u034f\u061c\u180e\u200b-\u200f\u2060-\u2064\ufeff]"
+)
+
+# Stand-ins for the spacing between table cells and before a list item,
+# kept apart from the whitespace the conversion collapses.
+CELL_GAP = "\x00"
 
 
 @dataclass(frozen=True)
@@ -725,51 +753,153 @@ def _header_text(raw) -> str:
 
 # ----------------------------------------------------------------------------
 class _TextExtractor(HTMLParser):
-    """Collect an HTML document's visible text, one block per line."""
+    """Collect an HTML document's visible text, one block per line: a
+    table row on one line, a list item after ``-`` or its number, a link
+    followed by a number for its address, listed at the end, and an
+    image by its alt text. What is hidden, by its element or by
+    ``display: none``, is left out."""
 
     # ------------------------------------------------------------------------
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.chunks: list[str] = []
         self.hidden = 0
+        self.styled_hidden = 0
+        self.cells = 0
+        self.lists: list[list[int]] = []
+        self.link: tuple[str, int] | None = None
+        self.links: list[str] = []
 
     # ------------------------------------------------------------------------
     def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+
+        if self.styled_hidden:
+            if tag not in HTML_VOID:
+                self.styled_hidden += 1
+
+            return
+
         if tag in HTML_HIDDEN:
             self.hidden += 1
 
-        elif tag in HTML_BREAKS:
+            return
+
+        style = (attributes.get("style") or "").replace(" ", "").lower()
+
+        if "display:none" in style and tag not in HTML_VOID:
+            self.styled_hidden = 1
+
+            return
+
+        if tag in HTML_BREAKS:
             self.chunks.append("\n")
+
+        if tag == "tr":
+            self.cells = 0
+
+        elif tag in ("td", "th"):
+            if self.cells:
+                self.chunks.append(CELL_GAP * 2)
+
+            self.cells += 1
+
+        elif tag in ("ul", "ol"):
+            self.lists.append([0] if tag == "ol" else [])
+
+        elif tag == "li":
+            self.chunks.append(self.item_mark())
+
+        elif tag == "a":
+            self.link = (attributes.get("href") or "", len(self.chunks))
+
+        elif tag == "img" and not self.hidden:
+            alt = " ".join((attributes.get("alt") or "").split())
+
+            if alt:
+                self.chunks.append(f"[image: {alt}]")
+
+    # ------------------------------------------------------------------------
+    def item_mark(self) -> str:
+        if self.lists and self.lists[-1]:
+            self.lists[-1][0] += 1
+
+            return f"{self.lists[-1][0]}." + CELL_GAP
+
+        return "-" + CELL_GAP
 
     # ------------------------------------------------------------------------
     def handle_endtag(self, tag):
+        if self.styled_hidden:
+            if tag not in HTML_VOID:
+                self.styled_hidden -= 1
+
+            return
+
         if tag in HTML_HIDDEN:
             self.hidden = max(0, self.hidden - 1)
 
-        elif tag in HTML_BREAKS:
+        # A row or an item ends where the next begins, so the rows of a
+        # table and the items of a list sit on lines one after another.
+        elif tag in HTML_BREAKS and tag not in ("tr", "li"):
             self.chunks.append("\n")
+
+        if tag in ("ul", "ol") and self.lists:
+            self.lists.pop()
+
+        elif tag == "a" and self.link is not None:
+            self.end_link()
+
+    # ------------------------------------------------------------------------
+    def end_link(self) -> None:
+        """Number a link whose text is not its own address."""
+        href, start = self.link or ("", 0)
+        self.link = None
+        words = " ".join("".join(self.chunks[start:]).split())
+        address = href.strip()
+
+        if not address or address.startswith("#") or address == words:
+            return
+
+        if address.lower().startswith("mailto:") and address[7:] == words:
+            return
+
+        if address not in self.links:
+            self.links.append(address)
+
+        self.chunks.append(f" [{self.links.index(address) + 1}]")
 
     # ------------------------------------------------------------------------
     def handle_data(self, data):
-        if not self.hidden:
+        if not self.hidden and not self.styled_hidden:
             self.chunks.append(data)
 
 
 # ----------------------------------------------------------------------------
 def html_to_text(markup: str) -> str:
-    """Render HTML as crude plain text: tags dropped, blocks on new lines.
+    """Render HTML as plain text a person can read: blocks on lines of
+    their own, a table row on one line, list items marked, links numbered
+    with their addresses listed at the end, images by their alt text, and
+    nothing hidden or invisible.
 
-    Deliberately crude -- no tables, links, or styling survive -- which is
-    why a message read this way is flagged as converted. The original is
-    always in ``MessageContent.source``.
+    Still a conversion, not the message, which is why a message read this
+    way is flagged as converted. The original is always in
+    ``MessageContent.source``.
     """
     extractor = _TextExtractor()
-    extractor.feed(markup)
+    extractor.feed(HTML_INVISIBLE.sub("", markup))
     extractor.close()
 
     lines = (
-        " ".join(line.split())
+        " ".join(line.split()).replace(CELL_GAP, " ").strip()
         for line in "".join(extractor.chunks).split("\n")
     )
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    if extractor.links:
+        text += "\n\n" + "\n".join(
+            f"[{number}] {address}"
+            for number, address in enumerate(extractor.links, 1)
+        )
+
+    return text
