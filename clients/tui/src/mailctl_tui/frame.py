@@ -37,7 +37,6 @@ from .offer import (
     MENU,
     MENUS,
     SECTIONS,
-    TREE,
     Command,
     bindings,
     key_words,
@@ -280,21 +279,34 @@ class Gated(Screen):
 @dataclass(frozen=True)
 class MenuEntry:
     """One entry of an open menu: the command, what runs it, whether it
-    can be used now (None while it cannot), and its switch's state, None
-    for an entry that is no switch."""
+    can be used now (None while it cannot), its switch's state, None for
+    an entry that is no switch, whether that switch is one of a set
+    (``(x)``, not ``[x]``), and the key it shows here."""
 
     command: Command
     target: DOMNode
     usable: bool
     checked: bool | None
+    radio: bool = False
+    keys: str = ""
 
-    # ------------------------------------------------------------------------
-    @property
-    def keys(self) -> str:
-        if self.command.key:
-            return key_words(self.command.key)
 
-        return "Enter" if self.command.enter else ""
+# ----------------------------------------------------------------------------
+def shown_key(item: Command, under: Screen) -> str:
+    """The key ``item``'s menu entry shows over ``under``: its own, or the
+    key a widget binds for it, while that widget's pane has the focus."""
+    if item.key:
+        return key_words(item.key)
+
+    if item.menu_key is None:
+        return ""
+
+    focused = getattr(under, "pane_with_focus", None)
+
+    if item.pane is not None and (focused is None or focused() != item.pane):
+        return ""
+
+    return key_words(item.menu_key)
 
 
 # ----------------------------------------------------------------------------
@@ -309,7 +321,8 @@ def menu_entries(
     found: list[MenuEntry] = []
     seen: set[str] = set()
 
-    for item in COMMANDS:
+    # Each group together, in the list's order within it.
+    for item in sorted(COMMANDS, key=lambda each: each.group):
         if item.menu != menu or item.description in seen:
             continue
 
@@ -333,10 +346,15 @@ def menu_entries(
             continue
 
         _namespace, name, parameters = parse(item.action)
+        radio = name in ("section", "theme")
 
         if name == "section":
             # The Go menu marks the section shown.
             checked = parameters[:1] == (app.current_mode,)
+
+        elif name == "theme":
+            # The View menu marks the theme in force.
+            checked = parameters[:1] == (app.prefs.theme,)
 
         elif item.checked:
             checked = bool(getattr(under, item.checked, False))
@@ -345,7 +363,16 @@ def menu_entries(
             checked = None
 
         seen.add(item.description)
-        found.append(MenuEntry(item, target, state is True, checked))
+        found.append(
+            MenuEntry(
+                item,
+                target,
+                state is True,
+                checked,
+                radio,
+                shown_key(item, under),
+            )
+        )
 
     return found
 
@@ -599,6 +626,12 @@ class Framed(Gated):
         yield from ()
 
     # ------------------------------------------------------------------------
+    def focused_menu(self, names: list[str]) -> str:
+        """The menu, of ``names`` on the bar, that F10 opens: the first,
+        where the screen has no pane to choose by."""
+        return names[0]
+
+    # ------------------------------------------------------------------------
     def show_status(self, words: str) -> None:
         """Say what is happening, or what just happened, on the status
         line: one line, cut short rather than wrapped."""
@@ -643,9 +676,12 @@ def key_map(app: "MailctlApp", under: Screen) -> list[tuple[str, list]]:
     offer is left out; one not usable now says so."""
     screen = getattr(under, "SCREEN", None)
     here: dict[str, list[str]] = {}
+    # The keys the widget with the focus binds for itself: the tree's,
+    # a list's, the message's.
+    own = getattr(getattr(under, "focused", None), "OWN_KEYS", ())
 
-    for item in (*COMMANDS, *ENTER, *TREE):
-        if item.screen != screen or item.key is None:
+    for item in (*COMMANDS, *ENTER, *own):
+        if item.screen != screen or item.key is None or item.retired:
             continue
 
         if not offered(item, app.capabilities):
@@ -776,6 +812,9 @@ class GatedCommands(Provider):
             if item.key is None and item.screen != ANYWHERE:
                 continue
 
+            if item.retired:
+                continue
+
             target: DOMNode
 
             if item.screen == ANYWHERE:
@@ -877,16 +916,19 @@ class MenuList(Widget, can_focus=True):
 
     # ------------------------------------------------------------------------
     def lines(self) -> list[str]:
+        """Each entry's line, the cursor's mark aside."""
         boxed = any(entry.checked is not None for entry in self.entries)
         words = []
 
         for entry in self.entries:
             box = ""
 
-            if boxed:
-                box = {True: "[x] ", False: "[ ] ", None: "    "}[
-                    entry.checked
-                ]
+            if boxed and entry.checked is None:
+                box = "    "
+
+            elif boxed:
+                marks = "()" if entry.radio else "[]"
+                box = f"{marks[0]}{'x' if entry.checked else ' '}{marks[1]} "
 
             words.append(box + entry.command.description)
 
@@ -900,35 +942,57 @@ class MenuList(Widget, can_focus=True):
         ]
 
     # ------------------------------------------------------------------------
+    def rows(self) -> list[int | None]:
+        """What each row shows: an entry, by its index, or None for the
+        line between two groups."""
+        found: list[int | None] = []
+
+        for index, entry in enumerate(self.entries):
+            if index and entry.command.group != (
+                self.entries[index - 1].command.group
+            ):
+                found.append(None)
+
+            found.append(index)
+
+        return found
+
+    # ------------------------------------------------------------------------
     def get_content_width(self, container, viewport) -> int:
         return max((len(line) for line in self.lines()), default=0) + 2
 
     # ------------------------------------------------------------------------
     def get_content_height(self, container, viewport, width: int) -> int:
-        return len(self.entries)
+        return len(self.rows())
 
     # ------------------------------------------------------------------------
     def render(self) -> Text:
         text = Text()
+        lines = self.lines()
+        width = max((len(line) for line in lines), default=0) + 2
 
-        for index, line in enumerate(self.lines()):
-            if index:
+        for row, index in enumerate(self.rows()):
+            if row:
                 text.append("\n")
 
-            if index == self.highlighted:
-                text.append(f"> {line}", style="bold reverse")
+            if index is None:
+                text.append("─" * width)
+
+            elif index == self.highlighted:
+                text.append(f"> {lines[index]}", style="bold reverse")
 
             else:
-                text.append(f"  {line}")
+                text.append(f"  {lines[index]}")
 
         return text
 
     # ------------------------------------------------------------------------
     async def on_click(self, event: events.Click) -> None:
         event.stop()
+        rows = self.rows()
 
-        if 0 <= event.y < len(self.entries):
-            self.highlighted = event.y
+        if 0 <= event.y < len(rows) and rows[event.y] is not None:
+            self.highlighted = cast(int, rows[event.y])
             self.refresh()
             await cast(MenuScreen, self.screen).action_choose()
 

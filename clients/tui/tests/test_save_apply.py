@@ -59,7 +59,7 @@ async def test_the_save_row_stays_on_screen_while_the_form_scrolls(scene):
 
 # ----------------------------------------------------------------------------
 async def test_the_save_command_is_named_for_what_it_does(scene):
-    """The New filter menu and the command list name it Save filter...,
+    """The Filter menu and the command list name it Save filter...,
     with Ctrl+S, and nothing reads "Show what would change". Break: keep
     the old name in offer.COMMANDS and this goes red."""
     scene.flow()
@@ -67,7 +67,7 @@ async def test_the_save_command_is_named_for_what_it_does(scene):
 
     async with app.run_test(size=SMALL) as pilot:
         await open_form(pilot, app)
-        await open_menu(pilot, app, "alt+n", "New filter")
+        await open_menu(pilot, app, "alt+f", "Filter")
         menu = "\n".join(entries(app))
 
         assert "Save filter..." in menu
@@ -281,7 +281,7 @@ async def test_apply_is_offered_on_filters_for_the_highlighted_filter(scene):
         await pilot.press("2")
         await reach(pilot, app, FiltersScreen)
         await settle(pilot, lambda: bool(app.screen.highlighted()))
-        await open_menu(pilot, app, "alt+f", "Filters")
+        await open_menu(pilot, app, "alt+f", "Filter")
         menu = "\n".join(entries(app))
 
         assert "Apply to mail already here..." in menu

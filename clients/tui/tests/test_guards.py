@@ -30,7 +30,6 @@ from mailctl_tui.offer import (
     ANYWHERE,
     COMMANDS,
     ENTER,
-    TREE,
     Command,
     offered,
 )
@@ -43,9 +42,16 @@ from mailctl_tui.screens import (
     MailScreen,
     MessageList,
     PlanScreen,
+    Reader,
     SearchField,
 )
-from mailctl_tui.sections import AccountScreen, FiltersScreen, FoldersScreen
+from mailctl_tui.sections import (
+    AccountScreen,
+    FilterList,
+    FiltersScreen,
+    FoldersScreen,
+)
+from mailctl_tui.settings import SaveSettingsScreen
 from textual.app import get_system_commands_provider
 from textual.binding import Binding
 from textual.command import CommandList, CommandPalette
@@ -178,14 +184,18 @@ SCREENS = (
     KeyMapScreen,
     MenuScreen,
     StoppedScreen,
+    SaveSettingsScreen,
 )
 
-# The widgets that bind Enter to their own action, and the screen each is
-# on (offer.ENTER); the folder tree binds its own keys too (offer.TREE).
+# The widgets that bind keys to their own actions, and the screen each is
+# on: Enter (offer.ENTER), and the keys a widget lists as its own
+# (``OWN_KEYS``: the tree's, a list's, the message's).
 ENTER_WIDGETS = {
     SearchField: "mail",
     MessageList: "mail",
     FolderTree: "mail",
+    Reader: "mail",
+    FilterList: "filters",
     FormField: "add",
 }
 
@@ -209,7 +219,7 @@ def stray_bindings(*classes) -> list[str]:
 
     for widget in classes:
         if widget in ENTER_WIDGETS:
-            listed = (*ENTER, *(TREE if widget is FolderTree else ()))
+            listed = (*ENTER, *getattr(widget, "OWN_KEYS", ()))
             screens = {ENTER_WIDGETS[widget]}
 
         else:

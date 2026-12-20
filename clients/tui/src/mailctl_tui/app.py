@@ -51,10 +51,10 @@ from .render import (
 )
 from .screens import AddScreen, MailScreen, PlanScreen
 from .sections import AccountScreen, FiltersScreen, FoldersScreen
+from .settings import SaveSettingsScreen, home_words
 from .text import block, one_line
 from .themes import CSS as THEME_CSS
 from .themes import NAMES, THEMES, theme_name
-from .tree import FOLDER_WIDTH
 
 __all__ = ["MailctlApp", "PasswordScreen", "StoppedScreen", "main"]
 
@@ -268,7 +268,8 @@ class MailctlApp(App[None]):
             self.register_theme(theme)
 
         self.prefs_path = prefs.path()
-        self.prefs = prefs.load(self.prefs_path)
+        self.state_path = prefs.state_path()
+        self.prefs = prefs.load(self.prefs_path, self.state_path)
         self.theme = theme_name(self.prefs.theme, self.no_color)
         self.command = command
         self.env = env
@@ -295,11 +296,11 @@ class MailctlApp(App[None]):
         # Where an ``event`` notification goes: the screen carrying a plan
         # out, while it does.
         self.event_sink: Callable[[dict], None] | None = None
-        # What lasts the run: the folder column's width as chosen, the
-        # folders open, and the tip to show next (#584).
-        self.folder_width = FOLDER_WIDTH
-        self.open_folders: set[str] = set()
-        self.next_tip = 0
+        # What is remembered from run to run: the folder column's width as
+        # chosen, the folders open, and the tip to show next (#584).
+        self.folder_width = self.prefs.folder_width
+        self.open_folders: set[str] = set(self.prefs.open_folders)
+        self.next_tip = self.prefs.next_tip
         # The tip row: a notification, then blank, then the tips in turn,
         # each for tips.TIP_SECONDS; and the reminders a round starts with.
         self.notice_is_tip = False
@@ -553,28 +554,83 @@ class MailctlApp(App[None]):
 
     # ------------------------------------------------------------------------
     def action_theme(self, choice: str) -> None:
-        """Put the theme ``choice`` in force and keep it for the next run
-        (D16); the status line says where, or why it could not be."""
+        """Put the theme ``choice`` in force and remember it for the next
+        run; the status line says whether the settings file will put
+        another back (#584)."""
         self.prefs.theme = choice
         self.theme = theme_name(choice, self.no_color)
-
-        try:
-            prefs.save(self.prefs_path, self.prefs)
-
-        except OSError as exc:
-            words = (
-                f"Theme: {NAMES[choice]}, for this run only; it could not be "
-                f"kept in {self.prefs_path}: {exc.strerror or exc}."
-            )
-
-        else:
-            words = f"Theme: {NAMES[choice]}. Kept in {self.prefs_path}."
+        words = self.kept("theme", f"Theme: {NAMES[choice]}")
 
         if self.no_color:
             words += " NO_COLOR is set, so the terminal's colours stay."
 
         if isinstance(self.screen, Gated):
             self.screen.show_status(words)
+
+    # ------------------------------------------------------------------------
+    def keep_state(self) -> str:
+        """Write what the TUI remembers to the state file; why it could
+        not, or nothing."""
+        self.prefs.folder_width = self.folder_width
+        self.prefs.open_folders = sorted(self.open_folders)
+        self.prefs.next_tip = self.next_tip
+
+        try:
+            prefs.save_state(self.state_path, self.prefs, self.prefs_path)
+
+        except OSError as exc:
+            return str(exc.strerror or exc)
+
+        return ""
+
+    # ------------------------------------------------------------------------
+    def kept(self, key: str, words: str, quiet: bool = False) -> str:
+        """Remember the setting ``key`` changed, and say so after
+        ``words``: kept for next time; or for this run, where the settings
+        file says otherwise and so wins at the next start; or for this run
+        only, where it could not be kept. ``quiet`` says nothing more where
+        it was kept."""
+        failed = self.keep_state()
+        now = getattr(self.prefs, key)
+        filed = self.prefs.settings.get(key, now)
+
+        if failed:
+            return (
+                f"{words}, for this run only; it could not be kept: {failed}."
+            )
+
+        if filed != now:
+            return (
+                f"{words}, for this run. Your settings file says "
+                f"{prefs.shown(filed)}; View, Save settings to file keeps "
+                f"{prefs.shown(now)}."
+            )
+
+        return f"{words}." if quiet else f"{words}. Kept for next time."
+
+    # ------------------------------------------------------------------------
+    def action_save_settings(self) -> None:
+        """Offer to save the settings in force into the settings file,
+        saying first what it would change (#584)."""
+        under = self.screen
+
+        if isinstance(under, MenuScreen):
+            under.dismiss()
+
+        self.keep_state()
+        plan = prefs.plan_save(self.prefs_path, self.prefs)
+        self.push_screen(SaveSettingsScreen(plan))
+
+    # ------------------------------------------------------------------------
+    def settings_saved(self, plan: prefs.SavePlan, keys: list[str]) -> None:
+        """The settings file now says what ``keys`` are in force."""
+        for key in keys:
+            self.prefs.settings[key] = plan.values[key]
+
+        names = " and ".join(
+            [", ".join(keys[:-1]), keys[-1]] if len(keys) > 1 else keys
+        )
+        self.record(f"Saved {names} to {home_words(plan.where)}.")
 
     # ------------------------------------------------------------------------
     def action_keys(self) -> None:
@@ -611,7 +667,8 @@ class MailctlApp(App[None]):
             return
 
         if name is None:
-            name = names[0]
+            # F10 opens the menu of the pane with the focus (#584).
+            name = screen.focused_menu(names)
 
         if name not in names:
             screen.show_status(f"The {name} menu has nothing for this screen.")
@@ -747,6 +804,8 @@ class MailctlApp(App[None]):
         self.notice_is_tip = True
         self.notice = words
         self.row_state = "tip"
+        # The next run carries on from the next tip.
+        self.keep_state()
 
     # ------------------------------------------------------------------------
     def action_show_tip(self) -> None:

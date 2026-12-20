@@ -312,13 +312,32 @@ class Scene:
 # ----------------------------------------------------------------------------
 @pytest.fixture(autouse=True)
 def own_config(tmp_path, monkeypatch) -> Path:
-    """Every test keeps the TUI's preferences in a directory of its own,
-    never the user's, and starts with colour as a terminal has it."""
+    """Every test keeps the TUI's settings and state in directories of its
+    own, never the user's, and starts with colour as a terminal has it."""
     config = tmp_path / "config"
     monkeypatch.setenv("XDG_CONFIG_HOME", str(config))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.delenv("NO_COLOR", raising=False)
 
     return config
+
+
+# ----------------------------------------------------------------------------
+def keep_settings(**values) -> Path:
+    """Write the user's settings file with ``values``, as a person would,
+    one key a line; where the app will read it."""
+    from mailctl_tui import prefs
+
+    where = prefs.path()
+    where.parent.mkdir(parents=True, exist_ok=True)
+    where.write_text(
+        "".join(
+            f"{key} = {json.dumps(value)}\n" for key, value in values.items()
+        ),
+        encoding="utf-8",
+    )
+
+    return where
 
 
 # ----------------------------------------------------------------------------

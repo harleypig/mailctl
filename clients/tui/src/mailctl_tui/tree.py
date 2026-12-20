@@ -142,9 +142,14 @@ def folders_of(document: dict) -> tuple[dict[str, Folder], list[str]]:
 
 class FolderTree(Tree[str]):
     """The account's folders: Enter on one lists its messages; Space, a
-    click on its mark, ``+`` and ``-``, Right and Left open and close one
-    with folders in it. Opening a folder never opens or closes it."""
+    click on its mark, ``+`` and ``-``, Right and Left (``l`` and ``h``)
+    open and close one with folders in it. Opening a folder never opens or
+    closes it. Which are open is told as it changes, to be remembered."""
 
+    class Changed(Message):
+        """A folder has been opened or closed."""
+
+    OWN_KEYS = TREE
     BINDINGS: ClassVar[list[BindingType]] = [
         *enter_binding(MAIL, "select_cursor"),
         *widget_bindings(TREE),
@@ -244,12 +249,18 @@ class FolderTree(Tree[str]):
             self.folders[folder].parent if folder in self.folders else None
         )
 
+        opened = False
+
         while parent is not None:
+            opened = opened or parent not in self.open
             self.open.add(parent)
             parent = self.folders[parent].parent
 
         self.redraw()
         self.point_at(folder)
+
+        if opened:
+            self.post_message(self.Changed())
 
     # ------------------------------------------------------------------------
     def render_label(
@@ -288,6 +299,22 @@ class FolderTree(Tree[str]):
             self.open.discard(name)
 
         self.redraw()
+        self.post_message(self.Changed())
+
+    # ------------------------------------------------------------------------
+    def set_all(self, wanted: bool) -> None:
+        """Every folder with folders in it opened, or closed."""
+        self.open.clear()
+
+        if wanted:
+            self.open.update(
+                name
+                for name, folder in self.folders.items()
+                if folder.children
+            )
+
+        self.redraw()
+        self.post_message(self.Changed())
 
     # ------------------------------------------------------------------------
     def at_cursor(self) -> Folder | None:

@@ -9,13 +9,22 @@ import tomllib
 
 import pytest
 from conftest import FILTERS as FILTER_LIST
-from conftest import LISTING, MESSAGE, digest, opened, reach, settle
+from conftest import (
+    LISTING,
+    MESSAGE,
+    digest,
+    keep_settings,
+    opened,
+    reach,
+    settle,
+)
 from mailctl_tui import prefs
 from mailctl_tui.app import PasswordScreen
 from mailctl_tui.frame import KeyMapScreen, MenuBar, MenuScreen, menus_shown
 from mailctl_tui.offer import ADD, COMMANDS, FILTERS, MAIL, PLAN
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.sections import FiltersScreen
+from mailctl_tui.settings import SaveSettingsScreen
 from mailctl_tui.tips import TIPS
 from textual.command import CommandPalette
 from textual.widgets import DataTable, Static
@@ -111,9 +120,10 @@ async def test_the_frame_at_80x24(scene):
         mail = app.screen
 
         assert mail.query_one(MenuBar).region.y == 0
-        assert bar(app).split()[:5] == [
-            "Mail",
+        assert bar(app).split()[:6] == [
+            "Folder",
             "Message",
+            "Search",
             "View",
             "Go",
             "Help",
@@ -187,11 +197,11 @@ async def test_choosing_a_folder_lists_it(scene):
 
 # ----------------------------------------------------------------------------
 async def test_f10_opens_the_menus_and_an_entry_runs_its_command(scene):
-    """F10 opens the first menu, Right the next, Down and Enter run the
-    entry as its key does; the focus goes back to the list. Raw source
-    is the message's source, escaped as the body is. Break: run the entry
-    on the menu's own screen, or pass the source through unescaped, and
-    this goes red."""
+    """F10 opens the menu of the pane with the focus, Message for the
+    list; Down and Enter run the entry as its key does; the focus goes
+    back to the list. Raw source is the message's source, escaped as the
+    body is. Break: run the entry on the menu's own screen, or pass the
+    source through unescaped, and this goes red."""
     scene.flow(folders=FOLDERS, source=SOURCE)
     app = scene.app()
 
@@ -199,16 +209,15 @@ async def test_f10_opens_the_menus_and_an_entry_runs_its_command(scene):
         await listed(pilot, app)
         await pilot.press("enter")
         await opened(pilot, app)
-        await open_menu(pilot, app, "f10", "Mail")
-        await pilot.press("right")
-        await settle(pilot, lambda: app.screen.name_open == "Message")
+        await open_menu(pilot, app, "f10", "Message")
 
         assert "[Message]" in str(app.screen.under.query_one(MenuBar).render())
         assert entries(app)[0].startswith(">")
-        assert "Filter mail like this message" in entries(app)[0]
-        assert "[ ] Raw source" in entries(app)[1]
+        assert "Open message" in entries(app)[0]
+        assert "Filter mail like this message" in entries(app)[1]
+        assert "[ ] Raw source" in entries(app)[2]
 
-        await pilot.press("down", "enter")
+        await pilot.press("down", "down", "enter")
         await closed(pilot, app)
         mail = app.screen
         await settle(pilot, lambda: "Body" in shown(app, "#body"))
@@ -286,9 +295,9 @@ async def test_a_click_opens_a_menu_and_runs_an_entry(scene):
 
 # ----------------------------------------------------------------------------
 async def test_a_menu_is_shown_only_where_the_view_can_use_it(scene):
-    """Mail has Message and View, Filters has neither but has Filters;
-    a menu's key where it is not shown says so. Break: show every menu
-    everywhere and this goes red."""
+    """Mail has Folder, Message and Search, Filters has none of them but
+    has Filter; a menu's key where it is not shown says so. Break: show
+    every menu everywhere and this goes red."""
     scene.flow(folders=FOLDERS)
     app = scene.app()
 
@@ -296,8 +305,9 @@ async def test_a_menu_is_shown_only_where_the_view_can_use_it(scene):
         await listed(pilot, app)
 
         assert menus_shown(app, app.screen) == [
-            "Mail",
+            "Folder",
             "Message",
+            "Search",
             "View",
             "Go",
             "Help",
@@ -314,14 +324,15 @@ async def test_a_menu_is_shown_only_where_the_view_can_use_it(scene):
         await settle(pilot, lambda: app.screen.is_mounted)
 
         assert menus_shown(app, app.screen) == [
-            "Filters",
+            "Filter",
             "View",
             "Go",
             "Help",
         ]
         assert "Message" not in bar(app)
+        assert "Mail" not in bar(app).split()
 
-        await pilot.press("alt+e")
+        await pilot.press("alt+m")
         await pilot.pause()
 
         assert not isinstance(app.screen, MenuScreen)
@@ -338,11 +349,11 @@ async def test_an_entry_not_usable_now_is_listed_and_says_why(scene):
 
     async with app.run_test(size=SMALL) as pilot:
         await listed(pilot, app)
-        await open_menu(pilot, app, "alt+e", "Message")
+        await open_menu(pilot, app, "alt+m", "Message")
 
-        assert entries(app)[0].endswith("(not now)")
+        assert entries(app)[1].endswith("(not now)")
 
-        await pilot.press("enter")
+        await pilot.press("down", "enter")
         await closed(pilot, app)
 
         assert "no message is open" in shown(app, "#status")
@@ -360,8 +371,8 @@ async def test_the_go_menu_marks_the_section_shown(scene):
         await open_menu(pilot, app, "alt+g", "Go")
         lines = entries(app)
 
-        assert any("[x] Go to Mail" in line and " 1" in line for line in lines)
-        assert any("[ ] Go to Filters" in line for line in lines)
+        assert any("(x) Go to Mail" in line and " 1" in line for line in lines)
+        assert any("( ) Go to Filters" in line for line in lines)
         assert any("Quit" in line and " q" in line for line in lines)
 
         await pilot.press("escape")
@@ -383,7 +394,7 @@ def screen_text(app) -> str:
 @pytest.mark.parametrize(
     ("key", "overlay", "beside"),
     [
-        ("f10", MenuScreen, "Lunch"),
+        ("f10", MenuScreen, "-INBOX"),
         ("ctrl+p", CommandPalette, "-INBOX"),
     ],
 )
@@ -401,7 +412,7 @@ async def test_an_overlay_leaves_the_frame_under_it_on_screen(
         monkeypatch.setenv("NO_COLOR", "1")
 
     else:
-        prefs.save(prefs.path(), prefs.Prefs(theme=choice))
+        keep_settings(theme=choice)
 
     scene.flow(folders=FOLDERS)
     app = scene.app()
@@ -417,9 +428,7 @@ async def test_an_overlay_leaves_the_frame_under_it_on_screen(
         drawn = screen_text(app)
 
         assert "F10 menus" in drawn.splitlines()[0]
-        assert {"Message", "View", "Help"} <= set(
-            drawn.splitlines()[0].split()
-        )
+        assert {"Folder", "View", "Help"} <= set(drawn.splitlines()[0].split())
         assert beside in drawn
         assert "2 message(s) in 'INBOX.Lists'." in drawn.splitlines()[-1]
 
@@ -456,9 +465,12 @@ def overlays() -> list[type]:
 
 # Each overlay as the app opens one; a new overlay with none here fails.
 OVERLAYS = {
-    "MenuScreen": lambda app: MenuScreen(app.screen, "Mail"),
+    "MenuScreen": lambda app: MenuScreen(app.screen, "Folder"),
     "KeyMapScreen": lambda app: KeyMapScreen(app.screen),
     "PasswordScreen": lambda app: PasswordScreen("Password"),
+    "SaveSettingsScreen": lambda app: SaveSettingsScreen(
+        prefs.plan_save(prefs.path(), app.prefs)
+    ),
 }
 
 # Drawn opaque on purpose: the key map covers the screen in every theme.
@@ -521,16 +533,17 @@ async def test_a_resize_closes_an_open_menu(scene):
 
     async with app.run_test(size=SMALL) as pilot:
         await listed(pilot, app)
-        await open_menu(pilot, app, "f10", "Mail")
+        await open_menu(pilot, app, "f10", "Message")
         await pilot.resize_terminal(60, 20)
         await closed(pilot, app)
 
 
 # ----------------------------------------------------------------------------
 async def test_the_flip_is_kept_and_survives_a_restart(scene, own_config):
-    """``v`` puts the list beside the message and keeps it; a new run
-    starts so, and choosing a theme keeps it too. Break: save the theme
-    alone and this goes red."""
+    """``v`` puts the list beside the message and remembers it in the
+    state file, not the settings file; a new run starts so, and choosing a
+    theme keeps it too. Break: remember the theme alone and this goes
+    red."""
     scene.flow(folders=FOLDERS)
     app = scene.app()
 
@@ -542,17 +555,15 @@ async def test_the_flip_is_kept_and_survives_a_restart(scene, own_config):
         await settle(pilot, lambda: app.screen.has_class("-side"))
 
         assert cursor.cursor_row == 1
-        assert "Kept in" in shown(app, "#status")
+        assert "Side by side. Kept for next time." in shown(app, "#status")
 
         await app.run_action("theme('dark')")
 
-    kept = tomllib.loads(prefs.path().read_text(encoding="utf-8"))
+    kept = tomllib.loads(prefs.state_path().read_text(encoding="utf-8"))
 
-    assert kept == {
-        "theme": "dark",
-        "layout": "side",
-        "headers": list(prefs.HEADERS),
-    }
+    assert kept["theme"] == "dark"
+    assert kept["layout"] == "side"
+    assert not prefs.path().exists()
 
     again = scene.app()
 
@@ -576,6 +587,9 @@ def test_a_spoilt_preference_leaves_the_others(tmp_path):
 
     assert prefs.load(where).theme == "dark"
     assert prefs.load(where).layout == "stacked"
+    # The bad value is named, with what it may be.
+    assert '"sideways"' in prefs.load(where).note
+    assert '"stacked", "side"' in prefs.load(where).note
 
 
 # ----------------------------------------------------------------------------
@@ -587,8 +601,9 @@ def test_every_keyed_command_of_a_view_is_in_a_menu():
         f"{item.screen}: {item.action}"
         for item in COMMANDS
         if item.screen in (MAIL, FILTERS, ADD, PLAN)
-        and (item.key is not None or item.enter)
+        and (item.key is not None or item.menu_key is not None)
         and item.menu is None
+        and not item.retired
     ]
 
     assert missing == []
@@ -677,7 +692,7 @@ async def test_the_readable_view_shows_the_headers_the_preferences_name(
     """The headers named in the preferences, in their order, a header the
     message lacks left out; the raw view unchanged. Break: show every
     header, or the default four whatever is kept, and this goes red."""
-    prefs.save(prefs.path(), prefs.Prefs(headers=["Subject", "List-Id", "Cc"]))
+    keep_settings(headers=["Subject", "List-Id", "Cc"])
     scene.flow(folders=FOLDERS, source=SOURCE)
     app = scene.app()
 
@@ -694,32 +709,13 @@ async def test_the_readable_view_shows_the_headers_the_preferences_name(
 
 
 # ----------------------------------------------------------------------------
-def test_the_headers_kept_survive_a_theme_chosen(tmp_path):
-    """Saving a theme or a layout keeps the headers, and a key the TUI
-    does not read. Break: write theme and layout alone and this goes
-    red."""
-    where = tmp_path / "tui.toml"
-    where.write_text(
-        'headers = ["From", "Date"]\nmine = "kept"\n', encoding="utf-8"
-    )
-    kept = prefs.load(where)
-    kept.theme = "dark"
-    prefs.save(where, kept)
-    again = prefs.load(where)
-
-    assert again.theme == "dark"
-    assert again.headers == ["From", "Date"]
-    assert again.others == {"mine": "kept"}
-
-
-# ----------------------------------------------------------------------------
 def test_headers_that_are_no_list_of_names_fall_back_and_say_so(tmp_path):
     where = tmp_path / "tui.toml"
     where.write_text("headers = 3\n", encoding="utf-8")
     kept = prefs.load(where)
 
     assert kept.headers == list(prefs.HEADERS)
-    assert "not a list of names" in kept.note
+    assert "a list of header names" in kept.note
 
 
 # ----------------------------------------------------------------------------

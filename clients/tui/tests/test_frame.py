@@ -73,7 +73,7 @@ async def test_every_section_names_all_four_and_marks_its_own(scene):
             lines = [line for line in go_menu(app) if "Go to" in line]
 
             assert [line.split()[-1] for line in lines] == list(SECTIONS)
-            assert [line for line in lines if "[x]" in line] == [
+            assert [line for line in lines if "(x)" in line] == [
                 line for line in lines if mode.capitalize() in line
             ]
 
@@ -229,7 +229,7 @@ async def test_enter_is_in_the_footer_where_it_acts(scene):
 
         assert enter_words(app) == "Open"
 
-        await pilot.press("s")
+        await pilot.press("slash")
         await settle(pilot, lambda: isinstance(app.focused, Input))
 
         assert enter_words(app) == "Search"
@@ -333,30 +333,34 @@ async def test_escape_leaves_the_review_after_a_save(scene, refused):
 
 # ----------------------------------------------------------------------------
 async def test_a_key_not_usable_now_is_dimmed_and_says_why(scene):
-    """R5. Before any search, Ctrl+R "Search again" is in the footer
-    dimmed, and pressing it says why; after one it works. Break: hide it
-    instead (``check_action`` returning False) and this goes red."""
+    """R5. Before a message is open, ``a`` "Filter mail like this message"
+    is in the footer dimmed, and pressing it says why; once one is open it
+    works. Break: hide it instead (``check_action`` returning False) and
+    this goes red."""
     scene.flow()
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        active = app.active_bindings["ctrl+r"]
+        active = app.active_bindings["a"]
 
         assert active.binding.show and not active.enabled
 
-        await pilot.press("ctrl+r")
+        await pilot.press("a")
         await pilot.pause()
 
         assert shown(app, "#status") == (
-            "Ctrl+R Search again: nothing has been searched yet; s finds mail."
+            "a Filter mail like this message: no message is open; Enter on "
+            "one in the list opens it."
         )
-        assert scene.params("mail.search") == []
+        assert not isinstance(app.screen, AddScreen)
 
-        await pilot.press("s", "enter")
+        await pilot.press("slash", "enter")
         await settle(pilot, lambda: bool(rows(app)))
-        await pilot.press("ctrl+r")
-        await settle(pilot, lambda: len(scene.params("mail.search")) == 2)
+        await pilot.press("enter")
+        await opened(pilot, app)
+        await pilot.press("a")
+        await reach(pilot, app, AddScreen)
 
 
 # ############################################################################
@@ -426,12 +430,20 @@ PLACES = {
 
 
 # ----------------------------------------------------------------------------
-@pytest.mark.parametrize("key", QUIT_KEYS)
-@pytest.mark.parametrize("place", sorted(PLACES))
+@pytest.mark.parametrize(
+    ("place", "key"),
+    [
+        (place, key)
+        for place in sorted(PLACES)
+        for key in QUIT_KEYS
+        if (place, key) != ("keys", "q")
+    ],
+)
 async def test_the_quit_keys_quit_from_every_screen(scene, place, key):
     """``q`` outside a text field, ``Ctrl+Q`` and ``Ctrl+C`` end the app on
-    every screen. Break: bind ``q`` on one screen only, or make the
-    control keys lose to a modal, and this goes red."""
+    every screen but the key map, whose own ``q`` closes it (#584).
+    Break: bind ``q`` on one screen only, or make the control keys lose
+    to a modal, and this goes red."""
     scene.flow()
     app = scene.app()
 
@@ -473,10 +485,10 @@ async def test_q_and_the_numbers_type_in_a_text_field(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        await pilot.press("s", "q", "2")
+        await pilot.press("slash", "q", "2")
         await pilot.pause()
 
-        assert app.screen.query_one("#folder", Input).value == "q2"
+        assert app.screen.query_one("#search-from", Input).value == "q2"
         assert app.current_mode == "mail"
 
         await pilot.press("escape")
@@ -649,7 +661,7 @@ async def test_the_frame_and_todays_work_by_keyboard_alone(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        await pilot.press("s", *"Lists", "enter")
+        await pilot.press("slash", "shift+tab", *"Lists", "enter")
         await settle(pilot, lambda: bool(rows(app)))
         await pilot.press("enter")
         await opened(pilot, app)

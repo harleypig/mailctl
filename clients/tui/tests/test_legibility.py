@@ -14,7 +14,15 @@ background, or the two swapped, so its contrast is the terminal's own.
 """
 
 import pytest
-from conftest import FILTERS, LISTING, digest, opened, reach, settle
+from conftest import (
+    FILTERS,
+    LISTING,
+    digest,
+    keep_settings,
+    opened,
+    reach,
+    settle,
+)
 from mailctl_tui import prefs
 from mailctl_tui.app import MailctlApp, PasswordScreen
 from mailctl_tui.fit import ELLIPSIS, budget, cut
@@ -197,7 +205,7 @@ async def every_screen(pilot, app, scene, check) -> dict[str, list[str]]:
     look("menu")
     await pilot.press("escape")
     await reach(pilot, app, MailScreen)
-    await pilot.press("s")
+    await pilot.press("slash")
     await pilot.pause(0.1)
     look("search field")
     await pilot.press("escape", "2")
@@ -251,7 +259,7 @@ async def test_the_apps_themes_meet_the_contrast_bars(scene, choice):
     cursor row in Textual's own blue, or the status line by transparency,
     and this goes red."""
     scene.flow()
-    prefs.save(prefs.path(), prefs.Prefs(theme=choice))
+    keep_settings(theme=choice)
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
@@ -270,7 +278,7 @@ async def test_the_measure_catches_a_faint_cursor_row(scene, monkeypatch):
     monkeypatch.setitem(dark.variables, "block-cursor-background", "#0178D4")
     monkeypatch.setitem(dark.variables, "block-cursor-foreground", "#e0e0e0")
     scene.flow()
-    prefs.save(prefs.path(), prefs.Prefs(theme="dark"))
+    keep_settings(theme="dark")
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
@@ -325,7 +333,7 @@ async def test_the_focus_reads_by_its_shape(scene, monkeypatch):
     reversed. Break: give the focus only a colour, and this goes red."""
     monkeypatch.setenv("NO_COLOR", "1")
     scene.flow()
-    prefs.save(prefs.path(), prefs.Prefs(theme="dark"))
+    keep_settings(theme="dark")
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
@@ -345,7 +353,7 @@ async def test_the_focus_reads_by_its_shape(scene, monkeypatch):
         )
         assert any("GitHub" in segment.text for segment in cursor_row)
 
-        await pilot.press("s")
+        await pilot.press("slash")
         await pilot.pause(0.1)
         # Right of the folder tree and its divider.
         line = text(app).splitlines()[1][11:]
@@ -377,7 +385,7 @@ async def test_the_pane_with_the_focus_reads_without_colour(
         monkeypatch.setenv("NO_COLOR", "1")
 
     else:
-        prefs.save(prefs.path(), prefs.Prefs(theme=choice))
+        keep_settings(theme=choice)
 
     scene.flow()
     app = scene.app()
@@ -411,7 +419,7 @@ async def test_every_search_field_keeps_its_label(scene):
 
     async with app.run_test(size=SMALL) as pilot:
         await search(pilot, app, folder="Lists", sender="GitHub")
-        await pilot.press("s")
+        await pilot.press("slash")
         app.screen.query_one("#search-subject", Input).value = "issue"
         await pilot.pause(0.1)
         line = text(app).splitlines()[1]
@@ -635,9 +643,10 @@ async def choose(pilot, app, words: str) -> None:
 
 # ----------------------------------------------------------------------------
 async def test_a_theme_chosen_is_in_force_after_a_restart(scene, own_config):
-    """D16, R21. The theme is chosen from Ctrl+P by the keyboard alone,
-    is in force at once, is kept, and is in force when the TUI is started
-    again. Break: forget to save it, and this goes red."""
+    """D16, R21, #584 check 42. The theme is chosen from Ctrl+P by the
+    keyboard alone, is in force at once, is remembered in the state file
+    and not the settings file, and is in force when the TUI is started
+    again. Break: forget to keep it, and this goes red."""
     scene.flow()
     app = scene.app()
 
@@ -646,13 +655,13 @@ async def test_a_theme_chosen_is_in_force_after_a_restart(scene, own_config):
         await choose(pilot, app, "theme light")
 
         assert app.theme == THEMES["light"].name
-        assert "Theme: light. Kept in" in shown(app, "#status")
+        assert "Theme: light. Kept for next time." in shown(app, "#status")
 
-    kept = own_config / "mailctl" / "tui.toml"
+    kept = prefs.state_path().read_text(encoding="utf-8").splitlines()
 
-    assert (
-        kept.read_text(encoding="utf-8").splitlines()[1] == 'theme = "light"'
-    )
+    assert kept[0].startswith("# Written by the mailctl TUI.")
+    assert 'theme = "light"' in kept
+    assert not (own_config / "mailctl" / "tui.toml").exists()
 
     again = scene.app()
 
@@ -660,16 +669,15 @@ async def test_a_theme_chosen_is_in_force_after_a_restart(scene, own_config):
         await ready(pilot, again)
 
         assert again.theme == THEMES["light"].name
-        assert "No preferences" not in shown(again, "#status")
+        assert "could not" not in shown(again, "#status")
 
 
 # ----------------------------------------------------------------------------
 async def test_deleting_the_preferences_brings_back_the_default(
     scene, own_config
 ):
-    """A deleted file is the default theme, said once on the status line,
-    and no error."""
-    prefs.save(prefs.path(), prefs.Prefs(theme="dark"))
+    """A deleted settings file is the default theme, and no error."""
+    keep_settings(theme="dark")
     (own_config / "mailctl" / "tui.toml").unlink()
     scene.flow()
     app = scene.app()
@@ -678,7 +686,7 @@ async def test_deleting_the_preferences_brings_back_the_default(
         await reach(pilot, app, MailScreen)
 
         assert app.theme == THEMES["terminal"].name
-        assert "No preferences kept yet" in shown(app, "#status")
+        assert "could not" not in shown(app, "#status")
 
 
 # ----------------------------------------------------------------------------
@@ -706,15 +714,22 @@ async def test_an_unreadable_preference_falls_back_and_says_so(
         assert app.theme == THEMES["terminal"].name
         assert said in shown(app, "#status")
 
+        # Choosing a theme leaves the settings file as it was (#584).
+        await ready(pilot, app)
+        await choose(pilot, app, "theme dark")
+
+    assert kept.read_bytes() == content
+
 
 # ----------------------------------------------------------------------------
 async def test_a_theme_that_cannot_be_kept_is_used_and_says_so(
     scene, own_config
 ):
-    """A configuration directory that cannot be written: the theme is in
-    force for this run, and the status line says it was not kept."""
-    own_config.mkdir()
-    (own_config / "mailctl").write_text("a file, not a directory")
+    """A state directory that cannot be written: the theme is in force
+    for this run, and the status line says it was not kept."""
+    state = prefs.state_path().parent
+    state.parent.mkdir(parents=True)
+    state.write_text("a file, not a directory")
     scene.flow()
     app = scene.app()
 
@@ -779,7 +794,23 @@ def test_the_preferences_are_kept_where_the_user_keeps_mailctls(
 
 
 # ----------------------------------------------------------------------------
+def test_the_state_is_kept_where_the_user_keeps_state(tmp_path, monkeypatch):
+    """``$XDG_STATE_HOME/mailctl/tui-state.toml``; ``~/.local/state``
+    where it is unset (#584)."""
+    assert prefs.state_path() == tmp_path / "state" / "mailctl" / (
+        "tui-state.toml"
+    )
+
+    monkeypatch.delenv("XDG_STATE_HOME")
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    assert prefs.state_path() == (
+        tmp_path / ".local" / "state" / "mailctl" / "tui-state.toml"
+    )
+
+
+# ----------------------------------------------------------------------------
 def test_the_app_reads_its_preferences_from_there(scene, own_config):
-    prefs.save(prefs.path(), prefs.Prefs(theme="light"))
+    keep_settings(theme="light")
 
     assert MailctlApp(["true"]).theme == THEMES["light"].name

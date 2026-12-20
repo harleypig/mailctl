@@ -179,13 +179,13 @@ async def test_an_empty_search_leaves_the_folder_to_the_api(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        await pilot.press("s")
+        await pilot.press("slash")
         await reach(pilot, app, MailScreen)
         await pilot.press("enter")
         await settle(pilot, lambda: "empty" in shown(app, "#status"))
 
         assert shown(app, "#status") == (
-            "'INBOX' is empty. s opens another folder."
+            "'INBOX' is empty. Choose another folder in the tree."
         )
 
     assert scene.params("mail.search") == [{}]
@@ -223,7 +223,7 @@ async def test_keys_while_a_message_opens_reach_nothing(scene):
         await pilot.press("enter")
         await settle(pilot, lambda: scene.seen().get("held") == "mail.view")
 
-        await pilot.press("enter", "s", "r")
+        await pilot.press("enter", "slash", "r")
         await pilot.pause(0.3)
 
         assert app.screen is searching
@@ -252,7 +252,7 @@ async def test_keys_while_a_message_opens_reach_nothing(scene):
 async def test_a_refused_message_says_so_and_gives_the_keys_back(scene):
     """A refused ``mail.view`` is worded on the search screen, whose keys
     work again (#401). Break: clear the wait only when the message opens
-    and ``s`` stays dimmed, and this goes red."""
+    and ``/`` stays dimmed, and this goes red."""
     scene.flow(refuse="mail.view", refusal_message="no such message")
     app = scene.app()
 
@@ -263,10 +263,10 @@ async def test_a_refused_message_says_so_and_gives_the_keys_back(scene):
         await settle(pilot, lambda: "no such message" in shown(app, "#status"))
 
         assert app.screen is searching
-        assert {"enter", "s", "ctrl+r"} <= footer_keys(app)
+        assert {"enter", "slash", "ctrl+r"} <= footer_keys(app)
         assert "a" not in footer_keys(app)
 
-        await pilot.press("s")
+        await pilot.press("slash")
         await settle(pilot, lambda: isinstance(app.focused, Input))
 
 
@@ -367,7 +367,7 @@ async def test_keys_while_the_like_request_waits_reach_nothing(scene):
         await pilot.press("a")
         await settle(pilot, lambda: scene.seen().get("held") == "mail.search")
 
-        await pilot.press("a", "s", "r")
+        await pilot.press("a", "slash", "r")
         await pilot.pause(0.3)
 
         assert app.screen is message

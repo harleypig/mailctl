@@ -60,8 +60,9 @@ TIPS: tuple[Tip, ...] = (
     ),
     Tip("Tip: {} shows every key this screen offers.", ((ANYWHERE, "keys"),)),
     Tip(
-        "Tip: {} finds mail by sender or subject; {} runs it again.",
-        ((MAIL, "find"), (MAIL, "reload")),
+        "Tip: {} finds mail by sender or subject; {} runs the same search "
+        "again.",
+        ((MAIL, "find"), (MAIL, "search_again")),
     ),
     Tip("Tip: Space opens or closes a folder in the tree; + and - do too."),
     Tip(
@@ -74,6 +75,10 @@ TIPS: tuple[Tip, ...] = (
         ((MAIL, "tree"),),
     ),
     Tip("Tip: Tab moves between the folders, the list and the message."),
+    Tip(
+        "Tip: {} and {} move down and up a list, as the arrow keys do.",
+        ((MAIL, "cursor_down"), (MAIL, "cursor_up")),
+    ),
     Tip(
         "Tip: {} puts the message beside the list instead of under it.",
         ((MAIL, "flip"),),
@@ -92,6 +97,10 @@ TIPS: tuple[Tip, ...] = (
     ),
     Tip("Tip: Esc goes back, or stops what mailctl is waiting on."),
     Tip("Tip: 1, 2, 3 and 4 go to Mail, Filters, Folders and Account."),
+    Tip(
+        "Tip: View, then Save settings to file, keeps today's choices for "
+        "good."
+    ),
 )
 
 

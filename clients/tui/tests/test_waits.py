@@ -503,7 +503,7 @@ async def test_a_first_run_opens_on_account_naming_the_settings(scene):
         await reach(pilot, app, MailScreen)
 
         assert shown(app, "#status") == said
-        assert not app.screen.active_bindings["s"].enabled
+        assert not app.screen.active_bindings["slash"].enabled
 
 
 # ----------------------------------------------------------------------------
@@ -521,6 +521,6 @@ async def test_a_search_matching_nothing_names_the_next_step(scene):
         await settle(pilot, lambda: "matches" in shown(app, "#status"))
 
         assert shown(app, "#status") == (
-            "Nothing in 'INBOX' matches. Change the criteria, or s for "
+            "Nothing in 'INBOX' matches. / changes the criteria, or choose "
             "another folder."
         )

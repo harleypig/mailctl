@@ -34,19 +34,22 @@ from textual.widgets import (
     Tree,
 )
 
-from . import prefs, render
+from . import render
 from .apply import ApplyScreen
 from .client import ApiError, ApiGone
 from .fit import fill
 from .frame import Framed, Gated
 from .offer import (
     ADD,
+    LIST_KEYS,
     MAIL,
     PLAN,
+    READER_KEYS,
     bindings,
     command,
     enter_binding,
     key_words,
+    widget_bindings,
 )
 from .text import block, one_line
 from .themes import Toggle
@@ -100,12 +103,25 @@ class SearchField(Input):
 
     BINDINGS: ClassVar[list[BindingType]] = [*enter_binding(MAIL, "submit")]
 
+    # ------------------------------------------------------------------------
+    def check_consume_key(self, key: str, character: str | None) -> bool:
+        # Textual finds no character for some keys it names, "slash" among
+        # them, and so offers the screen's "/" as a key while the field
+        # would type it; the field types it, so it is the field's (#584).
+        if character is None and len(words := key_words(key)) == 1:
+            character = words
+
+        return super().check_consume_key(key, character)
+
 
 class MessageList(DataTable):
-    """The messages listed, whose Enter opens one."""
+    """The messages listed, whose Enter opens one; j and k move, g and G go
+    to the first and last."""
 
+    OWN_KEYS = LIST_KEYS
     BINDINGS: ClassVar[list[BindingType]] = [
-        *enter_binding(MAIL, "select_cursor")
+        *enter_binding(MAIL, "select_cursor"),
+        *widget_bindings(LIST_KEYS),
     ]
 
     # ------------------------------------------------------------------------
@@ -118,6 +134,14 @@ class MessageList(DataTable):
             return None
 
         return True
+
+
+class Reader(ScrollableContainer):
+    """The message open, which j and k scroll a line, and g and G to its
+    top and bottom."""
+
+    OWN_KEYS = READER_KEYS
+    BINDINGS: ClassVar[list[BindingType]] = [*widget_bindings(READER_KEYS)]
 
 
 class TreeStrip(Static):
@@ -251,7 +275,10 @@ class MailScreen(Framed):
         self.folders_read = False
         # The folder column's width where a drag began, while it goes on.
         self.drag_from: int | None = None
-        self.status_words = "Choose a folder, or s to find mail."
+        self.status_words = (
+            f"Choose a folder, or {key_words(command(MAIL, 'find').key or '')}"
+            " to find mail."
+        )
 
     # ------------------------------------------------------------------------
     @property
@@ -292,7 +319,7 @@ class MailScreen(Framed):
 
                 with (
                     Vertical(id="reader-pane"),
-                    ScrollableContainer(id="reader"),
+                    Reader(id="reader"),
                 ):
                     yield Static("", id="headers", markup=False)
                     yield Static("", id="body", markup=False)
@@ -300,8 +327,9 @@ class MailScreen(Framed):
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
         self.side = self.mailctl.prefs.layout == "side"
-        # Shown at the start at every width (#584, the operator's Q4).
-        self.tree_shown = True
+        # Shown at the start at every width, unless the settings or the
+        # last run hid it (#584, the operator's Q4).
+        self.tree_shown = self.mailctl.prefs.folder_tree == "shown"
         self.set_class(self.side, "-side")
         self.set_class(not self.tree_shown, "-tree-hidden")
         self.show_width()
@@ -336,6 +364,23 @@ class MailScreen(Framed):
         self.show_width()
 
     # ------------------------------------------------------------------------
+    def keep_width(self) -> None:
+        """Remember the width chosen, and say what it is."""
+        self.show_status(
+            self.mailctl.kept(
+                "folder_width",
+                f"Folder column: {self.folder_width()} wide",
+                quiet=True,
+            )
+        )
+
+    # ------------------------------------------------------------------------
+    def usual_width(self) -> int:
+        """The folder column's usual width: the settings file's, or the
+        TUI's own."""
+        return self.mailctl.prefs.settings.get("folder_width", FOLDER_WIDTH)
+
+    # ------------------------------------------------------------------------
     def action_wider(self) -> None:
         width = self.folder_width()
 
@@ -347,7 +392,7 @@ class MailScreen(Framed):
             return
 
         self.set_width(width + 1)
-        self.show_status(f"Folder column: {width + 1} wide.")
+        self.keep_width()
 
     # ------------------------------------------------------------------------
     def action_narrower(self) -> None:
@@ -359,12 +404,14 @@ class MailScreen(Framed):
             return
 
         self.set_width(width - 1)
-        self.show_status(f"Folder column: {width - 1} wide.")
+        self.keep_width()
 
     # ------------------------------------------------------------------------
     def action_usual_width(self) -> None:
-        self.set_width(FOLDER_WIDTH)
-        self.show_status(f"Folder column: back to {FOLDER_WIDTH}.")
+        usual = self.usual_width()
+        self.set_width(usual)
+        self.mailctl.keep_state()
+        self.show_status(f"Folder column: back to {usual}.")
 
     # ------------------------------------------------------------------------
     def on_divider_drag(self, event: Divider.Drag) -> None:
@@ -379,6 +426,7 @@ class MailScreen(Framed):
         if event.x is None:
             self.drag_from = None
             self.refresh_bindings()
+            self.keep_width()
 
             return
 
@@ -407,8 +455,8 @@ class MailScreen(Framed):
 
         self.query_one(Divider).end()
         self.set_width(self.drag_from)
-        self.show_status(f"Folder column: {self.folder_width()} wide.")
         self.drag_from = None
+        self.keep_width()
         self.refresh_bindings()
 
     # ------------------------------------------------------------------------
@@ -420,6 +468,30 @@ class MailScreen(Framed):
         )
         self.show_where()
         self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def focused_menu(self, names: list[str]) -> str:
+        """F10's menu: Folder while the tree has the focus, Message while
+        the list or the message has it (#584)."""
+        wanted = (
+            "Folder"
+            if self.pane_with_focus() == "folder-pane"
+            else ("Message")
+        )
+
+        return wanted if wanted in names else names[0]
+
+    # ------------------------------------------------------------------------
+    def check_action(
+        self, action: str, parameters: tuple[object, ...]
+    ) -> bool | None:
+        # Search again is there only once a search has had criteria.
+        if action == "search_again" and not (self.searched or {}).get(
+            "filter"
+        ):
+            return False
+
+        return super().check_action(action, parameters)
 
     # ------------------------------------------------------------------------
     def pane_with_focus(self) -> str:
@@ -515,17 +587,17 @@ class MailScreen(Framed):
         if action in ("wider", "narrower", "usual_width"):
             return self.tree_shown
 
-        if action in ("tree", "flip", "find"):
+        if action in ("tree", "flip", "find", "find_moved"):
             return not self.opening
+
+        if action in ("toggle_folder", "open_all", "close_all"):
+            return self.folders_read
 
         if self.wait is not None:
             return False
 
         if action == "back":
             return self.in_field()
-
-        if action == "reload":
-            return self.searched is not None
 
         if action in ("add_like", "source"):
             return bool(self.message)
@@ -549,9 +621,6 @@ class MailScreen(Framed):
         if self.wait is not None:
             return "waiting for mailctl; Esc stops it."
 
-        if action == "reload":
-            return "nothing has been searched yet; s finds mail."
-
         if action == "back":
             return "this is the first screen of Mail; 1 to 4 go to a section."
 
@@ -561,20 +630,52 @@ class MailScreen(Framed):
         if action == "open":
             return "the list is empty; choose a folder first."
 
-        if action == "open_folder":
+        if action in ("open_folder", "toggle_folder", "open_all", "close_all"):
             return "the folders have not been read."
 
         return None
 
     # ------------------------------------------------------------------------
     def action_find(self) -> None:
+        """The search fields, the cursor in the first header's: the folder
+        is already the one listed, and a vim user types the pattern after
+        / (#584)."""
         self.query_one("#search").add_class("shown")
-        self.query_one("#folder", Input).focus()
+        self.query_one(f"#search-{SEARCH_HEADERS[0].lower()}", Input).focus()
+
+    # ------------------------------------------------------------------------
+    def action_find_moved(self) -> None:
+        self.show_status(
+            f"Find is {key_words(command(MAIL, 'find').key or '')} now."
+        )
+
+    # ------------------------------------------------------------------------
+    def action_search_again(self) -> None:
+        if self.searched is not None:
+            self.search(self.searched)
 
     # ------------------------------------------------------------------------
     def action_reload(self) -> None:
-        if self.searched is not None:
-            self.search(self.searched)
+        """Read the folders again, then the listing shown."""
+        self.read_folders(again=True)
+
+    # ------------------------------------------------------------------------
+    def action_toggle_folder(self) -> None:
+        self.query_one("#tree", FolderTree).action_toggle_folder()
+
+    # ------------------------------------------------------------------------
+    def action_open_all(self) -> None:
+        self.query_one("#tree", FolderTree).set_all(True)
+
+    # ------------------------------------------------------------------------
+    def action_close_all(self) -> None:
+        self.query_one("#tree", FolderTree).set_all(False)
+
+    # ------------------------------------------------------------------------
+    def on_folder_tree_changed(self, event: FolderTree.Changed) -> None:
+        """A folder opened or closed: remembered for the next run."""
+        event.stop()
+        self.mailctl.keep_state()
 
     # ------------------------------------------------------------------------
     def action_back(self) -> None:
@@ -613,6 +714,18 @@ class MailScreen(Framed):
         gives the focus to the list."""
         self.tree_shown = not self.tree_shown
         self.set_class(not self.tree_shown, "-tree-hidden")
+        self.mailctl.prefs.folder_tree = (
+            "shown" if self.tree_shown else ("hidden")
+        )
+        self.show_status(
+            self.mailctl.kept(
+                "folder_tree",
+                "Folder tree shown"
+                if self.tree_shown
+                else "Folder tree hidden",
+                quiet=True,
+            )
+        )
 
         if not self.tree_shown and self.pane_with_focus() == "folder-pane":
             self.query_one("#messages", DataTable).focus()
@@ -634,18 +747,7 @@ class MailScreen(Framed):
         app = self.mailctl
         app.prefs.layout = "side" if self.side else "stacked"
         words = "Side by side" if self.side else "The list over the message"
-
-        try:
-            prefs.save(app.prefs_path, app.prefs)
-
-        except OSError as exc:
-            self.show_status(
-                f"{words}, for this run only; it could not be kept in "
-                f"{app.prefs_path}: {exc.strerror or exc}."
-            )
-
-        else:
-            self.show_status(f"{words}. Kept in {app.prefs_path}.")
+        self.show_status(app.kept("layout", words))
 
     # ------------------------------------------------------------------------
     def action_source(self) -> None:
@@ -670,9 +772,9 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="folders")
-    async def read_folders(self) -> None:
+    async def read_folders(self, again: bool = False) -> None:
         """Read the account's folders into the tree, then list the default
-        one's messages."""
+        one's messages; ``again``, the listing shown read again."""
         try:
             listing = await self.ask(
                 "folder.list", doing="Reading the folders"
@@ -686,11 +788,27 @@ class MailScreen(Framed):
             if not self.mailctl.needs_settings:
                 self.show_status(render.failure(exc))
 
-            return
+            # Reload still reads the listing again: the folders failing
+            # is no reason to keep a stale list (#584).
+            if not again or isinstance(exc, ApiGone):
+                return
 
-        self.show_folders(listing if isinstance(listing, dict) else {})
+        else:
+            self.show_folders(listing if isinstance(listing, dict) else {})
 
-        if self.searched is None:
+        if again:
+            params = dict(self.searched or {})
+
+            # The search as it was asked; the folder the API named only
+            # where it was asked without one.
+            if "folder" not in params and (
+                folder := self.listing.get("folder")
+            ):
+                params["folder"] = folder
+
+            self.search(params)
+
+        elif self.searched is None:
             self.search({})
 
     # ------------------------------------------------------------------------
@@ -830,14 +948,16 @@ class MailScreen(Framed):
         messages = self.listing.get("messages", [])
         folder = render.quoted(self.listing.get("folder", ""))
 
+        find = key_words(command(MAIL, "find").key or "")
+
         if not messages and (self.searched or {}).get("filter"):
             return (
-                f"Nothing in {folder} matches. Change the criteria, or s for "
-                "another folder."
+                f"Nothing in {folder} matches. {find} changes the criteria, "
+                "or choose another folder."
             )
 
         if not messages:
-            return f"{folder} is empty. s opens another folder."
+            return f"{folder} is empty. Choose another folder in the tree."
 
         if self.listing.get("more"):
             return (
@@ -1711,7 +1831,15 @@ class PlanScreen(Framed):
         if action == "done" and self.state != self.FAILED:
             return False
 
+        # Escape's entry once saved, under the overlay's word for it.
+        if action == "done_saved":
+            return self.state == self.SAVED or False
+
         return super().check_action(action, parameters)
+
+    # ------------------------------------------------------------------------
+    def action_done_saved(self) -> None:
+        self.action_back()
 
     # ------------------------------------------------------------------------
     def can_apply(self) -> bool:

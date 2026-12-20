@@ -18,12 +18,33 @@ from .apply import FiltersApplyScreen
 from .client import ApiError, ApiGone
 from .fit import fill
 from .frame import Framed
-from .offer import ACCOUNT, FILTERS, FOLDERS, bindings
+from .offer import (
+    ACCOUNT,
+    FILTERS,
+    FOLDERS,
+    bindings,
+    list_keys,
+    widget_bindings,
+)
 from .render import condition, failure, findings, marks, steps
 from .text import one_line
 from .wait import Stopped
 
-__all__ = ["AccountScreen", "FiltersScreen", "FoldersScreen", "NotBuilt"]
+__all__ = [
+    "AccountScreen",
+    "FilterList",
+    "FiltersScreen",
+    "FoldersScreen",
+    "NotBuilt",
+]
+
+
+class FilterList(DataTable):
+    """The filters, in the order they run; j and k move, g and G go to the
+    first and last (#584)."""
+
+    OWN_KEYS = list_keys(FILTERS)
+    BINDINGS: ClassVar[list[BindingType]] = [*widget_bindings(OWN_KEYS)]
 
 
 class FiltersScreen(Framed):
@@ -67,7 +88,7 @@ class FiltersScreen(Framed):
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
-        yield DataTable(id="filters", cursor_type="row", zebra_stripes=True)
+        yield FilterList(id="filters", cursor_type="row", zebra_stripes=True)
         yield Static("", id="filter-detail", markup=False)
         yield Static("", id="findings", markup=False)
         yield RichLog(id="alerts", markup=False, wrap=True)
