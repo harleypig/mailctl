@@ -69,6 +69,19 @@ def ratio(one: Color, other: Color) -> float:
     return (lighter + 0.05) / (darker + 0.05)
 
 
+# Folders for the tree's look: Lists closed, INBOX open on the folder
+# listed.
+TREE_FOLDERS = {
+    "version": 2,
+    "delimiter": ".",
+    "prefix": "",
+    "folders": [
+        {"name": name, "subscribed": True}
+        for name in ("INBOX", "INBOX.Lists", "Lists", "Lists.GitHub")
+    ],
+}
+
+
 # ----------------------------------------------------------------------------
 def glyphs(app):
     """Every glyph on the screen up now, but a dimmed key's (one not
@@ -175,6 +188,10 @@ async def every_screen(pilot, app, scene, check) -> dict[str, list[str]]:
 
     await search(pilot, app)
     look("listing")
+    # The folder tree, one folder closed and one open (#584).
+    app.screen.show_folders(TREE_FOLDERS)
+    await pilot.pause(0.1)
+    look("folder tree")
     await pilot.press("f10")
     await reach(pilot, app, MenuScreen)
     look("menu")
@@ -330,7 +347,8 @@ async def test_the_focus_reads_by_its_shape(scene, monkeypatch):
 
         await pilot.press("s")
         await pilot.pause(0.1)
-        line = text(app).splitlines()[1]
+        # Right of the folder tree and its divider.
+        line = text(app).splitlines()[1][11:]
 
         assert line.count("║") == 2, line
         assert line.count("│") == 4, line
@@ -371,7 +389,7 @@ async def test_the_pane_with_the_focus_reads_without_colour(
         strips = app.screen._compositor.render_strips()
 
         assert not underlined(strips[2], "GitHub")
-        assert set(text(app).splitlines()[9].strip()) == {"─"}
+        assert set(text(app).splitlines()[9][11:].strip()) == {"─"}
 
         await pilot.press("tab")
         await settle(
@@ -381,7 +399,7 @@ async def test_the_pane_with_the_focus_reads_without_colour(
         strips = app.screen._compositor.render_strips()
 
         assert underlined(strips[2], "GitHub")
-        assert set(text(app).splitlines()[9].strip()) == {"━"}
+        assert set(text(app).splitlines()[9][11:].strip()) == {"━"}
 
 
 # ----------------------------------------------------------------------------
@@ -502,7 +520,10 @@ async def test_the_listing_keeps_the_state_on_screen(scene):
         lines = text(app).splitlines()
 
         for number in range(len(listing["messages"])):
-            assert lines[2 + number].split()[0] == "u", lines[2 + number]
+            # Right of the folder tree and its divider.
+            row = lines[2 + number][11:]
+
+            assert row.split()[0] == "u", row
 
 
 # ----------------------------------------------------------------------------

@@ -1,8 +1,8 @@
 """The frame every screen sits in, and how the user finds what it offers.
 
 A screen of a section is framed (:class:`Framed`): the menu bar across the
-top (:class:`MenuBar`), the screen's own body, and two lines across the
-bottom, the notice line over the status line (#584). F10, Alt and a
+top (:class:`MenuBar`), the screen's own body, and a band across the
+bottom: a line, the tip row over the status line (#584). F10, Alt and a
 menu's letter, or a click opens a menu (:class:`MenuScreen`); ``?`` opens
 the key map (:class:`KeyMapScreen`) and ``Ctrl+P`` the command list
 (:class:`GatedCommands`). All three are built from :data:`.offer.COMMANDS`
@@ -25,7 +25,7 @@ from textual.dom import DOMNode
 from textual.screen import ModalScreen, Screen
 from textual.timer import Timer
 from textual.widget import Widget
-from textual.widgets import Static
+from textual.widgets import Rule, Static
 
 from .client import ApiError
 from .fit import cut
@@ -37,6 +37,7 @@ from .offer import (
     MENU,
     MENUS,
     SECTIONS,
+    TREE,
     Command,
     bindings,
     key_words,
@@ -452,9 +453,9 @@ class MenuBar(Widget):
 
 
 class Notice(Static):
-    """The notice line: a server's alert, or what the old name left
-    behind, above the status line. Always there, blank when there is
-    nothing to say, so the panes never move (#584)."""
+    """The tip row, above the status line: a notification of what just
+    happened, in the warning colour, or a tip, muted. Always there, blank
+    when there is nothing to say, so the panes never move (#584)."""
 
     DEFAULT_CSS = """
     Notice {
@@ -463,6 +464,9 @@ class Notice(Static):
         color: $warning;
         text-wrap: nowrap;
         text-overflow: ellipsis;
+    }
+    Notice.-tip {
+        color: $text-muted;
     }
     """
 
@@ -474,6 +478,7 @@ class Notice(Static):
     def show_notice(self, words: str) -> None:
         self.update(Text(words))
         self.set_class(bool(words), "shown")
+        self.set_class(cast("MailctlApp", self.app).notice_is_tip, "-tip")
 
 
 class Framed(Gated):
@@ -482,6 +487,11 @@ class Framed(Gated):
     SECTION: ClassVar[str]
 
     DEFAULT_CSS = """
+    Framed #band {
+        height: 1;
+        margin: 0;
+        color: $border-blurred;
+    }
     Framed #status-line {
         height: 1;
         padding: 0 1;
@@ -513,6 +523,8 @@ class Framed(Gated):
     def compose(self) -> ComposeResult:
         yield MenuBar()
         yield from self.compose_body()
+        # Drawn, not tinted, so it is there without colour too.
+        yield Rule(id="band", line_style="solid")
         yield Notice(markup=False)
 
         with Horizontal(id="status-line"):
@@ -632,7 +644,7 @@ def key_map(app: "MailctlApp", under: Screen) -> list[tuple[str, list]]:
     screen = getattr(under, "SCREEN", None)
     here: dict[str, list[str]] = {}
 
-    for item in (*COMMANDS, *ENTER):
+    for item in (*COMMANDS, *ENTER, *TREE):
         if item.screen != screen or item.key is None:
             continue
 

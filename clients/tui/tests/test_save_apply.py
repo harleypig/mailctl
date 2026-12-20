@@ -48,9 +48,9 @@ async def test_the_save_row_stays_on_screen_while_the_form_scrolls(scene):
 
         assert form.max_scroll_y > 0
 
-    # Above the notice line and the status line.
+    # Above the band: the line, the tip row and the status line.
     for text in (top, bottom):
-        row = text.splitlines()[-3]
+        row = text.splitlines()[-4]
 
         assert "Save filter  Ctrl+S" in row
         assert "Cancel  Esc" in row

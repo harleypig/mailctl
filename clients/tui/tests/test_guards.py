@@ -30,6 +30,7 @@ from mailctl_tui.offer import (
     ANYWHERE,
     COMMANDS,
     ENTER,
+    TREE,
     Command,
     offered,
 )
@@ -180,7 +181,7 @@ SCREENS = (
 )
 
 # The widgets that bind Enter to their own action, and the screen each is
-# on (offer.ENTER).
+# on (offer.ENTER); the folder tree binds its own keys too (offer.TREE).
 ENTER_WIDGETS = {
     SearchField: "mail",
     MessageList: "mail",
@@ -208,7 +209,8 @@ def stray_bindings(*classes) -> list[str]:
 
     for widget in classes:
         if widget in ENTER_WIDGETS:
-            listed, screens = ENTER, {ENTER_WIDGETS[widget]}
+            listed = (*ENTER, *(TREE if widget is FolderTree else ()))
+            screens = {ENTER_WIDGETS[widget]}
 
         else:
             listed, screens = COMMANDS, screens_of(widget)

@@ -37,7 +37,7 @@ from textual.widgets import (
 from . import prefs, render
 from .apply import ApplyScreen
 from .client import ApiError, ApiGone
-from .fit import cut, fill
+from .fit import fill
 from .frame import Framed, Gated
 from .offer import (
     ADD,
@@ -50,6 +50,7 @@ from .offer import (
 )
 from .text import block, one_line
 from .themes import Toggle
+from .tree import FOLDER_WIDTH, NARROWEST, Divider, FolderTree, widest
 from .wait import Stopped, Wait
 
 __all__ = [
@@ -119,15 +120,6 @@ class MessageList(DataTable):
         return True
 
 
-class FolderTree(Tree[str]):
-    """The account's folders, nested by their delimiter; Enter on one
-    lists its messages."""
-
-    BINDINGS: ClassVar[list[BindingType]] = [
-        *enter_binding(MAIL, "select_cursor")
-    ]
-
-
 class TreeStrip(Static):
     """What is left of the folder tree while it is hidden: a column that
     says it is there, and opens it when clicked."""
@@ -153,24 +145,17 @@ class MailScreen(Framed):
     WEIGHTS = (0, 0, 2, 3)
     CAPS = (None, None, 18, None)
 
-    # The tree is shown at the start on a terminal this wide or wider.
-    WIDE = 100
-
-    # The tree's width in characters, its divider aside: a column for the
-    # mark of a folder with folders in it, one more for each level down to
-    # the third, and the name cut to what is left.
-    TREE_WIDTH = 10
-    TREE_DEEPEST = 3
-
     DEFAULT_CSS = """
     MailScreen #mail {
         height: 1fr;
     }
     MailScreen #folder-pane {
-        width: 11;
-        border-right: solid $border-blurred;
+        width: 10;
     }
     MailScreen.-tree-hidden #folder-pane {
+        display: none;
+    }
+    MailScreen.-tree-hidden #divider {
         display: none;
     }
     MailScreen #tree-strip {
@@ -264,6 +249,8 @@ class MailScreen(Framed):
         self.side = False
         self.tree_shown = True
         self.folders_read = False
+        # The folder column's width where a drag began, while it goes on.
+        self.drag_from: int | None = None
         self.status_words = "Choose a folder, or s to find mail."
 
     # ------------------------------------------------------------------------
@@ -276,12 +263,11 @@ class MailScreen(Framed):
     def compose_body(self) -> ComposeResult:
         with Horizontal(id="mail"):
             with Vertical(id="folder-pane"):
-                tree = FolderTree("Folders", id="tree")
-                tree.show_root = False
-                tree.show_guides = False
-                yield tree
+                yield FolderTree("Folders", id="tree")
 
-            yield TreeStrip("+", id="tree-strip", markup=False)
+            yield Divider(id="divider")
+            # Not "+", which marks a closed folder.
+            yield TreeStrip("›", id="tree-strip", markup=False)  # noqa: RUF001
 
             with Container(id="panes"):
                 with Vertical(id="list-pane"):
@@ -314,17 +300,116 @@ class MailScreen(Framed):
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
         self.side = self.mailctl.prefs.layout == "side"
-        self.tree_shown = self.app.size.width >= self.WIDE
+        # Shown at the start at every width (#584, the operator's Q4).
+        self.tree_shown = True
         self.set_class(self.side, "-side")
         self.set_class(not self.tree_shown, "-tree-hidden")
+        self.show_width()
         self.show_message()
         self.lay_out()
         self.query_one("#messages", DataTable).focus()
 
     # ------------------------------------------------------------------------
     def on_resize(self, event: events.Resize) -> None:
+        self.show_width()
+
+    # ------------------------------------------------------------------------
+    def folder_width(self) -> int:
+        """The folder column's width as drawn: as chosen, within what the
+        terminal has room for now (#584)."""
+        return max(
+            NARROWEST,
+            min(self.mailctl.folder_width, widest(self.app.size.width)),
+        )
+
+    # ------------------------------------------------------------------------
+    def show_width(self) -> None:
+        """Draw the folder column at its width, and the panes beside it
+        laid out again."""
+        self.query_one("#folder-pane").styles.width = self.folder_width()
         self.call_after_refresh(self.lay_out)
         self.call_after_refresh(self.show_message)
+
+    # ------------------------------------------------------------------------
+    def set_width(self, width: int) -> None:
+        self.mailctl.folder_width = width
+        self.show_width()
+
+    # ------------------------------------------------------------------------
+    def action_wider(self) -> None:
+        width = self.folder_width()
+
+        if width >= widest(self.app.size.width):
+            self.show_status(
+                f"Folder column: {width} is the widest at this size."
+            )
+
+            return
+
+        self.set_width(width + 1)
+        self.show_status(f"Folder column: {width + 1} wide.")
+
+    # ------------------------------------------------------------------------
+    def action_narrower(self) -> None:
+        width = self.folder_width()
+
+        if width <= NARROWEST:
+            self.show_status(f"Folder column: {width} is the narrowest.")
+
+            return
+
+        self.set_width(width - 1)
+        self.show_status(f"Folder column: {width - 1} wide.")
+
+    # ------------------------------------------------------------------------
+    def action_usual_width(self) -> None:
+        self.set_width(FOLDER_WIDTH)
+        self.show_status(f"Folder column: back to {FOLDER_WIDTH}.")
+
+    # ------------------------------------------------------------------------
+    def on_divider_drag(self, event: Divider.Drag) -> None:
+        """The divider dragged: the width follows the pointer, within its
+        limits; let go, it is kept."""
+        event.stop()
+
+        if event.start:
+            self.drag_from = self.mailctl.folder_width
+            self.refresh_bindings()
+
+        if event.x is None:
+            self.drag_from = None
+            self.refresh_bindings()
+
+            return
+
+        left = self.query_one("#folder-pane").region.x
+        width = max(
+            NARROWEST, min(event.x - left, widest(self.app.size.width))
+        )
+
+        if event.start:
+            # A press alone moves nothing.
+            return
+
+        self.set_width(width)
+        self.show_status(f"Folder column: {width} wide.")
+
+    # ------------------------------------------------------------------------
+    def on_divider_reset(self, event: Divider.Reset) -> None:
+        event.stop()
+        self.action_usual_width()
+
+    # ------------------------------------------------------------------------
+    def cancel_drag(self) -> None:
+        """Escape while dragging: the width as it was before the drag."""
+        if self.drag_from is None:
+            return
+
+        self.query_one(Divider).end()
+        self.set_width(self.drag_from)
+        self.show_status(f"Folder column: {self.folder_width()} wide.")
+        self.drag_from = None
+        self.refresh_bindings()
 
     # ------------------------------------------------------------------------
     def on_descendant_focus(self) -> None:
@@ -424,6 +509,12 @@ class MailScreen(Framed):
         # While an answer is on its way, a key that asks again or opens
         # something would act on what is about to change (#401); Escape
         # stops the wait instead (#502).
+        if action == "back" and self.drag_from is not None:
+            return True
+
+        if action in ("wider", "narrower", "usual_width"):
+            return self.tree_shown
+
         if action in ("tree", "flip", "find"):
             return not self.opening
 
@@ -449,6 +540,9 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def why(self, action: str) -> str | None:
+        if action in ("wider", "narrower", "usual_width"):
+            return "the folder tree is hidden; t shows it."
+
         if self.opening:
             return "waiting for the message; Esc stops it."
 
@@ -484,7 +578,13 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def action_back(self) -> None:
-        """Leave the search field; the fields go when they are empty."""
+        """Call off a drag of the divider; or leave the search field, the
+        fields going when they are empty."""
+        if self.drag_from is not None:
+            self.cancel_drag()
+
+            return
+
         if not self.in_field():
             return
 
@@ -595,34 +695,10 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def show_folders(self, document: dict) -> None:
-        """The folders as a tree, each name split on the account's
-        delimiter; a name is cut to the tree's width, never wrapped."""
+        """The folders as a tree, the inbox first; the folder listed is
+        shown, and the folders open stay open for the run (#584)."""
         tree = self.query_one("#tree", FolderTree)
-        tree.clear()
-        delimiter = str(document.get("delimiter") or "")
-        names = sorted(
-            str(item.get("name", ""))
-            for item in document.get("folders", [])
-            if isinstance(item, dict)
-        )
-        parents = {
-            name.rsplit(delimiter, 1)[0]
-            for name in names
-            if delimiter and delimiter in name
-        }
-        # Every folder at the tree's one level, set in by its depth: a
-        # nested tree's indent would leave no room for a name.
-        for name in names:
-            depth = name.count(delimiter) if delimiter else 0
-            indent = " " * min(depth, self.TREE_DEEPEST)
-            mark = "▾" if name in parents else " "
-            part = name.rsplit(delimiter, 1)[-1] if delimiter else name
-            room = self.TREE_WIDTH - len(indent) - 1
-            tree.root.add_leaf(
-                Text(indent + mark + cut(one_line(part), room)), data=name
-            )
-
-        tree.root.expand()
+        tree.load(document, self.mailctl.open_folders)
         self.mark_folder(str(self.listing.get("folder") or ""))
         self.folders_read = True
         self.refresh_bindings()
@@ -650,7 +726,20 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def open_folder(self, folder: str) -> None:
-        """List ``folder``'s messages, its newest first."""
+        """List ``folder``'s messages, its newest first; a folder the server
+        does not list holds folders, not mail, so it is opened or closed
+        instead."""
+        tree = self.query_one("#tree", FolderTree)
+        found = tree.folders.get(folder)
+
+        if found is not None and not found.listed:
+            tree.set_open(folder, folder not in tree.open)
+            self.show_status(
+                f"{one_line(found.part)} holds folders, not mail."
+            )
+
+            return
+
         self.search({"folder": folder})
 
     # ------------------------------------------------------------------------
@@ -730,17 +819,9 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def mark_folder(self, folder: str) -> None:
-        """Draw the folder listed bold, and put the tree's cursor on it."""
-        tree = self.query_one("#tree", FolderTree)
-
-        for node in tree.root.children:
-            label = Text(str(node.label))
-
-            if node.data == folder:
-                label.stylize("bold")
-                tree.move_cursor(node)
-
-            node.set_label(label)
+        """Draw the folder listed bold, its parents open, and put the
+        tree's cursor on it."""
+        self.query_one("#tree", FolderTree).mark(folder)
 
     # ------------------------------------------------------------------------
     def listing_words(self) -> str:

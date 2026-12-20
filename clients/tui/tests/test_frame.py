@@ -10,10 +10,10 @@ import asyncio
 
 import pytest
 from conftest import CAPABILITIES, SIZE, opened, reach, settle
-from mailctl_tui.app import FIRST_HINT
 from mailctl_tui.frame import KeyMapScreen, MenuBar, MenuScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from mailctl_tui.sections import AccountScreen, FiltersScreen, FoldersScreen
+from mailctl_tui.tips import TIPS
 from test_flow import (
     open_form,
     open_message,
@@ -585,7 +585,7 @@ async def test_no_notice_leaves_the_tip_on_the_notice_line(scene):
         await ready(pilot, app)
 
         # Always there, it holds the tip until there is a notice (#584).
-        assert shown(app, "Notice") == FIRST_HINT
+        assert shown(app, "Notice") == TIPS[0].text()
 
 
 # ----------------------------------------------------------------------------

@@ -11,11 +11,12 @@ import pytest
 from conftest import FILTERS as FILTER_LIST
 from conftest import LISTING, MESSAGE, digest, opened, reach, settle
 from mailctl_tui import prefs
-from mailctl_tui.app import FIRST_HINT, PasswordScreen
+from mailctl_tui.app import PasswordScreen
 from mailctl_tui.frame import KeyMapScreen, MenuBar, MenuScreen, menus_shown
 from mailctl_tui.offer import ADD, COMMANDS, FILTERS, MAIL, PLAN
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.sections import FiltersScreen
+from mailctl_tui.tips import TIPS
 from textual.command import CommandPalette
 from textual.widgets import DataTable, Static
 
@@ -98,10 +99,10 @@ async def closed(pilot, app) -> None:
 
 # ----------------------------------------------------------------------------
 async def test_the_frame_at_80x24(scene):
-    """The menu bar on the first row, the notice and status lines on the
-    last two, the tree hidden at 80 columns with the folder still named,
-    and the list over the reader. Break: start the tree open, or drop the
-    notice line while it is blank, and this goes red."""
+    """The menu bar on the first row, the band's line, the tip row and
+    the status line on the last three, the tree shown at 80 columns, and
+    the list over the reader. Break: start the tree hidden below 100
+    columns, or drop the tip row while it is blank, and this goes red."""
     scene.flow(folders=FOLDERS, source=SOURCE)
     app = scene.app()
 
@@ -120,19 +121,19 @@ async def test_the_frame_at_80x24(scene):
         assert "F10 menus" in bar(app)
         assert mail.query_one("Notice").region.y == 22
         assert mail.query_one("#status-line").region.y == 23
-        assert shown(app, "Notice") == FIRST_HINT
+        assert shown(app, "Notice") == TIPS[0].text()
         assert shown(app, "#place") == "INBOX.Lists  1 of 2, unread"
-        assert mail.has_class("-tree-hidden")
+        assert not mail.has_class("-tree-hidden")
         # No title row (#584): the list's headings are on the row under
         # the menu bar, and one plain line parts the list from the
-        # message. Stacked, the middle's 21 rows shared 8, 1 and 12.
+        # message. Stacked, the middle's 20 rows share 8, 1 and 11.
         drawn = screen_text(app).splitlines()
 
-        assert drawn[1].split() == ["+", "Date", "From", "Subject"]
+        assert drawn[1].split() == ["-INBOX", "│", "Date", "From", "Subject"]
         assert not mail.query(".title")
         assert mail.query_one("#list-pane").region.height == 8
-        assert set(drawn[9].strip()) == {"─"}
-        assert mail.query_one("#reader-pane").region.height == 12
+        assert set(drawn[9][11:].strip()) == {"─"}
+        assert mail.query_one("#reader-pane").region.height == 11
         assert "Choose a message" in shown(app, "#body")
 
 
@@ -174,16 +175,10 @@ async def test_choosing_a_folder_lists_it(scene):
         await pilot.pause()
         names = [node.data for node in tree.root.children]
 
-        # Every folder at one level, set in by its depth (#584).
-        assert names == ["Archive", "INBOX", "INBOX.Lists", "INBOX.Sent"]
-        assert [str(node.label) for node in tree.root.children] == [
-            " Archive",
-            "▾INBOX",
-            "  Lists",
-            "  Sent",
-        ]
+        # The inbox first, open on the folder listed (#584).
+        assert names == ["INBOX", "INBOX.Lists", "INBOX.Sent", "Archive"]
 
-        tree.move_cursor(tree.root.children[0])
+        tree.move_cursor(tree.root.children[3])
         await pilot.press("enter")
         await settle(pilot, lambda: len(scene.params("mail.search")) == 2)
 
@@ -389,7 +384,7 @@ def screen_text(app) -> str:
     ("key", "overlay", "beside"),
     [
         ("f10", MenuScreen, "Lunch"),
-        ("ctrl+p", CommandPalette, "Archive"),
+        ("ctrl+p", CommandPalette, "-INBOX"),
     ],
 )
 async def test_an_overlay_leaves_the_frame_under_it_on_screen(
@@ -516,7 +511,7 @@ async def test_the_password_prompt_leaves_the_frame_under_it(scene):
         drawn = screen_text(app).splitlines()
 
         assert "F10 menus" in drawn[0]
-        assert drawn[-2].strip() == FIRST_HINT
+        assert drawn[-2].strip() == TIPS[0].text()
 
 
 # ----------------------------------------------------------------------------

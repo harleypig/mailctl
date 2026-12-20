@@ -30,12 +30,14 @@ __all__ = [
     "PLAN",
     "SECTIONS",
     "STOPPED",
+    "TREE",
     "Command",
     "bindings",
     "command",
     "enter_binding",
     "key_words",
     "offered",
+    "widget_bindings",
 ]
 
 # The screens a command belongs to. A command is offered on its own screen
@@ -163,6 +165,27 @@ COMMANDS: tuple[Command, ...] = (
         MAIL, "t", "tree", "Folder tree", menu="View", checked="tree_shown"
     ),
     Command(MAIL, "v", "flip", "Side by side", menu="View", checked="side"),
+    # The folder column's width, by key as well as by dragging the line
+    # right of it (#584).
+    Command(
+        MAIL, ">", "wider", "Wider folder column", shown=False, menu="View"
+    ),
+    Command(
+        MAIL,
+        "<",
+        "narrower",
+        "Narrower folder column",
+        shown=False,
+        menu="View",
+    ),
+    Command(
+        MAIL,
+        "=",
+        "usual_width",
+        "Usual folder width",
+        shown=False,
+        menu="View",
+    ),
     Command(MAIL, "escape", "stop", "Stop", menu="Go"),
     Command(MAIL, "escape", "back", "Back", menu="Go"),
     Command(
@@ -263,6 +286,7 @@ COMMANDS: tuple[Command, ...] = (
         shown=False,
         menu="Help",
     ),
+    Command(ANYWHERE, None, "show_tip", "Show a tip", menu="Help"),
     # The theme has no key of its own; the View menu and the command list
     # reach it (D16).
     *(
@@ -306,8 +330,21 @@ ENTER: tuple[Command, ...] = (
     Command(ADD, "enter", "submit", "Save filter..."),
 )
 
+# The folder tree's own keys, bound on the tree so they reach neither a
+# text field nor the list (#584).
+TREE: tuple[Command, ...] = (
+    Command(MAIL, "space", "toggle_folder", "Open or close a folder"),
+    Command(MAIL, "plus", "unfold", "Open a folder"),
+    Command(MAIL, "minus", "fold", "Close a folder"),
+    Command(MAIL, "right", "unfold_or_down", "Open a folder, or go into it"),
+    Command(MAIL, "left", "fold_or_up", "Close a folder, or go up"),
+)
+
 # How a key is written for the user, where Textual's name is not it.
 KEY_WORDS = {
+    "space": "Space",
+    "plus": "+",
+    "minus": "-",
     "escape": "Esc",
     "question_mark": "?",
     "enter": "Enter",
@@ -372,6 +409,16 @@ def enter_binding(screen: str, action: str) -> list[Binding]:
         Binding(item.key, item.action, item.description)
         for item in ENTER
         if item.screen == screen and item.action == action and item.key
+    ]
+
+
+# ----------------------------------------------------------------------------
+def widget_bindings(listed: tuple[Command, ...]) -> list[Binding]:
+    """The bindings of a widget whose own keys are ``listed``."""
+    return [
+        Binding(item.key, item.action, item.description, show=False)
+        for item in listed
+        if item.key is not None
     ]
 
 

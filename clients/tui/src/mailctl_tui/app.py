@@ -27,9 +27,10 @@ from textual.command import Provider
 from textual.containers import Vertical, VerticalScroll
 from textual.reactive import reactive
 from textual.screen import ModalScreen, Screen
+from textual.timer import Timer
 from textual.widgets import Footer, Input, Label, Static
 
-from . import prefs
+from . import prefs, tips
 from .client import ApiClient, ApiError, ApiGone, Declined
 from .frame import (
     Framed,
@@ -53,6 +54,7 @@ from .sections import AccountScreen, FiltersScreen, FoldersScreen
 from .text import block, one_line
 from .themes import CSS as THEME_CSS
 from .themes import NAMES, THEMES, theme_name
+from .tree import FOLDER_WIDTH
 
 __all__ = ["MailctlApp", "PasswordScreen", "StoppedScreen", "main"]
 
@@ -65,13 +67,6 @@ TOAST_SECONDS = 5.0
 # The global commands the "mailctl stopped" screen leaves on: only the way
 # out, since nothing else has an API to talk to (section 3.10).
 WHILE_STOPPED = {"quit", "quit_now"}
-
-# What the notice line says at the start, until there is a notice: how to
-# find what the TUI can do (#584).
-FIRST_HINT = (
-    "Tip: F10 opens the menus; Alt and a menu's letter, or a click, does "
-    "too. Ctrl+P lists every command."
-)
 
 
 # ############################################################################
@@ -256,7 +251,7 @@ class MailctlApp(App[None]):
 
     # The mail server's host name, as the API names it.
     host = ""
-    notice: reactive[str] = reactive(FIRST_HINT)
+    notice: reactive[str] = reactive("")
     # The menu open, and the screen it is open over.
     menu_open: reactive[str | None] = reactive(None)
     menu_owner: Screen | None = None
@@ -300,6 +295,17 @@ class MailctlApp(App[None]):
         # Where an ``event`` notification goes: the screen carrying a plan
         # out, while it does.
         self.event_sink: Callable[[dict], None] | None = None
+        # What lasts the run: the folder column's width as chosen, the
+        # folders open, and the tip to show next (#584).
+        self.folder_width = FOLDER_WIDTH
+        self.open_folders: set[str] = set()
+        self.next_tip = 0
+        # The tip row: a notification, then blank, then the tips in turn,
+        # each for tips.TIP_SECONDS; and the reminders a round starts with.
+        self.notice_is_tip = False
+        self.row_state = "tip"
+        self.row_timer: Timer | None = None
+        self.reminders: list[str] = []
         self.client = self.new_client()
 
     # ------------------------------------------------------------------------
@@ -319,6 +325,7 @@ class MailctlApp(App[None]):
         # stack, and an Input mounting then asks for a screen there is
         # none of, in a real terminal though not under Pilot.
         await self.switch_mode("mail")
+        self.action_show_tip()
         self.start()
 
     # ------------------------------------------------------------------------
@@ -373,7 +380,7 @@ class MailctlApp(App[None]):
         self.old_name = old_name_line(reply.get("old_name"))
 
         if self.old_name:
-            self.notice = self.old_name
+            self.notification(self.old_name)
 
         self.refresh_bindings()
 
@@ -615,9 +622,14 @@ class MailctlApp(App[None]):
 
     # ------------------------------------------------------------------------
     def on_resize(self, event: events.Resize) -> None:
-        """A menu open is closed, rather than left where its title was."""
+        """A menu open is closed, rather than left where its title was; a
+        tip the row has become too narrow for gives way to one that fits,
+        where a notification is cut instead (#584)."""
         if isinstance(self.screen, MenuScreen):
             self.screen.dismiss()
+
+        if self.notice_is_tip and not tips.fits(self.notice, event.size.width):
+            self.show_tip()
 
     # ------------------------------------------------------------------------
     async def saved(self) -> None:
@@ -643,17 +655,104 @@ class MailctlApp(App[None]):
 
     # ------------------------------------------------------------------------
     def record(self, words: str) -> None:
-        """Keep what just happened on the notice line, with the time, until
-        something newer replaces it; alerts it covers are counted, so none
-        is lost under it (#584 D9)."""
-        stamp = datetime.now().strftime("%H:%M")
-        alerts = len(self.alerts)
-        more = (
-            f"  ({alerts} server alert{'s' if alerts > 1 else ''}: 4 Account)"
-            if alerts
-            else ""
-        )
-        self.notice = f"{stamp} {words}{more}"
+        """Say what just happened on the tip row, with the time."""
+        self.notification(f"{datetime.now().strftime('%H:%M')} {words}")
+
+    # ------------------------------------------------------------------------
+    def notification(self, words: str) -> None:
+        """Show ``words`` on the tip row at once, in place of what was
+        there, for ``tips.TIP_SECONDS``; one too long is cut, never
+        skipped (#584)."""
+        self.notice_is_tip = False
+        self.notice = words
+        self.row_state = "notification"
+        self.restart_row()
+
+    # ------------------------------------------------------------------------
+    def restart_row(self) -> None:
+        if self.row_timer is not None:
+            self.row_timer.stop()
+
+        self.row_timer = self.set_timer(tips.TIP_SECONDS, self.row_turn)
+
+    # ------------------------------------------------------------------------
+    def row_turn(self) -> None:
+        """The row's time is up: a notification clears, and the row stays
+        blank for a turn before the tips come back, the reminders first;
+        after that, the next tip."""
+        if self.row_state == "notification":
+            self.notice_is_tip = True
+            self.notice = ""
+            self.row_state = "blank"
+            self.reminders = self.reminders_now()
+
+        else:
+            self.show_tip()
+
+        self.restart_row()
+
+    # ------------------------------------------------------------------------
+    def reminders_now(self) -> list[str]:
+        """What a round of tips starts with, so a notification cleared is
+        not lost: the server's alerts this session, and the old name's
+        line."""
+        found = []
+
+        if count := len(self.alerts):
+            found.append(
+                f"{count} server alert{'s' if count > 1 else ''} this "
+                "session; 4 shows them under Account."
+            )
+
+        if self.old_name:
+            found.append(self.old_name)
+
+        return found
+
+    # ------------------------------------------------------------------------
+    def show_tip(self) -> None:
+        """The next reminder or tip that applies here and fits the row
+        whole; the row is blank where none does."""
+        columns = self.size.width
+        tried = 0
+
+        while tried <= len(tips.TIPS) + len(self.reminders):
+            tried += 1
+
+            if self.reminders:
+                words = self.reminders.pop(0)
+
+                if tips.fits(words, columns):
+                    break
+
+                continue
+
+            tip = tips.TIPS[self.next_tip % len(tips.TIPS)]
+            self.next_tip = (self.next_tip + 1) % len(tips.TIPS)
+
+            if self.next_tip == 0:
+                # A round is over; the next starts with the reminders.
+                self.reminders = self.reminders_now()
+
+            words = tip.text()
+
+            if tip.applies(
+                self.capabilities, self.filters is not None
+            ) and tips.fits(words, columns):
+                break
+
+        else:
+            words = ""
+
+        self.notice_is_tip = True
+        self.notice = words
+        self.row_state = "tip"
+
+    # ------------------------------------------------------------------------
+    def action_show_tip(self) -> None:
+        """The next tip, now, for a whole turn."""
+        self.show_tip()
+        self.restart_row()
 
     # ------------------------------------------------------------------------
     async def action_quit(self) -> None:
@@ -713,7 +812,9 @@ class MailctlApp(App[None]):
         words = alert_line(document.get("alert", {}))
         self.alerts.append(words)
         more = len(self.alerts) - 1
-        self.notice = f"{words}  and {more} more: 4 Account" if more else words
+        self.notification(
+            f"{words}  and {more} more: 4 Account" if more else words
+        )
 
         if self.filters_screen is not None:
             self.filters_screen.add_alert(words)
