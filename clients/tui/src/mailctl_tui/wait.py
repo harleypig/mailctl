@@ -56,7 +56,7 @@ class Wait:
 
 # ----------------------------------------------------------------------------
 def wait_line(wait: Wait, tick: int) -> str:
-    """The status line while ``wait`` goes on, e.g. ``⠋ Opening message 3
+    """The status line while ``wait`` goes on, e.g. ``⠋ Opening the message
     in 'INBOX' ... 4 s  Esc stops it``."""
     frame = INDICATOR[tick % len(INDICATOR)]
 

@@ -493,20 +493,37 @@ async def test_q_and_the_numbers_type_in_a_text_field(scene):
 
 
 # ----------------------------------------------------------------------------
-async def test_the_header_names_the_account_and_where_the_keys_are(scene):
-    """Until the API names the account (G1), the provider, as it sent
-    it."""
-    scene.flow(provider="example")
+@pytest.mark.parametrize(
+    ("account", "named"),
+    [
+        (
+            {"user": "ann@example.com", "host": "mail.example.com"},
+            "ann@example.com",
+        ),
+        ({"user": "ann", "host": "mail.example.com"}, "ann@mail.example.com"),
+        (None, "example"),
+    ],
+)
+async def test_the_header_names_the_account_and_where_the_keys_are(
+    scene, account, named
+):
+    """The account ``initialize`` names, never the provider's name; an
+    older API that names none, the provider, as it sent it (#584). Break:
+    name the provider where an account is sent and this goes red."""
+    if account is None:
+        scene.flow(provider="example", account=None)
+
+    else:
+        scene.flow(provider="example", account=account)
+
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        await settle(pilot, lambda: "example" in bar(app))
+        await settle(pilot, lambda: named in bar(app))
 
-        # The bar names the account and how to open the menus; the status
-        # line starts with the section and the account (#584).
-        assert bar(app).rstrip().endswith("example  F10 menus")
-        assert shown(app, "#place").startswith("Mail  example")
+        # The bar names the account and how to open the menus.
+        assert bar(app).rstrip().endswith(f"{named}  F10 menus")
 
 
 # ----------------------------------------------------------------------------

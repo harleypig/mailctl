@@ -7,13 +7,16 @@ opening state is checked at a wide one too.
 
 import tomllib
 
-from conftest import LISTING, MESSAGE, opened, settle
+import pytest
+from conftest import FILTERS as FILTER_LIST
+from conftest import LISTING, MESSAGE, digest, opened, reach, settle
 from mailctl_tui import prefs
-from mailctl_tui.app import FIRST_HINT
+from mailctl_tui.app import FIRST_HINT, PasswordScreen
 from mailctl_tui.frame import KeyMapScreen, MenuBar, MenuScreen, menus_shown
 from mailctl_tui.offer import ADD, COMMANDS, FILTERS, MAIL, PLAN
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.sections import FiltersScreen
+from textual.command import CommandPalette
 from textual.widgets import DataTable, Static
 
 SMALL = (80, 24)
@@ -118,14 +121,18 @@ async def test_the_frame_at_80x24(scene):
         assert mail.query_one("Notice").region.y == 22
         assert mail.query_one("#status-line").region.y == 23
         assert shown(app, "Notice") == FIRST_HINT
-        assert shown(app, "#place").startswith("Mail  stub")
+        assert shown(app, "#place") == "INBOX.Lists  1 of 2, unread"
         assert mail.has_class("-tree-hidden")
-        assert "'INBOX.Lists'" in shown(app, "#list-title")
-        assert "t shows the folders" in shown(app, "#list-title")
-        # Stacked: the list pane over the reader, the middle's 21 rows
-        # shared 8 and 13.
+        # No title row (#584): the list's headings are on the row under
+        # the menu bar, and one plain line parts the list from the
+        # message. Stacked, the middle's 21 rows shared 8, 1 and 12.
+        drawn = screen_text(app).splitlines()
+
+        assert drawn[1].split() == ["+", "Date", "From", "Subject"]
+        assert not mail.query(".title")
         assert mail.query_one("#list-pane").region.height == 8
-        assert mail.query_one("#reader-pane").region.height == 13
+        assert set(drawn[9].strip()) == {"─"}
+        assert mail.query_one("#reader-pane").region.height == 12
         assert "Choose a message" in shown(app, "#body")
 
 
@@ -167,7 +174,14 @@ async def test_choosing_a_folder_lists_it(scene):
         await pilot.pause()
         names = [node.data for node in tree.root.children]
 
-        assert names == ["Archive", "INBOX"]
+        # Every folder at one level, set in by its depth (#584).
+        assert names == ["Archive", "INBOX", "INBOX.Lists", "INBOX.Sent"]
+        assert [str(node.label) for node in tree.root.children] == [
+            " Archive",
+            "▾INBOX",
+            "  Lists",
+            "  Sent",
+        ]
 
         tree.move_cursor(tree.root.children[0])
         await pilot.press("enter")
@@ -206,7 +220,7 @@ async def test_f10_opens_the_menus_and_an_entry_runs_its_command(scene):
 
         assert mail.raw
         assert app.focused is mail.query_one("#messages")
-        assert "raw source" in shown(app, "#reader-title")
+        assert shown(app, "#place").endswith(", raw source")
         assert "\\x1b[2J" in shown(app, "#body")
         assert "[bold]issue[/]" in shown(app, "#body")
         assert scene.params("mail.view")[-1] == {
@@ -219,7 +233,7 @@ async def test_f10_opens_the_menus_and_an_entry_runs_its_command(scene):
         await pilot.press("u")
         await settle(pilot, lambda: not mail.raw)
 
-        assert "readable" in shown(app, "#reader-title")
+        assert "raw source" not in shown(app, "#place")
         assert "First line" in shown(app, "#body")
 
 
@@ -360,6 +374,152 @@ async def test_the_go_menu_marks_the_section_shown(scene):
 
 
 # ----------------------------------------------------------------------------
+def screen_text(app) -> str:
+    """The screen up now as characters, the screens under an overlay
+    included, one line a row."""
+    return "\n".join(
+        "".join(segment.text for segment in strip)
+        for strip in app.screen._compositor.render_strips()
+    )
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("choice", ["terminal", "dark", "light", "no colour"])
+@pytest.mark.parametrize(
+    ("key", "overlay", "beside"),
+    [
+        ("f10", MenuScreen, "Lunch"),
+        ("ctrl+p", CommandPalette, "Archive"),
+    ],
+)
+async def test_an_overlay_leaves_the_frame_under_it_on_screen(
+    scene, monkeypatch, choice, key, overlay, beside
+):
+    """The operator's report of 2026-12-20: in the terminal's colours, the
+    default theme, an open menu blanked every row but its own. The frame
+    under an overlay stays drawn: the menu bar, what the overlay does not
+    cover (a message or a folder), and the status line. Break: give the
+    menu screen a background of the theme's own colour at any opacity,
+    which an ANSI colour cannot have, and the menu case goes red in the
+    terminal's colours and under NO_COLOR, which forces them."""
+    if choice == "no colour":
+        monkeypatch.setenv("NO_COLOR", "1")
+
+    else:
+        prefs.save(prefs.path(), prefs.Prefs(theme=choice))
+
+    scene.flow(folders=FOLDERS)
+    app = scene.app()
+
+    async with app.run_test(size=WIDE) as pilot:
+        await listed(pilot, app)
+        await pilot.press(key)
+        await settle(
+            pilot,
+            lambda: isinstance(app.screen, overlay) and app.screen.is_mounted,
+        )
+        await pilot.pause(0.3)
+        drawn = screen_text(app)
+
+        assert "F10 menus" in drawn.splitlines()[0]
+        assert {"Message", "View", "Help"} <= set(
+            drawn.splitlines()[0].split()
+        )
+        assert beside in drawn
+        assert "2 message(s) in 'INBOX.Lists'." in drawn.splitlines()[-1]
+
+
+# ----------------------------------------------------------------------------
+def overlays() -> list[type]:
+    """Every modal screen the TUI defines, found by walking the package,
+    never listed by hand."""
+    import importlib
+    import inspect
+    import pkgutil
+
+    import mailctl_tui
+    from textual.screen import ModalScreen
+
+    found = []
+
+    for module in pkgutil.iter_modules(mailctl_tui.__path__):
+        if module.name == "__main__":
+            # Importing it runs the app.
+            continue
+
+        loaded = importlib.import_module(f"mailctl_tui.{module.name}")
+
+        for _name, value in inspect.getmembers(loaded, inspect.isclass):
+            if (
+                issubclass(value, ModalScreen)
+                and value.__module__ == loaded.__name__
+            ):
+                found.append(value)
+
+    return found
+
+
+# Each overlay as the app opens one; a new overlay with none here fails.
+OVERLAYS = {
+    "MenuScreen": lambda app: MenuScreen(app.screen, "Mail"),
+    "KeyMapScreen": lambda app: KeyMapScreen(app.screen),
+    "PasswordScreen": lambda app: PasswordScreen("Password"),
+}
+
+# Drawn opaque on purpose: the key map covers the screen in every theme.
+OPAQUE = {"KeyMapScreen"}
+
+
+# ----------------------------------------------------------------------------
+async def test_every_overlay_is_see_through_where_it_means_to_be(scene):
+    """In the terminal's colours, every overlay the TUI defines but the
+    key map lets the screen under it show. Break: give an overlay a
+    background of a theme colour at any opacity and this goes red; add
+    one with no entry above and it goes red too."""
+    found = overlays()
+
+    assert {cls.__name__ for cls in found} == set(OVERLAYS)
+
+    scene.flow(folders=FOLDERS)
+    app = scene.app()
+
+    async with app.run_test(size=WIDE) as pilot:
+        await listed(pilot, app)
+
+        for cls in found:
+            app.push_screen(OVERLAYS[cls.__name__](app))
+            await settle(
+                pilot,
+                lambda cls=cls: (
+                    isinstance(app.screen, cls) and app.screen.is_mounted
+                ),
+            )
+            see_through = app.screen.styles.background.a < 1
+
+            assert see_through is (cls.__name__ not in OPAQUE), cls
+            app.pop_screen()
+            await listed(pilot, app)
+
+
+# ----------------------------------------------------------------------------
+async def test_the_password_prompt_leaves_the_frame_under_it(scene):
+    """The one overlay the API asks for: in the terminal's colours, the
+    menu bar and the status line still show round the prompt."""
+    scene.write(
+        capabilities={}, filters=FILTER_LIST, password_sha256=digest("x")
+    )
+    app = scene.app()
+
+    async with app.run_test(size=WIDE) as pilot:
+        await reach(pilot, app, PasswordScreen)
+        await pilot.pause(0.3)
+        drawn = screen_text(app).splitlines()
+
+        assert "F10 menus" in drawn[0]
+        assert drawn[-2].strip() == FIRST_HINT
+
+
+# ----------------------------------------------------------------------------
 async def test_a_resize_closes_an_open_menu(scene):
     scene.flow(folders=FOLDERS)
     app = scene.app()
@@ -393,7 +553,11 @@ async def test_the_flip_is_kept_and_survives_a_restart(scene, own_config):
 
     kept = tomllib.loads(prefs.path().read_text(encoding="utf-8"))
 
-    assert kept == {"theme": "dark", "layout": "side"}
+    assert kept == {
+        "theme": "dark",
+        "layout": "side",
+        "headers": list(prefs.HEADERS),
+    }
 
     again = scene.app()
 
@@ -477,3 +641,111 @@ async def test_a_listing_with_wide_characters_fits_its_pane(scene):
         widths = [column.width for column in table.columns.values()]
 
         assert sum(widths) + 2 * len(widths) <= table.size.width
+
+
+# ----------------------------------------------------------------------------
+def test_a_listed_date_takes_ten_columns_at_most():
+    """The time today, the month and day this year, the date before; a
+    value that is no ISO time is shown as it came, cut to ten."""
+    from datetime import datetime
+
+    from mailctl_tui.render import short_date
+
+    now = datetime(2026, 12, 20, 12, 0)
+
+    assert short_date("2026-12-20T09:14:00", now) == "09:14"
+    assert short_date("2026-10-29T08:15:02", now) == "Oct 29"
+    assert short_date("2025-11-02T10:00:00", now) == "2025-11-02"
+    assert short_date("yesterday afternoon", now) == "yesterday "
+    assert short_date(None, now) == ""
+
+
+# ----------------------------------------------------------------------------
+def test_a_sender_is_its_name_or_else_its_address():
+    from mailctl_tui.render import sender
+
+    assert sender("GitHub <noreply@github.com>") == "GitHub"
+    assert sender("<noreply@github.com>") == "noreply@github.com"
+    assert sender("ann@example.com") == "ann@example.com"
+    assert "\x1b" not in sender("\x1b[2J")
+
+
+# ############################################################################
+# The readable view (#584)
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+async def test_the_readable_view_shows_the_headers_the_preferences_name(
+    scene,
+):
+    """The headers named in the preferences, in their order, a header the
+    message lacks left out; the raw view unchanged. Break: show every
+    header, or the default four whatever is kept, and this goes red."""
+    prefs.save(prefs.path(), prefs.Prefs(headers=["Subject", "List-Id", "Cc"]))
+    scene.flow(folders=FOLDERS, source=SOURCE)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await listed(pilot, app)
+        await pilot.press("enter")
+        await opened(pilot, app)
+
+        assert shown(app, "#headers").splitlines()[:2] == [
+            "Subject: [repo] New issue",
+            "List-Id: <repo.github.com>",
+        ]
+        assert "From" not in shown(app, "#headers")
+
+
+# ----------------------------------------------------------------------------
+def test_the_headers_kept_survive_a_theme_chosen(tmp_path):
+    """Saving a theme or a layout keeps the headers, and a key the TUI
+    does not read. Break: write theme and layout alone and this goes
+    red."""
+    where = tmp_path / "tui.toml"
+    where.write_text(
+        'headers = ["From", "Date"]\nmine = "kept"\n', encoding="utf-8"
+    )
+    kept = prefs.load(where)
+    kept.theme = "dark"
+    prefs.save(where, kept)
+    again = prefs.load(where)
+
+    assert again.theme == "dark"
+    assert again.headers == ["From", "Date"]
+    assert again.others == {"mine": "kept"}
+
+
+# ----------------------------------------------------------------------------
+def test_headers_that_are_no_list_of_names_fall_back_and_say_so(tmp_path):
+    where = tmp_path / "tui.toml"
+    where.write_text("headers = 3\n", encoding="utf-8")
+    kept = prefs.load(where)
+
+    assert kept.headers == list(prefs.HEADERS)
+    assert "not a list of names" in kept.note
+
+
+# ----------------------------------------------------------------------------
+def test_a_long_address_list_is_cut_to_three_lines_with_a_count():
+    """A To with dozens of addresses takes three lines and says how many
+    more there are; Date is shown in local time. Break: show the value
+    whole and this goes red."""
+    from mailctl_tui.render import header_block, local_date
+
+    many = ", ".join(f"Person {n} <p{n}@example.com>" for n in range(40))
+    message = {
+        "headers": [
+            {"name": "To", "value": many},
+            {"name": "Date", "value": "Wed, 17 Dec 2026 08:02:00 +0000"},
+        ],
+    }
+    lines = header_block(message, ["To", "Date"], 60).splitlines()
+
+    assert len(lines) == 4
+    assert lines[0].startswith("To:   Person 0 <p0@example.com>")
+    assert lines[2].rstrip().endswith("more")
+    assert lines[3] == "Date: " + local_date("Wed, 17 Dec 2026 08:02:00 +0000")
+    assert local_date("Wed, 17 Dec 2026 08:02:00 +0000")[:3] in ("Wed", "Thu")
+    assert local_date("not a date") == "not a date"

@@ -9,6 +9,7 @@ answer is laid out by :mod:`.render`.
 """
 
 import contextlib
+from datetime import datetime
 from typing import ClassVar
 
 from rich.text import Text
@@ -26,6 +27,7 @@ from textual.widgets import (
     DataTable,
     Input,
     Label,
+    Rule,
     Select,
     Static,
     Tree,
@@ -142,28 +144,27 @@ class MailScreen(Framed):
     SECTION = "mail"
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(MAIL)]
 
-    # The list's columns: the state keeps its width, up to a cap, so it is
-    # on screen for every message; From and Subject share the rest (R19).
-    # A narrow list keeps what tells messages apart.
-    HEADINGS = ("UID", "Received", "From", "Subject", "State")
-    WEIGHTS = (0, 0, 2, 3, 0)
-    CAPS = (None, None, None, None, 20)
-    NARROW_HEADINGS = ("Received", "From", "Subject")
-    NARROW_WEIGHTS = (0, 2, 3)
-    NARROW = 60
+    # The list's columns: the state, one letter with no heading, and the
+    # date keep their width; From and Subject share the rest (R19).
+    HEADINGS = ("", "Date", "From", "Subject")
+    WEIGHTS = (0, 0, 2, 3)
+    CAPS = (None, None, 18, None)
 
     # The tree is shown at the start on a terminal this wide or wider.
     WIDE = 100
 
-    # The tree's width, and a folder's name cut to what is left of it.
-    TREE_WIDTH = 26
+    # The tree's width in characters, its divider aside: a column for the
+    # mark of a folder with folders in it, one more for each level down to
+    # the third, and the name cut to what is left.
+    TREE_WIDTH = 10
+    TREE_DEEPEST = 3
 
     DEFAULT_CSS = """
     MailScreen #mail {
         height: 1fr;
     }
     MailScreen #folder-pane {
-        width: 26;
+        width: 11;
         border-right: solid $border-blurred;
     }
     MailScreen.-tree-hidden #folder-pane {
@@ -194,6 +195,13 @@ class MailScreen(Framed):
         height: 1fr;
         width: 1fr;
     }
+    MailScreen #between {
+        margin: 0;
+        color: $border-blurred;
+    }
+    MailScreen.-side #between {
+        display: none;
+    }
     MailScreen #reader-pane {
         height: 1fr;
     }
@@ -201,17 +209,8 @@ class MailScreen(Framed):
         width: 1fr;
         border-left: solid $border-blurred;
     }
-    MailScreen .title {
-        height: 1;
-        padding: 0 1;
-        background: $panel;
-        text-wrap: nowrap;
-        text-overflow: ellipsis;
-    }
-    MailScreen #folder-pane:focus-within > .title,
-    MailScreen #list-pane:focus-within > .title,
-    MailScreen #reader-pane:focus-within > .title {
-        text-style: bold reverse;
+    MailScreen.-side #reader-pane:focus-within {
+        border-left: heavy $border;
     }
     MailScreen #search {
         height: auto;
@@ -237,7 +236,6 @@ class MailScreen(Framed):
     }
     MailScreen #headers {
         padding: 0 1;
-        border-bottom: solid $primary;
     }
     MailScreen #headers.-raw {
         display: none;
@@ -275,17 +273,15 @@ class MailScreen(Framed):
     def compose_body(self) -> ComposeResult:
         with Horizontal(id="mail"):
             with Vertical(id="folder-pane"):
-                yield Static("Folders", id="folders-title", classes="title")
                 tree = FolderTree("Folders", id="tree")
                 tree.show_root = False
+                tree.show_guides = False
                 yield tree
 
             yield TreeStrip("+", id="tree-strip", markup=False)
 
             with Container(id="panes"):
                 with Vertical(id="list-pane"):
-                    yield Static("", id="list-title", classes="title")
-
                     # Each field's label stays beside it once it has a
                     # value (R20).
                     with Horizontal(id="search"):
@@ -302,12 +298,15 @@ class MailScreen(Framed):
                         id="messages", cursor_type="row", zebra_stripes=True
                     )
 
-                with Vertical(id="reader-pane"):
-                    yield Static("", id="reader-title", classes="title")
+                # Between the list and the message, one plain line.
+                yield Rule(id="between")
 
-                    with ScrollableContainer(id="reader"):
-                        yield Static("", id="headers", markup=False)
-                        yield Static("", id="body", markup=False)
+                with (
+                    Vertical(id="reader-pane"),
+                    ScrollableContainer(id="reader"),
+                ):
+                    yield Static("", id="headers", markup=False)
+                    yield Static("", id="body", markup=False)
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
@@ -316,18 +315,22 @@ class MailScreen(Framed):
         self.set_class(self.side, "-side")
         self.set_class(not self.tree_shown, "-tree-hidden")
         self.show_message()
-        self.titles()
         self.lay_out()
         self.query_one("#messages", DataTable).focus()
 
     # ------------------------------------------------------------------------
     def on_resize(self, event: events.Resize) -> None:
         self.call_after_refresh(self.lay_out)
+        self.call_after_refresh(self.show_message)
 
     # ------------------------------------------------------------------------
     def on_descendant_focus(self) -> None:
-        # Escape's use follows the focus, and so does the pane marked.
-        self.titles()
+        # Escape's use follows the focus, and the line above the message is
+        # heavy while the message has it.
+        self.query_one("#between", Rule).line_style = (
+            "heavy" if self.pane_with_focus() == "reader-pane" else "solid"
+        )
+        self.show_where()
         self.refresh_bindings()
 
     # ------------------------------------------------------------------------
@@ -346,94 +349,68 @@ class MailScreen(Framed):
         return ""
 
     # ------------------------------------------------------------------------
-    def titles(self) -> None:
-        """Each pane's title, saying what it shows; the one with the focus
-        starts with ``>``, so it reads without colour."""
-        focus = self.pane_with_focus()
+    def where_words(self) -> Text:
+        """The status line's start: the folder by its full path, or the
+        one the tree's cursor is on while the tree has the focus; the
+        message by its place in the list, whether it is unread, and
+        whether the raw source is shown (#584)."""
+        if not self.query("#tree"):
+            # Composing: the panes are not there yet.
+            return Text("")
 
-        def mark(pane: str, words: str) -> Text:
-            return Text(("> " if pane == focus else "  ") + words)
+        tree = self.query_one("#tree", FolderTree)
+        listed = str(self.listing.get("folder") or "")
 
-        folder = self.listing.get("folder")
-        listed = (
-            f"Messages in {render.quoted(folder)}" if folder else "Messages"
-        )
+        if self.focused is tree and tree.cursor_node is not None:
+            folder = str(tree.cursor_node.data or "")
 
-        if not self.tree_shown:
-            listed += "  (t shows the folders)"
+            return Text(
+                one_line(folder) + ("  (open)" if folder == listed else "")
+            )
 
-        self.query_one("#folders-title", Static).update(
-            mark("folder-pane", "Folders  (t hides them)")
-        )
-        self.query_one("#list-title", Static).update(mark("list-pane", listed))
-        self.query_one("#reader-title", Static).update(
-            mark("reader-pane", self.reader_title())
-        )
+        if not listed:
+            return Text("")
 
-    # ------------------------------------------------------------------------
-    def reader_title(self) -> str:
-        message = self.message
+        words = one_line(listed)
+        messages = self.listing.get("messages", [])
+        row = self.query_one("#messages", DataTable).cursor_row
 
-        if not message:
-            return "No message open"
+        if messages and 0 <= row < len(messages):
+            words += f"  {row + 1} of {len(messages)}"
 
-        state = render.message_marks(message)
-        mode = (
-            "raw source  (u: readable)"
-            if self.raw
-            else "readable  (u: raw source)"
-        )
+            if render.read_mark(messages[row]) == "u":
+                words += ", unread"
 
-        return (
-            f"Message {one_line(str(message.get('uid', '')))} in "
-            f"{render.quoted(message.get('folder', ''))}"
-            + (f", {state}" if state else "")
-            + f": {mode}"
-        )
+        if self.raw and self.message:
+            words += ", raw source"
 
-    # ------------------------------------------------------------------------
-    def where(self) -> str:
-        folder = self.listing.get("folder")
-
-        if not folder:
-            return ""
-
-        words = render.quoted(folder)
-
-        if self.message:
-            words += f", message {one_line(str(self.message.get('uid')))}"
-
-        return words
+        return Text(words)
 
     # ------------------------------------------------------------------------
     def lay_out(self) -> None:
-        """The listing at the width there is, each cell cut to its column;
-        a narrow list keeps the date, the sender and the subject."""
+        """The listing at the width there is, each cell cut to its
+        column."""
         table = self.query_one("#messages", DataTable)
+        now = datetime.now()
+        messages = self.listing.get("messages", [])
         rows = [
             (
                 str(item.get("uid")),
                 (
-                    one_line(str(item.get("uid", ""))),
-                    render.received(item.get("received")),
-                    one_line(str(item.get("from") or "")),
+                    render.read_mark(item),
+                    render.short_date(item.get("received"), now),
+                    render.sender(item.get("from")),
                     one_line(str(item.get("subject") or "")),
-                    render.message_marks(item),
                 ),
             )
-            for item in self.listing.get("messages", [])
+            for item in messages
         ]
-
-        if table.size.width and table.size.width < self.NARROW:
-            fill(
-                table,
-                self.NARROW_HEADINGS,
-                [(key, cells[1:4]) for key, cells in rows],
-                self.NARROW_WEIGHTS,
-            )
-
-        else:
-            fill(table, self.HEADINGS, rows, self.WEIGHTS, self.CAPS)
+        # An unread row is bold, so the letter is not its only mark.
+        styles = [
+            "bold" if render.read_mark(item) == "u" else ""
+            for item in messages
+        ]
+        fill(table, self.HEADINGS, rows, self.WEIGHTS, self.CAPS, styles)
 
     # ------------------------------------------------------------------------
     def in_field(self) -> bool:
@@ -470,7 +447,7 @@ class MailScreen(Framed):
     # ------------------------------------------------------------------------
     def why(self, action: str) -> str | None:
         if self.opening:
-            return f"waiting for message {self.opening_uid}; Esc stops it."
+            return "waiting for the message; Esc stops it."
 
         if self.wait is not None:
             return "waiting for mailctl; Esc stops it."
@@ -540,7 +517,6 @@ class MailScreen(Framed):
         elif self.tree_shown:
             self.query_one("#tree", FolderTree).focus()
 
-        self.titles()
         self.refresh_bindings()
         self.call_after_refresh(self.lay_out)
 
@@ -626,32 +602,41 @@ class MailScreen(Framed):
             for item in document.get("folders", [])
             if isinstance(item, dict)
         )
-        nodes: dict = {}
-
+        parents = {
+            name.rsplit(delimiter, 1)[0]
+            for name in names
+            if delimiter and delimiter in name
+        }
+        # Every folder at the tree's one level, set in by its depth: a
+        # nested tree's indent would leave no room for a name.
         for name in names:
-            parts = name.split(delimiter) if delimiter else [name]
-            parent = tree.root
-            path = ""
-
-            for depth, part in enumerate(parts):
-                path = part if depth == 0 else f"{path}{delimiter}{part}"
-                node = nodes.get(path)
-
-                if node is None:
-                    room = max(4, self.TREE_WIDTH - 6 - 4 * depth)
-                    node = parent.add(
-                        Text(cut(one_line(part), room)), data=path, expand=True
-                    )
-                    nodes[path] = node
-
-                parent = node
-
-        for node in nodes.values():
-            node.allow_expand = bool(node.children)
+            depth = name.count(delimiter) if delimiter else 0
+            indent = " " * min(depth, self.TREE_DEEPEST)
+            mark = "▾" if name in parents else " "
+            part = name.rsplit(delimiter, 1)[-1] if delimiter else name
+            room = self.TREE_WIDTH - len(indent) - 1
+            tree.root.add_leaf(
+                Text(indent + mark + cut(one_line(part), room)), data=name
+            )
 
         tree.root.expand()
+        self.mark_folder(str(self.listing.get("folder") or ""))
         self.folders_read = True
         self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def on_tree_node_highlighted(self, event: Tree.NodeHighlighted) -> None:
+        """The folder the tree's cursor is on, by its full path, which the
+        narrow tree may have cut."""
+        event.stop()
+        self.show_where()
+
+    # ------------------------------------------------------------------------
+    def on_data_table_row_highlighted(
+        self, event: DataTable.RowHighlighted
+    ) -> None:
+        event.stop()
+        self.show_where()
 
     # ------------------------------------------------------------------------
     def on_tree_node_selected(self, event: Tree.NodeSelected) -> None:
@@ -733,7 +718,6 @@ class MailScreen(Framed):
         table.move_cursor(row=0)
         self.lay_out()
         self.show_status(self.listing_words())
-        self.titles()
         self.show_where()
         self.mark_folder(str(listing.get("folder") or ""))
         self.refresh_bindings()
@@ -743,19 +727,17 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def mark_folder(self, folder: str) -> None:
-        """Put the tree's cursor on the folder listed."""
+        """Draw the folder listed bold, and put the tree's cursor on it."""
         tree = self.query_one("#tree", FolderTree)
-        stack = list(tree.root.children)
 
-        while stack:
-            node = stack.pop()
+        for node in tree.root.children:
+            label = Text(str(node.label))
 
             if node.data == folder:
+                label.stylize("bold")
                 tree.move_cursor(node)
 
-                return
-
-            stack.extend(node.children)
+            node.set_label(label)
 
     # ------------------------------------------------------------------------
     def listing_words(self) -> str:
@@ -805,7 +787,7 @@ class MailScreen(Framed):
             document = await self.ask(
                 "mail.view",
                 params,
-                doing=f"Opening message {uid} in {render.quoted(folder)}",
+                doing=f"Opening the message in {render.quoted(folder)}",
             )
 
         except Stopped:
@@ -850,7 +832,7 @@ class MailScreen(Framed):
             document = await self.ask(
                 "mail.view",
                 params,
-                doing=f"Reading the source of message {message.get('uid')}",
+                doing="Reading the message's raw source",
             )
 
         except Stopped:
@@ -891,40 +873,27 @@ class MailScreen(Framed):
         self.query_one("#reader", ScrollableContainer).scroll_home(
             animate=False
         )
-        self.titles()
+        self.show_where()
 
     # ------------------------------------------------------------------------
     def headers(self) -> str:
-        lines = [
-            f"{one_line(str(item.get('name', '')))}: "
-            f"{one_line(str(item.get('value', '')))}"
-            for item in self.message.get("headers", [])
-        ]
+        """The headers the preferences name, then a blank line before
+        the body; none named, and nothing at all."""
+        width = self.query_one("#reader", ScrollableContainer).size.width
+        words = render.header_block(
+            self.message, self.mailctl.prefs.headers, max(20, width - 2)
+        )
 
-        for item in self.message.get("attachments", []):
-            name = render.quoted(item.get("name") or "(no name)")
-            lines.append(
-                f"Attachment: {name}, "
-                f"{one_line(str(item.get('content_type', '')))}, "
-                f"{one_line(str(item.get('size', '')))} bytes"
-            )
-
-        return "\n".join(lines)
+        return words + "\n" if words else ""
 
     # ------------------------------------------------------------------------
     def body(self) -> str:
         body = self.message.get("body")
 
         if not isinstance(body, str) or not body.strip():
-            return "(no text)"
+            return "This message has no text.\nu shows the source."
 
-        note = (
-            "(The text is taken from the message's HTML.)\n\n"
-            if self.message.get("body_from_html")
-            else ""
-        )
-
-        return note + block(body)
+        return block(body)
 
     # ------------------------------------------------------------------------
     def source_text(self) -> str:

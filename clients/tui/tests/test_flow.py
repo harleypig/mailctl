@@ -9,6 +9,7 @@ the document's, and what is sent back is what the API handed over.
 
 import asyncio
 import copy
+from datetime import datetime
 
 from conftest import (
     CAPABILITIES,
@@ -21,6 +22,7 @@ from conftest import (
     reach,
     settle,
 )
+from mailctl_tui import render
 from mailctl_tui.screens import (
     AddScreen,
     MailScreen,
@@ -57,6 +59,11 @@ def rows(app) -> list[list[str]]:
 # ----------------------------------------------------------------------------
 def steps(app) -> list[str]:
     return shown(app, "#steps").splitlines()
+
+
+# ----------------------------------------------------------------------------
+def table_columns(app) -> list:
+    return list(app.screen.query_one("#messages", DataTable).columns.values())
 
 
 # ----------------------------------------------------------------------------
@@ -116,28 +123,35 @@ def footer_keys(app) -> set[str]:
 # ----------------------------------------------------------------------------
 async def test_a_search_sends_what_was_typed_and_shows_the_document(scene):
     """The folder named is the one the API searched, spelt as it spells
-    it. Break: word the status from the typed folder and this goes red."""
+    it; each row its state in one letter, the date, the sender's name and
+    the subject, and no UID (#584). Break: word the status from the typed
+    folder, or show the UID, and this goes red."""
     scene.flow()
     app = scene.app()
+    now = datetime.now()
 
     async with app.run_test(size=SIZE) as pilot:
         await search(pilot, app, folder="Lists", sender="github")
 
         assert rows(app) == [
             [
-                "41",
-                "2026-10-29 08:15",
-                "GitHub <noreply@github.com>",
+                "u",
+                render.short_date("2026-10-29T08:15:02", now),
+                "GitHub",
                 "[repo] New issue",
-                "unread, attachments",
             ],
             [
-                "40",
-                "2026-10-28 19:01",
-                "Boss <boss@example.com>",
+                "r",
+                render.short_date("2026-10-28T19:01:44", now),
+                "Boss",
                 "Lunch",
-                "flagged",
             ],
+        ]
+        assert [str(column.label) for column in table_columns(app)] == [
+            "",
+            "Date",
+            "From",
+            "Subject",
         ]
         assert shown(app, "#status") == "2 message(s) in 'INBOX.Lists'."
 
@@ -268,15 +282,15 @@ async def test_a_message_body_keeps_its_lines_and_loses_its_controls(scene):
         assert shown(app, "#body") == (
             "First line\nSecond [bold]line[/]\\x1b[2J\n\tindented"
         )
+        # The headers the preferences name, To, From, Subject and Date by
+        # default, the ones it lacks left out; then its attachments and
+        # a blank line before the body (#584).
         assert shown(app, "#headers").splitlines() == [
-            "From: GitHub <noreply@github.com>",
-            "List-Id: <repo.github.com>",
+            "From:    GitHub <noreply@github.com>",
             "Subject: [repo] New issue",
-            "Attachment: 'log.txt', text/plain, 12 bytes",
+            "Attached: 'log.txt' (12 bytes)",
         ]
-        assert "Message 41 in 'INBOX.Lists', unread: readable" in shown(
-            app, "#reader-title"
-        )
+        assert shown(app, "#place") == "INBOX.Lists  1 of 2, unread"
 
 
 # ----------------------------------------------------------------------------
@@ -413,7 +427,7 @@ async def test_escape_while_a_message_opens_stops_waiting(scene):
         searching = app.screen
 
         await settle(
-            pilot, lambda: "Opening message 41" in shown(app, "#status")
+            pilot, lambda: "Opening the message" in shown(app, "#status")
         )
 
         assert shown(app, "#status").endswith("Esc stops it")
@@ -461,9 +475,7 @@ async def test_escape_while_the_like_request_waits_stops_waiting(scene):
         await settle(pilot, lambda: message.wait is None)
 
         assert app.screen is message
-        assert "Message 41 in 'INBOX.Lists', unread: readable" in shown(
-            app, "#reader-title"
-        )
+        assert shown(app, "#place") == "INBOX.Lists  1 of 2, unread"
 
         await settle(pilot, lambda: bool(cancelled(scene)))
         await settle(

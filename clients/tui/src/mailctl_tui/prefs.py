@@ -15,13 +15,27 @@ from pathlib import Path
 
 from .themes import DEFAULT, NAMES
 
-__all__ = ["FILE_NAME", "LAYOUTS", "Prefs", "load", "path", "save"]
+__all__ = [
+    "FILE_NAME",
+    "HEADERS",
+    "LAYOUTS",
+    "Prefs",
+    "load",
+    "path",
+    "save",
+]
 
 FILE_NAME = "tui.toml"
 
 # How Mail lays out the message list and the message: one over the other,
 # or side by side (#584).
 LAYOUTS = ("stacked", "side")
+
+# The headers the readable view shows, in this order (#584).
+HEADERS = ("To", "From", "Subject", "Date")
+
+# The keys this TUI reads; any other is kept as it was found.
+KNOWN = ("theme", "layout", "headers")
 
 
 @dataclass
@@ -31,7 +45,12 @@ class Prefs:
 
     theme: str = DEFAULT
     layout: str = LAYOUTS[0]
+    headers: list[str] = field(default_factory=lambda: list(HEADERS))
     note: str = field(default="", compare=False)
+
+    # What the file holds that this TUI does not read, written back as
+    # it was: a value of a kind TOML and JSON spell alike.
+    others: dict = field(default_factory=dict, compare=False)
 
 
 # ----------------------------------------------------------------------------
@@ -87,9 +106,37 @@ def load(where: Path) -> Prefs:
             "so the list is over the message."
         )
 
+    headers = data.get("headers", list(HEADERS))
+
+    if isinstance(headers, list) and all(
+        isinstance(name, str) for name in headers
+    ):
+        prefs.headers = headers
+
+    else:
+        notes.append(
+            f"The headers in {where} are not a list of names, so the "
+            f"readable view shows {', '.join(HEADERS)}."
+        )
+
+    prefs.others = {
+        key: value
+        for key, value in data.items()
+        if key not in KNOWN and kept_as_written(value)
+    }
     prefs.note = " ".join(notes)
 
     return prefs
+
+
+# ----------------------------------------------------------------------------
+def kept_as_written(value: object) -> bool:
+    """Whether ``value`` is written back the way it was read: a string, a
+    number, a truth value, or a list of those. A table is not."""
+    if isinstance(value, list):
+        return all(kept_as_written(item) for item in value)
+
+    return isinstance(value, str | int | float | bool)
 
 
 # ----------------------------------------------------------------------------
@@ -100,12 +147,18 @@ def save(where: Path, prefs: Prefs) -> None:
     staged = where.with_name(f"{where.name}.{os.getpid()}")
 
     try:
-        staged.write_text(
-            "# The mailctl TUI's preferences; the TUI writes this file.\n"
-            f"theme = {json.dumps(prefs.theme)}\n"
-            f"layout = {json.dumps(prefs.layout)}\n",
-            encoding="utf-8",
-        )
+        # A JSON string, number, truth value or list is TOML as written.
+        lines = [
+            "# The mailctl TUI's preferences; the TUI writes this file.",
+            f"theme = {json.dumps(prefs.theme)}",
+            f"layout = {json.dumps(prefs.layout)}",
+            f"headers = {json.dumps(prefs.headers)}",
+            *(
+                f"{json.dumps(key)} = {json.dumps(value)}"
+                for key, value in prefs.others.items()
+            ),
+        ]
+        staged.write_text("\n".join(lines) + "\n", encoding="utf-8")
         os.replace(staged, where)
 
     except OSError:

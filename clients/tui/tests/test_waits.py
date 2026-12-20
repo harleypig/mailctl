@@ -75,7 +75,7 @@ async def test_a_wait_moves_counts_seconds_and_escape_stops_it(scene):
         await held_message(pilot, app, scene)
         began = time.monotonic()
         await settle(
-            pilot, lambda: "Opening message 41" in shown(app, "#status")
+            pilot, lambda: "Opening the message" in shown(app, "#status")
         )
 
         assert time.monotonic() - began < 0.5

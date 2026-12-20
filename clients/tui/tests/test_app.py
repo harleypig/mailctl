@@ -32,7 +32,7 @@ from rich.text import Text
 from textual.widgets import DataTable, Input, RichLog, Static
 
 # The account ``initialize`` names, which the header shows once answered.
-ACCOUNT = "pty-account"
+ACCOUNT = "pty@example.com"
 
 ALERT = {
     "version": 2,
@@ -372,7 +372,7 @@ def test_starts_in_a_real_terminal_and_quits(scene):
     stack, so this is the one test of that path: the first screen is
     drawn and shows the API's answer, Ctrl+Q quits, and the exit status
     is 0."""
-    scene.flow(provider=ACCOUNT)
+    scene.flow(account={"user": ACCOUNT, "host": "mail.example.com"})
 
     terminal, attached = pty.openpty()
     columns, rows = SIZE

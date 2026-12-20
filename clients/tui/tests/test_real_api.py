@@ -143,13 +143,9 @@ async def test_the_first_scope_against_the_real_api(tmp_path):
         await search(pilot, app, folder="INBOX")
 
         # The double gives every message one arrival time of its own.
-        uid, _received, sender, subject, _state = rows(app)[0]
+        state, _date, sender, subject = rows(app)[0]
 
-        assert (uid, sender, subject) == (
-            "1",
-            "GitHub <noreply@github.com>",
-            "Build passed",
-        )
+        assert (state, sender, subject) == ("u", "GitHub", "Build passed")
 
         await pilot.press("enter")
         await opened(pilot, app)

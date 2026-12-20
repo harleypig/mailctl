@@ -80,10 +80,12 @@ def fill(
     rows: Sequence[tuple[str | None, Sequence[str]]],
     weights: Sequence[int],
     caps: Sequence[int | None] | None = None,
+    styles: Sequence[str] | None = None,
 ) -> None:
     """Lay ``rows`` out in ``table``, each a ``(key, cells)``, at the
-    table's width: the columns budgeted, the cells cut to them, and the
-    cursor left on the row it was on."""
+    table's width: the columns budgeted, the cells cut to them, each row
+    in its style from ``styles`` where given, and the cursor left on the
+    row it was on."""
     caps = caps or [None] * len(headings)
     natural = []
 
@@ -105,10 +107,11 @@ def fill(
     for heading, width in zip(headings, widths, strict=True):
         table.add_column(Text(cut(heading, width)), width=width)
 
-    for key, cells in rows:
+    for index, (key, cells) in enumerate(rows):
+        style = styles[index] if styles else ""
         table.add_row(
             *(
-                Text(cut(cell, width))
+                Text(cut(cell, width), style=style)
                 for cell, width in zip(cells, widths, strict=True)
             ),
             key=key,

@@ -930,10 +930,16 @@ class MenuScreen(Gated, ModalScreen[None]):
     SCREEN = MENU
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(MENU)]
 
+    # Transparent, in the terminal's colours too: an ANSI colour has no
+    # opacity, so a screen's own ANSI background hid everything under the
+    # menu (#584).
     DEFAULT_CSS = """
     MenuScreen {
-        background: $background 0%;
+        background: transparent;
         align: left top;
+        &:ansi {
+            background: transparent;
+        }
     }
     """
 

@@ -347,6 +347,10 @@ def main() -> int:
                 "old_name": scene.get(
                     "old_name", {"settings": [], "config_dir": None}
                 ),
+                "account": scene.get(
+                    "account",
+                    {"user": "me@example.com", "host": "mail.example.com"},
+                ),
             }
 
         elif method == "filter.list":

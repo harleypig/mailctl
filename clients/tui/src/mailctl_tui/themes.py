@@ -137,7 +137,9 @@ def _own(
             "block-cursor-text-style": "bold",
             "block-cursor-blurred-foreground": foreground,
             "block-cursor-blurred-background": blurred,
-            "block-cursor-blurred-text-style": "none",
+            # The cursor of a pane without the focus is underlined, so
+            # the focus reads by style as well as colour (#584).
+            "block-cursor-blurred-text-style": "underline",
             "block-hover-background": blurred,
             "input-cursor-foreground": cursor_foreground,
             "input-cursor-background": foreground,

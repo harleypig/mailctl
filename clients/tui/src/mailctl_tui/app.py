@@ -204,6 +204,25 @@ class StoppedScreen(Gated):
         await self.mailctl.restart()
 
 
+# ----------------------------------------------------------------------------
+def account_words(reply: dict) -> tuple[str, str]:
+    """The mailbox ``initialize`` opened, as the user knows it, and its
+    server's host; the provider's name where an older API sends no
+    account. Never the password, which the API does not send."""
+    account = reply.get("account")
+
+    if not isinstance(account, dict):
+        return one_line(str(reply.get("provider", ""))), ""
+
+    user = one_line(str(account.get("user") or ""))
+    host = one_line(str(account.get("host") or ""))
+
+    if user and host and "@" not in user:
+        return f"{user}@{host}", host
+
+    return user or host, host
+
+
 # ############################################################################
 # The app
 # ############################################################################
@@ -233,6 +252,9 @@ class MailctlApp(App[None]):
 
     # The header's account, and the notice line's words, on every screen.
     account: reactive[str] = reactive("")
+
+    # The mail server's host name, as the API names it.
+    host = ""
     notice: reactive[str] = reactive(FIRST_HINT)
     # The menu open, and the screen it is open over.
     menu_open: reactive[str | None] = reactive(None)
@@ -346,7 +368,7 @@ class MailctlApp(App[None]):
             return
 
         self.capabilities = reply.get("capabilities", {})
-        self.account = one_line(str(reply.get("provider", "")))
+        self.account, self.host = account_words(reply)
         self.old_name = old_name_line(reply.get("old_name"))
 
         if self.old_name:

@@ -10,6 +10,10 @@ The words follow CONVENTIONS *What the user sees is the same for every
 provider*: a filter and a filter set, never the host's own terms.
 """
 
+import textwrap
+from datetime import datetime
+from email.utils import getaddresses, parseaddr, parsedate_to_datetime
+
 from .client import ApiError, ApiGone
 from .text import one_line
 
@@ -24,6 +28,7 @@ __all__ = [
     "failure",
     "findings",
     "folder_lines",
+    "header_block",
     "marks",
     "message_marks",
     "missing_extensions",
@@ -31,8 +36,11 @@ __all__ = [
     "old_name_line",
     "placement",
     "quoted",
+    "read_mark",
     "received",
     "result_lines",
+    "sender",
+    "short_date",
     "steps",
 ]
 
@@ -180,6 +188,173 @@ def message_marks(item: dict) -> str:
         words.append("attachments")
 
     return ", ".join(words)
+
+
+# ----------------------------------------------------------------------------
+def read_mark(item: dict) -> str:
+    """A message's state in one letter: ``r`` read, ``u`` unread."""
+    flags = {str(flag).lower() for flag in item.get("flags", [])}
+
+    return "r" if SEEN in flags else "u"
+
+
+# ----------------------------------------------------------------------------
+def short_date(value: object, now: datetime) -> str:
+    """The document's ISO 8601 time in ten columns at most: the time
+    today, the month and day this year, the date before that."""
+    if not isinstance(value, str):
+        return ""
+
+    try:
+        when = datetime.fromisoformat(value)
+
+    except ValueError:
+        return one_line(value)[:10]
+
+    if when.date() == now.date():
+        return when.strftime("%H:%M")
+
+    if when.year == now.year:
+        return when.strftime("%b %d")
+
+    return when.strftime("%Y-%m-%d")
+
+
+# ----------------------------------------------------------------------------
+def sender(value: object) -> str:
+    """A From header as a person reads it: the name, or the address where
+    it has none."""
+    text = one_line(str(value or ""))
+    name, address = parseaddr(text)
+
+    return one_line(name or address or text)
+
+
+# The headers whose value is a list of addresses, cut by address.
+ADDRESS_HEADERS = ("to", "cc", "bcc", "reply-to")
+
+# How many lines one header's value may take in the readable view.
+HEADER_LINES = 3
+
+
+# ----------------------------------------------------------------------------
+def header_block(message: dict, names: list[str], width: int) -> str:
+    """The readable view's headers: those ``names`` gives, in its order,
+    each as often as the message has it and not at all where it has
+    none; the label as written, padded to the longest, and a value of
+    more than three lines cut. Then the message's other marks and its
+    attachments, where it has any (#584)."""
+    found = [
+        (label, one_line(str(item.get("value", ""))))
+        for label in names
+        for item in message.get("headers", [])
+        if str(item.get("name", "")).lower() == label.lower()
+    ]
+    pad = max((len(one_line(label)) + 1 for label, _ in found), default=0)
+    room = max(10, width - pad - 1)
+    lines = []
+
+    for label, value in found:
+        if label.lower() == "date":
+            value = local_date(value)
+
+        shown = value_lines(label, value, room)
+        lines.append(f"{one_line(label) + ':':<{pad}} {shown[0]}")
+        lines += [f"{'':<{pad}} {line}" for line in shown[1:]]
+
+    marks = [
+        word.capitalize() if index == 0 else word
+        for index, word in enumerate(
+            word
+            for word in message_marks(message).split(", ")
+            if word
+            if word not in ("unread", "attachments")
+        )
+    ]
+
+    if marks:
+        lines.append(", ".join(marks))
+
+    attached = [
+        f"{quoted(item.get('name') or '(no name)')} "
+        f"({size_words(item.get('size'))})"
+        for item in message.get("attachments", [])
+    ]
+
+    if attached:
+        lines.append("Attached: " + ", ".join(attached))
+
+    if message.get("body_from_html"):
+        lines.append("Shown from the message's HTML; u shows the source.")
+
+    return "\n".join(lines)
+
+
+# ----------------------------------------------------------------------------
+def value_lines(label: str, value: str, room: int) -> list[str]:
+    """``value`` wrapped to ``room`` columns, at most three lines: an
+    address list ending in how many addresses are left out, any other
+    value in ``…``."""
+    lines = textwrap.wrap(value, room) or [""]
+
+    if len(lines) <= HEADER_LINES:
+        return lines
+
+    if label.lower() in ADDRESS_HEADERS:
+        addresses = [
+            one_line(f"{name} <{address}>" if name else address)
+            for name, address in getaddresses([value])
+        ]
+
+        for kept in range(len(addresses) - 1, 0, -1):
+            rest = f"… and {len(addresses) - kept} more"
+            shown = textwrap.wrap(
+                ", ".join(addresses[:kept]) + ", " + rest, room
+            )
+
+            if len(shown) <= HEADER_LINES:
+                return shown
+
+    return [
+        *lines[: HEADER_LINES - 1],
+        cut_line(lines[HEADER_LINES - 1], room),
+    ]
+
+
+# ----------------------------------------------------------------------------
+def cut_line(line: str, room: int) -> str:
+    return (line[: room - 1] if len(line) >= room else line) + "…"
+
+
+# ----------------------------------------------------------------------------
+def local_date(value: str) -> str:
+    """A Date header in local time, ``Wed 17 Dec 2026 08:02``; one that
+    cannot be read, as it came."""
+    try:
+        when = parsedate_to_datetime(value)
+
+    except (TypeError, ValueError, IndexError):
+        return value
+
+    if when.tzinfo is not None:
+        when = when.astimezone()
+
+    return when.strftime("%a %d %b %Y %H:%M")
+
+
+# ----------------------------------------------------------------------------
+def size_words(value: object) -> str:
+    """A size in bytes, as a person reads it."""
+    if not isinstance(value, int):
+        return "size not known"
+
+    if value < 1024:
+        return f"{value} bytes"
+
+    if value < 1024 * 1024:
+        return f"{round(value / 1024)} KB"
+
+    return f"{value / (1024 * 1024):.1f} MB"
 
 
 # ----------------------------------------------------------------------------

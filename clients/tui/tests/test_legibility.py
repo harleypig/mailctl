@@ -159,38 +159,52 @@ async def every_screen(pilot, app, scene, check) -> dict[str, list[str]]:
     control focused: a listing's cursor row, a field, a toggle, a list
     of options, the review, the key map, and the command list."""
     found = {}
+
+    def look(name: str) -> None:
+        # The walk reads what is drawn, so a blank screen would pass it
+        # unread: every screen but the key map, which covers the frame,
+        # shows the menu bar (#584).
+        drawn = text(app)
+
+        assert drawn.strip(), name
+
+        if name != "key map":
+            assert "F10 menus" in drawn.splitlines()[0], name
+
+        found[name] = check(app)
+
     await search(pilot, app)
-    found["listing"] = check(app)
+    look("listing")
     await pilot.press("f10")
     await reach(pilot, app, MenuScreen)
-    found["menu"] = check(app)
+    look("menu")
     await pilot.press("escape")
     await reach(pilot, app, MailScreen)
     await pilot.press("s")
     await pilot.pause(0.1)
-    found["search field"] = check(app)
+    look("search field")
     await pilot.press("escape", "2")
     await reach(pilot, app, FiltersScreen)
-    found["filters"] = check(app)
+    look("filters")
     await pilot.press("?")
     await reach(pilot, app, KeyMapScreen)
-    found["key map"] = check(app)
+    look("key map")
     await pilot.press("escape", "ctrl+p")
     await reach(pilot, app, CommandPalette)
     await pilot.pause(0.3)
-    found["command list"] = check(app)
+    look("command list")
     await pilot.press("escape", "1", "escape")
     await open_form_from(pilot, app)
-    found["form field"] = check(app)
+    look("form field")
     app.screen.query_one("#mark_read", Toggle).focus()
     await pilot.pause(0.1)
-    found["form toggle"] = check(app)
+    look("form toggle")
     await pilot.press("ctrl+s")
     await reach(pilot, app, PlanScreen)
-    found["review"] = check(app)
+    look("review")
     await pilot.press("y")
     await settle(pilot, lambda: "Saved." in shown(app, "#plan-status"))
-    found["saved"] = check(app)
+    look("saved")
 
     return found
 
@@ -304,22 +318,70 @@ async def test_the_focus_reads_by_its_shape(scene, monkeypatch):
         assert app.theme == THEMES["terminal"].name
 
         await search(pilot, app)
-        # The menu bar, the list's title and its headings, then the row.
-        cursor_row = app.screen._compositor.render_strips()[3]
+        # The menu bar and the list's headings, then the row.
+        cursor_row = app.screen._compositor.render_strips()[2]
 
         assert all(
             segment.style is not None and segment.style.reverse
             for segment in cursor_row
-            if segment.text.strip() and "41" in segment.text
+            if segment.text.strip() and "GitHub" in segment.text
         )
-        assert any("41" in segment.text for segment in cursor_row)
+        assert any("GitHub" in segment.text for segment in cursor_row)
 
         await pilot.press("s")
         await pilot.pause(0.1)
-        line = text(app).splitlines()[2]
+        line = text(app).splitlines()[1]
 
         assert line.count("║") == 2, line
         assert line.count("│") == 4, line
+
+
+# ----------------------------------------------------------------------------
+def underlined(strip, word: str) -> bool:
+    return any(
+        segment.style is not None and bool(segment.style.underline)
+        for segment in strip
+        if word in segment.text
+    )
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("choice", ["terminal", "dark", "light", "no colour"])
+async def test_the_pane_with_the_focus_reads_without_colour(
+    scene, monkeypatch, choice
+):
+    """#584, the title row gone. The list's cursor row is underlined only
+    while the list has not the focus, and the line over the message is
+    heavy only while the message has it: shapes, so the focus needs no
+    colour, in every theme. Break: draw the blurred cursor by colour
+    alone, or keep the line light, and this goes red."""
+    if choice == "no colour":
+        monkeypatch.setenv("NO_COLOR", "1")
+
+    else:
+        prefs.save(prefs.path(), prefs.Prefs(theme=choice))
+
+    scene.flow()
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await search(pilot, app)
+        await pilot.press("enter")
+        await settle(pilot, lambda: bool(app.screen.message))
+        strips = app.screen._compositor.render_strips()
+
+        assert not underlined(strips[2], "GitHub")
+        assert set(text(app).splitlines()[9].strip()) == {"─"}
+
+        await pilot.press("tab")
+        await settle(
+            pilot, lambda: app.screen.pane_with_focus() == "reader-pane"
+        )
+        await pilot.pause(0.1)
+        strips = app.screen._compositor.render_strips()
+
+        assert underlined(strips[2], "GitHub")
+        assert set(text(app).splitlines()[9].strip()) == {"━"}
 
 
 # ----------------------------------------------------------------------------
@@ -334,7 +396,7 @@ async def test_every_search_field_keeps_its_label(scene):
         await pilot.press("s")
         app.screen.query_one("#search-subject", Input).value = "issue"
         await pilot.pause(0.1)
-        line = text(app).splitlines()[2]
+        line = text(app).splitlines()[1]
 
         for label in ("Folder", "From has", "Subject has"):
             assert label in line, line
@@ -413,10 +475,14 @@ async def test_the_filter_list_fits_and_cuts_with_an_ellipsis(scene):
 
 # ----------------------------------------------------------------------------
 async def test_the_listing_keeps_the_state_on_screen(scene):
-    """R19. At 80x24 with long From values, State is on screen for every
-    message row, and nothing scrolls sideways. Break: let From take its
-    natural width, and this goes red."""
-    long = "Someone With A Very Long Display Name <someone@example.com>"
+    """R19. At 80x24 with long From values, the state, one letter under
+    no heading (#584), is on screen for every message row, and nothing
+    scrolls sideways. Break: let From take its natural width, and this
+    goes red."""
+    long = (
+        "Someone With A Very Long Display Name Indeed, Truly "
+        "<someone@example.com>"
+    )
     listing = {
         **LISTING,
         "messages": [
@@ -430,13 +496,13 @@ async def test_the_listing_keeps_the_state_on_screen(scene):
         await search(pilot, app)
         table = app.screen.query_one("#messages", DataTable)
 
-        assert headings(table)[-1] == "State"
+        assert headings(table)[0] == ""
         assert table.max_scroll_x == 0
 
         lines = text(app).splitlines()
 
         for number in range(len(listing["messages"])):
-            assert "unread" in lines[3 + number], lines[3 + number]
+            assert lines[2 + number].split()[0] == "u", lines[2 + number]
 
 
 # ----------------------------------------------------------------------------
