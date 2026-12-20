@@ -9,6 +9,7 @@ the document's, and what is sent back is what the API handed over.
 
 import asyncio
 import copy
+import re
 from datetime import datetime
 
 from conftest import (
@@ -17,6 +18,7 @@ from conftest import (
     LIKE,
     LISTING,
     PLAN,
+    RESULT,
     SIZE,
     opened,
     reach,
@@ -591,60 +593,91 @@ async def test_an_unknown_parameter_other_than_like_is_a_refusal(scene):
 
 # ----------------------------------------------------------------------------
 async def test_plan_decide_execute(scene):
-    """The plan is shown as the document has it; saving sends the plan's
-    id and nothing else; each step is shown as it arrives, then where the
-    backup is; Enter goes to the filters, read again, and leaves Mail on
-    the message."""
+    """The plan is asked about in words, the Sieve change behind ``v``;
+    a plan whose filter never runs is not saved by Enter alone; saving
+    sends the plan's id and nothing else; the result names the mail
+    server, the local backup, and that delivered mail is untouched; the
+    notice line keeps it; the filters are read again; Escape is Done,
+    back on Mail on the same message (#584 D6). Break: let Enter save a
+    plan with a ! line, or go to Filters when done, and this goes red."""
     scene.flow()
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
         await open_plan(pilot, app)
+        mail = app.mail_screen()
+        uid = mail.message.get("uid")
 
-        assert shown(app, "#summary").splitlines() == [
-            "Filter 'github' in filter set 'managesieve':",
-            "  when:  List-Id contains 'repo.github.com' OR "
-            "X-GitHub-Reason contains 'subscribed'",
-            "  then:  move it to 'INBOX.GitHub', then mark it read",
-        ]
-        assert shown(app, "#placement").splitlines() == [
-            "Before this filter is reached:",
-            "  ! 'github' never runs -- 'all-lists' carries stop",
-        ]
-        assert shown(app, "#folder-plan") == (
-            "'GitHub' is the folder 'INBOX.GitHub'.\n"
-            "The folder 'INBOX.GitHub' will be created and shown in webmail."
+        assert shown(app, "#plan-title") == (
+            "Save this filter on the mail server?"
         )
+        assert shown(app, "#summary").splitlines() == [
+            "Name    github",
+            "When    List-Id contains 'repo.github.com' OR "
+            "X-GitHub-Reason contains 'subscribed'",
+            "Then    move it to 'INBOX.GitHub', then mark it read",
+            "        'GitHub' is the folder 'INBOX.GitHub'.",
+            "        The folder 'INBOX.GitHub' will be created and shown "
+            "in webmail.",
+            "Runs    in 'managesieve', the filter set the server runs",
+        ]
+        assert shown(app, "#warnings").splitlines() == [
+            "! 'github' never runs -- 'all-lists' carries stop",
+        ]
+        assert "rule:[" not in words_shown(app)
+        assert not app.screen.query_one("#diff").display
+
+        await pilot.press("v")
+        await pilot.pause()
+
+        assert app.screen.query_one("#diff").display
         assert shown(app, "#diff") == (
             "+# rule:[github]\n+if header :contains ...\\x1b[31m"
         )
-        assert footer_keys(app) >= {"y", "escape"}
-        assert "enter" not in footer_keys(app)
+
+        await pilot.press("v", "enter")
+        await pilot.pause()
+
+        assert not app.screen.query_one("#diff").display
+        assert app.screen.state == PlanScreen.WAITING
+        assert "filter.add.execute" not in scene.seen()["methods"]
 
         await pilot.press("y")
-        await settle(pilot, lambda: "Saved." in shown(app, "#plan-status"))
+        await settle(pilot, lambda: app.screen.state == PlanScreen.SAVED)
 
-        assert steps(app) == [
-            "Backed up the current filter set to /backups/managesieve-1.sieve",
-            "Created folder 'INBOX.GitHub'; webmail shows it",
-            "Saved filter set 'managesieve'; it was not activated",
-            "Filter 'github' is saved in filter set 'managesieve'.",
-            "The filter set as it was before is backed up at "
-            "/backups/managesieve-1.sieve",
-            "Mail already delivered was left alone; the filter acts on new "
-            "mail.",
+        assert shown(app, "#plan-title") == "Saved on the mail server"
+        assert shown(app, "#summary").splitlines() == [
+            "Saved. Filter 'github' is on the mail server "
+            "(mail.example.com), in 'managesieve'.",
+            "It is in the filter set the server runs, so from now on each "
+            "new message that matches is dealt with as it arrives: move it "
+            "to 'INBOX.GitHub', then mark it read.",
+            "",
+            "A local backup of the filters as they were, kept by mailctl, "
+            "not on the server: /backups/managesieve-1.sieve",
+            "",
+            "Mail already in the mailbox has not been touched.",
         ]
-        assert footer_keys(app) >= {"enter", "escape"}
-        assert "y" not in footer_keys(app)
-
-        await pilot.press("enter")
-        await settle(pilot, lambda: app.current_mode == "filters")
+        assert steps(app) == [
+            "  Backed up the current filter set to "
+            "/backups/managesieve-1.sieve",
+            "  Created folder 'INBOX.GitHub'; webmail shows it",
+            "  Saved filter set 'managesieve'; it was not activated",
+        ]
+        assert re.fullmatch(
+            r"\d\d:\d\d Saved on the mail server: filter 'github'\.",
+            app.notice,
+        )
         await settle(
             pilot, lambda: scene.seen()["methods"].count("filter.list") == 2
         )
 
-        await pilot.press("1")
-        await opened(pilot, app)
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
+
+        assert app.current_mode == "mail"
+        assert app.screen.message.get("uid") == uid
+        assert "Saved on the mail server" in app.notice
 
     assert scene.params("filter.add.plan") == [
         {
@@ -664,6 +697,72 @@ async def test_plan_decide_execute(scene):
     ]
     assert scene.params("filter.add.execute") == [{"plan_id": "p-1"}]
     assert scene.params("plan.discard") == []
+
+
+# ----------------------------------------------------------------------------
+def words_shown(app) -> str:
+    """Every Static's characters on the screen shown, hidden ones too."""
+    return "\n".join(
+        str(widget.render())
+        for widget in app.screen.query(Static)
+        if widget.display
+    )
+
+
+# ----------------------------------------------------------------------------
+async def test_enter_saves_a_plan_with_nothing_to_check(scene):
+    """A plan whose filter runs and whose folder is there saves on Enter,
+    as its prompt says. Break: never let Enter save and this goes red."""
+    plan = copy.deepcopy(PLAN)
+    plan["plan"]["placement"] = {"dead_on_arrival": [], "starves": []}
+    scene.flow(plan=plan)
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await open_plan(pilot, app)
+
+        assert shown(app, "#plan-status").startswith(
+            "Enter or y saves on the server."
+        )
+
+        await pilot.press("enter")
+        await settle(pilot, lambda: app.screen.state == PlanScreen.SAVED)
+
+    assert scene.params("filter.add.execute") == [{"plan_id": "p-1"}]
+
+
+# ----------------------------------------------------------------------------
+async def test_a_filter_saved_where_the_server_does_not_run_it_says_so(
+    scene,
+):
+    """Saved into a set the server does not run: the title says not
+    running, and the text names the set the server runs. Break: say only
+    Saved and this goes red."""
+    plan = copy.deepcopy(PLAN)
+    plan["plan"] |= {"filterset": "work", "active": "roundcube"}
+    plan["plan"]["activate"] = False
+    result = copy.deepcopy(RESULT)
+    result["result"] |= {"filterset": "work", "activated": False}
+    scene.flow(plan=plan, result=result)
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await open_plan(pilot, app)
+
+        assert "! Filter set 'work' is not the active one" in shown(
+            app, "#warnings"
+        )
+
+        await pilot.press("y")
+        await settle(pilot, lambda: app.screen.state == PlanScreen.SAVED)
+
+        assert shown(app, "#plan-title") == (
+            "Saved on the mail server, not running"
+        )
+        assert (
+            "The server runs 'roundcube', not 'work', so this filter sorts "
+            "no new mail until 'work' is made the running set."
+        ) in shown(app, "#summary")
 
 
 # ----------------------------------------------------------------------------
@@ -692,7 +791,10 @@ async def test_a_plan_that_changes_nothing_offers_no_save(scene):
     async with app.run_test(size=SIZE) as pilot:
         await open_plan(pilot, app)
 
-        assert "Nothing would change" in shown(app, "#diff")
+        assert shown(app, "#plan-title") == "Nothing to save"
+        assert "The server already has this filter." in shown(
+            app, "#plan-note"
+        )
         assert "y" not in footer_keys(app)
 
         await pilot.press("y")
@@ -735,7 +837,7 @@ async def test_a_failed_save_says_so_and_goes_back(scene):
         await settle(pilot, lambda: "refused" in shown(app, "#plan-status"))
 
         assert shown(app, "#plan-status").startswith(
-            "mailctl refused: the filter set changed"
+            "Not saved. mailctl refused: the filter set changed"
         )
 
         await pilot.press("enter")

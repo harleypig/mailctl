@@ -203,7 +203,7 @@ async def every_screen(pilot, app, scene, check) -> dict[str, list[str]]:
     await reach(pilot, app, PlanScreen)
     look("review")
     await pilot.press("y")
-    await settle(pilot, lambda: "Saved." in shown(app, "#plan-status"))
+    await settle(pilot, lambda: app.screen.state == PlanScreen.SAVED)
     look("saved")
 
     return found
@@ -538,21 +538,21 @@ async def test_the_form_shows_its_title_and_first_field(scene, size):
 # ----------------------------------------------------------------------------
 @pytest.mark.parametrize("size", [SMALL, NARROW])
 async def test_after_a_save_the_outcome_is_on_screen(scene, size):
-    """R19. After a save, "Saved." and the backup path are on screen
-    without scrolling by hand. Break: leave the review scrolled where it
-    was, and this goes red at 60x20."""
+    """R19. After a save, that it is saved on the mail server and the
+    local backup's path are on screen without scrolling by hand. Break:
+    leave the review scrolled where it was, and this goes red at 60x20."""
     scene.flow()
     app = scene.app()
 
     async with app.run_test(size=size) as pilot:
         await open_plan(pilot, app)
         await pilot.press("y")
-        await settle(pilot, lambda: "Saved." in shown(app, "#plan-status"))
+        await settle(pilot, lambda: app.screen.state == PlanScreen.SAVED)
         await pilot.pause(0.3)
         drawn = text(app)
 
-        assert "Saved." in drawn
-        assert "backed up at" in drawn
+        assert "Saved on the mail server" in drawn
+        assert "/backups/managesieve-1.sieve" in drawn
 
 
 # ----------------------------------------------------------------------------

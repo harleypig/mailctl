@@ -159,7 +159,7 @@ COMMANDS: tuple[Command, ...] = (
         ADD,
         "ctrl+s",
         "plan",
-        "Show what would change",
+        "Save filter...",
         path="filter add",
         menu="New filter",
     ),
@@ -190,7 +190,13 @@ COMMANDS: tuple[Command, ...] = (
         ADD, None, "no_stop", "Let later filters see it too", requires="stop"
     ),
     Command(ADD, None, "placement", "Where it goes", requires="ordering"),
-    Command(PLAN, "y", "save", "Save it", menu="Plan"),
+    # Enter saves too, but only a plan with nothing to check first; once
+    # saved, Enter and Escape are Done (#584).
+    Command(PLAN, "y", "save", "Save on the server", menu="Plan"),
+    Command(PLAN, "enter", "save_now", "Save on the server", menu="Plan"),
+    Command(
+        PLAN, "v", "diff", "Show the change", menu="Plan", checked="diff_shown"
+    ),
     Command(PLAN, "escape", "stop", "Stop", menu="Go"),
     Command(PLAN, "escape", "back", "Back", menu="Go"),
     Command(PLAN, "enter", "done", "Done", menu="Plan"),
@@ -269,7 +275,7 @@ COMMANDS: tuple[Command, ...] = (
 ENTER: tuple[Command, ...] = (
     Command(MAIL, "enter", "submit", "Search"),
     Command(MAIL, "enter", "select_cursor", "Open"),
-    Command(ADD, "enter", "submit", "Show what would change"),
+    Command(ADD, "enter", "submit", "Save filter..."),
 )
 
 # How a key is written for the user, where Textual's name is not it.

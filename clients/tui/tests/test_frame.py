@@ -12,7 +12,7 @@ import pytest
 from conftest import CAPABILITIES, SIZE, opened, reach, settle
 from mailctl_tui.app import FIRST_HINT
 from mailctl_tui.frame import KeyMapScreen, MenuBar, MenuScreen
-from mailctl_tui.screens import AddScreen, PlanScreen
+from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from mailctl_tui.sections import AccountScreen, FiltersScreen, FoldersScreen
 from test_flow import (
     open_form,
@@ -241,7 +241,7 @@ async def test_enter_is_in_the_footer_where_it_acts(scene):
         await pilot.press("a")
         await reach(pilot, app, AddScreen)
 
-        assert enter_words(app) == "Show what would change"
+        assert enter_words(app) == "Save filter..."
 
 
 # ############################################################################
@@ -319,7 +319,9 @@ async def test_escape_leaves_the_review_after_a_save(scene, refused):
             await reach(pilot, app, AddScreen)
 
         else:
-            await settle(pilot, lambda: app.current_mode == "filters")
+            await reach(pilot, app, MailScreen)
+
+            assert app.current_mode == "mail"
 
     assert scene.params("plan.discard") == []
 
@@ -658,9 +660,13 @@ async def test_the_frame_and_todays_work_by_keyboard_alone(scene):
         await pilot.press("y")
         await settle(pilot, lambda: app.screen.state == PlanScreen.SAVED)
         await pilot.press("enter")
-        await settle(pilot, lambda: isinstance(app.screen, FiltersScreen))
+        await reach(pilot, app, MailScreen)
 
-        for key, screen in (("3", FoldersScreen), ("4", AccountScreen)):
+        for key, screen in (
+            ("2", FiltersScreen),
+            ("3", FoldersScreen),
+            ("4", AccountScreen),
+        ):
             await pilot.press(key)
             await settle(
                 pilot, lambda screen=screen: isinstance(app.screen, screen)

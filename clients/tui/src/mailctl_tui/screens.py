@@ -24,6 +24,7 @@ from textual.containers import (
     VerticalScroll,
 )
 from textual.widgets import (
+    Button,
     DataTable,
     Input,
     Label,
@@ -44,6 +45,7 @@ from .offer import (
     bindings,
     command,
     enter_binding,
+    key_words,
 )
 from .text import block, one_line
 from .themes import Toggle
@@ -999,8 +1001,8 @@ def predates_like(exc: ApiError) -> bool:
 
 
 class FormField(Input):
-    """A field of the add form, whose Enter, which shows what would
-    change, the footer shows."""
+    """A field of the add form, whose Enter saves the filter, after the
+    confirmation, as Ctrl+S does."""
 
     BINDINGS: ClassVar[list[BindingType]] = [*enter_binding(ADD, "submit")]
 
@@ -1056,11 +1058,28 @@ class AddScreen(Framed):
     AddScreen.-narrow Toggle {
         margin-left: 0;
     }
-    AddScreen #add-status {
-        color: $warning;
+    AddScreen #add-actions {
+        height: auto;
+        border-top: solid $primary;
         padding: 0 1;
     }
+    AddScreen #add-actions Button {
+        margin-right: 2;
+    }
+    AddScreen #add-status {
+        width: 1fr;
+        content-align: right middle;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
+    }
+    AddScreen #add-status.refused {
+        color: $warning;
+        content-align: left middle;
+    }
     """
+
+    # What the action row says until the filter is saved.
+    NOT_SAVED = "Not saved yet."
 
     # ------------------------------------------------------------------------
     def __init__(self, document: dict | None, note: str):
@@ -1131,7 +1150,17 @@ class AddScreen(Framed):
             yield Static("Then", classes="part", markup=False)
             yield from self.compose_actions()
 
-        yield Static("", id="add-status", markup=False)
+        # The way to save never scrolls away with the form (#584 D5).
+        with Horizontal(id="add-actions"):
+            yield Button(
+                f"Save filter  {key_words('ctrl+s')}",
+                id="add-save",
+                compact=True,
+            )
+            yield Button(
+                f"Cancel  {key_words('escape')}", id="add-cancel", compact=True
+            )
+            yield Static(self.NOT_SAVED, id="add-status", markup=False)
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
@@ -1227,8 +1256,24 @@ class AddScreen(Framed):
     def clear_refusal(self) -> None:
         """A refusal shown on the form goes as soon as any field changes,
         since it was about what the form held then (R16)."""
+        self.say("")
+
+    # ------------------------------------------------------------------------
+    def say(self, refusal: str) -> None:
+        """The action row's state: a refusal, or else not saved yet."""
         for widget in self.query("#add-status").results(Static):
-            widget.update(Text(""))
+            widget.update(Text(refusal or self.NOT_SAVED))
+            widget.set_class(bool(refusal), "refused")
+
+    # ------------------------------------------------------------------------
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+
+        if event.button.id == "add-save":
+            self.action_plan()
+
+        else:
+            self.action_back()
 
     # ------------------------------------------------------------------------
     def action_plan(self) -> None:
@@ -1311,8 +1356,7 @@ class AddScreen(Framed):
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="plan")
     async def plan(self) -> None:
-        status = self.query_one("#add-status", Static)
-        status.update(Text(""))
+        self.say("")
 
         try:
             reply = await self.ask(
@@ -1325,7 +1369,7 @@ class AddScreen(Framed):
             return
 
         except (ApiError, ApiGone) as exc:
-            status.update(Text(render.failure(exc, again="Ctrl+S")))
+            self.say(render.failure(exc, again="Ctrl+S"))
             self.show_status("")
 
             return
@@ -1389,11 +1433,14 @@ def section(ident: str, words: str) -> Static:
 
 
 class PlanScreen(Framed):
-    """What ``filter.add.plan`` says would change, and the decision.
+    """The confirmation, *Save this filter on the mail server?*: what
+    ``filter.add.plan`` says would change, in words, and the decision.
 
-    ``y`` carries the plan out with ``filter.add.execute`` and shows each
-    step as it lands; cancelling discards it with ``plan.discard``, so the
-    API holds no plan nobody will use.
+    The Sieve change is behind ``v``. ``y`` carries the plan out with
+    ``filter.add.execute``, and so does Enter, unless the plan has
+    something to check first. Once saved, the screen says so, naming the
+    mail server; cancelling discards the plan with ``plan.discard``, so
+    the API holds no plan nobody will use.
     """
 
     SCREEN = PLAN
@@ -1404,22 +1451,28 @@ class PlanScreen(Framed):
     PlanScreen VerticalScroll {
         padding: 0 1;
     }
-    PlanScreen #placement, PlanScreen #missing {
+    PlanScreen #plan-title {
+        text-style: bold;
+    }
+    PlanScreen #warnings {
         color: $warning;
+        margin-top: 1;
+    }
+    PlanScreen #plan-note {
         margin-top: 1;
     }
     PlanScreen #diff {
         margin-top: 1;
         border: solid $primary;
         padding: 0 1;
+        display: none;
     }
-    PlanScreen #activation, PlanScreen #folder-plan {
-        margin-top: 1;
+    PlanScreen #diff.shown {
+        display: block;
     }
     PlanScreen #steps {
         height: auto;
         margin-top: 1;
-        border-top: solid $success;
         display: none;
     }
     PlanScreen #steps.shown {
@@ -1430,6 +1483,8 @@ class PlanScreen(Framed):
     }
     PlanScreen #plan-status {
         padding: 0 1;
+        border-top: solid $primary;
+        height: auto;
     }
     """
 
@@ -1443,40 +1498,62 @@ class PlanScreen(Framed):
         self.plan: dict = document.get("plan", {})
         self.state = self.WAITING
         self.steps: list[str] = []
+        self.diff_shown = False
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
-        plan = self.plan
-
         with VerticalScroll():
+            yield Static(Text(self.heading()), id="plan-title", markup=False)
             yield Static(Text(self.summary()), id="summary", markup=False)
-            yield section("placement", render.placement(plan.get("placement")))
-            yield section(
-                "folder-plan",
-                "\n".join(render.folder_lines(plan.get("folder"))),
-            )
-            yield section(
-                "missing",
-                render.missing_extensions(plan.get("missing_extensions", [])),
-            )
+            yield section("warnings", "\n".join(self.warnings()))
+            yield Static(Text(self.note()), id="plan-note", markup=False)
             yield Static(Text(self.diff()), id="diff", markup=False)
-            yield section("activation", render.activation(plan))
             yield Static("", id="steps", markup=False)
 
         yield Static(Text(self.prompt()), id="plan-status", markup=False)
 
     # ------------------------------------------------------------------------
+    def heading(self) -> str:
+        if not self.plan.get("changes"):
+            return "Nothing to save"
+
+        return "Save this filter on the mail server?"
+
+    # ------------------------------------------------------------------------
     def summary(self) -> str:
         plan = self.plan
-        name = render.quoted(plan.get("filter", ""))
+        # A folder worth a warning is said among the warnings instead.
+        folder = (
+            []
+            if render.folder_warned(plan)
+            else render.folder_lines(plan.get("folder"))
+        )
 
         return "\n".join(
             [
-                f"Filter {name} in filter set "
-                f"{render.quoted(plan.get('filterset', ''))}:",
-                f"  when:  {render.criteria(plan.get('criteria', {}))}",
-                f"  then:  {render.actions(plan.get('actions', {}))}",
+                f"Name    {one_line(str(plan.get('filter', '')))}",
+                f"When    {render.criteria(plan.get('criteria', {}))}",
+                f"Then    {render.actions(plan.get('actions', {}))}",
+                *(f"        {line}" for line in folder),
+                f"Runs    {render.runs_line(plan)}",
             ]
+        )
+
+    # ------------------------------------------------------------------------
+    def warnings(self) -> list[str]:
+        if not self.plan.get("changes"):
+            return []
+
+        return render.plan_warnings(self.plan)
+
+    # ------------------------------------------------------------------------
+    def note(self) -> str:
+        if not self.plan.get("changes"):
+            return "The server already has this filter. Nothing to save."
+
+        return (
+            "Saved, it sorts new mail as it arrives. Mail already in the "
+            "mailbox is not touched."
         )
 
     # ------------------------------------------------------------------------
@@ -1486,9 +1563,7 @@ class PlanScreen(Framed):
         diff = self.plan.get("diff")
 
         if not self.plan.get("changes") or not isinstance(diff, dict):
-            return (
-                "Nothing would change: the filter set already has this filter."
-            )
+            return "Nothing would change."
 
         note = (
             "The filter set on the server is laid out otherwise than "
@@ -1503,10 +1578,19 @@ class PlanScreen(Framed):
 
     # ------------------------------------------------------------------------
     def prompt(self) -> str:
-        if self.plan.get("changes"):
-            return "Save it? y saves, Escape goes back and saves nothing."
+        if not self.plan.get("changes"):
+            return "Esc goes back."
 
-        return "Escape goes back."
+        if render.needs_care(self.plan):
+            return (
+                "Check the ! lines first. y saves anyway, v shows the "
+                "change, Esc goes back and saves nothing."
+            )
+
+        return (
+            "Enter or y saves on the server. v shows the change, Esc goes "
+            "back and saves nothing."
+        )
 
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
@@ -1521,7 +1605,28 @@ class PlanScreen(Framed):
         if action == "done":
             return self.state in (self.SAVED, self.FAILED)
 
+        if action == "diff":
+            return bool(self.plan.get("changes"))
+
         return True
+
+    # ------------------------------------------------------------------------
+    def check_action(
+        self, action: str, parameters: tuple[object, ...]
+    ) -> bool | None:
+        # Enter is Save on a plan with nothing to check, and Done once it
+        # is saved; the one not in force is hidden, so Enter runs the other.
+        if action == "save_now":
+            return (
+                self.state == self.WAITING
+                and bool(self.plan.get("changes"))
+                and not render.needs_care(self.plan)
+            ) or False
+
+        if action == "done" and self.state not in (self.SAVED, self.FAILED):
+            return False
+
+        return super().check_action(action, parameters)
 
     # ------------------------------------------------------------------------
     def set_state(self, state: str, words: str) -> None:
@@ -1530,8 +1635,22 @@ class PlanScreen(Framed):
         self.refresh_bindings()
 
     # ------------------------------------------------------------------------
+    def action_diff(self) -> None:
+        """Show the Sieve change, or hide it again."""
+        self.diff_shown = not self.diff_shown
+        widget = self.query_one("#diff", Static)
+        widget.set_class(self.diff_shown, "shown")
+
+        if self.diff_shown:
+            self.call_after_refresh(widget.scroll_visible, animate=False)
+
+    # ------------------------------------------------------------------------
+    def action_save_now(self) -> None:
+        self.action_save()
+
+    # ------------------------------------------------------------------------
     def action_save(self) -> None:
-        self.set_state(self.SAVING, "Saving ... Esc stops it.")
+        self.set_state(self.SAVING, "Saving on the mail server ...")
         self.save()
 
     # ------------------------------------------------------------------------
@@ -1543,7 +1662,7 @@ class PlanScreen(Framed):
             result = await self.ask(
                 "filter.add.execute",
                 {"plan_id": self.plan_id},
-                doing="Saving",
+                doing="Saving on the mail server",
                 write=True,
             )
 
@@ -1555,7 +1674,8 @@ class PlanScreen(Framed):
         except (ApiError, ApiGone) as exc:
             self.set_state(
                 self.FAILED,
-                f"{render.failure(exc, again='y')}  Enter goes back.",
+                f"Not saved. {render.failure(exc, again='y')}  Enter goes "
+                "back to the form.",
             )
             self.show_status("")
 
@@ -1568,14 +1688,36 @@ class PlanScreen(Framed):
         self.finished(result)
 
     # ------------------------------------------------------------------------
-    def finished(self, result: object) -> None:
-        """What saving did, under the plan, and the way on."""
-        for line in render.result_lines(
-            result if isinstance(result, dict) else {}
-        ):
-            self.add_step(line)
+    def finished(self, result: object, first: str = "") -> None:
+        """Saved: say so, naming the mail server, keep it on the notice
+        line, and read the filters again from the server."""
+        title, lines = render.saved_lines(
+            result if isinstance(result, dict) else {},
+            self.plan,
+            self.mailctl.host,
+        )
+        self.query_one("#plan-title", Static).update(Text(title))
+        self.query_one("#summary", Static).update(Text("\n".join(lines)))
 
-        self.set_state(self.SAVED, "Saved. Enter goes back to the filters.")
+        for ident in ("#warnings", "#plan-note", "#diff"):
+            self.query_one(ident, Static).add_class("empty")
+
+        self.mailctl.record(
+            "Saved on the mail server: filter "
+            f"{render.quoted(self.plan.get('filter', ''))}."
+        )
+        self.mailctl.reload()
+        self.set_state(self.SAVED, f"{first}{self.saved_prompt()}")
+        self.to_top()
+
+    # ------------------------------------------------------------------------
+    def saved_prompt(self) -> str:
+        return "Esc or Enter: done, back to Mail."
+
+    # ------------------------------------------------------------------------
+    def to_top(self) -> None:
+        for scroll in self.query(VerticalScroll).results(VerticalScroll):
+            scroll.scroll_home(animate=False)
 
     # ------------------------------------------------------------------------
     def stopped_answer(self, words: str) -> None:
@@ -1587,15 +1729,8 @@ class PlanScreen(Framed):
     def ran_anyway(self, wait: Wait, result: object) -> None:
         """Stopped too late: it saved, so say what it did, as a save that
         was not stopped does, after the words that say it ran."""
-        for line in render.result_lines(
-            result if isinstance(result, dict) else {}
-        ):
-            self.add_step(line)
-
-        self.set_state(
-            self.SAVED,
-            "It had already started writing, so it finished. Saved. Enter "
-            "goes back to the filters.",
+        self.finished(
+            result, "It had already started writing, so it finished. "
         )
 
     # ------------------------------------------------------------------------
@@ -1609,18 +1744,15 @@ class PlanScreen(Framed):
 
     # ------------------------------------------------------------------------
     def show_event(self, document: dict) -> None:
-        self.add_step(render.event_line(document))
+        self.add_step(f"  {render.event_line(document)}")
 
     # ------------------------------------------------------------------------
     def add_step(self, line: str) -> None:
-        """One more line under the plan: a step as it lands, or what the
-        change did once it has."""
+        """One more line under the plan: a step as it lands."""
         self.steps.append(line)
         widget = self.query_one("#steps", Static)
         widget.add_class("shown")
         widget.update(Text("\n".join(self.steps)))
-        # What it did, the backup included, is shown without scrolling
-        # (R19), however long the change above it.
         self.call_after_refresh(widget.scroll_visible, animate=False, top=True)
 
     # ------------------------------------------------------------------------
@@ -1645,11 +1777,11 @@ class PlanScreen(Framed):
         if self.state == self.SAVING:
             return "the change is being saved."
 
-        if action == "save" and self.state == self.WAITING:
+        if action in ("save", "diff") and self.state == self.WAITING:
             return "nothing would change, so there is nothing to save."
 
-        if action == "done":
-            return "nothing is saved yet; y saves, Escape goes back."
+        if action == "save":
+            return "it is saved already."
 
         return None
 

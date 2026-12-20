@@ -28,17 +28,21 @@ __all__ = [
     "failure",
     "findings",
     "folder_lines",
+    "folder_warned",
     "header_block",
     "marks",
     "message_marks",
     "missing_extensions",
+    "needs_care",
     "needs_settings",
     "old_name_line",
     "placement",
+    "plan_warnings",
     "quoted",
     "read_mark",
     "received",
-    "result_lines",
+    "runs_line",
+    "saved_lines",
     "sender",
     "short_date",
     "steps",
@@ -601,17 +605,125 @@ def _folder_created(event: dict) -> str:
 
 
 # ----------------------------------------------------------------------------
-def result_lines(document: dict) -> list[str]:
-    """What ``filter.add.execute`` did, from its result document."""
-    result = document.get("result", {})
+def runs_line(plan: dict) -> str:
+    """Which filter set the filter goes in, and whether the server runs
+    it once saved, as the plan says."""
+    filterset = quoted(plan.get("filterset", ""))
+    active = plan.get("active")
 
-    return [
-        f"Filter {quoted(result.get('filter', ''))} is saved in filter set "
-        f"{quoted(result.get('filterset', ''))}.",
-        "The filter set as it was before is backed up at "
-        f"{one_line(str(result.get('backup', '')))}",
-        "Mail already delivered was left alone; the filter acts on new mail.",
+    if not plan.get("activate"):
+        return (
+            f"in {filterset}; the server runs {quoted(active)}, so this "
+            "filter would not run"
+        )
+
+    if active is None or active != plan.get("filterset"):
+        return f"in {filterset}, which saving makes the set the server runs"
+
+    return f"in {filterset}, the filter set the server runs"
+
+
+# ----------------------------------------------------------------------------
+def plan_warnings(plan: dict) -> list[str]:
+    """What to check before saving, one ``!`` line per finding: the
+    filter never running, the folder, the extensions, the re-indent."""
+    lines = [
+        f"! {line.strip().removeprefix('! ')}"
+        for line in placement(plan.get("placement")).splitlines()
+        if line.strip().startswith("!")
     ]
+    if folder_warned(plan):
+        lines += [f"! {line}" for line in folder_lines(plan.get("folder"))]
+
+    if missing := missing_extensions(plan.get("missing_extensions", [])):
+        lines.append(f"! {missing}")
+
+    if not plan.get("activate"):
+        lines.append(f"! {activation(plan)}")
+
+    diff = plan.get("diff")
+
+    if isinstance(diff, dict) and diff.get("reformats"):
+        lines.append(
+            "! Saving re-indents the whole filter set; v shows the change."
+        )
+
+    return lines
+
+
+# A folder the filter names that is not there, and will not be made.
+CAREFUL_FOLDERS = ("missing", "uncreatable")
+
+
+# ----------------------------------------------------------------------------
+def folder_warned(plan: dict) -> bool:
+    """Whether what the plan says of the folder is a warning: it is not
+    there and will not be made, or only a folder named otherwise is."""
+    folder = plan.get("folder") or {}
+
+    return folder.get("status") in CAREFUL_FOLDERS or bool(
+        folder.get("case_variants")
+    )
+
+
+# ----------------------------------------------------------------------------
+def needs_care(plan: dict) -> bool:
+    """Whether the plan says the filter would never run, or names a
+    folder that is not there: then Enter alone does not save it."""
+    folder = plan.get("folder") or {}
+
+    return bool(
+        (plan.get("placement") or {}).get("dead_on_arrival")
+        or folder.get("status") in CAREFUL_FOLDERS
+        or not plan.get("activate")
+    )
+
+
+# ----------------------------------------------------------------------------
+def saved_lines(
+    document: dict, plan: dict, host: str
+) -> tuple[str, list[str]]:
+    """What ``filter.add.execute`` did, from its result and the plan it
+    carried out: a title naming the mail server, and the lines under it.
+    Saving never touches mail already delivered, so this says so."""
+    result = document.get("result", {})
+    name = quoted(result.get("filter") or plan.get("filter", ""))
+    filterset = result.get("filterset") or plan.get("filterset", "")
+    where = (
+        f"the mail server ({one_line(host)})" if host else "the mail server"
+    )
+    lines = [f"Saved. Filter {name} is on {where}, in {quoted(filterset)}."]
+
+    if plan.get("activate", True):
+        title = "Saved on the mail server"
+        lines.append(
+            "It is in the filter set the server runs, so from now on each "
+            "new message that matches is dealt with as it arrives: "
+            f"{actions(plan.get('actions', {}))}."
+        )
+
+    else:
+        title = "Saved on the mail server, not running"
+        active = plan.get("active")
+        lines.append(
+            f"The server runs {quoted(active)}, not {quoted(filterset)}, so "
+            f"this filter sorts no new mail until {quoted(filterset)} is made "
+            "the running set."
+            if active
+            else f"The server runs no filter set, so this filter sorts no "
+            f"new mail until {quoted(filterset)} is made the running set."
+        )
+
+    if backup := result.get("backup"):
+        lines += [
+            "",
+            "A local backup of the filters as they were, kept by mailctl, "
+            f"not on the server: {one_line(str(backup))}",
+        ]
+
+    lines += ["", "Mail already in the mailbox has not been touched."]
+
+    return title, lines
 
 
 # ############################################################################

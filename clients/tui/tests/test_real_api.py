@@ -16,7 +16,7 @@ import sys
 from conftest import API_CHILD, SIZE, digest, opened, reach, settle
 from mailctl_tui.app import MailctlApp, PasswordScreen
 from mailctl_tui.offer import COMMANDS
-from mailctl_tui.screens import AddScreen, PlanScreen
+from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from test_app import _holds, cells, to_filters
 from test_flow import rows, search, shown, steps
 from textual.widgets import Input
@@ -167,13 +167,16 @@ async def test_the_first_scope_against_the_real_api(tmp_path):
         await pilot.press("ctrl+s")
         await reach(pilot, app, PlanScreen)
 
-        assert "  then:  move it to 'Lists'" in shown(app, "#summary")
+        assert "Then    move it to 'Lists'" in shown(app, "#summary")
         assert '+if anyof (header :contains "From" "noreply@github.com")' in (
             shown(app, "#diff")
         )
 
         await pilot.press("y")
-        await settle(pilot, lambda: "Saved." in shown(app, "#plan-status"))
+        await settle(
+            pilot,
+            lambda: getattr(app.screen, "state", None) == PlanScreen.SAVED,
+        )
 
         backups = list((tmp_path / "backups").rglob("*"))
         backup = [path for path in backups if path.is_file()]
@@ -181,11 +184,13 @@ async def test_the_first_scope_against_the_real_api(tmp_path):
         assert len(backup) == 1
         assert backup[0].read_text(encoding="utf-8") == ROUNDCUBE
         assert steps(app)[0] == (
-            f"Backed up the current filter set to {backup[0]}"
+            f"  Backed up the current filter set to {backup[0]}"
         )
-        assert f"backed up at {backup[0]}" in steps(app)[-2]
+        assert f"not on the server: {backup[0]}" in shown(app, "#summary")
 
         await pilot.press("enter")
+        await reach(pilot, app, MailScreen)
+        await to_filters(pilot, app)
         await settle(pilot, lambda: len(cells(app)) == 2)
 
         gc.collect()

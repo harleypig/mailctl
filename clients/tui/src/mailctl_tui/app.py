@@ -16,6 +16,7 @@ import shlex
 import sys
 import time
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from typing import Any, ClassVar
 
 from rich.text import Text
@@ -620,13 +621,25 @@ class MailctlApp(App[None]):
 
     # ------------------------------------------------------------------------
     async def saved(self) -> None:
-        """A filter has been saved from Mail: close the form and its plan,
-        leaving Mail on the message, and show the filters read again."""
+        """Done with a filter saved from Mail: close the form and its plan,
+        back where the path began, Mail on the same message (#584 D6). The
+        filters were read again when it was saved."""
         while isinstance(self.screen, AddScreen | PlanScreen):
             await self.pop_screen()
 
-        self.reload()
-        await self.switch_mode("filters")
+    # ------------------------------------------------------------------------
+    def record(self, words: str) -> None:
+        """Keep what just happened on the notice line, with the time, until
+        something newer replaces it; alerts it covers are counted, so none
+        is lost under it (#584 D9)."""
+        stamp = datetime.now().strftime("%H:%M")
+        alerts = len(self.alerts)
+        more = (
+            f"  ({alerts} server alert{'s' if alerts > 1 else ''}: 4 Account)"
+            if alerts
+            else ""
+        )
+        self.notice = f"{stamp} {words}{more}"
 
     # ------------------------------------------------------------------------
     async def action_quit(self) -> None:

@@ -18,6 +18,7 @@ from conftest import FILTERS, SIZE, digest, reach, settle
 from mailctl_tui import render
 from mailctl_tui.app import PasswordScreen, StoppedScreen
 from mailctl_tui.frame import KeyMapScreen, MenuBar, menu_entries, menus_shown
+from mailctl_tui.screens import PlanScreen
 from mailctl_tui.sections import AccountScreen
 from test_flow import held_message, open_plan, ready, shown
 from test_guards import listed
@@ -118,7 +119,7 @@ async def collect(scene) -> dict[str, list[str]]:
         }
 
         await pilot.press("y")
-        await settle(pilot, lambda: "Saved." in shown(app, "#plan-status"))
+        await settle(pilot, lambda: app.screen.state == PlanScreen.SAVED)
         seen["saved"] = words_on(app.screen)
         seen["notices"] = [
             str(notice.message) for notice in app._notifications
@@ -264,23 +265,26 @@ async def test_the_walk_reaches_every_kind_of_text(scene):
     assert "Move it to" in joined["add"]
     assert "Add a filter" in joined["add"]
     assert "before the filter" in joined["add"]
-    assert "Before this filter is reached:" in joined["plan"]
-    assert "Save it" in joined["plan"]
-    assert "backed up at" in joined["saved"]
+    assert "never runs" in joined["plan"]
+    assert "Save this filter on the mail server?" in joined["plan"]
+    assert "Saved on the mail server" in joined["saved"]
+    assert "A local backup of the filters" in joined["saved"]
 
 
 # ----------------------------------------------------------------------------
 async def test_a_planted_provider_word_is_caught(scene, monkeypatch):
     """Break the wording of what saving did, and the guard goes red."""
-    original = render.result_lines
+    original = render.saved_lines
 
-    def planted(document):
-        return [*original(document), "The script was uploaded."]
+    def planted(document, plan, host):
+        title, lines = original(document, plan, host)
 
-    monkeypatch.setattr(render, "result_lines", planted)
+        return title, [*lines, "The script was uploaded."]
+
+    monkeypatch.setattr(render, "saved_lines", planted)
     seen = await collect(scene)
 
-    # One item per widget, so the planted line arrives inside the steps.
+    # One item per widget, so the planted line arrives inside the result.
     hits = provider_words(seen["saved"])
 
     assert len(hits) == 1

@@ -275,7 +275,7 @@ async def test_a_save_stopped_too_late_says_it_finished(scene):
             "It had already started writing, so it finished."
         )
         assert "Stopped" not in shown(app, "#plan-status")
-        assert "/backups/managesieve-1.sieve" in shown(app, "#steps")
+        assert "/backups/managesieve-1.sieve" in shown(app, "#summary")
 
 
 # ############################################################################
@@ -300,7 +300,9 @@ async def test_a_refusal_on_the_form_clears_when_a_field_changes(scene):
         assert isinstance(app.screen, AddScreen)
 
         await pilot.press("x")
-        await settle(pilot, lambda: shown(app, "#add-status") == "")
+        await settle(
+            pilot, lambda: shown(app, "#add-status") == "Not saved yet."
+        )
 
 
 # ############################################################################
