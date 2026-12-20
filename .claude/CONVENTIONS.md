@@ -35,6 +35,16 @@ create filters from emails, reply to emails, reply to emails as the
 recipient"*. As the recipient means from the address the message was sent
 to — an alias, a catch-all or a plus address — not the mailbox's own.
 
+**The goal beyond them** (operator, 2026-12-20, [#594][i594]): *"The
+ultimate goal is to provide a gui/wui for a user with a remote back end
+(so we can access it via multiple devices as needed) which means we'll
+need to store these tasks remotely as well, but I don't want to get side
+tracked on this."* A GUI and a web interface talk to a back end on
+another machine, so one person reaches the same mailctl from several
+devices, and what mailctl keeps for a user, timed rules first
+([#593][i593]), is stored with that back end. It is a direction, not
+designed or scheduled; *The CLI comes first* still sets the order.
+
 **The filters are built.** They do two things, and the second is the reason
 they exist:
 
@@ -694,6 +704,8 @@ will read it.
 [i485]: https://github.com/harleypig/mailctl/issues/485
 [i486]: https://github.com/harleypig/mailctl/issues/486
 [i499]: https://github.com/harleypig/mailctl/issues/499
+[i593]: https://github.com/harleypig/mailctl/issues/593
+[i594]: https://github.com/harleypig/mailctl/issues/594
 [i472]: https://github.com/harleypig/mailctl/issues/472
 [i489]: https://github.com/harleypig/mailctl/issues/489
 [promise]: ../RELEASING.md#what-v1-promises
