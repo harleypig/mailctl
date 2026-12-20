@@ -42,17 +42,10 @@ any command.
 """
 
 import re
-import ssl
-import subprocess
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from typing import cast
 
 import pytest
-from dovecot_support import HOST
-from imapclient import IMAPClient
-from sievelib.managesieve import Client as SieveClient
+from scenario_oracle import Oracle
 
 pytestmark = pytest.mark.e2e
 
@@ -119,7 +112,7 @@ if header :contains "from" "news@"
 
 
 # ############################################################################
-# The oracle: the account read without mailctl
+# The account, seeded by the oracle (scenario_oracle.py) without mailctl
 # ############################################################################
 
 
@@ -137,142 +130,34 @@ def message(sender: str, number: int, when: datetime) -> bytes:
     return ("\r\n".join(lines) + "\r\n\r\nbody\r\n").encode()
 
 
-class Oracle:
-    """The test server's own view of one mailbox, through the libraries.
+# ----------------------------------------------------------------------------
+def seed(oracle: Oracle) -> None:
+    """Make the account a person would look around in."""
+    with oracle.imap() as client:
+        # A new mailbox's INBOX is not subscribed; a real one's is.
+        client.subscribe_folder("INBOX")
 
-    The password is read from the server's file when a client logs in and
-    is never kept, printed, or formatted into a message.
-    """
+        for folder in FOLDERS:
+            client.create_folder(folder)
+            client.subscribe_folder(folder)
 
-    def __init__(self, server, user: str):
-        self.server = server
-        self.user = user
+        # The one message from before SINCE goes first, so it is
+        # the oldest and also outside the ten newest.
+        client.append("INBOX", message(OLD, 0, OLD_DAY), msg_time=OLD_DAY)
 
-    # ------------------------------------------------------------------------
-    @contextmanager
-    def imap(self) -> Iterator[IMAPClient]:
-        context = ssl.create_default_context(cafile=str(self.server.cert_file))
-        client = IMAPClient(
-            HOST, port=self.server.imap_port, ssl=True, ssl_context=context
-        )
+        for number, (sender, read) in enumerate(RECENT_MAIL, 1):
+            when = FIRST_DAY + timedelta(days=number)
 
-        client.login(self.user, self.server.password_file.read_text())
-
-        try:
-            yield client
-
-        finally:
-            client.logout()
-
-    # ------------------------------------------------------------------------
-    @contextmanager
-    def sieve(self) -> Iterator[SieveClient]:
-        client = SieveClient(HOST, self.server.sieve_port)
-
-        if not client.connect(
-            self.user, self.server.password_file.read_text(), starttls=True
-        ):
-            pytest.fail("the oracle's ManageSieve login failed")
-
-        try:
-            yield client
-
-        finally:
-            client.logout()
-
-    # ------------------------------------------------------------------------
-    def seed(self) -> None:
-        """Make the account a person would look around in."""
-        with self.imap() as client:
-            # A new mailbox's INBOX is not subscribed; a real one's is.
-            client.subscribe_folder("INBOX")
-
-            for folder in FOLDERS:
-                client.create_folder(folder)
-                client.subscribe_folder(folder)
-
-            # The one message from before SINCE goes first, so it is
-            # the oldest and also outside the ten newest.
-            client.append("INBOX", message(OLD, 0, OLD_DAY), msg_time=OLD_DAY)
-
-            for number, (sender, read) in enumerate(RECENT_MAIL, 1):
-                when = FIRST_DAY + timedelta(days=number)
-
-                client.append(
-                    "INBOX",
-                    message(sender, number, when),
-                    flags=SEEN if read else (),
-                    msg_time=when,
-                )
-
-        with self.sieve() as client:
-            assert client.putscript(SCRIPT_NAME, SCRIPT), "PUTSCRIPT refused"
-            assert client.setactive(SCRIPT_NAME), "SETACTIVE refused"
-
-    # ------------------------------------------------------------------------
-    def script_bytes(self, name: str) -> bytes:
-        """A stored set's exact bytes, off the server's disk.
-
-        sievelib's GETSCRIPT is not byte-exact (ADR 0006, gap S1), so the
-        file Pigeonhole wrote is what a byte-for-byte claim reads.
-        """
-        path = f"/srv/vmail/{self.user}/sieve/{name}.sieve"
-        done = subprocess.run(
-            ["docker", "exec", self.server.container, "cat", path],
-            capture_output=True,
-            check=False,
-        )
-
-        assert done.returncode == 0, f"no filter set file at {path}"
-
-        return done.stdout
-
-    # ------------------------------------------------------------------------
-    def state(self) -> dict:
-        """Everything a read-only command must leave as it found it.
-
-        ``\\Recent`` is left out: the server clears it for whichever
-        session sees a message first, read-only or not, so it moves under
-        any reader, the oracle included, and says nothing about a write.
-        """
-        folders = {}
-
-        with self.imap() as client:
-            names = sorted(name for _, _, name in client.list_folders())
-            subscribed = sorted(
-                name for _, _, name in client.list_sub_folders()
+            client.append(
+                "INBOX",
+                message(sender, number, when),
+                flags=SEEN if read else (),
+                msg_time=when,
             )
 
-            for name in names:
-                status = client.folder_status(
-                    name, [b"MESSAGES", b"UIDVALIDITY", b"UIDNEXT"]
-                )
-                client.select_folder(name, readonly=True)
-                flags = client.get_flags(client.search("ALL"))
-
-                folders[name] = {
-                    "status": dict(status),
-                    "flags": {
-                        uid: sorted(
-                            set(cast(tuple[bytes, ...], found)) - {b"\\Recent"}
-                        )
-                        for uid, found in flags.items()
-                    },
-                }
-
-                client.close_folder()
-
-        with self.sieve() as client:
-            active, others = client.listscripts()
-
-        scripts = sorted(str(name) for name in [*others, active] if name)
-
-        return {
-            "folders": folders,
-            "subscribed": subscribed,
-            "active": active,
-            "scripts": {name: self.script_bytes(name) for name in scripts},
-        }
+    with oracle.sieve() as client:
+        assert client.putscript(SCRIPT_NAME, SCRIPT), "PUTSCRIPT refused"
+        assert client.setactive(SCRIPT_NAME), "SETACTIVE refused"
 
 
 # ############################################################################
@@ -308,7 +193,7 @@ def test_casual_cli(installed, mail_config, dovecot, monkeypatch):
     config = mail_config()
     oracle = Oracle(dovecot, config.user)
 
-    oracle.seed()
+    seed(oracle)
 
     before = oracle.state()
 
