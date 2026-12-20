@@ -20,11 +20,13 @@ from conftest import (
     PLAN,
     RESULT,
     SIZE,
+    name_it,
     opened,
     reach,
     settle,
 )
 from mailctl_tui import render
+from mailctl_tui.matches import MatchRow
 from mailctl_tui.screens import (
     AddScreen,
     MailScreen,
@@ -97,6 +99,7 @@ async def open_form(pilot, app) -> None:
     await open_message(pilot, app)
     await pilot.press("a")
     await reach(pilot, app, AddScreen)
+    await name_it(pilot, app)
 
 
 # ----------------------------------------------------------------------------
@@ -326,23 +329,29 @@ async def test_an_alert_over_another_screen_is_shown(scene):
 # ----------------------------------------------------------------------------
 async def test_the_form_is_filled_in_from_what_the_api_derived(scene):
     """The like request names the message as listed; the form shows what
-    came back, and carries what it has no field for. Break: fill the form
-    from the message's own headers and this goes red."""
-    scene.flow()
+    came back, a row a term, and carries what no row can hold. Break:
+    fill the form from the message's own headers and this goes red."""
+    scene.flow(
+        like={
+            **LIKE,
+            "criteria": {**LIKE["criteria"], "unread": True},
+        }
+    )
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
         await open_form(pilot, app)
         form = app.screen
 
-        assert (
-            form.query_one("#term-list-id", Input).value == "repo.github.com"
-        )
-        assert form.query_one("#term-from", Input).value == ""
+        assert [
+            (row.chosen()[1], row.text())
+            for row in form.query(MatchRow).results(MatchRow)
+        ] == [
+            ("List-Id", "repo.github.com"),
+            ("X-GitHub-Reason", "subscribed"),
+        ]
         assert form.query_one("#match", Select).value == "any"
-        assert (
-            shown(app, "#carried") == "X-GitHub-Reason contains 'subscribed'"
-        )
+        assert shown(app, "#carried") == "unread: 'True'"
 
     assert scene.params("mail.search")[-1] == {
         "folder": "INBOX.Lists",
@@ -377,6 +386,7 @@ async def test_keys_while_the_like_request_waits_reach_nothing(scene):
 
         scene.release()
         await reach(pilot, app, AddScreen)
+        await name_it(pilot, app)
         await pilot.pause(0.3)
         assert isinstance(app.screen, AddScreen)
 
@@ -489,6 +499,7 @@ async def test_escape_while_the_like_request_waits_stops_waiting(scene):
 
         await pilot.press("a")
         await reach(pilot, app, AddScreen)
+        await name_it(pilot, app)
 
     assert [type(p.get("id")) for p in cancelled(scene)] == [int]
 
@@ -551,9 +562,8 @@ async def test_an_api_without_like_opens_an_empty_form_and_says_so(scene):
         form = app.screen
 
         assert all(
-            not field.value
-            for field in form.query(Input)
-            if (field.id or "").startswith("term-")
+            not row.text() and row.chosen() == ("none", "")
+            for row in form.query(MatchRow).results(MatchRow)
         )
         assert "cannot fill a filter in from a message yet" in shown(
             app, ".note"
@@ -693,6 +703,7 @@ async def test_plan_decide_execute(scene):
                 },
             },
             "actions": {"move_to": "GitHub", "mark_read": True},
+            "name": "github",
         }
     ]
     assert scene.params("filter.add.execute") == [{"plan_id": "p-1"}]
@@ -776,6 +787,7 @@ async def test_cancelling_the_plan_discards_it(scene):
         await open_plan(pilot, app)
         await pilot.press("escape")
         await reach(pilot, app, AddScreen)
+        await name_it(pilot, app)
 
     assert scene.params("plan.discard") == [{"plan_id": "p-1"}]
     assert scene.params("filter.add.execute") == []
@@ -842,6 +854,7 @@ async def test_a_failed_save_says_so_and_goes_back(scene):
 
         await pilot.press("enter")
         await reach(pilot, app, AddScreen)
+        await name_it(pilot, app)
 
 
 # ############################################################################
@@ -972,15 +985,16 @@ async def test_options_given_are_sent_and_defaults_left_to_the_api(scene):
 
 # ----------------------------------------------------------------------------
 async def test_the_form_starts_where_there_is_something_to_give(scene):
-    """An empty form starts at its first criterion, a filled-in one at
-    what to do with the mail; typing lands there. Break: drop
-    ``AddScreen.on_mount`` and nothing has focus, so this goes red."""
-    for like, field in ((None, "#term-from"), (LIKE, "#move_to")):
+    """Either way the form starts on Name, the one field always empty
+    (#584 D16); typing lands there. Break: drop ``AddScreen.on_mount``
+    and nothing has focus, so this goes red."""
+    for like, field in ((None, "#name"), (LIKE, "#name")):
         scene.flow(like=like)
         app = scene.app()
 
         async with app.run_test(size=SIZE) as pilot:
             await open_form(pilot, app)
+            app.screen.query_one(field, Input).value = ""
             await pilot.press("x")
 
             assert app.screen.query_one(field, Input).value == "x"

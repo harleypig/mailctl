@@ -9,6 +9,7 @@ answer is laid out by :mod:`.render`.
 """
 
 import contextlib
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import ClassVar
 
@@ -23,6 +24,7 @@ from textual.containers import (
     Vertical,
     VerticalScroll,
 )
+from textual.widget import Widget
 from textual.widgets import (
     Button,
     DataTable,
@@ -39,12 +41,24 @@ from .apply import ApplyScreen
 from .client import ApiError, ApiGone
 from .fit import fill
 from .frame import Framed, Gated
+from .matches import (
+    BODY,
+    DIVIDER,
+    OTHER,
+    Choice,
+    HeaderSelect,
+    MatchRow,
+    MatchValue,
+    choices,
+    valid_name,
+)
 from .offer import (
     ADD,
     LIST_KEYS,
     MAIL,
     PLAN,
     READER_KEYS,
+    SECTIONS,
     bindings,
     command,
     enter_binding,
@@ -59,6 +73,8 @@ from .wait import Stopped, Wait
 __all__ = [
     "FILTER_VERSION",
     "AddScreen",
+    "FiltersAddScreen",
+    "FiltersPlanScreen",
     "FolderTree",
     "Gated",
     "MailScreen",
@@ -71,10 +87,8 @@ __all__ = [
 # the user fills in; one the API hands back keeps its own version.
 FILTER_VERSION = 1
 
-# The headers the search and the add form take as fields, in the CLI's
-# spelling of them.
+# The headers the search takes as fields, in the CLI's spelling of them.
 SEARCH_HEADERS = ("From", "Subject")
-FORM_HEADERS = ("From", "To", "Subject", "List-Id")
 
 # The API's code for parameters it refuses (JSON-RPC's own), and how its
 # refusal of a parameter it does not know begins (mailctl/api/server.py,
@@ -1132,7 +1146,16 @@ class MailScreen(Framed):
             return
 
         self.show_status("")
-        self.app.push_screen(AddScreen(document=document, note=note))
+        headers = self.message.get("headers")
+        self.app.push_screen(
+            AddScreen(
+                document=document,
+                note=note,
+                headers=[
+                    item for item in headers or [] if isinstance(item, dict)
+                ],
+            )
+        )
 
 
 # ----------------------------------------------------------------------------
@@ -1180,7 +1203,10 @@ async def like_filter(screen: Gated, message: dict) -> tuple[dict | None, str]:
     ):
         return None, "mailctl sent no filter for this message."
 
-    return document, "Filled in from the message, as mailctl reads it."
+    return document, (
+        "Filled in with mailctl's best guess from that message. Check every "
+        "field."
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -1209,12 +1235,32 @@ class FormField(Input):
     BINDINGS: ClassVar[list[BindingType]] = [*enter_binding(ADD, "submit")]
 
 
-class AddScreen(Framed):
-    """The filter to add: its criteria, filled in from a message, and what
-    it does, offering only the options the provider declares.
+@dataclass
+class Edit:
+    """An edit of the filter ``name``, saved as ``new_name``: the rename's
+    plan where the name changed, and the replace's parameters under the
+    new name, planned again once the rename is saved (#523)."""
 
-    Criteria the form has no field for are carried as the API sent them
-    and shown, never dropped or re-worded.
+    name: str
+    new_name: str
+    form: "AddScreen"
+    rename_id: str = ""
+    rename_diff: str = ""
+    params: dict = field(default_factory=dict)
+
+    # ------------------------------------------------------------------------
+    @property
+    def renamed(self) -> bool:
+        return self.new_name != self.name
+
+
+class AddScreen(Framed):
+    """The filter to add, or to change: its name, its matches, and what it
+    does, offering only the options the provider declares.
+
+    It opens from a message, filled in with what mailctl guessed; from
+    scratch; or, as ``editing``, from a filter's own document. What the
+    form cannot show is carried as it came and shown, never dropped.
     """
 
     SCREEN = ADD
@@ -1231,15 +1277,27 @@ class AddScreen(Framed):
     }
     AddScreen #add-title {
         text-style: bold;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
+    }
+    AddScreen #add-note {
+        margin-top: 1;
     }
     AddScreen .row {
         height: auto;
+        margin-left: 2;
     }
     AddScreen .row > Label {
         width: 14;
         padding: 0 1 0 0;
     }
-    AddScreen .row > Input, AddScreen .row > Select, AddScreen #carried {
+    AddScreen #name-row {
+        margin: 1 0 0 0;
+    }
+    AddScreen #name-row > Label {
+        width: 16;
+    }
+    AddScreen .row > Input, AddScreen .row > Select, AddScreen .carried {
         width: 1fr;
     }
     AddScreen.-narrow .row {
@@ -1253,12 +1311,22 @@ class AddScreen(Framed):
     }
     AddScreen .part {
         text-style: bold;
+        margin-top: 1;
+    }
+    AddScreen #matches {
+        height: auto;
+    }
+    AddScreen.-single .remove {
+        display: none;
+    }
+    AddScreen #add-match {
+        margin-left: 1;
     }
     AddScreen Toggle {
-        margin-left: 13;
+        margin-left: 15;
     }
     AddScreen.-narrow Toggle {
-        margin-left: 0;
+        margin-left: 2;
     }
     AddScreen #add-actions {
         height: auto;
@@ -1267,6 +1335,10 @@ class AddScreen(Framed):
     }
     AddScreen #add-actions Button {
         margin-right: 2;
+    }
+    AddScreen #add-save:disabled {
+        border: none !important;
+        text-style: dim;
     }
     AddScreen #add-status {
         width: 1fr;
@@ -1280,35 +1352,79 @@ class AddScreen(Framed):
     }
     """
 
-    # What the action row says until the filter is saved.
+    # What the action row says while nothing is still needed.
     NOT_SAVED = "Not saved yet."
 
     # ------------------------------------------------------------------------
-    def __init__(self, document: dict | None, note: str):
+    def __init__(
+        self,
+        document: dict | None = None,
+        note: str = "",
+        *,
+        headers: list[dict] | None = None,
+        editing: str | None = None,
+        actions: dict | None = None,
+    ):
+        """``headers``, the message's, where the form came from one;
+        ``editing``, the name of the filter whose ``document`` and
+        ``actions`` fill it in."""
         super().__init__()
         self.note = note
+        self.headers = headers
+        self.editing = editing
+        self.original_actions = dict(actions or {})
+        self.refusal = ""
         self.version = (document or {}).get("version", FILTER_VERSION)
         given = dict((document or {}).get("criteria", {}))
         self.match = given.pop("match", "any")
         self.compare = given.pop("compare", "contains")
-        self.fields, self.carried = split_terms(given.pop("terms", []))
-        # Anything else the API put in the criteria goes back as it came.
+        self.entries = choices(headers, body=editing is not None)
+        self.rows, self.carried, self.carried_body = split_criteria(
+            given.pop("terms", []), given.pop("body", []), self.entries
+        )
+        # Anything else in the criteria goes back as it came.
         self.carried_rest = given
+
+    # ------------------------------------------------------------------------
+    def heading(self) -> str:
+        if self.editing is not None:
+            return f"Edit the filter {render.quoted(self.editing)}"
+
+        if self.headers is not None:
+            return "Add a filter from the selected message"
+
+        return "Add a filter"
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
         with VerticalScroll():
-            yield Static("Add a filter", id="add-title", markup=False)
-            yield Static(Text(self.note), classes="note", markup=False)
+            yield Static(Text(self.heading()), id="add-title", markup=False)
+
+            if self.note:
+                yield Static(
+                    Text(self.note),
+                    id="add-note",
+                    classes="note",
+                    markup=False,
+                )
+
             yield from row(
                 "Name",
-                FormField(placeholder="made from the criteria", id="name"),
+                FormField(
+                    value=self.editing or "",
+                    placeholder="name your filter",
+                    id="name",
+                ),
+                ident="name-row",
             )
             yield Static("When", classes="part", markup=False)
             yield from row(
-                "Match",
+                "Mail matches",
                 Select(
-                    [("any of these", "any"), ("all of these", "all")],
+                    [
+                        ("when any row below matches", "any"),
+                        ("when every row below matches", "all"),
+                    ],
                     value=self.match
                     if self.match in ("any", "all")
                     else "any",
@@ -1317,12 +1433,15 @@ class AddScreen(Framed):
                 ),
             )
             yield from row(
-                "Each value",
+                "In every row",
                 Select(
                     [
-                        ("is contained in the header", "contains"),
-                        ("is the whole header", "is"),
-                        ("is a pattern the header matches", "matches"),
+                        ("the value appears anywhere in it", "contains"),
+                        ("the value is the whole of it", "is"),
+                        (
+                            "the value is a pattern (* and ?) for all of it",
+                            "matches",
+                        ),
                     ],
                     value=self.compare
                     if self.compare in ("contains", "is", "matches")
@@ -1332,25 +1451,44 @@ class AddScreen(Framed):
                 ),
             )
 
-            for header in FORM_HEADERS:
-                yield from row(
-                    header,
-                    FormField(
-                        value=self.fields.get(header, ""),
-                        id=f"term-{header.lower()}",
-                    ),
-                )
+            with Vertical(id="matches"):
+                for header, value, typed in self.rows or [(None, "", False)]:
+                    yield MatchRow(self.entries, header, value, typed)
 
-            if self.carried or self.carried_rest:
+            yield Button(
+                f"Add a match  {key_words('ctrl+n')}",
+                id="add-match",
+                compact=True,
+            )
+
+            if self.carried or self.carried_body or self.carried_rest:
                 yield from row(
                     "Also, as sent",
                     Static(
-                        Text(self.carried_words()), id="carried", markup=False
+                        Text(self.carried_words()),
+                        id="carried",
+                        classes="carried",
+                        markup=False,
                     ),
                 )
 
             yield Static("Then", classes="part", markup=False)
             yield from self.compose_actions()
+
+            if self.editing is not None and (words := self.also_set()):
+                yield from row(
+                    "Also, as set",
+                    Static(
+                        Text(words),
+                        id="also-set",
+                        classes="carried",
+                        markup=False,
+                    ),
+                )
+
+            if self.offers("placement") and self.editing is None:
+                yield Static("Where", classes="part", markup=False)
+                yield from self.compose_placement()
 
         # The way to save never scrolls away with the form (#584 D5).
         with Horizontal(id="add-actions"):
@@ -1366,12 +1504,16 @@ class AddScreen(Framed):
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
-        """Start where the user has something to give: the first criterion
-        of an empty form, or what to do with mail like the message."""
-        target = "#term-from" if not self.fields else "#move_to"
-        found = self.query(target) or self.query("#name")
-        found.first().focus(scroll_visible=False)
+        """Start on Name; an edit, whose name is there, on its first
+        value (D16)."""
+        if self.editing is not None:
+            self.query(MatchValue).first().focus(scroll_visible=False)
+
+        else:
+            self.query_one("#name", Input).focus(scroll_visible=False)
+
         self.narrow(self.size.width)
+        self.check()
 
     # ------------------------------------------------------------------------
     def on_resize(self, event: events.Resize) -> None:
@@ -1384,58 +1526,217 @@ class AddScreen(Framed):
 
     # ------------------------------------------------------------------------
     def compose_actions(self) -> ComposeResult:
-        """The options the provider declares, and no others."""
-        if self.offers("move_to"):
-            yield from row("Move it to", FormField(id="move_to"))
+        """The options the provider declares, and no others; an edit's
+        filled in from what the filter does."""
+        done = self.original_actions
+        flags = [str(flag).lower() for flag in done.get("flags", [])]
+        start = {
+            "subscribe": True,
+            "mark_read": "\\seen" in flags,
+            "keep": bool(done.get("keep")),
+            "discard": bool(done.get("discard")),
+            "no_stop": done.get("stop") is False,
+        }
 
-        for action in ("create_folder", "subscribe"):
+        if self.offers("move_to"):
+            yield from row(
+                "Move it to",
+                FormField(value=str(done.get("move_to") or ""), id="move_to"),
+            )
+
+        for action in (
+            "create_folder",
+            "subscribe",
+            "mark_read",
+            "keep",
+            "discard",
+            "no_stop",
+        ):
             if self.offers(action):
                 yield Toggle(
                     command(ADD, action).description,
-                    value=action == "subscribe",
+                    value=start.get(action, False),
                     id=action,
                 )
 
-        for action in ("mark_read", "keep", "discard", "no_stop"):
-            if self.offers(action):
-                yield Toggle(command(ADD, action).description, id=action)
-
-        if self.offers("placement"):
-            yield from row(
-                "Where it goes",
-                Select(
-                    [
-                        ("first", "first"),
-                        ("last", "last"),
-                        ("before the filter", "before"),
-                        ("after the filter", "after"),
-                    ],
-                    prompt="where mailctl puts it",
-                    id="where",
-                ),
-            )
-            yield from row(
-                "The filter",
-                Select(
-                    [
-                        (Text(one_line(name)), name)
-                        for name in self.mailctl.filter_names
-                    ],
-                    prompt="for before or after",
-                    id="anchor",
-                ),
-            )
+    # ------------------------------------------------------------------------
+    def compose_placement(self) -> ComposeResult:
+        yield from row(
+            "Where it goes",
+            Select(
+                [
+                    ("first", "first"),
+                    ("last", "last"),
+                    ("before the filter", "before"),
+                    ("after the filter", "after"),
+                ],
+                prompt="where mailctl puts it",
+                id="where",
+            ),
+        )
+        yield from row(
+            "The filter",
+            Select(
+                [
+                    (Text(one_line(name)), name)
+                    for name in self.mailctl.filter_names
+                ],
+                prompt="for before or after",
+                id="anchor",
+            ),
+        )
 
     # ------------------------------------------------------------------------
     def carried_words(self) -> str:
-        return render.criteria(
-            {
-                **self.carried_rest,
-                "match": self.match,
-                "compare": self.compare,
-                "terms": self.carried,
-            }
-        )
+        """What no row holds: the tests it carries, then each criterion
+        that is no header or body test, as it came."""
+        words = []
+
+        if self.carried or self.carried_body:
+            words.append(
+                render.criteria(
+                    {
+                        "match": self.match,
+                        "compare": self.compare,
+                        "terms": self.carried,
+                        "body": self.carried_body,
+                    }
+                )
+            )
+
+        words += [
+            f"{one_line(str(key))}: {render.quoted(value)}"
+            for key, value in self.carried_rest.items()
+        ]
+
+        return "; ".join(words)
+
+    # ------------------------------------------------------------------------
+    def also_set(self) -> str:
+        """What the filter does that the form has no toggle for, kept and
+        sent back as it came (D26)."""
+        done = self.original_actions
+        words = []
+        flags = [
+            one_line(str(flag))
+            for flag in done.get("flags", [])
+            if not (self.offers("mark_read") and str(flag).lower() == "\\seen")
+        ]
+
+        if flags:
+            words.append(f"sets the flags {', '.join(flags)}")
+
+        if done.get("move_to") and not self.offers("move_to"):
+            words.append(f"moves it to {render.quoted(done['move_to'])}")
+
+        if done.get("keep") and not self.offers("keep"):
+            words.append("keeps it in the inbox too")
+
+        if done.get("discard") and not self.offers("discard"):
+            words.append("deletes it")
+
+        return "; ".join(words)
+
+    # ------------------------------------------------------------------------
+    def match_rows(self) -> list[MatchRow]:
+        return list(self.query(MatchRow).results(MatchRow))
+
+    # ------------------------------------------------------------------------
+    def gaps(self) -> list[tuple[str, Widget]]:
+        """What is still needed before the filter can be saved, top to
+        bottom: the words that say so, and the field to go to (#584 6)."""
+        found: list[tuple[str, Widget]] = []
+        name_field = self.query_one("#name", Input)
+        name = name_field.value.strip()
+
+        if not name:
+            found.append(("Needs a name.", name_field))
+
+        elif name != self.editing and name in self.mailctl.filter_names:
+            found.append(("Another filter has that name.", name_field))
+
+        body = False
+
+        for number, match in enumerate(self.match_rows(), 1):
+            kind, header = match.chosen()
+            cell = match.query_one(".header")
+            body = body or kind == "body"
+            known = kind in ("header", "body") or valid_name(header)
+            cell.set_class(kind == "typed" and not known, "-invalid")
+
+            if kind == "none" or (kind == "typed" and not header):
+                found.append((f"Needs a header on row {number}.", cell))
+
+            elif not known:
+                found.append(
+                    (
+                        f"Row {number}'s header name can't hold spaces or "
+                        "':'.",
+                        cell,
+                    )
+                )
+
+            if not match.text().strip():
+                found.append(
+                    (
+                        f"Needs a value for {header}."
+                        if known and header
+                        else f"Needs a value on row {number}.",
+                        match.query_one(MatchValue),
+                    )
+                )
+
+        if body and self.value("#compare") != "contains":
+            found.append(
+                (
+                    "A body row needs 'appears anywhere in it'.",
+                    self.query_one("#compare"),
+                )
+            )
+
+        where = self.value("#where")
+
+        if where in ("before", "after") and not self.value("#anchor"):
+            found.append(
+                (f"Needs the filter to go {where}.", self.query_one("#anchor"))
+            )
+
+        return found
+
+    # ------------------------------------------------------------------------
+    def check(self) -> None:
+        """Save is offered only once nothing is still needed, and the
+        action row names the first thing that is (D15)."""
+        gaps = self.gaps()
+        self.query_one("#add-save", Button).disabled = bool(gaps)
+        self.set_class(len(self.match_rows()) == 1, "-single")
+        self.say(self.refusal, gaps)
+        self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def say(
+        self, refusal: str, gaps: list[tuple[str, Widget]] | None = None
+    ) -> None:
+        """The action row's state: a refusal; else what is still needed;
+        else not saved yet."""
+        self.refusal = refusal
+        gaps = self.gaps() if gaps is None else gaps
+        words = self.NOT_SAVED
+
+        if gaps:
+            more = f" (+{len(gaps) - 1} more)" if len(gaps) > 1 else ""
+            words = gaps[0][0] + more
+
+        for widget in self.query("#add-status").results(Static):
+            widget.update(Text(refusal or words))
+            widget.set_class(bool(refusal), "refused")
+
+    # ------------------------------------------------------------------------
+    def changed(self) -> None:
+        """A refusal shown on the form goes as soon as any field changes,
+        since it was about what the form held then (R16)."""
+        self.refusal = ""
+        self.check()
 
     # ------------------------------------------------------------------------
     def on_input_submitted(self, event: Input.Submitted) -> None:
@@ -1444,41 +1745,132 @@ class AddScreen(Framed):
 
     # ------------------------------------------------------------------------
     def on_input_changed(self, event: Input.Changed) -> None:
-        self.clear_refusal()
+        self.changed()
 
     # ------------------------------------------------------------------------
     def on_select_changed(self, event: Select.Changed) -> None:
-        self.clear_refusal()
+        select = event.select
+
+        if isinstance(select, HeaderSelect) and isinstance(
+            match := select.parent, MatchRow
+        ):
+            if event.value == OTHER:
+                self.run_worker(match.type_name())
+
+            elif isinstance(event.value, str):
+                match.chose(event.value)
+
+        self.changed()
 
     # ------------------------------------------------------------------------
     def on_checkbox_changed(self, event: Toggle.Changed) -> None:
-        self.clear_refusal()
-
-    # ------------------------------------------------------------------------
-    def clear_refusal(self) -> None:
-        """A refusal shown on the form goes as soon as any field changes,
-        since it was about what the form held then (R16)."""
-        self.say("")
-
-    # ------------------------------------------------------------------------
-    def say(self, refusal: str) -> None:
-        """The action row's state: a refusal, or else not saved yet."""
-        for widget in self.query("#add-status").results(Static):
-            widget.update(Text(refusal or self.NOT_SAVED))
-            widget.set_class(bool(refusal), "refused")
+        self.changed()
 
     # ------------------------------------------------------------------------
     def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()
+        button = event.button
 
-        if event.button.id == "add-save":
+        if button.id == "add-save":
             self.action_plan()
+
+        elif button.id == "add-match":
+            self.run_worker(self.action_add_match())
+
+        elif button.has_class("remove") and isinstance(
+            button.parent, MatchRow
+        ):
+            self.remove_match(button.parent)
 
         else:
             self.action_back()
 
     # ------------------------------------------------------------------------
+    def wanted(self, action: str) -> bool:
+        if action == "plan":
+            return not self.gaps()
+
+        if action == "remove_match":
+            return (
+                self.focused_row() is not None and len(self.match_rows()) > 1
+            )
+
+        return True
+
+    # ------------------------------------------------------------------------
+    def why(self, action: str) -> str | None:
+        """Why Save or Remove cannot be used now. Save, pressed or chosen
+        while something is still needed, goes to it (#584 6)."""
+        if action == "plan" and (gaps := self.gaps()):
+            self.go_to(gaps[0][1])
+
+            return gaps[0][0]
+
+        if action == "remove_match":
+            if len(self.match_rows()) <= 1:
+                return "A filter needs at least one match."
+
+            return "the focus is not in a match."
+
+        return None
+
+    # ------------------------------------------------------------------------
+    def go_to(self, widget: Widget) -> None:
+        widget.focus(scroll_visible=False)
+        self.call_after_refresh(widget.scroll_visible, animate=False)
+
+    # ------------------------------------------------------------------------
+    def focused_row(self) -> MatchRow | None:
+        node = self.focused
+
+        while node is not None and node is not self:
+            if isinstance(node, MatchRow):
+                return node
+
+            node = node.parent
+
+        return None
+
+    # ------------------------------------------------------------------------
+    async def action_add_match(self) -> None:
+        """One more match, empty, its header cell focused and in view."""
+        match = MatchRow(self.entries)
+        await self.query_one("#matches").mount(match)
+        self.go_to(match.query_one(".header"))
+        self.changed()
+
+    # ------------------------------------------------------------------------
+    def action_remove_match(self) -> None:
+        if (match := self.focused_row()) is not None:
+            self.remove_match(match)
+
+    # ------------------------------------------------------------------------
+    def remove_match(self, match: MatchRow) -> None:
+        """Remove a match, the focus going to the next row's header, or
+        the previous one's where it was the last (D11, D12)."""
+        rows = self.match_rows()
+
+        if len(rows) <= 1 or match not in rows:
+            return
+
+        index = rows.index(match)
+        rest = rows[index + 1 :] or rows[:index][-1:]
+        kind, header = match.chosen()
+        named = header if kind != "none" and header else "empty"
+
+        match.remove()
+        self.go_to(rest[0].query_one(".header"))
+        self.show_status(f"Removed the {one_line(named)} match.")
+        self.call_after_refresh(self.changed)
+
+    # ------------------------------------------------------------------------
     def action_plan(self) -> None:
+        if gaps := self.gaps():
+            self.go_to(gaps[0][1])
+            self.say(self.refusal, gaps)
+
+            return
+
         self.plan()
 
     # ------------------------------------------------------------------------
@@ -1497,23 +1889,39 @@ class AddScreen(Framed):
         return getattr(widget, "value", None)
 
     # ------------------------------------------------------------------------
-    def params(self) -> dict:
-        """``filter.add.plan``'s parameters, from the form as it stands.
+    def criteria(self) -> dict:
+        """The criteria: a term for each header row and a ``body`` value
+        for each body row, in row order, then what was carried."""
+        terms: list[dict] = []
+        body: list[str] = []
 
-        Only what the user gave is sent; the API supplies every default
-        and refuses what it will not take.
-        """
-        terms = [
-            {"header": header, "value": value}
-            for header in FORM_HEADERS
-            if (value := str(self.value(f"#term-{header.lower()}") or ""))
-        ] + self.carried
+        for match in self.match_rows():
+            kind, header = match.chosen()
+
+            if kind == "body":
+                body.append(match.text())
+
+            else:
+                terms.append({"header": header, "value": match.text()})
+
         criteria = {
             **self.carried_rest,
             "match": self.value("#match"),
             "compare": self.value("#compare"),
-            "terms": terms,
         }
+
+        if terms := terms + self.carried:
+            criteria["terms"] = terms
+
+        if body := body + self.carried_body:
+            criteria["body"] = body
+
+        return criteria
+
+    # ------------------------------------------------------------------------
+    def added_actions(self) -> dict:
+        """A new filter's actions: only what the user gave; the API
+        supplies every default."""
         actions: dict = {}
 
         if move_to := str(self.value("#move_to") or "").strip():
@@ -1531,13 +1939,68 @@ class AddScreen(Framed):
         if self.value("#no_stop"):
             actions["stop"] = False
 
+        return actions
+
+    # ------------------------------------------------------------------------
+    def edited_actions(self) -> dict:
+        """An edited filter's actions: what it did, with each option the
+        form shows set as the form has it, so an untouched form sends
+        them back unchanged (D26)."""
+        actions = dict(self.original_actions)
+
+        if self.offers("move_to"):
+            if move_to := str(self.value("#move_to") or "").strip():
+                actions["move_to"] = move_to
+
+            else:
+                actions.pop("move_to", None)
+
+        for key in ("keep", "discard"):
+            if self.offers(key):
+                if self.value(f"#{key}"):
+                    actions[key] = True
+
+                else:
+                    actions.pop(key, None)
+
+        if self.offers("mark_read"):
+            flags = list(actions.get("flags", []))
+            seen = any(str(flag).lower() == "\\seen" for flag in flags)
+
+            if self.value("#mark_read") and not seen:
+                flags.insert(0, "\\Seen")
+
+            elif not self.value("#mark_read"):
+                flags = [
+                    flag for flag in flags if str(flag).lower() != "\\seen"
+                ]
+
+            if flags:
+                actions["flags"] = flags
+
+            else:
+                actions.pop("flags", None)
+
+        if self.offers("no_stop"):
+            actions["stop"] = not self.value("#no_stop")
+
+        return actions
+
+    # ------------------------------------------------------------------------
+    def params(self, name: str | None = None) -> dict:
+        """``filter.add.plan``'s parameters, from the form as it stands,
+        under ``name`` where given. An edit replaces the filter and sends
+        no placement, so it stays where it is (D23)."""
         params: dict = {
-            "filter": {"version": self.version, "criteria": criteria},
-            "actions": actions,
+            "filter": {"version": self.version, "criteria": self.criteria()},
+            "actions": self.edited_actions()
+            if self.editing is not None
+            else self.added_actions(),
+            "name": name or str(self.value("#name") or "").strip(),
         }
 
-        if name := str(self.value("#name") or "").strip():
-            params["name"] = name
+        if self.editing is not None:
+            params["replace"] = True
 
         if self.value("#create_folder"):
             params["create_folder"] = True
@@ -1556,16 +2019,44 @@ class AddScreen(Framed):
         return params
 
     # ------------------------------------------------------------------------
+    def renamed(self, name: str) -> None:
+        """The filter was renamed on the server: the form edits it under
+        its new name from now on (#523 D27)."""
+        self.editing = name
+        self.query_one("#add-title", Static).update(Text(self.heading()))
+
+    # ------------------------------------------------------------------------
     @work(exclusive=True, group="plan")
     async def plan(self) -> None:
         self.say("")
+        params = self.params()
+        edit = None
 
         try:
-            reply = await self.ask(
-                "filter.add.plan",
-                self.params(),
-                doing="Working out what would change",
-            )
+            if self.editing is not None:
+                edit = Edit(self.editing, params["name"], self)
+
+            if edit is not None and edit.renamed:
+                # Planned under the name it has now, to show the change;
+                # planned again under the new one once the rename is saved,
+                # since a plan is refused once the filter set has changed.
+                edit.params = params
+                reply = await self.ask(
+                    "filter.add.plan",
+                    self.params(edit.name),
+                    doing="Working out what would change",
+                )
+                rename = await self.renaming(edit, reply)
+
+                if rename is None:
+                    return
+
+            else:
+                reply = await self.ask(
+                    "filter.add.plan",
+                    params,
+                    doing="Working out what would change",
+                )
 
         except Stopped:
             return
@@ -1578,46 +2069,109 @@ class AddScreen(Framed):
 
         self.show_status("")
         self.app.push_screen(
-            PlanScreen(
-                str(reply.get("plan_id", "")), reply.get("document", {})
+            self.plan_screen(
+                str(reply.get("plan_id", "")), reply.get("document", {}), edit
             )
         )
 
+    # ------------------------------------------------------------------------
+    async def renaming(self, edit: Edit, reply: dict) -> dict | None:
+        """The rename's plan, kept on ``edit``; where it is refused, the
+        change's plan is discarded and the refusal raised."""
+        try:
+            rename = await self.ask(
+                "filter.rename.plan",
+                {"name": edit.name, "new_name": edit.new_name},
+                doing="Working out the new name",
+            )
+
+        except BaseException:
+            with contextlib.suppress(ApiError, ApiGone):
+                await self.mailctl.client.request(
+                    "plan.discard", {"plan_id": str(reply.get("plan_id", ""))}
+                )
+
+            raise
+
+        plan = (rename.get("document") or {}).get("plan", {})
+        edit.rename_id = str(rename.get("plan_id", ""))
+        edit.rename_diff = str((plan.get("diff") or {}).get("text", ""))
+
+        return rename
+
+    # ------------------------------------------------------------------------
+    def plan_screen(
+        self, plan_id: str, document: dict, edit: Edit | None
+    ) -> "PlanScreen":
+        return PlanScreen(plan_id, document, edit)
+
+
+class FiltersAddScreen(AddScreen):
+    """The same form on Filters: a filter from scratch, or one to edit;
+    Esc and Done go back to Filters."""
+
+    SECTION = "filters"
+
+    # ------------------------------------------------------------------------
+    def plan_screen(
+        self, plan_id: str, document: dict, edit: Edit | None
+    ) -> "PlanScreen":
+        return FiltersPlanScreen(plan_id, document, edit)
+
 
 # ----------------------------------------------------------------------------
-def row(label: str, widget) -> ComposeResult:
+def row(label: str, widget, ident: str | None = None) -> ComposeResult:
     """A form row: the label, then the field it names."""
-    with Horizontal(classes="row"):
+    with Horizontal(classes="row", id=ident):
         yield Label(label)
         yield widget
 
 
 # ----------------------------------------------------------------------------
-def split_terms(terms: list) -> tuple[dict[str, str], list[dict]]:
-    """A filter document's terms, split into the form's fields and the
-    rest: the first term for each field's header goes in the field, and
-    every other term, or one whose value would not show as it is, is
-    carried unchanged."""
-    fields: dict[str, str] = {}
+def split_criteria(
+    terms: list, body: list, entries: list[Choice]
+) -> tuple[list[tuple[str | None, str, bool]], list[dict], list]:
+    """A filter document's terms and body values, as rows of the form, in
+    the order they came, and what no row can hold, carried unchanged: a
+    value that would not show as itself, or a name no header has (4.3).
+
+    A row is ``(header, value, typed)``: ``header`` the drop-down's value,
+    or the name typed where the list does not hold it."""
+    rows: list[tuple[str | None, str, bool]] = []
     carried: list[dict] = []
-    known = {header.lower(): header for header in FORM_HEADERS}
+    carried_body: list = []
+    listed = {
+        key.lower(): key
+        for key, _, _ in entries
+        if key not in (BODY, OTHER, DIVIDER)
+    }
 
     for term in terms:
-        header = known.get(str(term.get("header", "")).lower())
-        value = term.get("value")
+        header = term.get("header") if isinstance(term, dict) else None
+        value = term.get("value") if isinstance(term, dict) else None
 
         if (
-            header is None
-            or header in fields
+            not isinstance(header, str)
+            or not valid_name(header)
             or not isinstance(value, str)
             or one_line(value) != value
         ):
             carried.append(term)
 
-        else:
-            fields[header] = value
+        elif header.lower() in listed:
+            rows.append((listed[header.lower()], value, False))
 
-    return fields, carried
+        else:
+            rows.append((header, value, True))
+
+    for value in body:
+        if isinstance(value, str) and one_line(value) == value:
+            rows.append((BODY, value, False))
+
+        else:
+            carried_body.append(value)
+
+    return rows, carried, carried_body
 
 
 # ----------------------------------------------------------------------------
@@ -1694,10 +2248,17 @@ class PlanScreen(Framed):
     WAITING, SAVING, SAVED, FAILED = "waiting", "saving", "saved", "failed"
 
     # ------------------------------------------------------------------------
-    def __init__(self, plan_id: str, document: dict):
+    def __init__(self, plan_id: str, document: dict, edit: Edit | None = None):
+        """``edit``, where the plan changes a filter the form opened to
+        edit, and may rename it first (#523)."""
         super().__init__()
         self.plan_id = plan_id
         self.plan: dict = document.get("plan", {})
+        self.edit = edit
+        # A rename is a change even where the filter's content is not.
+        self.changes = bool(self.plan.get("changes")) or bool(
+            edit and edit.renamed
+        )
         self.state = self.WAITING
         self.steps: list[str] = []
         self.diff_shown = False
@@ -1716,10 +2277,19 @@ class PlanScreen(Framed):
 
     # ------------------------------------------------------------------------
     def heading(self) -> str:
-        if not self.plan.get("changes"):
+        if not self.changes:
             return "Nothing to save"
 
-        return "Save this filter on the mail server?"
+        if self.edit is None:
+            return "Save this filter on the mail server?"
+
+        if self.edit.renamed:
+            return (
+                f"Rename {render.quoted(self.edit.name)} to "
+                f"{render.quoted(self.edit.new_name)} and save the changes?"
+            )
+
+        return f"Save the changes to {render.quoted(self.edit.name)}?"
 
     # ------------------------------------------------------------------------
     def summary(self) -> str:
@@ -1743,14 +2313,20 @@ class PlanScreen(Framed):
 
     # ------------------------------------------------------------------------
     def warnings(self) -> list[str]:
-        if not self.plan.get("changes"):
+        if not self.changes:
             return []
 
         return render.plan_warnings(self.plan)
 
     # ------------------------------------------------------------------------
     def note(self) -> str:
-        if not self.plan.get("changes"):
+        if not self.changes and self.edit is not None:
+            return (
+                f"Nothing changed in {render.quoted(self.edit.name)}. "
+                "Nothing to save."
+            )
+
+        if not self.changes:
             return "The server already has this filter. Nothing to save."
 
         return (
@@ -1763,9 +2339,14 @@ class PlanScreen(Framed):
         """The change to the filter set, in its own language and shown as
         it is, with its control characters escaped."""
         diff = self.plan.get("diff")
+        renamed = (
+            block(self.edit.rename_diff) + "\n\n"
+            if self.edit is not None and self.edit.renamed
+            else ""
+        )
 
         if not self.plan.get("changes") or not isinstance(diff, dict):
-            return "Nothing would change."
+            return renamed or "Nothing would change."
 
         note = (
             "The filter set on the server is laid out otherwise than "
@@ -1776,11 +2357,13 @@ class PlanScreen(Framed):
         )
         text = str(diff.get("text", ""))
 
-        return note + (block(text) if text.strip() else "(no change)")
+        return (
+            renamed + note + (block(text) if text.strip() else "(no change)")
+        )
 
     # ------------------------------------------------------------------------
     def prompt(self) -> str:
-        if not self.plan.get("changes"):
+        if not self.changes:
             return "Enter applies it to mail already here; Esc goes back."
 
         if render.needs_care(self.plan):
@@ -1797,9 +2380,7 @@ class PlanScreen(Framed):
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
         if action == "save":
-            return self.state == self.WAITING and bool(
-                self.plan.get("changes")
-            )
+            return self.state == self.WAITING and bool(self.changes)
 
         if action == "back":
             return self.state != self.SAVING
@@ -1808,7 +2389,7 @@ class PlanScreen(Framed):
             return self.state in (self.SAVED, self.FAILED)
 
         if action == "diff":
-            return bool(self.plan.get("changes"))
+            return bool(self.changes)
 
         return True
 
@@ -1821,7 +2402,7 @@ class PlanScreen(Framed):
         if action == "save_now":
             return (
                 self.state == self.WAITING
-                and bool(self.plan.get("changes"))
+                and bool(self.changes)
                 and not render.needs_care(self.plan)
             ) or False
 
@@ -1846,7 +2427,7 @@ class PlanScreen(Framed):
         """Whether the filter is on the server to apply by its name: once
         saved, or where the server already had it."""
         return self.state == self.SAVED or (
-            self.state == self.WAITING and not self.plan.get("changes")
+            self.state == self.WAITING and not self.changes
         )
 
     # ------------------------------------------------------------------------
@@ -1884,6 +2465,11 @@ class PlanScreen(Framed):
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="save")
     async def save(self) -> None:
+        if self.edit is not None and self.edit.renamed:
+            await self.rename_and_save(self.edit)
+
+            return
+
         self.mailctl.event_sink = self.show_event
 
         try:
@@ -1916,6 +2502,85 @@ class PlanScreen(Framed):
         self.finished(result)
 
     # ------------------------------------------------------------------------
+    async def rename_and_save(self, edit: Edit) -> None:
+        """Rename the filter, then save its changes under the new name,
+        planned again now the filter set holds it (D27). The change's
+        first plan, made to show it, is discarded, never carried out: the
+        rename changed the filter set under it."""
+        try:
+            result = await self.ask(
+                "filter.rename.execute",
+                {"plan_id": edit.rename_id},
+                doing="Renaming the filter on the mail server",
+                write=True,
+            )
+
+        except Stopped:
+            self.set_state(self.FAILED, "Stopping ...")
+
+            return
+
+        except (ApiError, ApiGone) as exc:
+            self.set_state(
+                self.FAILED,
+                f"Not saved. {render.failure(exc, again='y')}  Enter goes "
+                "back to the form.",
+            )
+            self.show_status("")
+
+            return
+
+        edit.form.renamed(edit.new_name)
+        self.plan["filter"] = edit.new_name
+
+        with contextlib.suppress(ApiError, ApiGone):
+            await self.mailctl.client.request(
+                "plan.discard", {"plan_id": self.plan_id}
+            )
+
+        if self.plan.get("changes"):
+            self.mailctl.event_sink = self.show_event
+
+            try:
+                reply = await self.ask(
+                    "filter.add.plan",
+                    edit.params,
+                    doing="Working out the change under the new name",
+                )
+                self.plan_id = str(reply.get("plan_id", ""))
+                result = await self.ask(
+                    "filter.add.execute",
+                    {"plan_id": self.plan_id},
+                    doing="Saving on the mail server",
+                    write=True,
+                )
+
+            except (Stopped, ApiError, ApiGone) as exc:
+                reason = (
+                    "it was stopped"
+                    if isinstance(exc, Stopped)
+                    else render.failure(exc, again="Ctrl+S").rstrip(".")
+                )
+                words = (
+                    f"Renamed to {render.quoted(edit.new_name)}; the other "
+                    f"changes were not saved: {reason}."
+                )
+                edit.form.say(words)
+                self.mailctl.reload()
+                self.set_state(
+                    self.FAILED, f"{words}  Enter goes back to the form."
+                )
+                self.show_status("")
+
+                return
+
+            finally:
+                self.mailctl.event_sink = None
+
+        self.show_status("")
+        self.finished(result)
+
+    # ------------------------------------------------------------------------
     def finished(self, result: object, first: str = "") -> None:
         """Saved: say so, naming the mail server, keep it on the notice
         line, and read the filters again from the server."""
@@ -1931,7 +2596,7 @@ class PlanScreen(Framed):
             self.query_one(ident, Static).add_class("empty")
 
         self.mailctl.record(
-            "Saved on the mail server: filter "
+            f"{self.saved_words()} on the mail server: filter "
             f"{render.quoted(self.plan.get('filter', ''))}."
         )
         self.mailctl.reload()
@@ -1939,9 +2604,24 @@ class PlanScreen(Framed):
         self.to_top()
 
     # ------------------------------------------------------------------------
+    def saved_words(self) -> str:
+        """What saving did, by the way in: saved, changed, or renamed and
+        changed (D28)."""
+        if self.edit is None:
+            return "Saved"
+
+        if self.edit.renamed:
+            return "Renamed and changed"
+
+        return "Changed"
+
+    # ------------------------------------------------------------------------
     def saved_prompt(self) -> str:
+        back = dict(SECTIONS).get(self.SECTION, "")
+
         return (
-            "Enter applies it to mail already here; Esc is done, back to Mail."
+            f"Enter applies it to mail already here; Esc is done, back to "
+            f"{back}."
         )
 
     # ------------------------------------------------------------------------
@@ -2032,3 +2712,9 @@ class PlanScreen(Framed):
 
         else:
             self.dismiss()
+
+
+class FiltersPlanScreen(PlanScreen):
+    """The same confirmation, from a form opened on Filters."""
+
+    SECTION = "filters"

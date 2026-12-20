@@ -139,6 +139,24 @@ class Command:
 # of the time: two commands on one key, of which only one is ever offered
 # (``Gated.check_action``), so the footer names what Escape will do (#514).
 COMMANDS: tuple[Command, ...] = (
+    # A filter from scratch, on the key that starts one on Mail (D20); and
+    # the highlighted filter's own form, to change it (D21).
+    Command(
+        FILTERS,
+        "a",
+        "add",
+        "Add a filter...",
+        path="filter add",
+        menu="Filter",
+    ),
+    Command(
+        FILTERS,
+        "e",
+        "edit",
+        "Edit filter...",
+        path="filter add --replace",
+        menu="Filter",
+    ),
     Command(
         FILTERS,
         "x",
@@ -154,6 +172,7 @@ COMMANDS: tuple[Command, ...] = (
         "Reload",
         path="filter list",
         menu="Filter",
+        group=1,
     ),
     Command(FILTERS, "escape", "stop", "Stop", menu="Go", group=1),
     Command(FILTERS, "escape", "back", "Back", menu="Go", group=1),
@@ -257,6 +276,10 @@ COMMANDS: tuple[Command, ...] = (
         path="filter add",
         menu="Filter",
     ),
+    # A match row more, or the one with the focus gone (#584 D11): keys
+    # neither a text field nor a drop-down takes.
+    Command(ADD, "ctrl+n", "add_match", "Add a match", menu="Filter"),
+    Command(ADD, "ctrl+y", "remove_match", "Remove this match", menu="Filter"),
     Command(ADD, "escape", "stop", "Stop", menu="Go", group=1),
     Command(ADD, "escape", "back", "Back", menu="Go", group=1),
     Command(ADD, None, "move_to", "Move it to", needs_action="fileinto"),

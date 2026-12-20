@@ -32,7 +32,12 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   ``filter.apply.execute`` returns;
 - ``refuse``: a method name to answer with a refusal, as mailctl words
   one, from ``refusal_message``, coded ``refusal_code`` (``refused``
-  where absent) with ``refusal_fields``;
+  where absent) with ``refusal_fields``; from its ``refuse_from``th
+  request on, where that is given, and every one otherwise;
+- ``rename_plan``: the ``filter.rename.plan`` document, kept under the id
+  ``r-1``, and ``rename_result``: what ``filter.rename.execute`` returns;
+- ``filters_after``: the ``filter.list`` document once any ``execute``
+  has been answered, as the filter set reads after a change;
 - ``hold``: a method name whose first request carrying the parameter
   ``hold_with`` names (any, where that is absent) is held unanswered,
   noted under ``seen`` as ``held``, until the test sets ``release`` true,
@@ -266,6 +271,7 @@ def main() -> int:
     scene = json.loads(SCENE.read_text(encoding="utf-8"))
     called: list[str] = []
     plans = set()
+    executed = False
     logged_in = False
     threading.Thread(target=read_lines, daemon=True).start()
 
@@ -329,7 +335,9 @@ def main() -> int:
 
             logged_in = True
 
-        if method == scene.get("refuse"):
+        if method == scene.get("refuse") and len(
+            GIVEN.get(method, [])
+        ) >= scene.get("refuse_from", 1):
             send(
                 refusal(
                     ident,
@@ -359,6 +367,23 @@ def main() -> int:
 
         elif method == "filter.list":
             result = scene["filters"]
+
+            if executed and "filters_after" in scene:
+                result = scene["filters_after"]
+
+        elif method == "filter.rename.plan":
+            plans.add("r-1")
+            result = {"plan_id": "r-1", "document": scene.get("rename_plan")}
+
+        elif method == "filter.rename.execute":
+            if params.get("plan_id") not in plans:
+                send(refusal(ident, "no plan with that id", "plan_unknown"))
+
+                continue
+
+            plans.discard(params["plan_id"])
+            executed = True
+            result = scene.get("rename_result")
 
         elif method == "mail.search" and "build_filter" in params:
             if scene.get("like_refusal"):
@@ -419,6 +444,7 @@ def main() -> int:
                 continue
 
             plans.discard(params["plan_id"])
+            executed = executed or "execute" in method
 
             for event in (
                 scene.get("events", []) if "execute" in method else ()

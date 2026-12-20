@@ -19,6 +19,7 @@ from conftest import (
     LISTING,
     digest,
     keep_settings,
+    name_it,
     opened,
     reach,
     settle,
@@ -243,6 +244,7 @@ async def open_form_from(pilot, app) -> None:
     await opened(pilot, app)
     await pilot.press("a")
     await reach(pilot, app, AddScreen)
+    await name_it(pilot, app)
     app.screen.query_one("#move_to", Input).value = "GitHub"
 
 
@@ -554,7 +556,7 @@ async def test_the_form_shows_its_title_and_first_field(scene, size):
         assert form.max_scroll_x == 0
         assert "Add a filter" in text(app)
         assert app.screen.query_one("#name", Input).region.y < size[1] - 2
-        assert app.focused is app.screen.query_one("#move_to", Input)
+        assert app.focused is app.screen.query_one("#name", Input)
 
         for label in app.screen.query(Label):
             assert label.region.width >= cell_len(str(label.render())), str(

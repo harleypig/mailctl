@@ -13,8 +13,9 @@ import json
 import os
 import sys
 
-from conftest import API_CHILD, SIZE, digest, opened, reach, settle
+from conftest import API_CHILD, SIZE, digest, name_it, opened, reach, settle
 from mailctl_tui.app import MailctlApp, PasswordScreen
+from mailctl_tui.matches import MatchRow
 from mailctl_tui.offer import COMMANDS
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from test_app import _holds, cells, to_filters
@@ -154,14 +155,17 @@ async def test_the_first_scope_against_the_real_api(tmp_path):
 
         await pilot.press("a")
         await reach(pilot, app, AddScreen)
+        await name_it(pilot, app)
 
         # The message has no List-Id, so the API matches on its sender.
         assert shown(app, ".note") == (
-            "Filled in from the message, as mailctl reads it."
+            "Filled in with mailctl's best guess from that message. Check "
+            "every field."
         )
-        assert app.screen.query_one("#term-from", Input).value == (
-            "noreply@github.com"
-        )
+        assert [
+            (row.chosen()[1], row.text())
+            for row in app.screen.query(MatchRow).results(MatchRow)
+        ] == [("From", "noreply@github.com")]
 
         app.screen.query_one("#move_to", Input).value = "Lists"
         await pilot.press("ctrl+s")

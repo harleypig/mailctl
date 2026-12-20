@@ -9,7 +9,7 @@ Each test names the acceptance check of the agreed design (#486, section
 import asyncio
 
 import pytest
-from conftest import CAPABILITIES, SIZE, opened, reach, settle
+from conftest import CAPABILITIES, SIZE, name_it, opened, reach, settle
 from mailctl_tui.frame import KeyMapScreen, MenuBar, MenuScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from mailctl_tui.sections import AccountScreen, FiltersScreen, FoldersScreen
@@ -240,6 +240,7 @@ async def test_enter_is_in_the_footer_where_it_acts(scene):
         await opened(pilot, app)
         await pilot.press("a")
         await reach(pilot, app, AddScreen)
+        await name_it(pilot, app)
 
         assert enter_words(app) == "Save filter..."
 
@@ -317,6 +318,7 @@ async def test_escape_leaves_the_review_after_a_save(scene, refused):
 
         if refused:
             await reach(pilot, app, AddScreen)
+            await name_it(pilot, app)
 
         else:
             await reach(pilot, app, MailScreen)
@@ -361,6 +363,7 @@ async def test_a_key_not_usable_now_is_dimmed_and_says_why(scene):
         await opened(pilot, app)
         await pilot.press("a")
         await reach(pilot, app, AddScreen)
+        await name_it(pilot, app)
 
 
 # ############################################################################
@@ -667,7 +670,8 @@ async def test_the_frame_and_todays_work_by_keyboard_alone(scene):
         await opened(pilot, app)
         await pilot.press("a")
         await reach(pilot, app, AddScreen)
-        await pilot.press(*"GitHub", "ctrl+s")
+        # The form starts on Name, which it needs before it saves (#584).
+        await pilot.press(*"github", "ctrl+s")
         await reach(pilot, app, PlanScreen)
         await pilot.press("y")
         await settle(pilot, lambda: app.screen.state == PlanScreen.SAVED)
@@ -695,9 +699,7 @@ async def test_the_frame_and_todays_work_by_keyboard_alone(scene):
         await pilot.press("q")
         await settle(pilot, lambda: app.return_code is not None)
 
-    assert scene.params("filter.add.plan")[0]["actions"] == {
-        "move_to": "GitHub"
-    }
+    assert scene.params("filter.add.plan")[0]["name"] == "github"
     assert scene.params("filter.add.execute") == [{"plan_id": "p-1"}]
 
 

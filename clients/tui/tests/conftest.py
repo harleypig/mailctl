@@ -410,6 +410,17 @@ async def reach(pilot, app, screen_class: type) -> None:
 
 
 # ----------------------------------------------------------------------------
+async def name_it(pilot, app, name: str = "github") -> None:
+    """Give the filter form a name, which it needs before it will plan
+    (#584): a test about something else starts from a form that can be
+    saved."""
+    from textual.widgets import Input
+
+    app.screen.query_one("#name", Input).value = name
+    await pilot.pause()
+
+
+# ----------------------------------------------------------------------------
 async def opened(pilot, app) -> None:
     """Let the app work until Mail shows a message in its reader."""
     from mailctl_tui.screens import MailScreen

@@ -26,7 +26,8 @@ from .offer import (
     list_keys,
     widget_bindings,
 )
-from .render import condition, failure, findings, marks, steps
+from .render import condition, failure, findings, marks, quoted, steps
+from .screens import FiltersAddScreen
 from .text import one_line
 from .wait import Stopped
 
@@ -114,7 +115,58 @@ class FiltersScreen(Framed):
         if action == "apply":
             return bool(self.highlighted())
 
+        if action == "edit":
+            return self.editable() is not None
+
         return action != "back"
+
+    # ------------------------------------------------------------------------
+    def highlighted_filter(self) -> dict:
+        """The highlighted filter as ``filter.list`` gave it; empty where
+        none is."""
+        row = self.query_one("#filters", DataTable).cursor_row
+        filters = (self.mailctl.filters or {}).get("filters", [])
+
+        if 0 <= row < len(filters) and isinstance(filters[row], dict):
+            return filters[row]
+
+        return {}
+
+    # ------------------------------------------------------------------------
+    def editable(self) -> dict | None:
+        """The highlighted filter's document, the form's to fill in; None
+        where there is no filter, or mailctl cannot read it back (D25)."""
+        document = self.highlighted_filter().get("document")
+
+        return document if isinstance(document, dict) else None
+
+    # ------------------------------------------------------------------------
+    def action_add(self) -> None:
+        """A filter from scratch."""
+        self.app.push_screen(FiltersAddScreen())
+
+    # ------------------------------------------------------------------------
+    def action_edit(self) -> None:
+        """The highlighted filter in the form, filled in from its own
+        document, to change it (#523)."""
+        document = self.editable()
+
+        if document is None:
+            return
+
+        self.app.push_screen(
+            FiltersAddScreen(
+                document=document.get("filter"),
+                note=(
+                    "Saving changes this filter. It stays where it is in the "
+                    "order."
+                ),
+                editing=str(self.highlighted_filter().get("name", "")),
+                actions=document.get("actions")
+                if isinstance(document.get("actions"), dict)
+                else {},
+            )
+        )
 
     # ------------------------------------------------------------------------
     def highlighted(self) -> str:
@@ -138,6 +190,22 @@ class FiltersScreen(Framed):
 
         if action == "apply":
             return "there is no filter to apply."
+
+        if action == "edit":
+            found = self.highlighted_filter()
+
+            if not found:
+                return "there is no filter to edit."
+
+            error = found.get("document_error")
+            reason = (
+                error.get("message") if isinstance(error, dict) else None
+            ) or "mailctl cannot read it back."
+
+            return (
+                f"Can't edit {quoted(found.get('name', ''))}: "
+                f"{one_line(str(reason))}"
+            )
 
         return None
 

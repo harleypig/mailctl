@@ -9,7 +9,7 @@ real value.
 """
 
 import pytest
-from conftest import reach, settle
+from conftest import name_it, reach, settle
 from mailctl_tui import tips
 from mailctl_tui.frame import MenuScreen
 from mailctl_tui.screens import AddScreen, MailScreen
@@ -107,6 +107,7 @@ async def test_the_band_on_every_section_and_the_form(scene):
         await pilot.press("1")
         await open_form(pilot, app)
         await reach(pilot, app, AddScreen)
+        await name_it(pilot, app)
         await pilot.pause()
 
         assert drawn(app)[21] == "─" * 80
