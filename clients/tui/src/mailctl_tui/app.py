@@ -279,6 +279,8 @@ class MailctlApp(App[None]):
         self.filters_screen: FiltersScreen | None = None
         self.account_screen: AccountScreen | None = None
         self.filters_words = ""
+        # The first read of the filters failed, and none have been read.
+        self.filters_failed = False
         self.alerts: list[str] = []
         self.alert_toast_until = 0.0
         self.old_name = ""
@@ -427,16 +429,25 @@ class MailctlApp(App[None]):
 
                 return
 
-            self.filters_status(failure(exc))
+            self.filters_unread(failure(exc))
 
             return
 
         except ApiGone as exc:
-            self.filters_status(failure(exc))
+            self.filters_unread(failure(exc))
 
             return
 
         self.show_filters(document)
+
+    # ------------------------------------------------------------------------
+    def filters_unread(self, words: str) -> None:
+        """The first read of the filters failed: Filters says so."""
+        self.filters_failed = True
+        self.filters_status(words)
+
+        if self.filters_screen is not None:
+            self.filters_screen.unread()
 
     # ------------------------------------------------------------------------
     def show_filters(self, document: dict) -> None:

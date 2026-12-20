@@ -17,6 +17,7 @@ import pytest
 from conftest import FILTERS, SIZE, digest, reach, settle
 from mailctl_tui import render
 from mailctl_tui.app import PasswordScreen, StoppedScreen
+from mailctl_tui.filterview import FilterView
 from mailctl_tui.frame import KeyMapScreen, MenuBar, menu_entries, menus_shown
 from mailctl_tui.screens import PlanScreen
 from mailctl_tui.sections import AccountScreen
@@ -135,6 +136,16 @@ async def collect(scene) -> dict[str, list[str]]:
             await pilot.pause(0.2)
             seen[name] = words_on(app.screen)
 
+        # One filter read whole (#584): every filter of the scene, stepped
+        # through with ].
+        await pilot.press("2", "enter")
+        await reach(pilot, app, FilterView)
+        seen["filter view"] = words_on(app.screen)
+        await pilot.press("right_square_bracket")
+        await pilot.pause(0.2)
+        seen["filter view"] += words_on(app.screen)
+        await pilot.press("escape")
+
         await pilot.press("2", "?")
         await reach(pilot, app, KeyMapScreen)
         seen["keys"] = words_on(app.screen)
@@ -246,7 +257,8 @@ async def test_the_walk_reaches_every_kind_of_text(scene):
     seen = await collect(scene)
     joined = {name: "\n".join(texts) for name, texts in seen.items()}
 
-    assert "Filter set 'managesieve'" in joined["filters"]
+    assert 'Filter set "managesieve"' in joined["filters"]
+    assert "Mail reaches it" in joined["filter view"]
     assert "Go to Mail" in joined["filters"]
     assert "Reload" in joined["filters"]
     assert "me@example.com  F10 menus" in joined["filters"]

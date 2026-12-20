@@ -26,6 +26,7 @@ from mailctl_tui.app import (
     PasswordScreen,
     StoppedScreen,
 )
+from mailctl_tui.filterview import FilterView
 from mailctl_tui.sections import FiltersScreen
 from mailctl_tui.tips import TIPS
 from rich.text import Text
@@ -89,23 +90,26 @@ async def test_lists_the_filters_as_the_document_has_them(scene):
         assert cells(app) == [
             [
                 "1",
+                "on",
                 "all-lists",
-                "To contains '@lists.example.com'",
-                "files the message into a folder; stops",
+                "To has @lists.example.com",
+                "Move to a folder",
                 "stop",
             ],
             [
                 "2",
+                "off !",
                 "announce",
-                "To contains 'announce@lists.example.com' AND "
-                "Subject is 'news' | 'update'",
-                "files the message into a folder",
-                "disabled",
+                "To has announce@lists.example.com and Subject is news or "
+                "update",
+                "Move to a folder",
+                "",
             ],
         ]
-        assert "Filter set 'managesieve': 2 filter(s)" in shown(app, "#status")
-        assert "! 'announce' never runs -- 'all-lists' carries stop" in (
-            shown(app, "#findings")
+        assert shown(app, "#status") == "Read 2 filters."
+        assert shown(app, "#filters-heading") == (
+            'Filter set "managesieve": 2 filters, tried from the top down. '
+            "1 can never run."
         )
 
     assert scene.seen()["methods"][:2] == ["initialize", "filter.list"]
@@ -137,9 +141,8 @@ async def test_what_a_filter_does_is_its_steps_never_its_actions(scene):
         await to_filters(pilot, app)
         await settle(pilot, lambda: len(cells(app)) == 2)
 
-        assert [row[3] for row in cells(app)] == [
-            "files the message into 'INBOX.Lists', creating it if it is "
-            "missing; adds the flag \\Seen; does 'vnd.x\\x1b'",
+        assert [row[4] for row in cells(app)] == [
+            "Move to INBOX.Lists, Mark read, Does vnd.x\\x1b",
             "",
         ]
 
@@ -154,14 +157,16 @@ async def test_an_empty_filter_set_says_so(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await to_filters(pilot, app)
-        await settle(pilot, lambda: "No filters" in shown(app, "#status"))
+        await settle(
+            pilot, lambda: "No filters" in shown(app, "#filters-heading")
+        )
 
         assert cells(app) == []
-        assert shown(app, "#status") == (
-            "No filters yet in filter set 'managesieve'. 1 finds a message "
-            "to make one from."
+        assert shown(app, "#filters-heading") == (
+            'No filters yet in filter set "managesieve". a adds one; or, in '
+            "Mail, a makes one from a message."
         )
-        assert shown(app, "#findings") == ""
+        assert shown(app, "#status") == "Read 0 filters."
 
 
 # ----------------------------------------------------------------------------
@@ -182,7 +187,17 @@ async def test_server_text_is_neither_markup_nor_control(scene):
         await to_filters(pilot, app)
         await settle(pilot, lambda: len(cells(app)) == 1)
 
-        assert cells(app)[0][1] == "[bold red]x[/]\\x1b[2Jy"
+        # Cut to the Filter column's 18 (#584 2.2), as characters still.
+        assert cells(app)[0][2] == "[bold red]x[/]\\x1…"
+
+        # And read whole, on the view's first line (#584).
+        await pilot.press("enter")
+        await reach(pilot, app, FilterView)
+        await pilot.pause(0.1)
+
+        assert shown(app, "#filter-text").splitlines()[0] == (
+            " [bold red]x[/]\\x1b[2Jy"
+        )
 
 
 # ----------------------------------------------------------------------------

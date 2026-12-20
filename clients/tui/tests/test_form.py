@@ -214,10 +214,12 @@ async def test_filters_offers_add_and_edit_first_in_its_menu(scene):
         await open_menu(pilot, app, "alt+f", "Filter")
         menu = [line.lstrip("> ").strip() for line in entries(app)]
 
-        assert menu[0].startswith("Add a filter...")
-        assert menu[0].endswith("a")
-        assert menu[1].startswith("Edit filter...")
-        assert "(not now)" not in menu[1]
+        # Open filter is first (#584 D16); then the two of #523.
+        assert menu[0].startswith("Open filter")
+        assert menu[1].startswith("Add a filter...")
+        assert menu[1].endswith("a")
+        assert menu[2].startswith("Edit filter...")
+        assert "(not now)" not in menu[2]
 
     scene.flow(filters={**FILTERS, "filters": []})
     app = scene.app()
@@ -228,7 +230,7 @@ async def test_filters_offers_add_and_edit_first_in_its_menu(scene):
         await reach(pilot, app, FiltersScreen)
         await open_menu(pilot, app, "alt+f", "Filter")
 
-        assert "(not now)" in entries(app)[1]
+        assert "(not now)" in entries(app)[2]
 
         await pilot.press("escape")
         await pilot.press("ctrl+p")

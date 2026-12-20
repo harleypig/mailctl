@@ -34,6 +34,8 @@ __all__ = [
     "SETTINGS",
     "STOPPED",
     "TREE",
+    "VIEW",
+    "VIEW_KEYS",
     "Command",
     "bindings",
     "command",
@@ -49,6 +51,8 @@ __all__ = [
 # sections, the key map and the command list, which no screen and no wait
 # may take away (#502, #513).
 FILTERS = "filters"
+# One filter, read whole, over the list (#584).
+VIEW = "view"
 MAIL = "mail"
 ADD = "add"
 PLAN = "plan"
@@ -91,6 +95,8 @@ MENUS: tuple[tuple[str, str], ...] = (
 # The panes of Mail, for a menu entry whose key is the focused pane's.
 TREE_PANE = "folder-pane"
 LIST_PANE = "list-pane"
+# Filters' list, for Open filter's Enter.
+FILTER_LIST = "filters"
 
 
 @dataclass(frozen=True)
@@ -139,6 +145,18 @@ class Command:
 # of the time: two commands on one key, of which only one is ever offered
 # (``Gated.check_action``), so the footer names what Escape will do (#514).
 COMMANDS: tuple[Command, ...] = (
+    # The highlighted filter, read whole: Enter on the list, which binds
+    # it, so the menu shows it while the list has the focus (#584 D16).
+    Command(
+        FILTERS,
+        None,
+        "open",
+        "Open filter",
+        path="filter list",
+        menu="Filter",
+        menu_key="enter",
+        pane=FILTER_LIST,
+    ),
     # A filter from scratch, on the key that starts one on Mail (D20); and
     # the highlighted filter's own form, to change it (D21).
     Command(
@@ -165,6 +183,15 @@ COMMANDS: tuple[Command, ...] = (
         path="filter apply",
         menu="Filter",
     ),
+    # The next filter marked as unable to run, wrapping (#584 D15).
+    Command(
+        FILTERS,
+        "exclamation_mark",
+        "next_finding",
+        "Next filter that can't run",
+        menu="Filter",
+        group=1,
+    ),
     Command(
         FILTERS,
         "ctrl+r",
@@ -172,10 +199,64 @@ COMMANDS: tuple[Command, ...] = (
         "Reload",
         path="filter list",
         menu="Filter",
-        group=1,
+        group=2,
     ),
     Command(FILTERS, "escape", "stop", "Stop", menu="Go", group=1),
     Command(FILTERS, "escape", "back", "Back", menu="Go", group=1),
+    # One filter's view: the list's verbs, a step to the filters on
+    # either side, and the filter's code (#584 D2, D13).
+    Command(
+        VIEW,
+        "e",
+        "edit",
+        "Edit filter...",
+        path="filter add --replace",
+        menu="Filter",
+    ),
+    Command(
+        VIEW,
+        "x",
+        "apply",
+        "Apply to mail already here...",
+        path="filter apply",
+        menu="Filter",
+    ),
+    Command(
+        VIEW,
+        "right_square_bracket",
+        "next",
+        "Next filter",
+        menu="Filter",
+        group=1,
+    ),
+    Command(
+        VIEW,
+        "left_square_bracket",
+        "previous",
+        "Previous filter",
+        menu="Filter",
+        group=1,
+    ),
+    Command(
+        VIEW,
+        "v",
+        "code",
+        "Show the filter code",
+        menu="Filter",
+        group=1,
+        checked="code_shown",
+    ),
+    Command(
+        VIEW,
+        "ctrl+r",
+        "reload",
+        "Reload",
+        path="filter list",
+        menu="Filter",
+        group=2,
+    ),
+    Command(VIEW, "escape", "stop", "Stop", menu="Go", group=1),
+    Command(VIEW, "escape", "back", "Back", menu="Go", group=1),
     # Mail's Folder menu: what the tree does, Enter's entry keyed while the
     # tree has the focus (#584).
     Command(
@@ -463,13 +544,22 @@ def list_keys(screen: str) -> tuple[Command, ...]:
 # Mail's list's keys.
 LIST_KEYS = list_keys(MAIL)
 
-# The message's own keys: a line at a time, and its top and bottom.
-READER_KEYS: tuple[Command, ...] = (
-    Command(MAIL, "j", "scroll_down", "Down and up a line"),
-    Command(MAIL, "k", "scroll_up", "Down and up a line"),
-    Command(MAIL, "g", "scroll_home", "Top and bottom"),
-    Command(MAIL, "G", "scroll_end", "Top and bottom"),
-)
+
+# ----------------------------------------------------------------------------
+def reader_keys(screen: str) -> tuple[Command, ...]:
+    """The keys of text to read on ``screen``: a line at a time, and its
+    top and bottom."""
+    return (
+        Command(screen, "j", "scroll_down", "Down and up a line"),
+        Command(screen, "k", "scroll_up", "Down and up a line"),
+        Command(screen, "g", "scroll_home", "Top and bottom"),
+        Command(screen, "G", "scroll_end", "Top and bottom"),
+    )
+
+
+# The message's own keys, and one filter's view's.
+READER_KEYS = reader_keys(MAIL)
+VIEW_KEYS = reader_keys(VIEW)
 
 # The folder tree's own keys, bound on the tree so they reach neither a
 # text field nor the list (#584).
@@ -498,6 +588,9 @@ KEY_WORDS = {
     "equals_sign": "=",
     "escape": "Esc",
     "question_mark": "?",
+    "exclamation_mark": "!",
+    "left_square_bracket": "[",
+    "right_square_bracket": "]",
     "enter": "Enter",
     "f10": "F10",
     "f9": "F9",

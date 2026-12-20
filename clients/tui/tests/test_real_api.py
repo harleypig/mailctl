@@ -92,9 +92,10 @@ async def test_the_filters_come_from_the_real_api(tmp_path):
         assert cells(app) == [
             [
                 "1",
+                "on",
                 "keep-boss",
-                "From contains 'boss@example.com'",
-                "files the message into 'INBOX.Boss'; stops",
+                "From has boss@example.com",
+                "Move to INBOX.Boss",
                 "stop",
             ]
         ]

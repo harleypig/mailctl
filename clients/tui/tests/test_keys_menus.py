@@ -260,6 +260,10 @@ def test_every_command_with_a_menu_is_in_it_on_its_own_screen():
         "edit": "Filter",
         "add_match": "Filter",
         "remove_match": "Filter",
+        "next_finding": "Filter",
+        "next": "Filter",
+        "previous": "Filter",
+        "code": "Filter",
         "stop": "Go",
         "back": "Go",
         "quit": "Go",
@@ -280,6 +284,10 @@ def test_every_command_with_a_menu_is_in_it_on_its_own_screen():
 
         elif action == "reload":
             expected = "Folder" if item.screen == "mail" else "Filter"
+
+        elif action == "open":
+            # Mail opens a message; Filters a filter (#584 D16).
+            expected = "Message" if item.screen == "mail" else "Filter"
 
         elif action == "save_now":
             expected = "Filter"

@@ -38,6 +38,9 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   ``r-1``, and ``rename_result``: what ``filter.rename.execute`` returns;
 - ``filters_after``: the ``filter.list`` document once any ``execute``
   has been answered, as the filter set reads after a change;
+- ``filters_reread``: the ``filter.list`` document for every request
+  after the first, as a filter set changed elsewhere reads again; a
+  filter's ``source``, where a scene gives one, is sent as given;
 - ``hold``: a method name whose first request carrying the parameter
   ``hold_with`` names (any, where that is absent) is held unanswered,
   noted under ``seen`` as ``held``, until the test sets ``release`` true,
@@ -367,6 +370,9 @@ def main() -> int:
 
         elif method == "filter.list":
             result = scene["filters"]
+
+            if called.count(method) > 1 and "filters_reread" in scene:
+                result = scene["filters_reread"]
 
             if executed and "filters_after" in scene:
                 result = scene["filters_after"]

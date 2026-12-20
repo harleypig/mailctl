@@ -26,6 +26,7 @@ from conftest import (
 )
 from mailctl_tui import prefs
 from mailctl_tui.app import MailctlApp, PasswordScreen
+from mailctl_tui.filterview import FilterView
 from mailctl_tui.fit import ELLIPSIS, budget, cut
 from mailctl_tui.frame import KeyMapScreen, MenuScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
@@ -212,6 +213,12 @@ async def every_screen(pilot, app, scene, check) -> dict[str, list[str]]:
     await pilot.press("escape", "2")
     await reach(pilot, app, FiltersScreen)
     look("filters")
+    # One filter read whole, its finding and its stop in words (#584).
+    await pilot.press("down", "enter")
+    await reach(pilot, app, FilterView)
+    look("filter view")
+    await pilot.press("escape")
+    await reach(pilot, app, FiltersScreen)
     await pilot.press("?")
     await reach(pilot, app, KeyMapScreen)
     look("key map")
@@ -481,23 +488,27 @@ async def test_the_filter_list_fits_and_cuts_with_an_ellipsis(scene):
         await settle(pilot, lambda: table.row_count == 300)
         await pilot.pause(0.2)
 
-        assert headings(table) == ["#", "Filter", "When", "Does", "Marks"]
+        assert headings(table) == ["#", "On", "Filter", "When", "Then", "Stop"]
         assert table.virtual_size.width <= table.size.width
         assert table.max_scroll_x == 0
 
         row = [cell.plain for cell in table.get_row_at(0)]
 
-        assert row[1].endswith(ELLIPSIS) and row[2].endswith(ELLIPSIS)
+        assert row[2].endswith(ELLIPSIS) and row[3].endswith(ELLIPSIS)
 
         first = text(app).splitlines()[4]
 
-        assert first.rstrip().endswith("stop"), first
+        # The last column, left of the scroll bar.
+        assert "stop" in first.split()[-2:], first
 
-        await pilot.press("down")
+        # The filter under the cursor is read whole on a screen of its own
+        # (#584 D1).
+        await pilot.press("down", "enter")
+        await reach(pilot, app, FilterView)
         await pilot.pause(0.1)
-        detail = shown(app, "#filter-detail")
+        detail = shown(app, "#filter-text")
 
-        assert "a-filter-with-a-long-name-for-the-lists-2:" in detail
+        assert "a-filter-with-a-long-name-for-the-lists-2" in detail
         assert detail.count("someone-2@lists.example.com") == 3
 
 
@@ -769,7 +780,10 @@ async def test_what_this_issue_writes_uses_no_provider_word(scene):
         await pilot.press("2")
         await reach(pilot, app, FiltersScreen)
         await pilot.pause(0.2)
-        said.append(shown(app, "#filter-detail"))
+        await pilot.press("enter")
+        await reach(pilot, app, FilterView)
+        await pilot.pause(0.2)
+        said.append(shown(app, "#filter-text"))
 
     assert "Theme: dark" in said[4]
     assert provider_words(said) == []
