@@ -24,6 +24,7 @@ from conftest import FILTERS, SIZE, reach, settle
 from mailctl_tui import app as app_module
 from mailctl_tui import frame as frame_module
 from mailctl_tui.app import MailctlApp, PasswordScreen, StoppedScreen
+from mailctl_tui.apply import ApplyScreen, FiltersApplyScreen
 from mailctl_tui.frame import GatedCommands, KeyMapScreen, MenuScreen
 from mailctl_tui.offer import (
     ANYWHERE,
@@ -168,6 +169,8 @@ SCREENS = (
     MailScreen,
     AddScreen,
     PlanScreen,
+    ApplyScreen,
+    FiltersApplyScreen,
     FiltersScreen,
     FoldersScreen,
     AccountScreen,

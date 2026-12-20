@@ -26,6 +26,10 @@ API says. ``STUB_SCENE`` names a JSON file holding:
 - ``plan``: the ``filter.add.plan`` document, kept under the id ``p-1``;
 - ``events`` and ``result``: the ``event`` documents
   ``filter.add.execute`` sends, in order, and its result;
+- ``apply_plans``: the ``filter.apply.plan`` documents, the first for the
+  first request, and so on, the last for every request after; each kept
+  under the id ``a-1``, ``a-2``, and on; ``apply_result``: what
+  ``filter.apply.execute`` returns;
 - ``refuse``: a method name to answer with a refusal, as mailctl words
   one, from ``refusal_message``, coded ``refusal_code`` (``refused``
   where absent) with ``refusal_fields``;
@@ -388,6 +392,25 @@ def main() -> int:
         elif method == "filter.add.plan":
             plans.add("p-1")
             result = {"plan_id": "p-1", "document": scene["plan"]}
+
+        elif method == "filter.apply.plan":
+            # This request's number: its parameters were noted above.
+            number = len(GIVEN[method])
+            given = scene.get("apply_plans", [])
+            plans.add(f"a-{number}")
+            result = {
+                "plan_id": f"a-{number}",
+                "document": given[min(number, len(given)) - 1],
+            }
+
+        elif method == "filter.apply.execute":
+            if params.get("plan_id") not in plans:
+                send(refusal(ident, "no plan with that id", "plan_unknown"))
+
+                continue
+
+            plans.discard(params["plan_id"])
+            result = scene.get("apply_result")
 
         elif method in ("filter.add.execute", "plan.discard"):
             if params.get("plan_id") not in plans:

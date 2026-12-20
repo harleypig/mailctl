@@ -659,7 +659,7 @@ async def test_the_frame_and_todays_work_by_keyboard_alone(scene):
         await reach(pilot, app, PlanScreen)
         await pilot.press("y")
         await settle(pilot, lambda: app.screen.state == PlanScreen.SAVED)
-        await pilot.press("enter")
+        await pilot.press("escape")
         await reach(pilot, app, MailScreen)
 
         for key, screen in (

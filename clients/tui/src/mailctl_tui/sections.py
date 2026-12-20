@@ -14,6 +14,7 @@ from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.widgets import DataTable, RichLog, Static
 
+from .apply import FiltersApplyScreen
 from .client import ApiError, ApiGone
 from .fit import fill
 from .frame import Framed
@@ -74,6 +75,7 @@ class FiltersScreen(Framed):
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
         self.rows: list[tuple[str, ...]] = []
+        self.names: list[str] = []
         self.query_one("#filters", DataTable).focus()
         self.mailctl.filters_screen = self
 
@@ -88,7 +90,23 @@ class FiltersScreen(Framed):
 
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
+        if action == "apply":
+            return bool(self.highlighted())
+
         return action != "back"
+
+    # ------------------------------------------------------------------------
+    def highlighted(self) -> str:
+        """The name of the filter under the cursor; empty where none is."""
+        row = self.query_one("#filters", DataTable).cursor_row
+
+        return self.names[row] if 0 <= row < len(self.names) else ""
+
+    # ------------------------------------------------------------------------
+    def action_apply(self) -> None:
+        """Apply the highlighted filter to mail already here."""
+        if name := self.highlighted():
+            self.app.push_screen(FiltersApplyScreen(name))
 
     # ------------------------------------------------------------------------
     def why(self, action: str) -> str | None:
@@ -97,6 +115,9 @@ class FiltersScreen(Framed):
                 "this is the first screen of Filters; 1 to 4 go to a section."
             )
 
+        if action == "apply":
+            return "there is no filter to apply."
+
         return None
 
     # ------------------------------------------------------------------------
@@ -104,6 +125,8 @@ class FiltersScreen(Framed):
         """Lay out ``filter.list``'s document, as it is."""
         filters = document.get("filters", [])
         name = one_line(str(document.get("filterset") or ""))
+        # Each row's name as the server has it, for applying it by name.
+        self.names = [str(item.get("name", "")) for item in filters]
         self.rows = [
             (
                 one_line(str(item.get("position", ""))),

@@ -5,13 +5,19 @@ Each test drives the real app with Pilot over the stub, and reads the
 screen as drawn, or what the stub was sent.
 """
 
-from conftest import reach, settle
+import re
+
+from conftest import SIZE, reach, settle
+from mailctl_tui.apply import ApplyScreen
 from mailctl_tui.frame import MenuScreen
-from mailctl_tui.screens import AddScreen
-from test_flow import open_form
+from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
+from mailctl_tui.sections import FiltersScreen
+from test_flow import open_form, open_plan, ready, shown
 from test_menus import entries, open_menu, screen_text
+from test_waits import cancel_ids, request_id
 from textual.command import CommandPalette
 from textual.containers import VerticalScroll
+from textual.widgets import Button, Input
 
 SMALL = (80, 24)
 
@@ -77,3 +83,407 @@ async def test_the_save_command_is_named_for_what_it_does(scene):
 
         assert "Show what would change" not in screen_text(app)
         assert not isinstance(app.screen, MenuScreen)
+
+
+# ############################################################################
+# Applying a filter to mail already here
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def apply_plan(
+    count: int = 14,
+    actions: dict | None = None,
+    over: bool = False,
+    changes: bool | None = None,
+    searched: bool = True,
+) -> dict:
+    """A ``filter.apply.plan`` document over 'INBOX', as the API makes
+    one by name: ``count`` messages, the first five listed."""
+    messages = [
+        {
+            "uid": 100 + n,
+            "received": f"2026-11-{n + 1:02d}T09:00:00",
+            "size": 100,
+            "flags": [],
+            "has_attachments": False,
+            "from": f"Shop {n} <ship@shop.example>",
+            "subject": f"Order {n} has shipped",
+            "folder": "INBOX",
+        }
+        for n in range(min(count, 5))
+    ]
+    mail = {
+        "source": "INBOX",
+        "uidvalidity": 9,
+        "destination": "INBOX.GitHub",
+        "flags": [],
+        "discard": False,
+        "moves": count,
+        "copies": 0,
+        "count": count,
+        "held": [],
+        "unidentified": [],
+        "messages": messages,
+    }
+
+    return {
+        "version": 2,
+        "plan": {
+            "command": "filter apply",
+            "changes": bool(count) if changes is None else changes,
+            "criteria": {},
+            "actions": actions
+            or {
+                "fileinto": "INBOX.GitHub",
+                "discard": False,
+                "flags": [],
+                "keep": False,
+                "stop": None,
+            },
+            "folder": {"status": "exists", "folder": "INBOX.GitHub"},
+            "max_messages": 500,
+            "over_limit": over,
+            "mail": mail if searched else None,
+        },
+    }
+
+
+DELETES = {
+    "fileinto": None,
+    "discard": True,
+    "flags": [],
+    "keep": False,
+    "stop": None,
+}
+
+APPLIED = {
+    "version": 2,
+    "result": {
+        "command": "filter apply",
+        "source": "INBOX",
+        "destination": "INBOX.GitHub",
+        "flagged": 0,
+        "moved": 14,
+        "deleted": 0,
+        "copied": 0,
+    },
+}
+
+
+# ----------------------------------------------------------------------------
+async def saved(pilot, app) -> None:
+    """A filter made from a message and saved on the server."""
+    await open_plan(pilot, app)
+    await pilot.press("y")
+    await settle(
+        pilot, lambda: getattr(app.screen, "state", None) == PlanScreen.SAVED
+    )
+
+
+# ----------------------------------------------------------------------------
+async def planned(pilot, app, scene, number: int = 1) -> None:
+    """Where to look chosen, and the ``number``th plan shown."""
+    await pilot.press("enter")
+    await settle(
+        pilot,
+        lambda: (
+            len(scene.params("filter.apply.plan")) == number
+            and app.screen.state == ApplyScreen.PLANNED
+        ),
+    )
+
+
+# ----------------------------------------------------------------------------
+async def test_apply_from_the_saved_result_plans_then_needs_y(scene):
+    """Saved, Enter offers where to look; the plan is made by name, in the
+    folder open in Mail; its count and effect come first, the button
+    names them, and focus is on Back, so Enter goes back and sends no
+    execute; y sends it once; Done is recorded on the notice line, and
+    closing re-reads the folder in Mail. Break: focus the button that
+    carries it out, and Enter moves mail, and this goes red."""
+    scene.flow(apply_plans=[apply_plan()], apply_result=APPLIED)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await saved(pilot, app)
+
+        assert "Enter applies it" in shown(app, "#plan-status")
+
+        await pilot.press("enter")
+        await reach(pilot, app, ApplyScreen)
+        await planned(pilot, app, scene)
+
+        text = shown(app, "#apply-text").splitlines()
+
+        assert text[0] == (
+            "14 messages match in 'INBOX'. Applying moves them to "
+            "'INBOX.GitHub'."
+        )
+        assert "Order 0 has shipped" in text[2]
+        assert text[6] == "  ... and 10 more."
+        assert str(app.screen.query_one("#apply-go", Button).label) == (
+            "Move 14 messages  y"
+        )
+        assert app.focused is app.screen.query_one("#apply-back", Button)
+
+        await pilot.press("enter")
+        await settle(pilot, lambda: app.screen.state == ApplyScreen.CHOOSE)
+
+        assert scene.params("filter.apply.execute") == []
+
+        await planned(pilot, app, scene, 2)
+        searches = len(scene.params("mail.search"))
+        await pilot.press("y")
+        await settle(pilot, lambda: app.screen.state == ApplyScreen.DONE)
+
+        assert shown(app, "#apply-text") == (
+            "Done. 14 messages moved from 'INBOX' to 'INBOX.GitHub'."
+        )
+        assert re.fullmatch(
+            r"\d\d:\d\d Done: 14 messages moved from 'INBOX' to "
+            r"'INBOX.GitHub'\.",
+            app.notice,
+        )
+
+        await pilot.press("enter")
+        await reach(pilot, app, MailScreen)
+        await settle(
+            pilot, lambda: len(scene.params("mail.search")) == searches + 1
+        )
+
+    assert scene.params("filter.apply.plan")[0] == {
+        "name": "github",
+        "folder": "INBOX.Lists",
+    }
+    assert scene.params("filter.apply.execute") == [{"plan_id": "a-2"}]
+    assert scene.params("plan.discard") == [{"plan_id": "a-1"}]
+    assert scene.params("mail.search")[-1] == {"folder": "Lists"}
+
+
+# ----------------------------------------------------------------------------
+async def test_apply_is_offered_on_filters_for_the_highlighted_filter(scene):
+    """Filters offers it by x and in its menu; every folder is asked for
+    by ``all_folders``. Break: leave x out of offer.COMMANDS and this
+    goes red."""
+    plan = apply_plan()
+    plan["plan"] |= {
+        "mail": None,
+        "count": 14,
+        "sources": [plan["plan"]["mail"]],
+        "left_out": [{"folder": "Trash", "reason": "it is the trash"}],
+    }
+    scene.flow(apply_plans=[plan])
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await ready(pilot, app)
+        await pilot.press("2")
+        await reach(pilot, app, FiltersScreen)
+        await settle(pilot, lambda: bool(app.screen.highlighted()))
+        await open_menu(pilot, app, "alt+f", "Filters")
+        menu = "\n".join(entries(app))
+
+        assert "Apply to mail already here..." in menu
+
+        await pilot.press("escape")
+        await reach(pilot, app, FiltersScreen)
+        name = app.screen.highlighted()
+        await pilot.press("x")
+        await reach(pilot, app, ApplyScreen)
+        await pilot.press("end")
+        await planned(pilot, app, scene)
+
+        text = shown(app, "#apply-text")
+
+        assert text.startswith(
+            "14 messages match over 1 folders: 14 in 'INBOX'."
+        )
+        assert "  'Trash': it is the trash" in text
+
+        await pilot.press("escape", "escape")
+        await reach(pilot, app, FiltersScreen)
+
+    assert scene.params("filter.apply.plan") == [
+        {"name": name, "all_folders": True}
+    ]
+    assert scene.params("filter.apply.execute") == []
+
+
+# ----------------------------------------------------------------------------
+async def test_a_filter_that_deletes_asks_for_the_count_typed(scene):
+    """y does nothing until the count is typed; then it carries the plan
+    out. Break: let y delete before the count is typed and this goes
+    red."""
+    scene.flow(apply_plans=[apply_plan(actions=DELETES)], apply_result=APPLIED)
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await saved(pilot, app)
+        await pilot.press("enter")
+        await reach(pilot, app, ApplyScreen)
+        await planned(pilot, app, scene)
+
+        assert "Applying deletes them." in shown(app, "#apply-text")
+        assert "cannot bring a deleted message back" in shown(
+            app, "#apply-text"
+        )
+        assert shown(app, "#typed-label") == "Type 14 to confirm:"
+
+        await pilot.press("y")
+        app.screen.query_one("#apply-go", Button).press()
+        await pilot.pause()
+
+        assert app.screen.state == ApplyScreen.PLANNED
+        assert shown(app, "#status") == (
+            "Not yet: type 14 first to confirm deleting."
+        )
+
+        app.screen.query_one("#typed", Input).focus()
+        await pilot.press("1", "4", "enter")
+        await pilot.pause()
+
+        assert app.screen.state == ApplyScreen.PLANNED
+
+        app.screen.query_one("#apply-back", Button).focus()
+        await pilot.press("y")
+        await settle(pilot, lambda: app.screen.state == ApplyScreen.DONE)
+
+    assert scene.params("filter.apply.execute") == [{"plan_id": "a-1"}]
+
+
+# ----------------------------------------------------------------------------
+async def test_over_the_limit_raises_it_for_this_run_and_still_asks(scene):
+    """Over the limit, the plan says so and offers l, which plans again
+    with ``max_messages`` at the count; that plan still needs y."""
+    scene.flow(
+        apply_plans=[apply_plan(612, over=True), apply_plan(612)],
+        apply_result=APPLIED,
+    )
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await saved(pilot, app)
+        await pilot.press("enter")
+        await reach(pilot, app, ApplyScreen)
+        await planned(pilot, app, scene)
+
+        assert shown(app, "#apply-text").startswith(
+            "612 messages match in 'INBOX'. mailctl changes at most 500 in "
+            "one run, so as it stands this run would change none of them."
+        )
+        assert app.screen.query_one("#apply-go").has_class("hidden")
+
+        await pilot.press("y")
+        await pilot.pause()
+
+        assert scene.params("filter.apply.execute") == []
+
+        await pilot.press("l")
+        await settle(
+            pilot,
+            lambda: (
+                len(scene.params("filter.apply.plan")) == 2
+                and app.screen.state == ApplyScreen.PLANNED
+            ),
+        )
+
+        assert app.focused is app.screen.query_one("#apply-back", Button)
+
+    assert scene.params("filter.apply.plan")[1] == {
+        "name": "github",
+        "folder": "INBOX.Lists",
+        "max_messages": 612,
+    }
+    assert scene.params("filter.apply.execute") == []
+
+
+# ----------------------------------------------------------------------------
+async def test_no_match_and_nothing_to_do_say_so_and_offer_no_apply(scene):
+    """No match says so and looks elsewhere on Enter; a filter whose
+    actions leave mail alone says it changes nothing."""
+    scene.flow(
+        apply_plans=[
+            apply_plan(0),
+            apply_plan(searched=False, changes=False),
+        ]
+    )
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await saved(pilot, app)
+        await pilot.press("enter")
+        await reach(pilot, app, ApplyScreen)
+        await planned(pilot, app, scene)
+
+        assert shown(app, "#apply-text") == (
+            "No message matches in 'INBOX'. Nothing to do."
+        )
+        assert app.screen.query_one("#apply-go").has_class("hidden")
+
+        await pilot.press("enter")
+        await settle(pilot, lambda: app.screen.state == ApplyScreen.CHOOSE)
+        await planned(pilot, app, scene, 2)
+
+        assert shown(app, "#apply-text") == (
+            "This filter leaves mail where it is, so it changes nothing in "
+            "mail already delivered."
+        )
+
+    assert scene.params("filter.apply.execute") == []
+
+
+# ----------------------------------------------------------------------------
+async def test_stopping_the_plan_says_so_and_goes_back_to_where(scene):
+    """Escape while the plan is made stops it, says nothing changed, and
+    goes back to where to look. Break: leave the screen waiting and this
+    goes red."""
+    scene.flow(apply_plans=[apply_plan()], hold="filter.apply.plan")
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await saved(pilot, app)
+        await pilot.press("enter")
+        await reach(pilot, app, ApplyScreen)
+        await pilot.press("enter")
+        await settle(
+            pilot, lambda: scene.seen().get("held") == "filter.apply.plan"
+        )
+        await pilot.press("escape")
+        await settle(pilot, lambda: "Stopped;" in shown(app, "#status"))
+
+        assert shown(app, "#status") == "Stopped; nothing was changed."
+        assert app.screen.state == ApplyScreen.CHOOSE
+
+    assert cancel_ids(scene) == [request_id(scene, "filter.apply.plan")]
+    assert scene.params("filter.apply.execute") == []
+
+
+# ----------------------------------------------------------------------------
+async def test_a_refused_apply_says_nothing_was_changed(scene):
+    """A refusal at execute says nothing was changed, in the API's
+    words, and offers a fresh plan."""
+    scene.flow(
+        apply_plans=[apply_plan()],
+        refuse="filter.apply.execute",
+        refusal_message="the folder's messages were renumbered",
+    )
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await saved(pilot, app)
+        await pilot.press("enter")
+        await reach(pilot, app, ApplyScreen)
+        await planned(pilot, app, scene)
+        await pilot.press("y")
+        await settle(pilot, lambda: app.screen.state == ApplyScreen.FAILED)
+
+        assert shown(app, "#apply-text") == (
+            "Nothing was changed: mailctl refused: the folder's messages "
+            "were renumbered"
+        )
+
+        await pilot.press("p")
+        await settle(
+            pilot, lambda: len(scene.params("filter.apply.plan")) == 2
+        )

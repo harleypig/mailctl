@@ -188,7 +188,7 @@ async def test_the_first_scope_against_the_real_api(tmp_path):
         )
         assert f"not on the server: {backup[0]}" in shown(app, "#summary")
 
-        await pilot.press("enter")
+        await pilot.press("escape")
         await reach(pilot, app, MailScreen)
         await to_filters(pilot, app)
         await settle(pilot, lambda: len(cells(app)) == 2)

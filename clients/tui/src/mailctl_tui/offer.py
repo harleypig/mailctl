@@ -18,6 +18,7 @@ __all__ = [
     "ACCOUNT",
     "ADD",
     "ANYWHERE",
+    "APPLY",
     "COMMANDS",
     "ENTER",
     "FILTERS",
@@ -45,6 +46,7 @@ FILTERS = "filters"
 MAIL = "mail"
 ADD = "add"
 PLAN = "plan"
+APPLY = "apply"
 FOLDERS = "folders"
 ACCOUNT = "account"
 KEYS = "keys"
@@ -125,6 +127,14 @@ COMMANDS: tuple[Command, ...] = (
         path="filter list",
         menu="Filters",
     ),
+    Command(
+        FILTERS,
+        "x",
+        "apply",
+        "Apply to mail already here...",
+        path="filter apply",
+        menu="Filters",
+    ),
     Command(FILTERS, "escape", "stop", "Stop", menu="Go"),
     Command(FILTERS, "escape", "back", "Back", menu="Go"),
     Command(MAIL, "s", "find", "Find...", path="mail search", menu="Mail"),
@@ -191,7 +201,8 @@ COMMANDS: tuple[Command, ...] = (
     ),
     Command(ADD, None, "placement", "Where it goes", requires="ordering"),
     # Enter saves too, but only a plan with nothing to check first; once
-    # saved, Enter and Escape are Done (#584).
+    # saved, Enter applies the filter to mail already here and Escape is
+    # Done; after a refused save Enter goes back (#584).
     Command(PLAN, "y", "save", "Save on the server", menu="Plan"),
     Command(PLAN, "enter", "save_now", "Save on the server", menu="Plan"),
     Command(
@@ -199,7 +210,24 @@ COMMANDS: tuple[Command, ...] = (
     ),
     Command(PLAN, "escape", "stop", "Stop", menu="Go"),
     Command(PLAN, "escape", "back", "Back", menu="Go"),
+    Command(
+        PLAN,
+        "enter",
+        "apply",
+        "Apply it to mail already here...",
+        path="filter apply",
+        menu="Plan",
+    ),
     Command(PLAN, "enter", "done", "Done", menu="Plan"),
+    # Applying a filter to mail already here: y carries the plan out, and
+    # Enter never does (#584 D7).
+    Command(APPLY, "y", "apply", "Carry out the plan", menu="Plan"),
+    Command(
+        APPLY, "l", "raise_limit", "Raise the limit for this run", menu="Plan"
+    ),
+    Command(APPLY, "p", "replan", "Make a fresh plan", menu="Plan"),
+    Command(APPLY, "escape", "stop", "Stop", menu="Go"),
+    Command(APPLY, "escape", "back", "Back", menu="Go"),
     Command(FOLDERS, "escape", "back", "Back", menu="Go"),
     Command(ACCOUNT, "escape", "back", "Back", menu="Go"),
     Command(KEYS, "escape", "back", "Back"),

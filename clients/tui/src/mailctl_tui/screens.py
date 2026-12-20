@@ -35,6 +35,7 @@ from textual.widgets import (
 )
 
 from . import prefs, render
+from .apply import ApplyScreen
 from .client import ApiError, ApiGone
 from .fit import cut, fill
 from .frame import Framed, Gated
@@ -1579,7 +1580,7 @@ class PlanScreen(Framed):
     # ------------------------------------------------------------------------
     def prompt(self) -> str:
         if not self.plan.get("changes"):
-            return "Esc goes back."
+            return "Enter applies it to mail already here; Esc goes back."
 
         if render.needs_care(self.plan):
             return (
@@ -1623,10 +1624,28 @@ class PlanScreen(Framed):
                 and not render.needs_care(self.plan)
             ) or False
 
-        if action == "done" and self.state not in (self.SAVED, self.FAILED):
+        if action == "apply":
+            return self.can_apply() or False
+
+        if action == "done" and self.state != self.FAILED:
             return False
 
         return super().check_action(action, parameters)
+
+    # ------------------------------------------------------------------------
+    def can_apply(self) -> bool:
+        """Whether the filter is on the server to apply by its name: once
+        saved, or where the server already had it."""
+        return self.state == self.SAVED or (
+            self.state == self.WAITING and not self.plan.get("changes")
+        )
+
+    # ------------------------------------------------------------------------
+    def action_apply(self) -> None:
+        """Apply the filter, as the server holds it, to mail already
+        here."""
+        name = str(self.plan.get("filter") or "")
+        self.app.push_screen(ApplyScreen(name))
 
     # ------------------------------------------------------------------------
     def set_state(self, state: str, words: str) -> None:
@@ -1712,7 +1731,9 @@ class PlanScreen(Framed):
 
     # ------------------------------------------------------------------------
     def saved_prompt(self) -> str:
-        return "Esc or Enter: done, back to Mail."
+        return (
+            "Enter applies it to mail already here; Esc is done, back to Mail."
+        )
 
     # ------------------------------------------------------------------------
     def to_top(self) -> None:

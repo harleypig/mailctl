@@ -14,13 +14,25 @@ import textwrap
 from datetime import datetime
 from email.utils import getaddresses, parseaddr, parsedate_to_datetime
 
+from rich.cells import cell_len
+
 from .client import ApiError, ApiGone
+from .fit import cut
 from .text import one_line
 
 __all__ = [
     "actions",
     "activation",
     "alert_line",
+    "applied_words",
+    "apply_button",
+    "apply_count",
+    "apply_doing",
+    "apply_effect",
+    "apply_lines",
+    "apply_prompt",
+    "apply_sources",
+    "apply_where",
     "condition",
     "criteria",
     "error_code",
@@ -32,6 +44,7 @@ __all__ = [
     "header_block",
     "marks",
     "message_marks",
+    "messages_words",
     "missing_extensions",
     "needs_care",
     "needs_settings",
@@ -724,6 +737,248 @@ def saved_lines(
     lines += ["", "Mail already in the mailbox has not been touched."]
 
     return title, lines
+
+
+# ############################################################################
+# filter.apply
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def apply_sources(plan: dict) -> list[dict]:
+    """The plan's per-folder mail plans: ``sources`` over several folders,
+    else its one ``mail``, none where nothing was searched."""
+    if isinstance(plan.get("sources"), list):
+        return [item for item in plan["sources"] if isinstance(item, dict)]
+
+    mail = plan.get("mail")
+
+    return [mail] if isinstance(mail, dict) else []
+
+
+# ----------------------------------------------------------------------------
+def apply_count(plan: dict) -> int:
+    """How many messages the plan acts on."""
+    if isinstance(plan.get("count"), int):
+        return plan["count"]
+
+    return sum(int(item.get("count") or 0) for item in apply_sources(plan))
+
+
+# ----------------------------------------------------------------------------
+def apply_effect(plan: dict) -> tuple[str, str]:
+    """What applying does to each message, in the actions' own verbs: the
+    phrase for the plan (``moves them to 'Orders'``) and the button's
+    verb (``Move``)."""
+    actions = plan.get("actions") or {}
+    folder = quoted(actions.get("fileinto") or "")
+    seen = any(str(flag).lower() == SEEN for flag in actions.get("flags", []))
+    marks = "marks them read" if seen else "flags them"
+
+    if actions.get("discard"):
+        return "deletes them", "Delete"
+
+    if actions.get("fileinto") and actions.get("keep"):
+        phrase, verb = f"copies them to {folder}", "Copy"
+
+    elif actions.get("fileinto"):
+        phrase, verb = f"moves them to {folder}", "Move"
+
+    else:
+        return marks, "Mark"
+
+    if actions.get("flags"):
+        phrase += f" and {marks}"
+
+    return phrase, verb
+
+
+# ----------------------------------------------------------------------------
+def messages_words(count: int) -> str:
+    return f"{count} message{'' if count == 1 else 's'}"
+
+
+# ----------------------------------------------------------------------------
+def apply_where(plan: dict) -> str:
+    """Where the plan looked: ``in 'INBOX'``, or each folder's count."""
+    sources = apply_sources(plan)
+
+    if len(sources) == 1 and "sources" not in plan:
+        return f"in {quoted(sources[0].get('source', ''))}"
+
+    counted = [
+        f"{int(item.get('count') or 0)} in {quoted(item.get('source', ''))}"
+        for item in sources
+        if item.get("count")
+    ]
+
+    return f"over {len(sources)} folders" + (
+        f": {', '.join(counted)}" if counted else ""
+    )
+
+
+# How many of the matching messages the plan lists by name.
+SAMPLE = 4
+
+
+# ----------------------------------------------------------------------------
+def padded(words: str, width: int) -> str:
+    """``words`` in exactly ``width`` columns: cut, or filled with
+    spaces."""
+    words = cut(words, width)
+
+    return words + " " * (width - cell_len(words))
+
+
+# ----------------------------------------------------------------------------
+def apply_lines(plan: dict, now: datetime) -> list[str]:
+    """``filter.apply.plan``'s plan for the user to decide on: the count
+    and what applying does first, then the first messages by name."""
+    count = apply_count(plan)
+    sources = apply_sources(plan)
+    where = apply_where(plan)
+    phrase, _verb = apply_effect(plan)
+    lines: list[str] = []
+
+    if not plan.get("changes") and not sources:
+        return [
+            "This filter leaves mail where it is, so it changes nothing in "
+            "mail already delivered."
+        ]
+
+    if plan.get("over_limit"):
+        lines += [
+            f"{messages_words(count)} match {where}. mailctl changes at most "
+            f"{plan.get('max_messages')} in one run, so as it stands this "
+            "run would change none of them."
+        ]
+
+    elif not count:
+        lines.append(f"No message matches {where}. Nothing to do.")
+
+    elif not plan.get("changes"):
+        lines.append(
+            f"{messages_words(count)} match {where}, and none would change."
+        )
+
+    else:
+        lines.append(
+            f"{messages_words(count)} match {where}. Applying {phrase}."
+        )
+
+        if plan.get("actions", {}).get("discard"):
+            lines.append("mailctl cannot bring a deleted message back.")
+
+    messages = [
+        item
+        for source in sources
+        for item in source.get("messages", [])
+        if isinstance(item, dict)
+    ]
+
+    if messages and count:
+        shown = messages[:SAMPLE]
+        lines.append("")
+        lines += [
+            f"  {short_date(item.get('received'), now):<10}  "
+            f"{padded(sender(item.get('from')), 18)}  "
+            f"{one_line(str(item.get('subject') or ''))}"
+            for item in shown
+        ]
+
+        if count > len(shown):
+            lines.append(f"  ... and {count - len(shown)} more.")
+
+    skipped = sum(
+        len(source.get("held") or []) + len(source.get("unidentified") or [])
+        for source in sources
+    )
+
+    if skipped:
+        lines += [
+            "",
+            f"{messages_words(skipped)} could not be read and "
+            f"{'is' if skipped == 1 else 'are'} left alone.",
+        ]
+
+    left_out = [
+        item for item in plan.get("left_out") or [] if isinstance(item, dict)
+    ]
+
+    if left_out:
+        lines += ["", "Not looked in:"]
+        lines += [
+            f"  {quoted(item.get('folder', ''))}: "
+            f"{one_line(str(item.get('reason', '')))}"
+            for item in left_out
+        ]
+
+    return lines
+
+
+# ----------------------------------------------------------------------------
+def apply_button(plan: dict, key: str = "y") -> str:
+    """The button that carries the plan out: its count and its verb."""
+    _phrase, verb = apply_effect(plan)
+    words = f"{verb} {messages_words(apply_count(plan))}"
+
+    return f"{words}  {key}" if key else words
+
+
+# ----------------------------------------------------------------------------
+def apply_prompt(plan: dict) -> str:
+    """The status line under a plan: what each key does."""
+    if plan.get("over_limit"):
+        return (
+            f"l raises the limit to {apply_count(plan)} for this run; Esc "
+            "looks somewhere else."
+        )
+
+    if not plan.get("changes"):
+        return "Enter or Esc looks somewhere else."
+
+    if plan.get("actions", {}).get("discard"):
+        return "Type the count, then Tab to the button; Esc goes back."
+
+    return "y carries it out; Enter or Esc goes back and changes nothing."
+
+
+# ----------------------------------------------------------------------------
+def apply_doing(plan: dict) -> str:
+    """The wait's words while the plan is carried out."""
+    phrase, _verb = apply_effect(plan)
+    doing = phrase.replace(" them", "", 1)
+
+    return f"Applying: {messages_words(apply_count(plan))}, {doing}"
+
+
+# ----------------------------------------------------------------------------
+def applied_words(document: dict) -> str:
+    """What ``filter.apply.execute`` did, from its result:
+    ``14 messages moved from 'INBOX' to 'Orders'``."""
+    result = document.get("result", {})
+    sources = result.get("sources")
+    origin = (
+        f"from {len(sources)} folders"
+        if isinstance(sources, list)
+        else f"from {quoted(result.get('source', ''))}"
+    )
+    destination = result.get("destination")
+    to = f" to {quoted(destination)}" if destination else ""
+    parts = []
+
+    for key, verb, place in (
+        ("moved", "moved", f"{origin}{to}"),
+        ("copied", "copied", f"{origin}{to}"),
+        ("deleted", "deleted", origin),
+        ("flagged", "marked", origin),
+    ):
+        number = int(result.get(key) or 0)
+
+        if number:
+            parts.append(f"{messages_words(number)} {verb} {place}")
+
+    return "; ".join(parts) or "nothing needed changing"
 
 
 # ############################################################################

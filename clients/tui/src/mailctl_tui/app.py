@@ -628,6 +628,20 @@ class MailctlApp(App[None]):
             await self.pop_screen()
 
     # ------------------------------------------------------------------------
+    async def applied(self, screen: Screen) -> None:
+        """Applying a filter is closed: back where the path began, the
+        form and its plan closed too where it began there, and the folder
+        open in Mail read again, so what moved is seen to have gone."""
+        if self.screen is screen:
+            await self.pop_screen()
+
+        if isinstance(self.screen, PlanScreen):
+            await self.saved()
+
+        if (mail := self.mail_screen()) is not None:
+            mail.action_reload()
+
+    # ------------------------------------------------------------------------
     def record(self, words: str) -> None:
         """Keep what just happened on the notice line, with the time, until
         something newer replaces it; alerts it covers are counted, so none
