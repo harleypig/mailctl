@@ -21,6 +21,7 @@ from conftest import (
     keep_settings,
     name_it,
     opened,
+    put_folder,
     reach,
     settle,
 )
@@ -252,7 +253,8 @@ async def open_form_from(pilot, app) -> None:
     await pilot.press("a")
     await reach(pilot, app, AddScreen)
     await name_it(pilot, app)
-    app.screen.query_one("#move_to", Input).value = "GitHub"
+    # Typed, or chosen where the walk read the folders (#523).
+    await put_folder(pilot, app, "GitHub")
 
 
 # ############################################################################

@@ -38,6 +38,7 @@ __all__ = [
     "Divider",
     "Folder",
     "FolderTree",
+    "folder_names",
     "folders_of",
     "widest",
 ]
@@ -138,6 +139,26 @@ def folders_of(document: dict) -> tuple[dict[str, Folder], list[str]]:
     )
 
     return found, top
+
+
+# ----------------------------------------------------------------------------
+def folder_names(document: dict) -> list[str]:
+    """Every folder ``folder.list`` lists, by its full name, in the tree's
+    order with every folder open: the inbox first, the rest by name in any
+    case. A name that only holds folders is not one."""
+    found, top = folders_of(document)
+    names: list[str] = []
+
+    def add(each: list[str]) -> None:
+        for name in each:
+            if found[name].listed:
+                names.append(name)
+
+            add(found[name].children)
+
+    add(top)
+
+    return names
 
 
 class FolderTree(Tree[str]):

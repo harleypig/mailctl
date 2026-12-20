@@ -421,6 +421,34 @@ async def name_it(pilot, app, name: str = "github") -> None:
 
 
 # ----------------------------------------------------------------------------
+async def put_folder(pilot, app, folder: str) -> None:
+    """Give the form's Move it to ``folder``: chosen where the list has
+    it, else typed as a new one (#523)."""
+    from mailctl_tui.matches import NEW_FOLDER, FolderSelect
+
+    cell = app.screen.query_one("#move_to")
+
+    if isinstance(cell, FolderSelect) and folder in cell._legal_values:
+        cell.value = folder
+
+    else:
+        if isinstance(cell, FolderSelect):
+            cell.value = NEW_FOLDER
+            await settle(
+                pilot,
+                lambda: (
+                    not isinstance(
+                        app.screen.query_one("#move_to"), FolderSelect
+                    )
+                ),
+            )
+
+        app.screen.query_one("#move_to").value = folder
+
+    await pilot.pause()
+
+
+# ----------------------------------------------------------------------------
 async def opened(pilot, app) -> None:
     """Let the app work until Mail shows a message in its reader."""
     from mailctl_tui.screens import MailScreen

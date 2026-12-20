@@ -44,12 +44,16 @@ from .frame import Framed, Gated
 from .matches import (
     BODY,
     DIVIDER,
+    NEW_FOLDER,
+    NO_FOLDER,
     OTHER,
     Choice,
+    FolderSelect,
     HeaderSelect,
     MatchRow,
     MatchValue,
     choices,
+    folder_choices,
     valid_name,
 )
 from .offer import (
@@ -67,7 +71,14 @@ from .offer import (
 )
 from .text import block, one_line
 from .themes import Toggle
-from .tree import FOLDER_WIDTH, NARROWEST, Divider, FolderTree, widest
+from .tree import (
+    FOLDER_WIDTH,
+    NARROWEST,
+    Divider,
+    FolderTree,
+    folder_names,
+    widest,
+)
 from .wait import Stopped, Wait
 
 __all__ = [
@@ -830,6 +841,7 @@ class MailScreen(Framed):
         """The folders as a tree, the inbox first; the folder listed is
         shown, and the folders open stay open for the run (#584)."""
         tree = self.query_one("#tree", FolderTree)
+        self.mailctl.folders = document
         tree.load(document, self.mailctl.open_folders)
         self.mark_folder(str(self.listing.get("folder") or ""))
         self.folders_read = True
@@ -1515,6 +1527,9 @@ class AddScreen(Framed):
         self.narrow(self.size.width)
         self.check()
 
+        if self.offers("move_to") and self.folders() is None:
+            self.read_folders()
+
     # ------------------------------------------------------------------------
     def on_resize(self, event: events.Resize) -> None:
         self.narrow(event.size.width)
@@ -1541,7 +1556,8 @@ class AddScreen(Framed):
         if self.offers("move_to"):
             yield from row(
                 "Move it to",
-                FormField(value=str(done.get("move_to") or ""), id="move_to"),
+                self.folder_cell(str(done.get("move_to") or "")),
+                ident="move-row",
             )
 
         for action in (
@@ -1558,6 +1574,76 @@ class AddScreen(Framed):
                     value=start.get(action, False),
                     id=action,
                 )
+
+    # ------------------------------------------------------------------------
+    def folders(self) -> list[str] | None:
+        """Every folder the account has, by its full name; None until
+        ``folder.list`` has been read."""
+        document = self.mailctl.folders
+
+        return folder_names(document) if isinstance(document, dict) else None
+
+    # ------------------------------------------------------------------------
+    def folder_cell(self, folder: str) -> Widget:
+        """Move it to: the folders to choose from; a field to type in where
+        they are not known, or the filter's folder is not among them, so
+        the name shows as it is rather than as a blank (#523)."""
+        folders = self.folders()
+
+        if folders is not None and (not folder or folder in folders):
+            return FolderSelect(
+                folder_choices(folders), folder or None, id="move_to"
+            )
+
+        return FormField(value=folder, id="move_to")
+
+    # ------------------------------------------------------------------------
+    @work(group="folders")
+    async def read_folders(self) -> None:
+        """Read the folders for Move it to, where Mail has not: quietly,
+        since the field to type in works meanwhile. Once read, an untouched
+        field becomes the list."""
+        try:
+            document = await self.mailctl.logging_in(
+                lambda: self.mailctl.client.request("folder.list"), None
+            )
+
+        except (ApiError, ApiGone):
+            return
+
+        if not isinstance(document, dict):
+            return
+
+        self.mailctl.folders = document
+        found = self.query("#move_to")
+
+        if not found or not isinstance(field := found.first(), FormField):
+            return
+
+        if field.has_focus or (
+            field.value and field.value not in (self.folders() or [])
+        ):
+            return
+
+        await self.folder_choice(field.value)
+
+    # ------------------------------------------------------------------------
+    async def folder_choice(self, folder: str, typed: bool = False) -> None:
+        """Put the list, or with ``typed`` a field to type a new folder's
+        name in, focused, in Move it to's place."""
+        old = self.query_one("#move_to")
+        cell: Widget = (
+            FormField(placeholder="the new folder's name", id="move_to")
+            if typed
+            else self.folder_cell(folder)
+        )
+        await old.remove()
+        await self.query_one("#move-row").mount(cell)
+
+        if typed:
+            cell.focus()
+
+        self.changed()
 
     # ------------------------------------------------------------------------
     def compose_placement(self) -> ComposeResult:
@@ -1760,6 +1846,9 @@ class AddScreen(Framed):
             elif isinstance(event.value, str):
                 match.chose(event.value)
 
+        elif isinstance(select, FolderSelect) and event.value == NEW_FOLDER:
+            self.run_worker(self.folder_choice("", typed=True))
+
         self.changed()
 
     # ------------------------------------------------------------------------
@@ -1889,6 +1978,16 @@ class AddScreen(Framed):
         return getattr(widget, "value", None)
 
     # ------------------------------------------------------------------------
+    def folder(self) -> str:
+        """The folder Move it to names, chosen or typed; empty for none."""
+        value = self.value("#move_to")
+
+        if value in (None, NO_FOLDER, NEW_FOLDER):
+            return ""
+
+        return str(value).strip()
+
+    # ------------------------------------------------------------------------
     def criteria(self) -> dict:
         """The criteria: a term for each header row and a ``body`` value
         for each body row, in row order, then what was carried."""
@@ -1924,7 +2023,7 @@ class AddScreen(Framed):
         supplies every default."""
         actions: dict = {}
 
-        if move_to := str(self.value("#move_to") or "").strip():
+        if move_to := self.folder():
             actions["move_to"] = move_to
 
         if self.value("#mark_read"):
@@ -1949,7 +2048,7 @@ class AddScreen(Framed):
         actions = dict(self.original_actions)
 
         if self.offers("move_to"):
-            if move_to := str(self.value("#move_to") or "").strip():
+            if move_to := self.folder():
                 actions["move_to"] = move_to
 
             else:

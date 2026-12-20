@@ -4,7 +4,8 @@ the value to look for in it (#584, the operator's third layer).
 A row's header is chosen from one drop-down: the common headers first,
 then, where the form came from a message, a divider and that message's
 other headers A to Z, each with its value beside it. ``Other header...``
-turns the cell into a field to type a name in.
+turns the cell into a field to type a name in. The folder a filter moves
+mail to is chosen from a drop-down of the same kind (#523).
 """
 
 from collections.abc import Iterable
@@ -24,13 +25,18 @@ __all__ = [
     "BODY",
     "COMMON",
     "DIVIDER",
+    "NEW_FOLDER",
+    "NO_FOLDER",
     "OTHER",
     "Choice",
+    "FolderSelect",
     "HeaderName",
     "HeaderSelect",
+    "ListSelect",
     "MatchRow",
     "MatchValue",
     "choices",
+    "folder_choices",
     "valid_name",
 ]
 
@@ -46,6 +52,14 @@ DIVIDER = " divider"
 
 BODY_WORDS = "Message body"
 OTHER_WORDS = "Other header..."
+
+# The folder drop-down's values that name no folder. Each starts with a
+# NUL, which no folder's name can hold, so none is ever taken for one.
+NO_FOLDER = "\x00 none"
+NEW_FOLDER = "\x00 new"
+
+NO_FOLDER_WORDS = "Don't move it"
+NEW_FOLDER_WORDS = "New folder..."
 
 # The overlay's width, and the column its values start in, inside its
 # border and padding.
@@ -106,6 +120,18 @@ def choices(headers: Iterable[dict] | None, *, body: bool) -> list[Choice]:
 
 
 # ----------------------------------------------------------------------------
+def folder_choices(folders: list[str]) -> list[Choice]:
+    """The folder drop-down's entries: no folder, every folder by its full
+    name in the order given, and a folder that does not exist yet, typed
+    (#523)."""
+    return [
+        (NO_FOLDER, NO_FOLDER_WORDS, ""),
+        *((name, one_line(name), "") for name in folders),
+        (NEW_FOLDER, NEW_FOLDER_WORDS, "a name you type"),
+    ]
+
+
+# ----------------------------------------------------------------------------
 def valid_name(name: str) -> bool:
     """RFC 5322's field-name: one or more printable ASCII characters, none
     of them ``:``."""
@@ -114,18 +140,24 @@ def valid_name(name: str) -> bool:
     )
 
 
-class HeaderSelect(Select[str]):
-    """The header drop-down: a divider no cursor, click or search lands
-    on, and each header's value dim beside it, in an overlay wider than
-    the cell (#584).
+class ListSelect(Select[str]):
+    """The form's drop-down: a divider no cursor, click or search lands
+    on, dim words beside an entry, and an overlay wider than the cell, so
+    one form has one kind of drop-down (#584). Typing moves to the entry
+    the letters typed are found in, as Textual's ``Select`` does.
 
     Textual's ``Select`` offers neither a divider nor an option that
     cannot be chosen, so this overrides two of its private set-up methods,
     as Textual 8.2 has them; ``OptionList`` under it does both.
     """
 
+    # What the closed cell says while nothing is chosen, and the width of
+    # an entry's own words in the list before the dim words beside it.
+    PROMPT: ClassVar[str] = ""
+    NAME_WIDTH: ClassVar[int] = NAME_WIDTH
+
     DEFAULT_CSS = f"""
-    HeaderSelect > SelectOverlay {{
+    ListSelect > SelectOverlay {{
         width: {OVERLAY_WIDTH};
         constrain: inside inside;
     }}
@@ -136,15 +168,15 @@ class HeaderSelect(Select[str]):
         self.entries = entries
         super().__init__(
             [(words, key) for key, words, _ in entries],
-            prompt="choose a header",
+            prompt=self.PROMPT,
             value=value if value is not None else Select.NULL,
             **kwargs,
         )
 
     # ------------------------------------------------------------------------
     def _setup_variables_for_options(self, options: Iterable[Any]) -> None:
-        # No blank entry at the top: no header chosen shows the prompt in
-        # the cell, and the list holds only what can be chosen (#584).
+        # No blank entry at the top: nothing chosen shows the prompt in the
+        # cell, and the list holds only what can be chosen (#584).
         self._options: list[tuple[Any, Any]] = list(options)
         self._legal_values: set[Any] = {Select.NULL} | {
             value for _, value in self._options
@@ -153,24 +185,30 @@ class HeaderSelect(Select[str]):
     # ------------------------------------------------------------------------
     def _setup_options_renderables(self) -> None:
         listed: list[Option] = []
+        width = self.NAME_WIDTH
 
         for key, words, beside in self.entries:
             prompt = (
                 Text(words, style="dim")
                 if key == DIVIDER
-                else Text(cut(words, NAME_WIDTH - 1).ljust(NAME_WIDTH))
+                else Text(cut(words, width - 1).ljust(width))
             )
 
             if beside:
-                prompt.append(
-                    cut(beside, TEXT_WIDTH - NAME_WIDTH), style="dim"
-                )
+                prompt.append(cut(beside, TEXT_WIDTH - width), style="dim")
 
             listed.append(Option(prompt, disabled=key == DIVIDER))
 
         overlay = self.query_one(SelectOverlay)
         overlay.clear_options()
         overlay.add_options(listed)
+
+
+class HeaderSelect(ListSelect):
+    """The header drop-down: the common headers, and where the form came
+    from a message, its other headers, each value dim beside it."""
+
+    PROMPT = "choose a header"
 
     # ------------------------------------------------------------------------
     def message_value(self, key: str) -> str:
@@ -180,6 +218,14 @@ class HeaderSelect(Select[str]):
                 return beside
 
         return ""
+
+
+class FolderSelect(ListSelect):
+    """The folder a filter moves mail to: every folder the account has, by
+    its full name, and ``New folder...`` to type one it has not (#523)."""
+
+    PROMPT = NO_FOLDER_WORDS.lower()
+    NAME_WIDTH = 40
 
 
 class HeaderName(Input):

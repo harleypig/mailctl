@@ -281,6 +281,8 @@ class MailctlApp(App[None]):
         self.filters_words = ""
         # The first read of the filters failed, and none have been read.
         self.filters_failed = False
+        # folder.list's document, once Mail or the form has read it.
+        self.folders: dict | None = None
         self.alerts: list[str] = []
         self.alert_toast_until = 0.0
         self.old_name = ""
