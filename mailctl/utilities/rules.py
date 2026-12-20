@@ -235,6 +235,13 @@ def read_rules(session: Session, script: str | None = None) -> RulesReport:
     return RulesReport(name, rules, findings, source)
 
 
+# ----------------------------------------------------------------------------
+def filter_sources(session: Session, report: RulesReport) -> list[str]:
+    """Each read filter's own text in the filter set, one entry per rule
+    in order, exactly as the host stores it. Offline."""
+    return session.dialect.rule_sources(report.source)
+
+
 @dataclass(frozen=True)
 class FilterDocument:
     """A read filter as ``filter add`` takes it: written back with

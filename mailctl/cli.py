@@ -1534,9 +1534,11 @@ def cmd_rules(args) -> int:
         if args.json:
             steps = utilities.rules.describe_rules(sessions, report.rules)
             documents = utilities.rules.filter_documents(sessions, report)
+            sources = utilities.rules.filter_sources(sessions, report)
 
             return emit_json(
-                args, json_output.rules_report(report, steps, documents)
+                args,
+                json_output.rules_report(report, steps, documents, sources),
             )
 
         print(f"Filter set {report.script!r}:\n")

@@ -208,6 +208,10 @@ class FakeDialect(Dialect):
         return []
 
     @classmethod
+    def rule_sources(cls, source):
+        return [json.dumps(entry) for entry in json.loads(source or "[]")]
+
+    @classmethod
     def read_rules(cls, source):
         rules = []
 

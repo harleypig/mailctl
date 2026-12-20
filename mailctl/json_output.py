@@ -728,17 +728,18 @@ def message(content) -> dict:
 
 
 # ----------------------------------------------------------------------------
-def rules_report(report, steps, documents) -> dict:
+def rules_report(report, steps, documents, sources) -> dict:
     """``rules``: the rules in evaluation order, and which cannot fire.
-    ``steps`` is what each rule does, and ``documents`` each rule's
-    filter document or why it has none, one entry per rule in the same
-    order, as ``utilities.rules`` returns them."""
+    ``steps`` is what each rule does, ``documents`` each rule's filter
+    document or why it has none, and ``sources`` each rule's own text in
+    the filter set, ``source``, one entry per rule in the same order, as
+    ``utilities.rules`` returns them."""
     return _document(
         filterset=report.script,
         filters=[
-            {**_rule(rule, steps), **_rule_document(document)}
-            for rule, steps, document in zip(
-                report.rules, steps, documents, strict=True
+            {**_rule(rule, steps), **_rule_document(document), "source": text}
+            for rule, steps, document, text in zip(
+                report.rules, steps, documents, sources, strict=True
             )
         ],
         findings=[_shadow(finding) for finding in report.findings],

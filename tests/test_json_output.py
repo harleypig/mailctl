@@ -1163,7 +1163,10 @@ def test_a_filter_carries_its_steps_in_neutral_words_beside_its_actions():
     report = RulesReport("managesieve", [rule], [])
 
     (listed,) = json_output.rules_report(
-        report, [steps], [MailctlError("x", code="filter_not_modelled")]
+        report,
+        [steps],
+        [MailctlError("x", code="filter_not_modelled")],
+        ["# rule:[keep-boss]"],
     )["filters"]
 
     assert listed["actions"] == ["fileinto", "foo", "stop"]

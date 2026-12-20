@@ -24,6 +24,7 @@ from conftest import (
     settle,
 )
 from mailctl_tui.app import MailctlApp, PasswordScreen
+from mailctl_tui.frame import menu_entries
 from mailctl_tui.matches import MatchRow
 from mailctl_tui.offer import COMMANDS
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
@@ -113,6 +114,34 @@ async def test_the_filters_come_from_the_real_api(tmp_path):
     # One for the filters, one for the folders Mail reads at the start
     # (#584).
     assert state["logins"] == 2
+
+
+# ----------------------------------------------------------------------------
+async def test_the_real_api_sends_a_filters_code_so_v_is_live(tmp_path):
+    """``filter.list`` gives each filter its ``source``, its block as the
+    server holds it, so "Show the filter code" is usable rather than
+    "(not now)". Break: take ``source`` out of the listing and the entry
+    is not usable."""
+    app = real_api(tmp_path)
+
+    async with app.run_test(size=SIZE) as pilot:
+        await reach(pilot, app, PasswordScreen)
+        await pilot.press(*PASSWORD_KEYS)
+        await pilot.press("enter")
+        await to_filters(pilot, app)
+        await settle(pilot, lambda: len(cells(app)) == 1)
+
+        assert app.filters is not None
+
+        (listed,) = app.filters["filters"]
+        entry = next(
+            e
+            for e in menu_entries(app, app.screen, "Filter")
+            if e.command.action == "code"
+        )
+
+        assert entry.usable
+        assert listed["source"] == ROUNDCUBE.split("\n", 1)[1].rstrip("\n")
 
 
 # ----------------------------------------------------------------------------

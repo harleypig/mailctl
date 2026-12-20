@@ -57,7 +57,8 @@ exit: 0
           "stop": true
         }
       },
-      "document_error": null
+      "document_error": null,
+      "source": "# rule:[all-lists]\nif header :contains \"to\" \"@lists.example.com\"\n{\n\tfileinto \"INBOX.Lists\";\n\tstop;\n}"
     },
     {
       "position": 2,
@@ -111,7 +112,8 @@ exit: 0
           "stop": true
         }
       },
-      "document_error": null
+      "document_error": null,
+      "source": "# rule:[announce]\nif header :contains \"to\" \"announce@lists.example.com\"\n{\n\tfileinto \"INBOX.Announce\";\n\tstop;\n}"
     }
   ],
   "findings": [

@@ -48,7 +48,8 @@ exit: 0
       "document_error": {
         "code": "filter_not_modelled",
         "message": "filter 'keep-boss' cannot be opened for editing: mailctl would write it differently"
-      }
+      },
+      "source": "# rule:[keep-boss]\nif header :contains \"from\" \"boss@example.com\"\n{\n\tfileinto \"INBOX.Boss\";\n\tsetflag \"\\\\Flagged\";\n\tstop;\n}"
     },
     {
       "position": 2,
@@ -102,7 +103,8 @@ exit: 0
           "stop": true
         }
       },
-      "document_error": null
+      "document_error": null,
+      "source": "# rule:[bin-the-noise]\nif header :contains \"subject\" \"newsletter\"\n{\n\tfileinto \"INBOX.Noise\";\n\tstop;\n}"
     }
   ],
   "findings": []

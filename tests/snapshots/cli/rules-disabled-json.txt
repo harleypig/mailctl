@@ -48,7 +48,8 @@ exit: 0
       "document_error": {
         "code": "filter_not_modelled",
         "message": "filter 'keep-boss' cannot be opened for editing: it is switched off"
-      }
+      },
+      "source": "# rule:[keep-boss]\r\nif false # allof (header :contains \"from\" \"boss@example.com\")\r\n{\r\n\tfileinto \"INBOX.Boss\";\r\n\tsetflag \"\\\\Flagged\";\r\n\tstop;\r\n}"
     },
     {
       "position": 2,
@@ -102,7 +103,8 @@ exit: 0
           "stop": true
         }
       },
-      "document_error": null
+      "document_error": null,
+      "source": "# rule:[bin-the-noise]\r\nif header :contains \"subject\" \"newsletter\"\r\n{\r\n\tfileinto \"INBOX.Noise\";\r\n\tstop;\r\n}"
     }
   ],
   "findings": []

@@ -57,7 +57,8 @@ exit: 0
           "stop": true
         }
       },
-      "document_error": null
+      "document_error": null,
+      "source": "# rule:[bad\u001b[31mname]\nif header :contains \"subject\" \"x\u001b]0;pwn\u0007y\"\n{\n\tfileinto \"INBOX.\u001b[32mZ\";\n\tstop;\n}"
     }
   ],
   "findings": []

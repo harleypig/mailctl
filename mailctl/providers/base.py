@@ -462,6 +462,14 @@ class Dialect(ABC):
 
     @classmethod
     @abstractmethod
+    def rule_sources(cls, source: str) -> list[str]:
+        """Each rule's own text in a stored rule set, in the order
+        :meth:`read_rules` gives them, exactly as the set holds it: what
+        a person opening the set reads for that rule. Text no rule owns
+        is in none."""
+
+    @classmethod
+    @abstractmethod
     def read_filter(
         cls, source: str, name: str
     ) -> tuple[Criteria, ActionSpec]:
