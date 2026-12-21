@@ -4,11 +4,12 @@ designer's checks 1 to 33), against the stub at 80x24."""
 
 import copy
 
+import pytest
 from conftest import CAPABILITIES, reach, settle
 from mailctl_tui.filterview import FilterText
 from mailctl_tui.frame import menu_entries
 from mailctl_tui.screens import AddScreen
-from mailctl_tui.sections import FiltersScreen
+from mailctl_tui.sections import CantEditScreen, FiltersScreen
 from rich.style import Style
 from test_legibility import text
 from textual import events
@@ -865,10 +866,193 @@ async def test_a_filter_mailctl_cannot_read_back(scene):
         assert screen.code_shown
 
         await pilot.press("e")
+        await reach(pilot, app, CantEditScreen)
+
+        assert "Can't edit 'big-mail':" in popup(app)
+        assert "Can't edit" not in screen.status_words
+
+
+# ----------------------------------------------------------------------------
+def popup(app) -> str:
+    """The popup's words, its lines joined as they wrap."""
+    return " ".join(
+        str(widget.render()).replace("\n", " ")
+        for widget in app.screen.query(Static)
+        if widget.id in ("cant-edit-why", "cant-edit-code")
+    )
+
+
+# ----------------------------------------------------------------------------
+async def test_e_on_a_filter_that_cannot_be_edited_opens_a_popup(scene):
+    """The operator, 2026-12-20: a filter that can't be edited shows the
+    can't-edit message in a popup, its name and why, and how to read its
+    code. Break: leave Edit filter dimmed, or say it on the status line,
+    and this goes red."""
+    scene.write(capabilities=CAPABILITIES, filters=with_big())
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await on_filters(pilot, app)
+        await shown_at(pilot, app, 5)
+        await pilot.press("e")
+        await reach(pilot, app, CantEditScreen)
+        words = popup(app)
+        drawn = text(app)
+
+        assert words.startswith(
+            "Can't edit 'big-mail': filter 'big-mail' cannot be opened for "
+            "editing: mailctl would write it differently"
+        )
+        # Such a filter opens with its code shown under the list.
+        assert words.endswith("Its code is shown under the list; v hides it.")
+        assert "Edit filter" in drawn
+        assert "F10 menus" in drawn.splitlines()[0]
+
+        await pilot.press("escape", "v", "e")
+        await reach(pilot, app, CantEditScreen)
+
+        assert popup(app).endswith(
+            "To read its code, press v (Show the filter code)."
+        )
+
+
+# ----------------------------------------------------------------------------
+async def test_e_on_a_filter_that_can_be_edited_opens_the_form(scene):
+    """No popup where the filter can be edited. Break: open the popup
+    whatever the filter, and this goes red."""
+    scene.write(capabilities=CAPABILITIES, filters=with_big())
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await on_filters(pilot, app)
+        await shown_at(pilot, app, 1)
+        await pilot.press("e")
+        await reach(pilot, app, AddScreen)
+
+        assert not any(
+            isinstance(each, CantEditScreen) for each in app.screen_stack
+        )
+
+
+# ----------------------------------------------------------------------------
+async def test_the_popup_says_nothing_of_code_where_there_is_none(scene):
+    """The hint is there only where the filter's code is. Break: show it
+    whatever the filter, and this goes red."""
+    scene.write(capabilities=CAPABILITIES, filters=with_big(source=False))
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await on_filters(pilot, app)
+        await shown_at(pilot, app, 5)
+        await pilot.press("e")
+        await reach(pilot, app, CantEditScreen)
+
+        assert "Can't edit 'big-mail':" in popup(app)
+        assert " code" not in popup(app)
+        assert not app.screen.query("#cant-edit-code")
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("how", ["enter", "escape", "click"])
+@pytest.mark.parametrize("pane_focused", [False, True])
+async def test_the_popup_closes_and_gives_the_focus_back(
+    scene, how, pane_focused
+):
+    """Enter, Escape or a click on Close closes the popup; the focus is
+    back where it was, on the same filter, and nothing was asked of the
+    API. Break: leave Escape unbound, or move the cursor, and this goes
+    red."""
+    scene.write(capabilities=CAPABILITIES, filters=with_big())
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        screen = await on_filters(pilot, app)
+        table = screen.query_one("#filters", DataTable)
+        await shown_at(pilot, app, 5)
+
+        if pane_focused:
+            await pilot.press("enter")
+            await settle(pilot, lambda: screen.query_one(FilterText).has_focus)
+
+        before = list(scene.seen()["methods"])
+        await pilot.press("e")
+        await reach(pilot, app, CantEditScreen)
+
+        if how == "click":
+            await pilot.click("#close")
+
+        else:
+            await pilot.press(how)
+
+        await reach(pilot, app, FiltersScreen)
         await pilot.pause(0.1)
 
-        assert isinstance(app.screen, FiltersScreen)
-        assert "Can't edit 'big-mail':" in screen.status_words
+        assert table.cursor_row == 5
+        assert pane(app)[0] == " big-mail"
+
+        if pane_focused:
+            assert screen.query_one(FilterText).has_focus
+
+        else:
+            assert table.has_focus
+
+        assert scene.seen()["methods"] == before
+
+
+# ----------------------------------------------------------------------------
+async def test_the_menu_and_the_command_list_open_the_popup_too(scene):
+    """Edit filter is live on such a filter, so the key, the menu and the
+    command list agree. Break: dim it again, and this goes red."""
+    scene.write(capabilities=CAPABILITIES, filters=with_big())
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        screen = await on_filters(pilot, app)
+        await shown_at(pilot, app, 5)
+        entry = next(
+            e
+            for e in menu_entries(app, screen, "Filter")
+            if e.command.action == "edit"
+        )
+
+        assert entry.usable
+
+        await app.run_action(entry.command.action, screen)
+        await reach(pilot, app, CantEditScreen)
+
+        assert "Can't edit 'big-mail':" in popup(app)
+
+
+# ----------------------------------------------------------------------------
+async def test_a_long_reason_wraps_whole_in_the_popup(scene):
+    """At 80 columns a long reason wraps inside the popup, every word
+    of it drawn. Break: give the message ``text-wrap: nowrap`` and this
+    goes red."""
+    long = " ".join(f"word{index}" for index in range(40))
+    filters = with_big()
+    filters["filters"][5]["document_error"]["message"] = long
+    scene.write(capabilities=CAPABILITIES, filters=filters)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await on_filters(pilot, app)
+        await shown_at(pilot, app, 5)
+        await pilot.press("e")
+        await reach(pilot, app, CantEditScreen)
+        await pilot.pause(0.1)
+        lines = text(app).splitlines()
+        top = next(i for i, each in enumerate(lines) if "─ Edit" in each)
+        bottom = next(i for i in range(top, len(lines)) if "└" in lines[i])
+        # The popup's own lines, inside its sides, read as words: the pane
+        # under it says the reason too, so the screen as a whole would not
+        # show a cut one.
+        inside = " ".join(
+            line[line.index("│") + 1 : line.rindex("│")]
+            for line in lines[top + 1 : bottom]
+        ).split()
+
+        assert all(len(line) <= 80 for line in lines)
+        assert [w for w in inside if w.startswith("word")] == long.split()
 
 
 # ----------------------------------------------------------------------------

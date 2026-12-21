@@ -48,6 +48,7 @@ from mailctl_tui.screens import (
 )
 from mailctl_tui.sections import (
     AccountScreen,
+    CantEditScreen,
     FilterList,
     FiltersScreen,
     FoldersScreen,
@@ -186,6 +187,7 @@ SCREENS = (
     MenuScreen,
     StoppedScreen,
     SaveSettingsScreen,
+    CantEditScreen,
 )
 
 # The widgets that bind keys to their own actions, and the screen each is

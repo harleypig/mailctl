@@ -19,7 +19,7 @@ from mailctl_tui import render
 from mailctl_tui.app import PasswordScreen, StoppedScreen
 from mailctl_tui.frame import KeyMapScreen, MenuBar, menu_entries, menus_shown
 from mailctl_tui.screens import PlanScreen
-from mailctl_tui.sections import AccountScreen
+from mailctl_tui.sections import AccountScreen, CantEditScreen, FiltersScreen
 from test_flow import held_message, open_plan, ready, shown
 from test_guards import listed
 from textual.widgets import (
@@ -143,6 +143,12 @@ async def collect(scene) -> dict[str, list[str]]:
         await pilot.press("right")
         await pilot.pause(0.2)
         seen["filter view"] += words_on(app.screen)
+        # Why it cannot be edited, in its popup (#584).
+        await pilot.press("e")
+        await reach(pilot, app, CantEditScreen)
+        seen["can't edit"] = words_on(app.screen)
+        await pilot.press("escape")
+        await reach(pilot, app, FiltersScreen)
         await pilot.press("escape")
 
         await pilot.press("2", "?")
@@ -258,6 +264,7 @@ async def test_the_walk_reaches_every_kind_of_text(scene):
 
     assert "Filter set: managesieve" in joined["filters"]
     assert "Mail reaches it" in joined["filter view"]
+    assert "Can't edit 'announce':" in joined["can't edit"]
     assert "Go to Mail" in joined["filters"]
     assert "Reload" in joined["filters"]
     assert "me@example.com  F10 menus" in joined["filters"]

@@ -29,7 +29,7 @@ from mailctl_tui.frame import (
 )
 from mailctl_tui.offer import ADD, COMMANDS, FILTERS, MAIL, PLAN
 from mailctl_tui.screens import MailScreen
-from mailctl_tui.sections import FiltersScreen
+from mailctl_tui.sections import CantEditScreen, FiltersScreen
 from mailctl_tui.settings import SaveSettingsScreen
 from mailctl_tui.tips import TIPS
 from textual.command import CommandPalette
@@ -478,6 +478,9 @@ OVERLAYS = {
     "PasswordScreen": lambda app: PasswordScreen("Password"),
     "SaveSettingsScreen": lambda app: SaveSettingsScreen(
         prefs.plan_save(prefs.path(), app.prefs)
+    ),
+    "CantEditScreen": lambda app: CantEditScreen(
+        {"name": "big-mail", "source": "# rule:[big-mail]"}, False
     ),
 }
 

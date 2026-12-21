@@ -12,8 +12,10 @@ from rich.text import Text
 from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import BindingType
+from textual.containers import Horizontal, Vertical
 from textual.coordinate import Coordinate
-from textual.widgets import DataTable, RichLog, Rule, Static
+from textual.screen import ModalScreen
+from textual.widgets import Button, DataTable, RichLog, Rule, Static
 
 from . import tips
 from .apply import FiltersApplyScreen
@@ -31,15 +33,18 @@ from .filterview import (
     when_cell,
 )
 from .fit import cut, fill
-from .frame import Framed
+from .frame import Framed, Gated
 from .offer import (
     ACCOUNT,
+    CANT_EDIT,
     FILTER_LIST,
     FILTER_PANE,
     FILTER_STEPS,
     FILTERS,
     FOLDERS,
     bindings,
+    command,
+    key_words,
     list_keys,
     widget_bindings,
 )
@@ -50,6 +55,7 @@ from .wait import Stopped
 
 __all__ = [
     "AccountScreen",
+    "CantEditScreen",
     "FilterList",
     "FiltersScreen",
     "FoldersScreen",
@@ -78,6 +84,91 @@ class FilterList(DataTable):
             )
 
         await super()._on_click(event)
+
+
+class CantEditScreen(Gated, ModalScreen[None]):
+    """Why the filter asked to be edited cannot be, over Filters; Enter,
+    Escape or a click on Close closes it, and the focus goes back where
+    it was (#584)."""
+
+    SCREEN = CANT_EDIT
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(CANT_EDIT)]
+
+    # As the settings save is drawn: over the frame, which stays seen
+    # round it, in the terminal's colours too.
+    DEFAULT_CSS = """
+    CantEditScreen {
+        background: transparent;
+        align: center middle;
+        &:ansi {
+            background: transparent;
+        }
+    }
+    CantEditScreen > Vertical {
+        width: 74;
+        max-width: 100%;
+        height: auto;
+        max-height: 100%;
+        padding: 0 1;
+        border: solid $accent;
+        border-title-style: bold;
+        background: $panel;
+    }
+    CantEditScreen #cant-edit-why {
+        margin: 1 0 0 0;
+    }
+    CantEditScreen #cant-edit-code {
+        margin: 1 0 0 0;
+    }
+    CantEditScreen Horizontal {
+        height: auto;
+        margin: 1 0 0 0;
+    }
+    """
+
+    # ------------------------------------------------------------------------
+    def __init__(self, item: dict, code_shown: bool):
+        super().__init__()
+        self.item = item
+        self.code_shown = code_shown
+
+    # ------------------------------------------------------------------------
+    def compose(self) -> ComposeResult:
+        box = Vertical()
+        box.border_title = command(FILTERS, "edit").description.rstrip(".")
+
+        with box:
+            yield Static(
+                Text(cant_edit(self.item)), id="cant-edit-why", markup=False
+            )
+
+            if has_source(self.item):
+                yield Static(
+                    Text(self.code_words()), id="cant-edit-code", markup=False
+                )
+
+            with Horizontal():
+                yield Button("Close  Esc", id="close", compact=True)
+
+    # ------------------------------------------------------------------------
+    def code_words(self) -> str:
+        """Where the filter's code is read, by the key that shows it."""
+        code = command(FILTERS, "code")
+        key = key_words(str(code.key))
+
+        if self.code_shown:
+            return f"Its code is shown under the list; {key} hides it."
+
+        return f"To read its code, press {key} ({code.description})."
+
+    # ------------------------------------------------------------------------
+    def on_mount(self) -> None:
+        self.query_one(Button).focus()
+
+    # ------------------------------------------------------------------------
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.dismiss()
 
 
 class FiltersScreen(Framed):
@@ -207,7 +298,9 @@ class FiltersScreen(Framed):
             return bool(self.highlighted())
 
         if action == "edit":
-            return edit_form(self.highlighted_filter()) is not None
+            # One that cannot be edited says why in a popup, so the key,
+            # the menu and the command list all open it (#584).
+            return bool(self.highlighted())
 
         if action == "next_finding":
             return any(name in self.marks for name in self.names)
@@ -243,10 +336,16 @@ class FiltersScreen(Framed):
     # ------------------------------------------------------------------------
     def action_edit(self) -> None:
         """The highlighted filter in the form, filled in from its own
-        document, to change it (#523)."""
-        if (form := edit_form(self.highlighted_filter())) is not None:
+        document, to change it (#523); one mailctl cannot read back, why
+        not, in a popup (#584)."""
+        item = self.highlighted_filter()
+
+        if (form := edit_form(item)) is not None:
             self.form = form
             self.app.push_screen(form)
+
+        elif item:
+            self.app.push_screen(CantEditScreen(item, self.code_shown))
 
     # ------------------------------------------------------------------------
     def highlighted(self) -> str:

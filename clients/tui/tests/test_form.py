@@ -11,7 +11,7 @@ import pytest
 from conftest import FILTERS, LIKE, MESSAGE, PLAN, reach, settle
 from mailctl_tui.matches import BODY, DIVIDER, HeaderName, MatchRow
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
-from mailctl_tui.sections import FiltersScreen
+from mailctl_tui.sections import CantEditScreen, FiltersScreen
 from test_flow import open_form, ready, shown
 from test_menus import entries, open_menu, screen_text
 from textual.widgets import Button, Input, Select
@@ -801,12 +801,14 @@ async def test_a_filter_mailctl_cannot_read_back_is_not_opened(scene):
 
     async with app.run_test(size=SMALL) as pilot:
         await open_edit(pilot, app, down=1)
-        await pilot.pause(0.2)
+        await reach(pilot, app, CantEditScreen)
 
-        assert isinstance(app.screen, FiltersScreen)
         assert (
             "Can't edit 'announce': it tests something mailctl does not read"
-            in shown(app, "#status")
+            in shown(app, "#cant-edit-why")
+        )
+        assert not any(
+            isinstance(each, AddScreen) for each in app.screen_stack
         )
 
 

@@ -30,7 +30,7 @@ from mailctl_tui.app import MailctlApp, PasswordScreen
 from mailctl_tui.fit import ELLIPSIS, budget, cut
 from mailctl_tui.frame import KeyMapScreen, MenuScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
-from mailctl_tui.sections import FiltersScreen
+from mailctl_tui.sections import CantEditScreen, FiltersScreen
 from mailctl_tui.themes import THEMES, Toggle
 from rich.cells import cell_len
 from rich.color import Color
@@ -180,7 +180,8 @@ def text(app) -> str:
 async def every_screen(pilot, app, scene, check) -> dict[str, list[str]]:
     """``check`` run on every screen the TUI has, with each kind of
     control focused: a listing's cursor row, a field, a toggle, a list
-    of options, the review, the key map, and the command list."""
+    of options, the review, the key map, the command list, and the
+    can't-edit popup."""
     found = {}
 
     def look(name: str) -> None:
@@ -218,6 +219,12 @@ async def every_screen(pilot, app, scene, check) -> dict[str, list[str]]:
     await pilot.press("down", "enter")
     await pilot.pause(0.2)
     look("filter view")
+    # Why that filter cannot be edited, in its popup over Filters (#584).
+    await pilot.press("e")
+    await reach(pilot, app, CantEditScreen)
+    look("can't edit")
+    await pilot.press("escape")
+    await reach(pilot, app, FiltersScreen)
     await pilot.press("escape")
     await pilot.pause(0.1)
     await pilot.press("?")

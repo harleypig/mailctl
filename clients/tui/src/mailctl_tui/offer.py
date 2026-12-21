@@ -19,6 +19,7 @@ __all__ = [
     "ADD",
     "ANYWHERE",
     "APPLY",
+    "CANT_EDIT",
     "COMMANDS",
     "ENTER",
     "FILTERS",
@@ -60,6 +61,7 @@ FOLDERS = "folders"
 ACCOUNT = "account"
 KEYS = "keys"
 SETTINGS = "settings"
+CANT_EDIT = "cant-edit"
 STOPPED = "stopped"
 MENU = "menu"
 ANYWHERE = "anywhere"
@@ -444,6 +446,9 @@ COMMANDS: tuple[Command, ...] = (
     # Saving the settings in force into the settings file (#584).
     Command(SETTINGS, "y", "save", "Save"),
     Command(SETTINGS, "escape", "back", "Cancel"),
+    # Why a filter cannot be edited, over Filters; Enter presses its
+    # button (#584).
+    Command(CANT_EDIT, "escape", "back", "Close"),
     Command(STOPPED, "ctrl+r", "restart", "Start it again"),
     # An open menu's own keys; Up, Down, Enter and Escape act in it, Left
     # and Right go to the menu beside it.
