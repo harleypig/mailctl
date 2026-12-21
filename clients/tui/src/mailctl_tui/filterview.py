@@ -8,6 +8,7 @@ where it cannot, and the set's ``findings``. Nothing about a finding is
 worked out here but the position of each filter it names.
 """
 
+import re
 import textwrap
 from typing import ClassVar
 
@@ -295,14 +296,35 @@ class Lines:
     # ------------------------------------------------------------------------
     def code(self, source: str) -> None:
         """The filter's text from column 2, its own lines kept, each one
-        too long broken where the room ends."""
-        room = self.width - HEADING
-
+        too long wrapped at a space (#584)."""
         for line in block(source).expandtabs(4).split("\n"):
-            for start in range(0, max(len(line), 1), room):
-                self.lines.append(
-                    Text(" " * HEADING + line[start : start + room])
-                )
+            for part in at_spaces(line, self.width - HEADING):
+                self.lines.append(Text(" " * HEADING + part))
+
+
+# ----------------------------------------------------------------------------
+def at_spaces(line: str, room: int) -> list[str]:
+    """``line`` in pieces of at most ``room`` columns, each broken at a
+    space, the space it breaks at dropped; its leading spaces kept on the
+    first, and a run with no space wider than ``room`` cut at the edge,
+    nothing else left out or moved (#584)."""
+    rows: list[str] = []
+    row = ""
+
+    for piece in re.findall(r" +|[^ ]+", line):
+        if piece[0] != " " and row.strip() and len(row + piece) > room:
+            rows.append(row.rstrip(" "))
+            row = ""
+
+        row += piece
+
+        while len(row.rstrip(" ")) > room:
+            rows.append(row[:room])
+            row = row[room:]
+
+    rows.append(row.rstrip(" "))
+
+    return rows
 
 
 # ----------------------------------------------------------------------------

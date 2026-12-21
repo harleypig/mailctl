@@ -964,3 +964,51 @@ async def test_the_raw_source_never_scrolls_sideways(scene):
         await pilot.pause(0.2)
 
         assert app.screen.query_one("#reader").max_scroll_x == 0
+
+
+# ----------------------------------------------------------------------------
+async def test_the_raw_source_wraps_at_a_space(scene):
+    """The operator, 2026-12-21: a message's raw source wraps at a space,
+    so no word is cut; a run with no space wider than the pane is cut at
+    its edge and shown whole across the lines; a line's leading spaces
+    stay on its first line. At 80x24. Break: give the body
+    ``text-wrap: nowrap`` and ``text-overflow: fold``, and this goes
+    red."""
+    words = " ".join(f"word{n:02d}abc" for n in range(30))
+    run = "z" * 120
+    long = {
+        **SOURCE,
+        "source": {
+            **SOURCE["source"],
+            "text": f"X-Long: {words}\r\n    {words}\r\n\r\n{run}",
+        },
+    }
+    scene.flow(folders=FOLDERS, source=long)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await listed(pilot, app)
+        await pilot.press("enter")
+        await opened(pilot, app)
+        await pilot.press("u")
+        await settle(pilot, lambda: run[:10] in shown(app, "#body"))
+        await pilot.pause(0.2)
+        body = app.screen.query_one("#body", Static)
+        width = body.content_region.width
+        # Each line as drawn, the body's padding of one column aside.
+        lines = [
+            "".join(segment.text for segment in strip)[1:].rstrip()
+            for strip in body.render_lines(body.region.reset_offset)
+        ]
+        lines = [line for line in lines if line.strip()]
+
+        assert all(len(line) <= width for line in lines)
+        pieces = " ".join(lines).split()
+        tail = [line for line in lines if line[:1] == "z"]
+
+        assert pieces == ["X-Long:", *words.split(), *words.split(), *tail]
+        indented = [line for line in lines if line.startswith(" ")]
+
+        assert indented == [f"    {words}"[: len(indented[0])]]
+        assert len(tail) == 2
+        assert "".join(tail) == run

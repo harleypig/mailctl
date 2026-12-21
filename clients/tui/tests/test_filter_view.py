@@ -1158,6 +1158,50 @@ async def test_raw_stays_raw_from_one_filter_to_the_next(scene):
 
 
 # ----------------------------------------------------------------------------
+async def test_raw_code_wraps_at_a_space(scene):
+    """The operator, 2026-12-21: the raw view wraps at a space, so no
+    word is cut; a run with no space wider than the pane is cut at its
+    edge and shown whole across the lines; a line's leading spaces stay
+    on its first line; nothing is escaped any less. At 80x24. Break: cut
+    each line every so many columns, and this goes red."""
+    words = " ".join(f"header{n:02d}" for n in range(20))
+    run = "z" * 100
+    document = five()
+    document["filters"][2]["source"] = f"# {words}\n    if {words}\x07\n{run}"
+    scene.write(capabilities=CAPABILITIES, filters=document)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await on_filters(pilot, app)
+        screen = await shown_at(pilot, app, 2)
+        await pilot.press("u")
+        await pilot.pause(0.2)
+        drawn = [line.rstrip() for line in pane(app)]
+        room = screen.pane_width()
+
+        assert all(len(line) <= room for line in drawn)
+        # No word is cut: every piece is a whole word, the escape too.
+        pieces = " ".join(drawn).split()
+
+        assert [p for p in pieces if p.startswith("header")] == [
+            p
+            for p in (f"{words} {words}\\x07").split()
+            if p.startswith("header")
+        ]
+        assert "header19\\x07" in pieces
+        assert len(drawn) > 6
+        assert drawn[1].startswith(" # header00")
+        second = next(i for i, line in enumerate(drawn) if "if " in line)
+
+        assert drawn[second].startswith("     if header00")
+        # The long run, cut at the edge and whole across the lines.
+        tail = [line for line in drawn if line.strip().startswith("z")]
+
+        assert len(tail) == 2
+        assert "".join(line.strip() for line in tail) == run
+
+
+# ----------------------------------------------------------------------------
 async def test_without_the_code_u_is_not_now(scene):
     """Check 29. Break: offer u whatever the list sends."""
     scene.write(capabilities=CAPABILITIES, filters=five())
