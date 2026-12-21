@@ -22,6 +22,7 @@ from .text import block, one_line
 
 __all__ = [
     "FilterText",
+    "broken",
     "cant_edit",
     "edit_form",
     "finding_marks",
@@ -48,6 +49,9 @@ TEST_WORDS = {
 }
 
 SEEN = "\\seen"
+
+# The heading over a filter's code.
+STORED = "As the mail server stores it"
 
 # The view's grid, as the form's: a section's heading at column 2, labels
 # at column 4, values two past the longest label, column 18 at least.
@@ -78,6 +82,15 @@ def finding_marks(document: dict) -> dict[str, str]:
             marks[name] = mark
 
     return marks
+
+
+# ----------------------------------------------------------------------------
+def broken(item: dict, marks: dict[str, str]) -> bool:
+    """Whether the filter is broken: one that can never run, as a finding
+    says for certain, or one mailctl cannot read back. The heading counts
+    these and ``!`` goes to them, so the two always agree; a filter that
+    only may not run is marked ``?`` and is neither (#584)."""
+    return marks.get(str(item.get("name", ""))) == "!" or not readable(item)
 
 
 # ----------------------------------------------------------------------------
@@ -488,20 +501,6 @@ def order_lines(item: dict, document: dict) -> list[tuple[str, str]]:
 
 
 # ----------------------------------------------------------------------------
-def state_line(item: dict, document: dict) -> str:
-    count = len(document.get("filters", []) or [])
-    where = (
-        f"Number {one_line(str(item.get('position', '')))} of {count} in "
-        f'filter set "{one_line(str(document.get("filterset") or ""))}".'
-    )
-
-    if item.get("disabled"):
-        return f"Off: it does nothing until it is turned on. {where}"
-
-    return f"On. {where}"
-
-
-# ----------------------------------------------------------------------------
 def has_source(item: dict) -> bool:
     return isinstance(item.get("source"), str)
 
@@ -518,28 +517,18 @@ def view_lines(
 ) -> tuple[list[Text], int | None]:
     """The view of ``item``, the filter set ``document`` it came in, at
     ``width``: its lines, and the line the code's heading is on, where the
-    code is shown."""
+    code is shown. Not its name, state or place, which its row shows
+    (#584). One mailctl cannot read back is shown only as the server
+    stores it, even where its parts could be put in words."""
+    if not readable(item):
+        return code_only(item, width)
+
     when = when_fields(item)
     then = then_fields(item)
     longest = max(
         (len(label) for label, value in when + then if value), default=0
     )
     lines = Lines(width, max(LABEL + LABEL_WIDTH + 1, LABEL + longest + 2))
-    lines.words(one_line(str(item.get("name", ""))), HEADING, style="bold")
-    lines.words(state_line(item, document), HEADING)
-
-    if not isinstance(item.get("document"), dict):
-        error = item.get("document_error")
-        message = error.get("message") if isinstance(error, dict) else ""
-        lines.blank()
-        lines.words(
-            "mailctl can't read this filter back in full, so it can't be "
-            "edited here. mailctl says:",
-            HEADING,
-        )
-        lines.words(one_line(str(message or "")), LABEL)
-
-    lines.blank()
     lines.words("When", HEADING, style="bold")
 
     for label, value in when:
@@ -571,14 +560,32 @@ def view_lines(
     if code and has_source(item):
         lines.blank()
         heading = len(lines.lines)
-        lines.words("As the mail server stores it", HEADING, style="bold")
+        lines.words(STORED, HEADING, style="bold")
         lines.code(str(item["source"]))
 
-    elif has_source(item):
-        lines.blank()
-        lines.words("v shows the filter as the mail server stores it.", LABEL)
-
     return lines.lines, heading
+
+
+# ----------------------------------------------------------------------------
+def code_only(item: dict, width: int) -> tuple[list[Text], int | None]:
+    """The view of a filter mailctl cannot read back: its code as the
+    server stores it, under its heading; or, where none was sent, that it
+    cannot be shown."""
+    lines = Lines(width, LABEL + LABEL_WIDTH + 1)
+
+    if not has_source(item):
+        lines.words(
+            "mailctl can't read this filter back, and the mail server's "
+            "text of it was not sent, so there is nothing to show.",
+            HEADING,
+        )
+
+        return lines.lines, None
+
+    lines.words(STORED, HEADING, style="bold")
+    lines.code(str(item["source"]))
+
+    return lines.lines, 0
 
 
 # ############################################################################

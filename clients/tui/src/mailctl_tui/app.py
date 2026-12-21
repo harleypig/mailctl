@@ -307,6 +307,8 @@ class MailctlApp(App[None]):
         # What is remembered from run to run: the folder column's width as
         # chosen, the folders open, and the tip to show next (#584).
         self.folder_width = self.prefs.folder_width
+        # The filter list's height as chosen; 0 is under the last filter.
+        self.filter_list = self.prefs.filter_list
         self.open_folders: set[str] = set(self.prefs.open_folders)
         self.next_tip = self.prefs.next_tip
         # The tip row: a notification, then blank, then the tips in turn,
@@ -686,6 +688,7 @@ class MailctlApp(App[None]):
         """Write what the TUI remembers to the state file; why it could
         not, or nothing."""
         self.prefs.folder_width = self.folder_width
+        self.prefs.filter_list = self.filter_list
         self.prefs.open_folders = sorted(self.open_folders)
         self.prefs.next_tip = self.next_tip
 

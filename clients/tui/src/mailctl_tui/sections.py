@@ -12,7 +12,9 @@ from rich.text import Text
 from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import BindingType
+from textual.containers import Vertical
 from textual.coordinate import Coordinate
+from textual.message import Message
 from textual.widgets import DataTable, RichLog, Rule, Static
 
 from . import tips
@@ -20,6 +22,7 @@ from .apply import FiltersApplyScreen
 from .client import ApiError, ApiGone
 from .filterview import (
     FilterText,
+    broken,
     cant_edit,
     edit_form,
     finding_marks,
@@ -42,7 +45,6 @@ from .offer import (
     FOLDERS,
     bindings,
     command,
-    key_words,
     list_keys,
     widget_bindings,
 )
@@ -57,6 +59,7 @@ __all__ = [
     "FilterList",
     "FiltersScreen",
     "FoldersScreen",
+    "ListEdge",
     "NotBuilt",
 ]
 
@@ -84,6 +87,97 @@ class FilterList(DataTable):
         await super()._on_click(event)
 
 
+class ListEdge(Rule):
+    """The line between the filter list and the filter under it, which a
+    drag moves, and a double click puts back under the last filter. Heavy
+    while the pointer is on it, it is being dragged, or the filter under
+    it has the focus, as Mail's line over the message is (#584)."""
+
+    # A press on it must not start a text selection.
+    ALLOW_SELECT = False
+
+    DEFAULT_CSS = """
+    ListEdge {
+        pointer: ns-resize;
+    }
+    """
+
+    class Drag(Message):
+        """The line is being dragged: ``y`` is the pointer's row on the
+        screen, ``None`` once the button is let go; ``start`` on the
+        press."""
+
+        def __init__(self, y: int | None, start: bool = False) -> None:
+            super().__init__()
+            self.y = y
+            self.start = start
+
+    class Reset(Message):
+        """A double click: the line back under the last filter."""
+
+    # ------------------------------------------------------------------------
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.hot = False
+        self.dragging = False
+        self.pane_focused = False
+
+    # ------------------------------------------------------------------------
+    def restyle(self) -> None:
+        self.line_style = (
+            "heavy"
+            if self.hot or self.dragging or self.pane_focused
+            else "solid"
+        )
+
+    # ------------------------------------------------------------------------
+    def on_enter(self, event: events.Enter) -> None:
+        self.hot = True
+        self.restyle()
+
+    # ------------------------------------------------------------------------
+    def on_leave(self, event: events.Leave) -> None:
+        self.hot = False
+        self.restyle()
+
+    # ------------------------------------------------------------------------
+    def on_mouse_down(self, event: events.MouseDown) -> None:
+        event.stop()
+        self.capture_mouse()
+        self.dragging = True
+        self.restyle()
+        self.post_message(self.Drag(event.screen_y, start=True))
+
+    # ------------------------------------------------------------------------
+    def on_mouse_move(self, event: events.MouseMove) -> None:
+        # Keyed on the press seen, as Mail's divider is.
+        if self.dragging:
+            event.stop()
+            self.post_message(self.Drag(event.screen_y))
+
+    # ------------------------------------------------------------------------
+    def on_mouse_up(self, event: events.MouseUp) -> None:
+        if self.dragging:
+            event.stop()
+            self.end()
+            self.post_message(self.Drag(None))
+
+    # ------------------------------------------------------------------------
+    def on_click(self, event: events.Click) -> None:
+        event.stop()
+
+        if event.chain >= 2:
+            self.post_message(self.Reset())
+
+    # ------------------------------------------------------------------------
+    def end(self) -> None:
+        """The drag is over, let go or called off."""
+        if self.dragging:
+            self.dragging = False
+            self.release_mouse()
+            self.restyle()
+
+
 class CantEditScreen(Popup):
     """Why the filter asked to be edited cannot be, over Filters; Enter,
     Escape or a click on Close closes it, and the focus goes back where
@@ -93,25 +187,20 @@ class CantEditScreen(Popup):
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(CANT_EDIT)]
 
     # ------------------------------------------------------------------------
-    def __init__(self, item: dict, code_shown: bool):
+    def __init__(self, item: dict):
         super().__init__(command(FILTERS, "edit").description.rstrip("."), [])
         self.item = item
-        self.code_shown = code_shown
         self.lines = [("cant-edit-why", cant_edit(item))]
 
+        # Such a filter is shown under the list only as its code.
         if has_source(item):
-            self.lines.append(("cant-edit-code", self.code_words()))
-
-    # ------------------------------------------------------------------------
-    def code_words(self) -> str:
-        """Where the filter's code is read, by the key that shows it."""
-        code = command(FILTERS, "code")
-        key = key_words(str(code.key))
-
-        if self.code_shown:
-            return f"Its code is shown under the list; {key} hides it."
-
-        return f"To read its code, press {key} ({code.description})."
+            self.lines.append(
+                (
+                    "cant-edit-code",
+                    "Its code, as the mail server stores it, is shown "
+                    "under the list.",
+                )
+            )
 
 
 class FiltersScreen(Framed):
@@ -134,15 +223,23 @@ class FiltersScreen(Framed):
     # Below this width the list drops When; the pane has it (D17).
     NARROW = 70
 
-    # The list over the filter, half and half, a line between them as
-    # Mail has between its list and the message.
+    # The fewest rows the list is given: its heading and one filter.
+    FEWEST = 2
+
+    # The list over the filter, a line between them as Mail has between
+    # its list and the message. The line sits under the last filter, so
+    # the filter gets the room; the list never takes more than half the
+    # room the two share, and the line moves within that (#584).
     DEFAULT_CSS = """
     FiltersScreen #filters-heading {
         padding: 0 1;
         height: auto;
     }
-    FiltersScreen #filters {
+    FiltersScreen #filter-panes {
         height: 1fr;
+    }
+    FiltersScreen #filters {
+        height: 2;
     }
     FiltersScreen #filters.empty {
         display: none;
@@ -184,16 +281,23 @@ class FiltersScreen(Framed):
         self.code_shown = False
         # The form an edit opened: it may rename the filter.
         self.form: FiltersAddScreen | None = None
+        # The list's height where a drag of the line began, while it goes
+        # on.
+        self.drag_from: int | None = None
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
         yield Static("", id="filters-heading", markup=False)
-        yield FilterList(id="filters", cursor_type="row", zebra_stripes=True)
-        yield RichLog(id="alerts", markup=False, wrap=True)
-        yield Rule(id="between")
 
-        with FilterText(id="filter-view"):
-            yield Static("", id="filter-text", markup=False)
+        with Vertical(id="filter-panes"):
+            yield FilterList(
+                id="filters", cursor_type="row", zebra_stripes=True
+            )
+            yield RichLog(id="alerts", markup=False, wrap=True)
+            yield ListEdge(id="between")
+
+            with FilterText(id="filter-view"):
+                yield Static("", id="filter-text", markup=False)
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
@@ -249,9 +353,9 @@ class FiltersScreen(Framed):
     def on_descendant_focus(self) -> None:
         # The line over the filter is heavy while the filter has the focus,
         # as Mail's over the message is; Esc's use follows the focus.
-        self.query_one("#between", Rule).line_style = (
-            "heavy" if self.pane_with_focus() == FILTER_PANE else "solid"
-        )
+        edge = self.query_one(ListEdge)
+        edge.pane_focused = self.pane_with_focus() == FILTER_PANE
+        edge.restyle()
         self.refresh_bindings()
 
     # ------------------------------------------------------------------------
@@ -265,16 +369,22 @@ class FiltersScreen(Framed):
             return bool(self.highlighted())
 
         if action == "next_finding":
-            return any(name in self.marks for name in self.names)
+            return any(self.broken_rows())
 
         if action == "code":
-            return has_source(self.highlighted_filter())
+            # One mailctl cannot read back shows only its code (#584).
+            item = self.highlighted_filter()
+
+            return has_source(item) and readable(item)
 
         if action in ("previous", "next"):
             return self.step_to(action) is not None
 
         if action == "back":
-            return self.pane_with_focus() == FILTER_PANE
+            return (
+                self.drag_from is not None
+                or self.pane_with_focus() == FILTER_PANE
+            )
 
         return True
 
@@ -307,7 +417,7 @@ class FiltersScreen(Framed):
             self.app.push_screen(form)
 
         elif item:
-            self.app.push_screen(CantEditScreen(item, self.code_shown))
+            self.app.push_screen(CantEditScreen(item))
 
     # ------------------------------------------------------------------------
     def highlighted(self) -> str:
@@ -331,7 +441,13 @@ class FiltersScreen(Framed):
 
     # ------------------------------------------------------------------------
     def action_back(self) -> None:
-        """From the filter, back to the list."""
+        """From the filter, back to the list; while the line is dragged,
+        the line back where it was."""
+        if self.drag_from is not None:
+            self.cancel_drag()
+
+            return
+
         self.query_one("#filters", DataTable).focus()
 
     # ------------------------------------------------------------------------
@@ -379,16 +495,27 @@ class FiltersScreen(Framed):
             self.call_after_refresh(scroll.scroll_to, y=heading, animate=False)
 
     # ------------------------------------------------------------------------
+    def broken_rows(self) -> list[bool]:
+        """Whether each row's filter is broken, as the heading counts."""
+        filters = (self.mailctl.filters or {}).get("filters", []) or []
+
+        return [
+            isinstance(item, dict) and broken(item, self.marks)
+            for item in filters
+        ]
+
+    # ------------------------------------------------------------------------
     def action_next_finding(self) -> None:
-        """The cursor to the next filter marked as unable to run, from the
-        top again after the last (D15)."""
+        """The cursor to the next broken filter, from the top again after
+        the last (D15): the ones the heading counts."""
         table = self.query_one("#filters", DataTable)
-        count = len(self.names)
+        rows = self.broken_rows()
+        count = len(rows)
 
         for step in range(1, count + 1):
             row = (table.cursor_row + step) % count
 
-            if self.names[row] in self.marks:
+            if rows[row]:
                 table.move_cursor(row=row)
 
                 return
@@ -418,11 +545,17 @@ class FiltersScreen(Framed):
             return cant_edit(self.highlighted_filter())
 
         if action == "next_finding":
-            return "No filter here is marked as unable to run."
+            return "No filter here is broken."
 
         if action == "code":
             if not self.highlighted():
                 return "there is no filter to show."
+
+            if has_source(self.highlighted_filter()):
+                return (
+                    "mailctl can't read this filter back, so its code is "
+                    "all it shows."
+                )
 
             return "mailctl doesn't send a filter's code yet."
 
@@ -498,15 +631,10 @@ class FiltersScreen(Framed):
             for item in document.get("filters", []) or []
             if isinstance(item, dict)
         ]
-        broken = sum(
-            1
-            for item in filters
-            if self.marks.get(str(item.get("name", ""))) == "!"
-            or not readable(item)
-        )
+        count = sum(1 for item in filters if broken(item, self.marks))
         total = len(filters)
         rest = f" ({total} filter{'' if total == 1 else 's'}"
-        rest += f", {broken} broken)" if broken else ")"
+        rest += f", {count} broken)" if count else ")"
         room = max(self.size.width - 2, 40) - len("Filter set: ") - len(rest)
 
         return f"Filter set: {cut(name, max(room, 3))}{rest}"
@@ -538,7 +666,7 @@ class FiltersScreen(Framed):
 
         if name != self.shown:
             self.shown = name
-            self.code_shown = has_source(item) and not readable(item)
+            self.code_shown = False
             scroll.scroll_home(animate=False)
 
         if name:
@@ -597,11 +725,139 @@ class FiltersScreen(Framed):
             self.heading = self.counted(self.mailctl.filters)
 
         self.query_one("#filters-heading", Static).update(Text(self.heading))
+        self.call_after_refresh(self.place_edge)
 
     # ------------------------------------------------------------------------
     def on_resize(self, event: events.Resize) -> None:
         self.call_after_refresh(self.lay_out)
         self.call_after_refresh(self.draw)
+
+    # ------------------------------------------------------------------------
+    def fit_rows(self) -> int:
+        """The list's height with the line just under the last filter."""
+        return 1 + len(self.names)
+
+    # ------------------------------------------------------------------------
+    def most_rows(self) -> int:
+        """The most the list may have: every filter, but never more than
+        half the room it shares with the filter under it."""
+        panes = self.query_one("#filter-panes")
+        alerts = self.query_one("#alerts", RichLog)
+        shared = panes.size.height - alerts.outer_size.height - 1
+        half = max(self.FEWEST, shared // 2)
+
+        return min(self.fit_rows(), half)
+
+    # ------------------------------------------------------------------------
+    def list_rows(self) -> int:
+        """The list's height now: as chosen, else under the last filter;
+        never more than it may have."""
+        chosen = self.mailctl.filter_list or self.fit_rows()
+
+        return max(
+            min(self.FEWEST, self.fit_rows()), min(chosen, self.most_rows())
+        )
+
+    # ------------------------------------------------------------------------
+    def place_edge(self) -> None:
+        """Give the list its height; the filter has the rest."""
+        self.query_one("#filters", DataTable).styles.height = self.list_rows()
+
+    # ------------------------------------------------------------------------
+    def set_rows(self, rows: int) -> None:
+        """The list ``rows`` high, as chosen: none chosen where that puts
+        the line under the last filter."""
+        self.mailctl.filter_list = 0 if rows >= self.fit_rows() else rows
+        self.place_edge()
+
+    # ------------------------------------------------------------------------
+    def keep_rows(self) -> None:
+        """Remember the height chosen, and say what it is."""
+        self.show_status(
+            self.mailctl.kept(
+                "filter_list",
+                f"Filter list: {self.list_rows()} rows",
+                quiet=True,
+            )
+        )
+
+    # ------------------------------------------------------------------------
+    def action_taller(self) -> None:
+        rows = self.list_rows()
+
+        if rows >= self.most_rows():
+            self.show_status(
+                "Filter list: every filter shows already."
+                if rows >= self.fit_rows()
+                else f"Filter list: {rows} rows, half the room, is the most."
+            )
+
+            return
+
+        self.set_rows(rows + 1)
+        self.keep_rows()
+
+    # ------------------------------------------------------------------------
+    def action_shorter(self) -> None:
+        rows = self.list_rows()
+
+        if rows <= min(self.FEWEST, self.fit_rows()):
+            self.show_status(f"Filter list: {rows} rows is the fewest.")
+
+            return
+
+        self.set_rows(rows - 1)
+        self.keep_rows()
+
+    # ------------------------------------------------------------------------
+    def action_usual_height(self) -> None:
+        self.set_rows(self.fit_rows())
+        self.mailctl.keep_state()
+        self.show_status("Filter list: back to under the last filter.")
+
+    # ------------------------------------------------------------------------
+    def on_list_edge_drag(self, event: ListEdge.Drag) -> None:
+        """The line dragged: the list's height follows the pointer, within
+        its limits; let go, it is kept."""
+        event.stop()
+
+        if event.start:
+            self.drag_from = self.list_rows()
+            self.refresh_bindings()
+
+            return
+
+        if event.y is None:
+            self.drag_from = None
+            self.refresh_bindings()
+            self.keep_rows()
+
+            return
+
+        top = self.query_one("#filters", DataTable).region.y
+        rows = max(
+            min(self.FEWEST, self.fit_rows()),
+            min(event.y - top, self.most_rows()),
+        )
+        self.set_rows(rows)
+        self.show_status(f"Filter list: {self.list_rows()} rows.")
+
+    # ------------------------------------------------------------------------
+    def on_list_edge_reset(self, event: ListEdge.Reset) -> None:
+        event.stop()
+        self.action_usual_height()
+
+    # ------------------------------------------------------------------------
+    def cancel_drag(self) -> None:
+        """Escape while dragging: the line where it was before the drag."""
+        if self.drag_from is None:
+            return
+
+        self.query_one(ListEdge).end()
+        self.set_rows(self.drag_from)
+        self.drag_from = None
+        self.keep_rows()
+        self.refresh_bindings()
 
     # ------------------------------------------------------------------------
     def add_alert(self, words: str) -> None:

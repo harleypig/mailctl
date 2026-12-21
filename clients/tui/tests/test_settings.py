@@ -392,10 +392,11 @@ async def test_with_no_settings_file_saving_makes_one(scene):
         "layout": "side",
         "folder_width": 11,
         "folder_tree": "shown",
+        "filter_list": 0,
     }
     assert text.startswith("# The mailctl TUI's settings. You own this file")
     assert (
-        len([line for line in text.splitlines() if line.startswith("#")]) <= 12
+        len([line for line in text.splitlines() if line.startswith("#")]) <= 14
     )
 
 

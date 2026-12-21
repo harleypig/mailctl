@@ -179,7 +179,11 @@ async def test_server_text_is_neither_markup_nor_control(scene):
 
     Break: hand the name to the table as a str (markup) or drop
     ``one_line`` (the escape survives) and this goes red."""
-    hostile = {**FILTERS["filters"][0], "name": "[bold red]x[/]\x1b[2Jy"}
+    hostile = {
+        **FILTERS["filters"][0],
+        "name": "[bold red]x[/]\x1b[2Jy",
+        "source": "# rule:[[bold red]x[/]\x1b[2Jy]",
+    }
     scene.write(
         capabilities={},
         filters={**FILTERS, "filters": [hostile], "findings": []},
@@ -193,12 +197,12 @@ async def test_server_text_is_neither_markup_nor_control(scene):
         # Cut to the Filter column's 18 (#584 2.2), as characters still.
         assert cells(app)[0][2] == "[bold red]x[/]\\x1…"
 
-        # And read whole, on the first line of the pane under the list
-        # (#584).
+        # And its code read whole in the pane under the list, which shows
+        # a filter mailctl cannot read back only as stored (#584).
         await pilot.pause(0.1)
 
-        assert shown(app, "#filter-text").splitlines()[0] == (
-            " [bold red]x[/]\\x1b[2Jy"
+        assert shown(app, "#filter-text").splitlines()[1] == (
+            "   # rule:[[bold red]x[/]\\x1b[2Jy]"
         )
 
 

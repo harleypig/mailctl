@@ -11,6 +11,7 @@ headers and body. The test data is chosen so that nothing else from the
 server holds one of the words, so a hit is the TUI's own.
 """
 
+import copy
 import re
 
 import pytest
@@ -140,8 +141,22 @@ def provider_words(texts: list[str]) -> list[str]:
 # ----------------------------------------------------------------------------
 async def collect(scene) -> dict[str, list[str]]:
     """The words on each screen of the first scope, by screen, and the
-    notices shown on the way."""
-    scene.flow()
+    notices shown on the way. The first filter is one mailctl can read
+    back, so the pane's own words are read too; the second is not, so
+    the can't-edit popup is (#584)."""
+    filters = copy.deepcopy(FILTERS)
+    filters["filters"][0]["document"] = {
+        "filter": {
+            "version": 1,
+            "criteria": {
+                "match": "any",
+                "compare": "contains",
+                "terms": [{"header": "To", "value": "@lists.example.com"}],
+            },
+        },
+        "actions": {"stop": True},
+    }
+    scene.flow(filters=filters)
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:

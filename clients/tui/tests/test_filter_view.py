@@ -191,6 +191,13 @@ def pane(app) -> list[str]:
 
 
 # ----------------------------------------------------------------------------
+def showing(app) -> str:
+    """The name of the filter the pane shows, which its lines no longer
+    carry: the row does (#584)."""
+    return app.screen.shown
+
+
+# ----------------------------------------------------------------------------
 async def on_filters(pilot, app, size=SMALL) -> FiltersScreen:
     await settle(pilot, lambda: app.filters is not None)
     await pilot.press("2")
@@ -493,9 +500,7 @@ async def test_bang_with_no_finding_says_so(scene):
         await pilot.pause(0.1)
 
         assert screen.query_one("#filters", DataTable).cursor_row == 0
-        assert (
-            "No filter here is marked as unable to run." in screen.status_words
-        )
+        assert "No filter here is broken." in screen.status_words
 
 
 # ############################################################################
@@ -504,10 +509,12 @@ async def test_bang_with_no_finding_says_so(scene):
 
 
 # ----------------------------------------------------------------------------
-async def test_the_list_and_the_filter_share_the_screen(scene):
-    """The operator's fifth note: the list on top, the highlighted filter
-    in the bottom half, a line between them, at 80x24. Break: give the
-    pane a screen of its own, or the list all of the height."""
+async def test_the_line_sits_under_the_last_filter(scene):
+    """The operator, 2026-12-21: the line between the list and the filter
+    sits under the last filter, the filter getting the room, at 80x24;
+    the pane opens on When, not on the filter's name or state, which its
+    row shows. Break: share the height half and half, or put the name
+    back, and this goes red."""
     scene.write(capabilities=CAPABILITIES, filters=five())
     app = scene.app()
 
@@ -515,18 +522,23 @@ async def test_the_list_and_the_filter_share_the_screen(scene):
         screen = await on_filters(pilot, app)
         table = screen.query_one("#filters", DataTable)
         view = screen.query_one(FilterText)
+        await settle(pilot, lambda: table.region.height == 6)
         drawn = rows(app)
 
         assert isinstance(app.screen, FiltersScreen)
-        # 24 rows: the menus, the heading, 9 for the list, the line, 9 for
-        # the filter, the band, the tip row and the status line.
-        assert table.region.height == 9
-        assert view.region.height == 9
-        assert view.region.y == table.region.y + 10
-        assert drawn[view.region.y].rstrip() == " github"
-        assert drawn[view.region.y + 1].strip() == (
-            'On. Number 1 of 5 in filter set "managesieve".'
-        )
+        # 24 rows: the menus, the heading, 6 for the list (its heading and
+        # five filters), the line, 12 for the filter, the band, the tip
+        # row and the status line.
+        assert view.region.height == 12
+        assert view.region.y == table.region.y + 7
+        assert drawn[table.region.y + 5].split()[:3] == [
+            "5",
+            "off",
+            "old-work",
+        ]
+        assert drawn[view.region.y].rstrip() == " When"
+        assert "github" not in pane(app)[0]
+        assert not any("Number 1 of 5" in line for line in pane(app))
 
 
 # ----------------------------------------------------------------------------
@@ -541,12 +553,12 @@ async def test_the_pane_follows_the_highlight(scene):
         screen = await on_filters(pilot, app)
         view = screen.query_one(FilterText)
 
-        assert pane(app)[0] == " github"
+        assert showing(app) == "github"
 
         await pilot.press("down", "down")
         await pilot.pause(0.2)
 
-        assert pane(app)[0] == " newsletters"
+        assert showing(app) == "newsletters"
         # The list's number column says which it is; the status line
         # does not say it again (#584).
         assert str(screen.where_words()) == ""
@@ -554,15 +566,15 @@ async def test_the_pane_follows_the_highlight(scene):
         await pilot.press("j", "j", "j")
         await pilot.pause(0.2)
 
-        # One mailctl cannot read back shows its code at once (D13).
-        assert pane(app)[0] == " big-mail"
-        assert screen.code_shown
+        # One mailctl cannot read back shows only its code (#584).
+        assert showing(app) == "big-mail"
+        assert pane(app)[0].rstrip() == " As the mail server stores it"
         view.scroll_end(animate=False)
         await pilot.pause(0.1)
         await pilot.press("k")
         await pilot.pause(0.2)
 
-        assert pane(app)[0] == " old-work"
+        assert showing(app) == "old-work"
         assert not screen.code_shown
         assert view.scroll_y == 0
 
@@ -628,7 +640,7 @@ async def test_a_click_highlights_and_a_second_opens(scene):
         await pilot.pause(0.2)
 
         assert table.cursor_row == 4
-        assert pane(app)[0] == " old-work"
+        assert showing(app) == "old-work"
         assert table.has_focus
 
         # On the highlighted row, in a column the cursor was not in, it
@@ -655,7 +667,7 @@ async def test_the_filter_menu_on_the_list(scene):
             ("Add a filter...", "a"),
             ("Edit filter...", "e"),
             ("Apply to mail already here...", "x"),
-            ("Next filter that can't run", "!"),
+            ("Next broken filter", "!"),
             ("Previous filter", "Left"),
             ("Next filter", "Right"),
             ("Show the filter code", "v"),
@@ -694,19 +706,19 @@ async def test_left_and_right_step_from_the_list_and_the_filter(scene):
         await pilot.pause(0.1)
 
         assert table.cursor_row == 3
-        assert pane(app)[0] == " amazon"
+        assert showing(app) == "amazon"
         assert table.has_focus
 
         await pilot.press("left")
         await pilot.pause(0.1)
 
-        assert pane(app)[0] == " newsletters"
+        assert showing(app) == "newsletters"
 
         await pilot.press("enter", "right", "right")
         await pilot.pause(0.1)
 
         assert view.has_focus
-        assert pane(app)[0] == " old-work"
+        assert showing(app) == "old-work"
         assert view.scroll_x == 0
 
         await pilot.press("right")
@@ -756,33 +768,28 @@ async def test_the_filter_is_laid_out_as_the_form(scene):
         await shown_at(pilot, app, 2)
         drawn = pane(app)
 
-        assert drawn[0].rstrip() == " newsletters"
-        assert drawn[1].strip() == (
-            'On. Number 3 of 5 in filter set "managesieve".'
-        )
-        assert drawn[2].strip() == ""
-        assert drawn[3].rstrip() == " When"
-        assert drawn[4].rstrip() == (
+        assert drawn[0].rstrip() == " When"
+        assert drawn[1].rstrip() == (
             "   Mail matches  when any row below matches"
         )
-        assert drawn[5].rstrip() == (
+        assert drawn[2].rstrip() == (
             "   In every row  the value appears anywhere in it"
         )
-        assert drawn[6].rstrip() == '   From          "news@"'
-        assert drawn[7].rstrip() == '   Subject       "newsletter"'
-        assert drawn[8].strip() == ""
-        assert drawn[9].rstrip() == " Then"
-        assert drawn[10].rstrip() == "   Move it to    INBOX.News"
-        assert drawn[11].rstrip() == (
+        assert drawn[3].rstrip() == '   From          "news@"'
+        assert drawn[4].rstrip() == '   Subject       "newsletter"'
+        assert drawn[5].strip() == ""
+        assert drawn[6].rstrip() == " Then"
+        assert drawn[7].rstrip() == "   Move it to    INBOX.News"
+        assert drawn[8].rstrip() == (
             "   Later filters don't see the mail it takes."
         )
-        assert drawn[12].strip() == ""
-        assert drawn[13].rstrip() == " Order"
-        assert drawn[14].rstrip() == (
+        assert drawn[9].strip() == ""
+        assert drawn[10].rstrip() == " Order"
+        assert drawn[11].rstrip() == (
             '   Mail reaches it after 2 "all-lists" and before 4 "amazon".'
         )
-        assert drawn[15].startswith('   ! Never runs. Filter 2 "all-lists"')
-        joined = " ".join(line.strip() for line in drawn[15:20])
+        assert drawn[12].startswith('   ! Never runs. Filter 2 "all-lists"')
+        joined = " ".join(line.strip() for line in drawn[12:17])
 
         assert f"mailctl's reason: {REASON}" in joined
 
@@ -808,11 +815,9 @@ async def test_the_filter_says_what_it_keeps_from_running(scene):
         await pilot.press("right")
         await pilot.pause(0.1)
 
-        assert (
-            pane(app)[1]
-            .strip()
-            .startswith("Off: it does nothing until it is turned on.")
-        )
+        # Off is the row's to say, not the pane's (#584).
+        assert showing(app) == "old-work"
+        assert "Off:" not in "\n".join(pane(app))
 
 
 # ----------------------------------------------------------------------------
@@ -861,26 +866,31 @@ async def test_a_long_value_wraps_in_the_value_column(scene):
 
 # ----------------------------------------------------------------------------
 async def test_a_filter_mailctl_cannot_read_back(scene):
-    """Checks 26, 27, 28's last half, 30. Break: build When from an empty
-    document, and Not in words goes red."""
+    """The operator, 2026-12-21: a filter that can't be edited shows only
+    its code as the server stores it, even where its parts could be put
+    in words; v has nothing to toggle. Break: draw When for it, or let v
+    hide the code, and this goes red."""
     scene.write(capabilities=CAPABILITIES, filters=with_big())
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
         await on_filters(pilot, app)
         screen = await shown_at(pilot, app, 5)
-        drawn = " ".join(line.strip() for line in pane(app))
+        drawn = [line.rstrip() for line in pane(app)]
 
-        assert (
-            "mailctl can't read this filter back in full, so it can't be "
-            "edited here. mailctl says: filter 'big-mail' cannot be opened "
-            "for editing: mailctl would write it differently"
-        ) in drawn
-        assert (
-            "Not in words  mailctl can't put these parts in words: size"
-            in drawn
-        )
-        assert screen.code_shown
+        assert drawn == [
+            " As the mail server stores it",
+            "   # rule:[big-mail]",
+            "   if size :over 10M {",
+            '       fileinto "INBOX.Big";\\x07',
+            "   }",
+        ]
+        assert not screen.wanted("code")
+        await pilot.press("v")
+        await pilot.pause(0.1)
+
+        assert [line.rstrip() for line in pane(app)] == drawn
+        assert "its code is all it shows" in screen.status_words
 
         await pilot.press("e")
         await reach(pilot, app, CantEditScreen)
@@ -920,17 +930,12 @@ async def test_e_on_a_filter_that_cannot_be_edited_opens_a_popup(scene):
             "Can't edit 'big-mail': filter 'big-mail' cannot be opened for "
             "editing: mailctl would write it differently"
         )
-        # Such a filter opens with its code shown under the list.
-        assert words.endswith("Its code is shown under the list; v hides it.")
+        # Such a filter shows only its code under the list.
+        assert words.endswith(
+            "Its code, as the mail server stores it, is shown under the list."
+        )
         assert "Edit filter" in drawn
         assert "F10 menus" in drawn.splitlines()[0]
-
-        await pilot.press("escape", "v", "e")
-        await reach(pilot, app, CantEditScreen)
-
-        assert popup(app).endswith(
-            "To read its code, press v (Show the filter code)."
-        )
 
 
 # ----------------------------------------------------------------------------
@@ -1005,7 +1010,7 @@ async def test_the_popup_closes_and_gives_the_focus_back(
         await pilot.pause(0.1)
 
         assert table.cursor_row == 5
-        assert pane(app)[0] == " big-mail"
+        assert showing(app) == "big-mail"
 
         if pane_focused:
             assert screen.query_one(FilterText).has_focus
@@ -1074,14 +1079,23 @@ async def test_a_long_reason_wraps_whole_in_the_popup(scene):
 
 # ----------------------------------------------------------------------------
 async def test_v_shows_and_hides_the_code(scene):
-    """Check 28. Break: send the code through ``one_line``, and the line
-    breaks go red."""
-    scene.write(capabilities=CAPABILITIES, filters=with_big())
+    """Check 28, on a filter mailctl can read back: hidden at first, v
+    shows it, its line breaks kept, and v again hides it. Break: send the
+    code through ``one_line``, and the line breaks go red."""
+    document = five()
+    document["filters"][2]["source"] = SOURCE
+    scene.write(capabilities=CAPABILITIES, filters=document)
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
         await on_filters(pilot, app)
-        screen = await shown_at(pilot, app, 5)
+        screen = await shown_at(pilot, app, 2)
+
+        assert not screen.code_shown
+        assert "As the mail server" not in "\n".join(pane(app))
+
+        await pilot.press("v")
+        await pilot.pause(0.2)
         drawn = pane(app)
         heading = next(
             i for i, line in enumerate(drawn) if "As the mail server" in line
@@ -1100,17 +1114,11 @@ async def test_v_shows_and_hides_the_code(scene):
         )
 
         assert entry.checked is True
-        assert screen.query_one(FilterText).max_scroll_y > 0
 
         await pilot.press("v")
         await pilot.pause(0.2)
 
         assert "As the mail server" not in "\n".join(pane(app))
-
-        await pilot.press("v")
-        await pilot.pause(0.2)
-
-        assert "As the mail server" in "\n".join(pane(app))
 
 
 # ----------------------------------------------------------------------------
@@ -1140,8 +1148,9 @@ async def test_without_the_code_v_is_not_now(scene):
 
 
 # ----------------------------------------------------------------------------
-async def test_with_the_code_the_hint_says_v(scene):
-    """Check 28's first half: the hint, and v from a readable filter."""
+async def test_the_hint_about_v_is_a_tip_not_a_line_in_the_pane(scene):
+    """The operator, 2026-12-21: the line about v is a tip on Filters.
+    Break: put the hint back in the pane, or drop the tip."""
     document = five()
     document["filters"][2]["source"] = "# rule:[newsletters]\nstop;"
     scene.write(capabilities=CAPABILITIES, filters=document)
@@ -1151,15 +1160,11 @@ async def test_with_the_code_the_hint_says_v(scene):
         await on_filters(pilot, app)
         screen = await shown_at(pilot, app, 2)
 
-        assert not screen.code_shown
-        assert "v shows the filter as the mail server stores it." in (
-            "\n".join(pane(app))
-        )
-
-        await pilot.press("v")
-        await pilot.pause(0.2)
-
-        assert "   # rule:[newsletters]" in [row.rstrip() for row in pane(app)]
+        assert "stores it" not in "\n".join(pane(app))
+        assert (
+            "Tip: v shows the filter as the mail server stores it; v again "
+            "hides it."
+        ) in [tip.text() for tip in screen.TIPS]
 
 
 # ############################################################################
@@ -1170,7 +1175,9 @@ async def test_with_the_code_the_hint_says_v(scene):
 # ----------------------------------------------------------------------------
 async def test_a_long_filter_scrolls_in_the_pane_by_every_key(scene):
     """Check 31. Break: bind no j on the pane, and this goes red."""
-    scene.write(capabilities=CAPABILITIES, filters=with_big())
+    document = with_big()
+    document["filters"][5]["source"] = SOURCE + "\n#" * 40
+    scene.write(capabilities=CAPABILITIES, filters=document)
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
@@ -1249,7 +1256,7 @@ async def test_ctrl_r_on_a_filter_gone_says_so(scene):
             ),
         )
 
-        assert pane(app)[0] == " amazon"
+        assert showing(app) == "amazon"
 
 
 # ----------------------------------------------------------------------------
@@ -1269,7 +1276,7 @@ async def test_an_edit_comes_back_to_the_same_filter(scene):
         await pilot.pause(0.1)
 
         assert screen.query_one("#filters", DataTable).cursor_row == 2
-        assert pane(app)[0] == " newsletters"
+        assert showing(app) == "newsletters"
         assert screen.query_one(FilterText).has_focus
 
 
@@ -1299,7 +1306,7 @@ async def test_a_rename_keeps_the_filter_highlighted(scene):
         await pilot.pause(0.2)
 
         assert screen.query_one("#filters", DataTable).cursor_row == 4
-        assert pane(app)[0] == " news"
+        assert showing(app) == "news"
 
 
 # ----------------------------------------------------------------------------
@@ -1357,3 +1364,156 @@ async def test_state_reads_without_colour(scene, monkeypatch):
 
         assert "! Never runs." in view
         assert "Later filters don't see the mail it takes." in view
+
+
+# ############################################################################
+# The line between the list and the filter, and what counts as broken
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def many(count: int) -> dict:
+    """A filter set of ``count`` filters mailctl can read back."""
+    return five(
+        findings=[],
+        filters=[
+            made(n, f"f{n}", [("From", f"a{n}@")], [("file", "INBOX.X")])
+            for n in range(1, count + 1)
+        ],
+    )
+
+
+# ----------------------------------------------------------------------------
+def list_height(app) -> int:
+    return app.screen.query_one("#filters", DataTable).region.height
+
+
+# ----------------------------------------------------------------------------
+async def test_many_filters_take_half_the_room_and_scroll(scene):
+    """The operator: the list never takes more than half the screen; with
+    more filters than that, it scrolls. 18 rows shared at 80x24, so 9.
+    Break: drop the cap and the list takes every row it can."""
+    scene.write(capabilities=CAPABILITIES, filters=many(30))
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        screen = await on_filters(pilot, app)
+        await settle(pilot, lambda: list_height(app) == 9)
+
+        assert screen.query_one(FilterText).region.height == 9
+        await pilot.press("plus")
+        await pilot.pause(0.1)
+
+        assert list_height(app) == 9
+        assert "half the room, is the most" in screen.status_words
+
+
+# ----------------------------------------------------------------------------
+async def test_keys_move_the_line_and_stop_at_half_and_the_last(scene):
+    """- shortens the list, + lengthens it, never past the last filter,
+    and = puts the line back under it; kept for the next run. Break: let
+    + pass the last filter and this goes red."""
+    scene.write(capabilities=CAPABILITIES, filters=five())
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        screen = await on_filters(pilot, app)
+        await settle(pilot, lambda: list_height(app) == 6)
+        await pilot.press("minus", "minus")
+        await settle(pilot, lambda: list_height(app) == 4)
+
+        assert app.filter_list == 4
+        assert "Filter list: 4 rows." in screen.status_words
+
+        await pilot.press(*["minus"] * 5)
+        await settle(pilot, lambda: list_height(app) == 2)
+
+        assert "2 rows is the fewest" in screen.status_words
+
+        await pilot.press(*["plus"] * 9)
+        await settle(pilot, lambda: list_height(app) == 6)
+
+        assert "every filter shows already" in screen.status_words
+        assert app.filter_list == 0
+
+        await pilot.press("minus", "equals_sign")
+        await settle(pilot, lambda: list_height(app) == 6)
+
+        assert app.filter_list == 0
+
+
+# ----------------------------------------------------------------------------
+async def test_a_drag_moves_the_line_within_half(scene):
+    """The line follows the pointer, stops at half the room, a double
+    click puts it back, and Escape during a drag undoes it. Break: drop
+    the cap on a drag and the list passes 9 rows."""
+    scene.write(capabilities=CAPABILITIES, filters=many(30))
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        screen = await on_filters(pilot, app)
+        await settle(pilot, lambda: list_height(app) == 9)
+        edge = screen.query_one("#between", Rule)
+        top = screen.query_one("#filters", DataTable).region.y
+
+        await pilot.mouse_down(None, offset=(5, edge.region.y))
+        await pilot.hover(None, offset=(5, top + 4))
+        await settle(pilot, lambda: list_height(app) == 4)
+
+        assert edge.line_style == "heavy"
+
+        await pilot.hover(None, offset=(5, top + 20))
+        await settle(pilot, lambda: list_height(app) == 9)
+        await pilot.hover(None, offset=(5, top + 3))
+        await settle(pilot, lambda: list_height(app) == 3)
+        await pilot.press("escape")
+        await settle(pilot, lambda: list_height(app) == 9)
+
+        assert app.mouse_captured is None
+        assert screen.drag_from is None
+
+        await pilot.press("minus", "minus")
+        await settle(pilot, lambda: list_height(app) == 7)
+        await pilot.double_click(None, offset=(5, top + 7))
+        await settle(pilot, lambda: list_height(app) == 9)
+
+
+# ----------------------------------------------------------------------------
+async def test_the_heading_and_bang_count_the_same_filters(scene):
+    """The operator, 2026-12-21: the heading said 1 broken and ! said
+    none. The heading counted a filter mailctl cannot read back, which no
+    finding names; ! went only to the findings. Now both go by one test.
+    Break: let ! walk the findings alone and this goes red."""
+    document = with_big()
+    document["findings"] = []
+    scene.write(capabilities=CAPABILITIES, filters=document)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        screen = await on_filters(pilot, app)
+
+        assert rows(app)[1].strip() == (
+            "Filter set: managesieve (6 filters, 1 broken)"
+        )
+
+        await pilot.press("exclamation_mark")
+        await pilot.pause(0.1)
+
+        assert screen.query_one("#filters", DataTable).cursor_row == 5
+        assert showing(app) == "big-mail"
+
+
+# ----------------------------------------------------------------------------
+async def test_a_filter_with_no_code_sent_says_so(scene):
+    """One mailctl cannot read back, with no source: nothing to show, and
+    said. Break: draw When for it."""
+    scene.write(capabilities=CAPABILITIES, filters=with_big(source=False))
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await on_filters(pilot, app)
+        await shown_at(pilot, app, 5)
+        drawn = " ".join(line.strip() for line in pane(app))
+
+        assert "nothing to show" in drawn
+        assert "When" not in drawn

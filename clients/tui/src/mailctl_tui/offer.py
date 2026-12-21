@@ -192,12 +192,13 @@ COMMANDS: tuple[Command, ...] = (
         path="filter apply",
         menu="Filter",
     ),
-    # The next filter marked as unable to run, wrapping (#584 D15).
+    # The next broken filter, wrapping (#584 D15): the ones the heading
+    # counts.
     Command(
         FILTERS,
         "exclamation_mark",
         "next_finding",
-        "Next filter that can't run",
+        "Next broken filter",
         menu="Filter",
         group=1,
     ),
@@ -243,6 +244,32 @@ COMMANDS: tuple[Command, ...] = (
         menu="Filter",
         group=1,
         checked="code_shown",
+    ),
+    # The line between the list and the filter, by key as well as by
+    # dragging it, as Mail's folder column (#584).
+    Command(
+        FILTERS,
+        "plus",
+        "taller",
+        "Taller list",
+        shown=False,
+        menu="View",
+    ),
+    Command(
+        FILTERS,
+        "minus",
+        "shorter",
+        "Shorter list",
+        shown=False,
+        menu="View",
+    ),
+    Command(
+        FILTERS,
+        "=",
+        "usual_height",
+        "Usual list height",
+        shown=False,
+        menu="View",
     ),
     # Mail's Folder menu: what the tree does, Enter's entry keyed while the
     # tree has the focus (#584).

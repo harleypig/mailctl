@@ -489,7 +489,7 @@ OVERLAYS = {
         prefs.plan_save(prefs.path(), app.prefs)
     ),
     "CantEditScreen": lambda app: CantEditScreen(
-        {"name": "big-mail", "source": "# rule:[big-mail]"}, False
+        {"name": "big-mail", "source": "# rule:[big-mail]"}
     ),
     "CeilingScreen": lambda app: CeilingScreen(
         "github", 612, 500, "in 'INBOX'"

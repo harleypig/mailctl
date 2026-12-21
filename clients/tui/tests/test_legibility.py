@@ -472,6 +472,13 @@ def many_filters(count: int) -> dict:
                 **item,
                 "position": number,
                 "name": f"a-filter-with-a-long-name-for-the-lists-{number}",
+                # Shown whole in the pane, as mailctl cannot read it back.
+                "source": (
+                    f"# rule:[a-filter-with-a-long-name-for-the-lists-"
+                    f"{number}]\n"
+                    + f"# someone-{number}@lists.example.com\n"
+                    * 3
+                ),
                 "tests": [
                     {
                         **item["tests"][0],

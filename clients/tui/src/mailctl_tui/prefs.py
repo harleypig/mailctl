@@ -64,7 +64,7 @@ WIDTH = 10
 WIDTH_LIMITS = (6, 40)
 
 # The settings the TUI changes as it runs, and so the ones a save writes.
-SAVED = ("theme", "layout", "folder_width", "folder_tree")
+SAVED = ("theme", "layout", "folder_width", "folder_tree", "filter_list")
 
 # The first line the TUI wrote when it kept its settings in this file,
 # and what a save puts in its place, that line alone.
@@ -83,6 +83,8 @@ NEW_FILE = """\
 # layout        "stacked" (the list over the message) or "side"
 # folder_width  the folder column's width: a whole number from 6 to 40
 # folder_tree   "shown" or "hidden": the folder tree at the start
+# filter_list   the filter list's height in rows, at most half the room;
+#               0 puts the line under it just below the last filter
 # headers       the headers a message shows, e.g. ["From", "Subject"]
 """
 
@@ -146,6 +148,7 @@ KEYS: tuple[Key, ...] = (
         True,
     ),
     Key("folder_tree", is_name(TREE_STATES), '"shown", "hidden"', True, True),
+    Key("filter_list", is_count, "a whole number, 0 or more", True, True),
     Key("headers", is_names, "a list of header names", True, False),
     Key("open_folders", is_names, "a list of folder names", False, True),
     Key("next_tip", is_count, "a whole number", False, True),
@@ -162,6 +165,7 @@ class Prefs:
     layout: str = LAYOUTS[0]
     folder_width: int = WIDTH
     folder_tree: str = TREE_STATES[0]
+    filter_list: int = 0
     headers: list[str] = field(default_factory=lambda: list(HEADERS))
     open_folders: list[str] = field(default_factory=list)
     next_tip: int = 0
