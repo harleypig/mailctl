@@ -32,6 +32,7 @@ from textual.widgets import Tree
 from textual.widgets.tree import TreeNode
 
 from .fit import cut
+from .frame import Gated
 from .offer import MAIL, TREE, enter_binding, widget_bindings
 from .text import one_line
 
@@ -482,6 +483,25 @@ class FolderTree(Tree[str]):
         line = event.style.meta.get("line")
         node = self.get_node_at_line(line) if isinstance(line, int) else None
         folder = self.folders.get(node.data or "") if node else None
+
+        if event.chain >= 2:
+            # A double click does no more than its first click did, unless
+            # the double_click_folder setting says to open or close a
+            # folder of mail that holds folders (#584).
+            event.prevent_default()
+            screen = self.screen
+
+            if (
+                folder is not None
+                and folder.children
+                and folder.listed
+                and event.x + self.scroll_x != min(folder.depth, DEEPEST)
+                and isinstance(screen, Gated)
+                and screen.mailctl.prefs.double_click_folder
+            ):
+                self.set_open(folder.name, folder.name not in self.open)
+
+            return
 
         if folder is None or not folder.children:
             return

@@ -184,6 +184,23 @@ class MessageList(DataTable):
         # as Enter does, and as Filters' list does (#584 4.1).
         meta = event.style.meta
 
+        if event.chain >= 2:
+            # A double click opens the message, as Enter does, where the
+            # double_click_message setting says to; else it does no more
+            # than its first click did (#584).
+            event.prevent_default()
+            screen = self.screen
+
+            if (
+                isinstance(screen, Gated)
+                and screen.mailctl.prefs.double_click_message
+                and meta.get("row") == self.cursor_row
+                and self.check_action("select_cursor", ()) is True
+            ):
+                self.action_select_cursor()
+
+            return
+
         if meta.get("row") == self.cursor_row and "column" in meta:
             self.cursor_coordinate = Coordinate(
                 self.cursor_row, meta["column"]

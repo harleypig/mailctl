@@ -86,6 +86,10 @@ NEW_FILE = """\
 # filter_list   the filter list's height in rows, at most half the room;
 #               0 puts the line under it just below the last filter
 # headers       the headers a message shows, e.g. ["From", "Subject"]
+# double_click_filter   true or false: a double click edits a filter
+# double_click_message  true or false: a double click opens a message
+# double_click_folder   true or false: a double click opens or closes a
+#                       folder holding folders; false by default
 """
 
 
@@ -110,6 +114,11 @@ def is_names(value: object) -> bool:
     return isinstance(value, list) and all(
         isinstance(item, str) for item in value
     )
+
+
+# ----------------------------------------------------------------------------
+def is_bool(value: object) -> bool:
+    return isinstance(value, bool)
 
 
 # ----------------------------------------------------------------------------
@@ -150,6 +159,11 @@ KEYS: tuple[Key, ...] = (
     Key("folder_tree", is_name(TREE_STATES), '"shown", "hidden"', True, True),
     Key("filter_list", is_count, "a whole number, 0 or more", True, True),
     Key("headers", is_names, "a list of header names", True, False),
+    # What a double click does, one switch each (#584): double_click_ finds
+    # all three, here, in Prefs, and where each is read.
+    Key("double_click_filter", is_bool, "true or false", True, False),
+    Key("double_click_message", is_bool, "true or false", True, False),
+    Key("double_click_folder", is_bool, "true or false", True, False),
     Key("open_folders", is_names, "a list of folder names", False, True),
     Key("next_tip", is_count, "a whole number", False, True),
 )
@@ -167,6 +181,9 @@ class Prefs:
     folder_tree: str = TREE_STATES[0]
     filter_list: int = 0
     headers: list[str] = field(default_factory=lambda: list(HEADERS))
+    double_click_filter: bool = True
+    double_click_message: bool = True
+    double_click_folder: bool = False
     open_folders: list[str] = field(default_factory=list)
     next_tip: int = 0
     settings: dict = field(default_factory=dict, compare=False)

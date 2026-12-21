@@ -79,6 +79,22 @@ class FilterList(DataTable):
         # highlighted row opens it, as Enter does (#584 4.1).
         meta = event.style.meta
 
+        if event.chain >= 2:
+            # A double click edits the filter, as e does, where the
+            # double_click_filter setting says to; else it does no more
+            # than its first click did (#584).
+            event.prevent_default()
+            screen = self.screen
+
+            if (
+                isinstance(screen, Framed)
+                and screen.mailctl.prefs.double_click_filter
+                and meta.get("row") == self.cursor_row
+            ):
+                await self.app.run_action("edit", screen)
+
+            return
+
         if meta.get("row") == self.cursor_row and "column" in meta:
             self.cursor_coordinate = Coordinate(
                 self.cursor_row, meta["column"]
