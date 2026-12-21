@@ -1174,14 +1174,30 @@ class MenuList(Widget, can_focus=True):
         return text
 
     # ------------------------------------------------------------------------
-    async def on_click(self, event: events.Click) -> None:
-        event.stop()
+    def entry_at(self, event: events.Click) -> int | None:
+        """The entry a click is on: counted from the first drawn line, not
+        the border above it, whose line ``event.y`` counts (#584)."""
+        offset = event.get_content_offset(self)
         rows = self.rows()
 
-        if 0 <= event.y < len(rows) and rows[event.y] is not None:
-            self.highlighted = cast(int, rows[event.y])
-            self.refresh()
-            await cast(MenuScreen, self.screen).action_choose()
+        if offset is None or not 0 <= offset.y < len(rows):
+            return None
+
+        return rows[offset.y]
+
+    # ------------------------------------------------------------------------
+    async def on_click(self, event: events.Click) -> None:
+        """A click on an entry runs it; one on the border, a line between
+        groups, or an entry not usable now does nothing, the menu open."""
+        event.stop()
+        index = self.entry_at(event)
+
+        if index is None or not self.entries[index].usable:
+            return
+
+        self.highlighted = index
+        self.refresh()
+        await cast(MenuScreen, self.screen).action_choose()
 
 
 class MenuScreen(Gated, ModalScreen[None]):

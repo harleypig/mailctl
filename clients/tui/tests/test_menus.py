@@ -304,8 +304,92 @@ async def test_a_click_opens_a_menu_and_runs_an_entry(scene):
         await settle(pilot, lambda: isinstance(app.screen, MenuScreen))
         from mailctl_tui.frame import MenuList
 
-        await pilot.click(MenuList, offset=(3, 0))
+        # The first entry's line, under the menu's top border.
+        await pilot.click(MenuList, offset=(3, 1))
         await settle(pilot, lambda: isinstance(app.screen, KeyMapScreen))
+
+
+# ----------------------------------------------------------------------------
+def line_of(app, words: str) -> tuple[int, int]:
+    """Where ``words`` are drawn on the screen: column and row."""
+    for y, strip in enumerate(app.screen._compositor.render_strips()):
+        line = "".join(segment.text for segment in strip)
+
+        if words in line:
+            return line.index(words), y
+
+    raise AssertionError(f"{words!r} is not on the screen")
+
+
+# ----------------------------------------------------------------------------
+async def test_a_click_in_a_menu_runs_the_entry_drawn_there(scene):
+    """A click runs the entry drawn where it lands; one on the border, on
+    the line between two groups, or on an entry not usable now does
+    nothing, and the menu stays open. Break: count the click's row from
+    the border, as Textual's ``event.y`` does, and the click on the line
+    between groups runs the theme under it, and the click on Raw source
+    runs the entry under it, and this goes red (#584)."""
+    scene.flow(folders=FOLDERS, source=SOURCE)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await listed(pilot, app)
+        mail = app.screen
+        theme = app.theme
+        await app.run_action("menu('View')")
+        await settle(
+            pilot,
+            lambda: (
+                isinstance(app.screen, MenuScreen)
+                and app.screen.name_open == "View"
+            ),
+        )
+        await pilot.pause()
+        x, y = line_of(app, "Side by side")
+
+        # The top border, over the first entry, and the line between the
+        # groups, under Side by side.
+        for row in (line_of(app, "Folder tree")[1] - 1, y + 1):
+            await pilot.click(offset=(x, row))
+            await pilot.pause(0.1)
+
+            assert isinstance(app.screen, MenuScreen), row
+            assert app.theme == theme
+
+        await pilot.click(offset=(x, y))
+        await closed(pilot, app)
+
+        assert mail.side
+
+        # An entry not usable now: nothing, the menu open.
+        await app.run_action("menu('Message')")
+        await settle(
+            pilot,
+            lambda: (
+                isinstance(app.screen, MenuScreen)
+                and app.screen.name_open == "Message"
+            ),
+        )
+        await pilot.pause()
+        x, y = line_of(app, "Previous message")
+
+        assert "(not now)" in entries(app)[y - 2]
+
+        await pilot.click(offset=(x, y))
+        await pilot.pause(0.1)
+
+        assert isinstance(app.screen, MenuScreen)
+
+        x, y = line_of(app, "Raw source")
+        await pilot.click(offset=(x, y))
+        await closed(pilot, app)
+        await settle(pilot, lambda: mail.raw)
+
+        assert not [
+            params
+            for params in scene.params("mail.search")
+            if "build_filter" in params
+        ]
 
 
 # ----------------------------------------------------------------------------
