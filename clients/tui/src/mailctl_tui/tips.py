@@ -114,9 +114,8 @@ FILTERS_TIPS: tuple[Tip, ...] = (
         "below it."
     ),
     Tip(
-        "Tip: {} shows the filter as the mail server stores it; {} again "
-        "hides it.",
-        ((FILTERS, "code"), (FILTERS, "code")),
+        "Tip: {} shows the filter's raw source; {} again shows it readable.",
+        ((FILTERS, "source"), (FILTERS, "source")),
     ),
     Tip(
         "Tip: Drag the line under the filters to move it, or press {} and {}.",

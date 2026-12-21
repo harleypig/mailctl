@@ -197,12 +197,13 @@ async def test_server_text_is_neither_markup_nor_control(scene):
         # Cut to the Filter column's 18 (#584 2.2), as characters still.
         assert cells(app)[0][2] == "[bold red]x[/]\\x1…"
 
-        # And its code read whole in the pane under the list, which shows
-        # a filter mailctl cannot read back only as stored (#584).
+        # And its code read whole in the pane under the list, under a
+        # blank line, which shows a filter mailctl cannot read back only
+        # raw (#584).
         await pilot.pause(0.1)
 
         assert shown(app, "#filter-text").splitlines()[1] == (
-            "   # rule:[[bold red]x[/]\\x1b[2Jy]"
+            " # rule:[[bold red]x[/]\\x1b[2Jy]"
         )
 
 

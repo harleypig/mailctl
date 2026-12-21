@@ -292,9 +292,10 @@ class FiltersScreen(Framed):
         self.row_styles: list[str] = []
         self.marks: dict[str, str] = {}
         self.heading = ""
-        # The filter the pane shows, by name, and whether its code is.
+        # The filter the pane shows, by name, and whether its raw source
+        # is, as Mail's message (#584).
         self.shown = ""
-        self.code_shown = False
+        self.raw = False
         # The form an edit opened: it may rename the filter.
         self.form: FiltersAddScreen | None = None
         # The list's height where a drag of the line began, while it goes
@@ -387,7 +388,7 @@ class FiltersScreen(Framed):
         if action == "next_finding":
             return any(self.broken_rows())
 
-        if action == "code":
+        if action == "source":
             # One mailctl cannot read back shows only its code (#584).
             item = self.highlighted_filter()
 
@@ -499,16 +500,12 @@ class FiltersScreen(Framed):
             self.query_one("#filters", DataTable).move_cursor(row=row)
 
     # ------------------------------------------------------------------------
-    def action_code(self) -> None:
-        """Show the code, its heading scrolled into view; or hide it, the
-        scroll left where it was."""
-        self.code_shown = not self.code_shown
-        heading = self.draw()
-        self.refresh_bindings()
-
-        if heading is not None:
-            scroll = self.query_one(FilterText)
-            self.call_after_refresh(scroll.scroll_to, y=heading, animate=False)
+    def action_source(self) -> None:
+        """The filter readable, or its raw source, from the top, as Mail's
+        u does a message (#584)."""
+        self.raw = not self.raw
+        self.query_one(FilterText).scroll_home(animate=False)
+        self.draw()
 
     # ------------------------------------------------------------------------
     def broken_rows(self) -> list[bool]:
@@ -563,7 +560,7 @@ class FiltersScreen(Framed):
         if action == "next_finding":
             return "No filter here is broken."
 
-        if action == "code":
+        if action == "source":
             if not self.highlighted():
                 return "there is no filter to show."
 
@@ -669,28 +666,22 @@ class FiltersScreen(Framed):
         return (region.width or self.app.size.width - 2) - 1
 
     # ------------------------------------------------------------------------
-    def draw(self) -> int | None:
-        """The pane: the filter highlighted at the width there is, at its
-        top and its code hidden, but where mailctl cannot read it back,
-        when it is another filter than was shown (D13); or, with none, why
-        not. The line the code's heading is on, where it is shown."""
+    def draw(self) -> None:
+        """The pane: the filter highlighted at the width there is, readable
+        or raw as last chosen, at its top when it is another filter than
+        was shown; or, with none, why not."""
         item = self.highlighted_filter()
         name = self.highlighted()
         scroll = self.query_one(FilterText)
         text = self.query_one("#filter-text", Static)
-        heading = None
 
         if name != self.shown:
             self.shown = name
-            self.code_shown = False
             scroll.scroll_home(animate=False)
 
         if name:
-            lines, heading = view_lines(
-                item,
-                self.mailctl.filters or {},
-                self.pane_width(),
-                self.code_shown,
+            lines = view_lines(
+                item, self.mailctl.filters or {}, self.pane_width(), self.raw
             )
             text.update(Text("\n").join(lines))
 
@@ -699,8 +690,6 @@ class FiltersScreen(Framed):
 
         self.show_where()
         self.refresh_bindings()
-
-        return heading
 
     # ------------------------------------------------------------------------
     def nothing_shown(self) -> str:

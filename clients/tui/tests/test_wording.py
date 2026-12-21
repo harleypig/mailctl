@@ -324,7 +324,7 @@ async def test_the_walk_reaches_every_kind_of_text(scene):
     joined = {name: "\n".join(texts) for name, texts in seen.items()}
 
     assert "Filter set: managesieve" in joined["filters"]
-    assert "Mail reaches it" in joined["filter view"]
+    assert "Later filters" in joined["filter view"]
     assert "Can't edit 'announce':" in joined["can't edit"]
     assert "Go to Mail" in joined["filters"]
     assert "Reload" in joined["filters"]

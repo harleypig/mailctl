@@ -536,8 +536,10 @@ async def test_the_line_sits_under_the_last_filter(scene):
             "off",
             "old-work",
         ]
-        assert drawn[view.region.y].rstrip() == " When"
-        assert "github" not in pane(app)[0]
+        # A blank line under the line, then When (#584).
+        assert drawn[view.region.y].strip() == ""
+        assert drawn[view.region.y + 1].rstrip() == " When"
+        assert "github" not in pane(app)[1]
         assert not any("Number 1 of 5" in line for line in pane(app))
 
 
@@ -568,14 +570,14 @@ async def test_the_pane_follows_the_highlight(scene):
 
         # One mailctl cannot read back shows only its code (#584).
         assert showing(app) == "big-mail"
-        assert pane(app)[0].rstrip() == " As the mail server stores it"
+        assert pane(app)[1].rstrip() == " # rule:[big-mail]"
         view.scroll_end(animate=False)
         await pilot.pause(0.1)
         await pilot.press("k")
         await pilot.pause(0.2)
 
         assert showing(app) == "old-work"
-        assert not screen.code_shown
+        assert not screen.raw
         assert view.scroll_y == 0
 
 
@@ -667,10 +669,10 @@ async def test_the_filter_menu_on_the_list(scene):
             ("Add a filter...", "a"),
             ("Edit filter...", "e"),
             ("Apply to mail already here...", "x"),
+            ("Raw source", "u"),
             ("Next broken filter", "!"),
             ("Previous filter", "Left"),
             ("Next filter", "Right"),
-            ("Show the filter code", "v"),
             ("Reload", "Ctrl+R"),
         ]
         assert [e.command.group for e in entries] == [
@@ -678,14 +680,14 @@ async def test_the_filter_menu_on_the_list(scene):
             0,
             0,
             0,
-            1,
+            0,
             1,
             1,
             1,
             2,
         ]
         # The first filter: nothing before it.
-        assert [e.usable for e in entries][5:8] == [False, True, False]
+        assert [e.usable for e in entries][6:8] == [False, True]
 
 
 # ----------------------------------------------------------------------------
@@ -758,8 +760,10 @@ async def test_square_brackets_step_no_more(scene):
 
 # ----------------------------------------------------------------------------
 async def test_the_filter_is_laid_out_as_the_form(scene):
-    """Checks 18 to 21. Break: start values at column 16, and this goes
-    red."""
+    """Checks 18 to 21; the operator, 2026-12-21: a blank line first, no
+    Order, which the list shows, and what stops it running under Then,
+    with the stop note. Break: start values at column 16, or put Order
+    back, and this goes red."""
     scene.write(capabilities=CAPABILITIES, filters=five())
     app = scene.app()
 
@@ -768,30 +772,30 @@ async def test_the_filter_is_laid_out_as_the_form(scene):
         await shown_at(pilot, app, 2)
         drawn = pane(app)
 
-        assert drawn[0].rstrip() == " When"
-        assert drawn[1].rstrip() == (
+        assert drawn[0].strip() == ""
+        assert drawn[1].rstrip() == " When"
+        assert drawn[2].rstrip() == (
             "   Mail matches  when any row below matches"
         )
-        assert drawn[2].rstrip() == (
+        assert drawn[3].rstrip() == (
             "   In every row  the value appears anywhere in it"
         )
-        assert drawn[3].rstrip() == '   From          "news@"'
-        assert drawn[4].rstrip() == '   Subject       "newsletter"'
-        assert drawn[5].strip() == ""
-        assert drawn[6].rstrip() == " Then"
-        assert drawn[7].rstrip() == "   Move it to    INBOX.News"
-        assert drawn[8].rstrip() == (
+        assert drawn[4].rstrip() == '   From          "news@"'
+        assert drawn[5].rstrip() == '   Subject       "newsletter"'
+        assert drawn[6].strip() == ""
+        assert drawn[7].rstrip() == " Then"
+        assert drawn[8].rstrip() == "   Move it to    INBOX.News"
+        assert drawn[9].rstrip() == (
             "   Later filters don't see the mail it takes."
         )
-        assert drawn[9].strip() == ""
-        assert drawn[10].rstrip() == " Order"
-        assert drawn[11].rstrip() == (
-            '   Mail reaches it after 2 "all-lists" and before 4 "amazon".'
-        )
-        assert drawn[12].startswith('   ! Never runs. Filter 2 "all-lists"')
-        joined = " ".join(line.strip() for line in drawn[12:17])
+        assert drawn[10].startswith('   ! Never runs. Filter 2 "all-lists"')
+        joined = " ".join(line.strip() for line in drawn[10:])
 
         assert f"mailctl's reason: {REASON}" in joined
+        assert "Order" not in joined
+        assert "Mail reaches it" not in joined
+        assert "As the mail server" not in joined
+        assert "# rule:" not in joined
 
 
 # ----------------------------------------------------------------------------
@@ -867,9 +871,9 @@ async def test_a_long_value_wraps_in_the_value_column(scene):
 # ----------------------------------------------------------------------------
 async def test_a_filter_mailctl_cannot_read_back(scene):
     """The operator, 2026-12-21: a filter that can't be edited shows only
-    its code as the server stores it, even where its parts could be put
-    in words; v has nothing to toggle. Break: draw When for it, or let v
-    hide the code, and this goes red."""
+    its code, even where its parts could be put in words; u has nothing
+    to switch to. Break: draw When for it, or let u hide the code, and
+    this goes red."""
     scene.write(capabilities=CAPABILITIES, filters=with_big())
     app = scene.app()
 
@@ -879,14 +883,14 @@ async def test_a_filter_mailctl_cannot_read_back(scene):
         drawn = [line.rstrip() for line in pane(app)]
 
         assert drawn == [
-            " As the mail server stores it",
-            "   # rule:[big-mail]",
-            "   if size :over 10M {",
-            '       fileinto "INBOX.Big";\\x07',
-            "   }",
+            "",
+            " # rule:[big-mail]",
+            " if size :over 10M {",
+            '     fileinto "INBOX.Big";\\x07',
+            " }",
         ]
-        assert not screen.wanted("code")
-        await pilot.press("v")
+        assert not screen.wanted("source")
+        await pilot.press("u")
         await pilot.pause(0.1)
 
         assert [line.rstrip() for line in pane(app)] == drawn
@@ -1078,10 +1082,13 @@ async def test_a_long_reason_wraps_whole_in_the_popup(scene):
 
 
 # ----------------------------------------------------------------------------
-async def test_v_shows_and_hides_the_code(scene):
-    """Check 28, on a filter mailctl can read back: hidden at first, v
-    shows it, its line breaks kept, and v again hides it. Break: send the
-    code through ``one_line``, and the line breaks go red."""
+async def test_u_switches_between_readable_and_raw(scene):
+    """Check 28, and the operator, 2026-12-21: on a filter mailctl can
+    read back, readable at first; u shows its code alone, a blank line
+    first, its line breaks kept and no heading over it, and u again shows
+    it readable, as Mail's u does a message; v does neither. Break: send
+    the code through ``one_line``, add it under When and Then, or leave
+    the switch on v, and this goes red."""
     document = five()
     document["filters"][2]["source"] = SOURCE
     scene.write(capabilities=CAPABILITIES, filters=document)
@@ -1090,40 +1097,69 @@ async def test_v_shows_and_hides_the_code(scene):
     async with app.run_test(size=SMALL) as pilot:
         await on_filters(pilot, app)
         screen = await shown_at(pilot, app, 2)
+        readable = [line.rstrip() for line in pane(app)]
 
-        assert not screen.code_shown
-        assert "As the mail server" not in "\n".join(pane(app))
+        assert not screen.raw
+        assert "# rule:" not in "\n".join(readable)
 
         await pilot.press("v")
         await pilot.pause(0.2)
-        drawn = pane(app)
-        heading = next(
-            i for i, line in enumerate(drawn) if "As the mail server" in line
-        )
 
-        assert drawn[heading + 1].rstrip() == "   # rule:[big-mail]"
-        assert drawn[heading + 2].rstrip() == "   if size :over 10M {"
-        assert drawn[heading + 3].rstrip() == (
-            '       fileinto "INBOX.Big";\\x07'
-        )
+        assert not screen.raw
+        assert [line.rstrip() for line in pane(app)] == readable
+
+        await pilot.press("u")
+        await pilot.pause(0.2)
+
+        assert [line.rstrip() for line in pane(app)] == [
+            "",
+            " # rule:[big-mail]",
+            " if size :over 10M {",
+            '     fileinto "INBOX.Big";\\x07',
+            " }",
+        ]
 
         entry = next(
             e
             for e in menu_entries(app, screen, "Filter")
-            if e.command.action == "code"
+            if e.command.action == "source"
         )
 
         assert entry.checked is True
+        assert entry.keys == "u"
 
-        await pilot.press("v")
+        await pilot.press("u")
         await pilot.pause(0.2)
 
-        assert "As the mail server" not in "\n".join(pane(app))
+        assert [line.rstrip() for line in pane(app)] == readable
 
 
 # ----------------------------------------------------------------------------
-async def test_without_the_code_v_is_not_now(scene):
-    """Check 29. Break: offer v whatever the list sends."""
+async def test_raw_stays_raw_from_one_filter_to_the_next(scene):
+    """As Mail's raw source stays on from one message to the next, the
+    raw view stays on from one filter to the next. Break: put the
+    readable view back on each new filter, and this goes red."""
+    document = five()
+    document["filters"][1]["source"] = "# rule:[all-lists]\nstop;"
+    document["filters"][2]["source"] = SOURCE
+    scene.write(capabilities=CAPABILITIES, filters=document)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await on_filters(pilot, app)
+        screen = await shown_at(pilot, app, 1)
+        await pilot.press("u")
+        await pilot.pause(0.2)
+        await pilot.press("down")
+        await pilot.pause(0.2)
+
+        assert screen.raw
+        assert pane(app)[1].rstrip() == " # rule:[big-mail]"
+
+
+# ----------------------------------------------------------------------------
+async def test_without_the_code_u_is_not_now(scene):
+    """Check 29. Break: offer u whatever the list sends."""
     scene.write(capabilities=CAPABILITIES, filters=five())
     app = scene.app()
 
@@ -1133,22 +1169,22 @@ async def test_without_the_code_v_is_not_now(scene):
         entry = next(
             e
             for e in menu_entries(app, screen, "Filter")
-            if e.command.action == "code"
+            if e.command.action == "source"
         )
 
         assert not entry.usable
-        assert "v shows the filter" not in "\n".join(pane(app))
 
-        await pilot.press("v")
+        await pilot.press("u")
         await pilot.pause(0.1)
 
         assert "mailctl doesn't send a filter's code yet." in screen.note_words
 
 
 # ----------------------------------------------------------------------------
-async def test_the_hint_about_v_is_a_tip_not_a_line_in_the_pane(scene):
-    """The operator, 2026-12-21: the line about v is a tip on Filters.
-    Break: put the hint back in the pane, or drop the tip."""
+async def test_the_hint_about_u_is_a_tip_not_a_line_in_the_pane(scene):
+    """The operator, 2026-12-21: the line about the raw view is a tip on
+    Filters, on u, as Mail's is. Break: put the hint back in the pane,
+    or leave the tip on v."""
     document = five()
     document["filters"][2]["source"] = "# rule:[newsletters]\nstop;"
     scene.write(capabilities=CAPABILITIES, filters=document)
@@ -1160,8 +1196,7 @@ async def test_the_hint_about_v_is_a_tip_not_a_line_in_the_pane(scene):
 
         assert "stores it" not in "\n".join(pane(app))
         assert (
-            "Tip: v shows the filter as the mail server stores it; v again "
-            "hides it."
+            "Tip: u shows the filter's raw source; u again shows it readable."
         ) in [tip.text() for tip in screen.TIPS]
 
 

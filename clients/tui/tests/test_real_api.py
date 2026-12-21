@@ -117,9 +117,9 @@ async def test_the_filters_come_from_the_real_api(tmp_path):
 
 
 # ----------------------------------------------------------------------------
-async def test_the_real_api_sends_a_filters_code_so_v_is_live(tmp_path):
+async def test_the_real_api_sends_a_filters_code_so_u_is_live(tmp_path):
     """``filter.list`` gives each filter its ``source``, its block as the
-    server holds it, so "Show the filter code" is usable rather than
+    server holds it, so "Raw source" is usable rather than
     "(not now)". Break: take ``source`` out of the listing and the entry
     is not usable."""
     app = real_api(tmp_path)
@@ -137,7 +137,7 @@ async def test_the_real_api_sends_a_filters_code_so_v_is_live(tmp_path):
         entry = next(
             e
             for e in menu_entries(app, app.screen, "Filter")
-            if e.command.action == "code"
+            if e.command.action == "source"
         )
 
         assert entry.usable

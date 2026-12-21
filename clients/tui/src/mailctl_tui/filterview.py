@@ -50,9 +50,6 @@ TEST_WORDS = {
 
 SEEN = "\\seen"
 
-# The heading over a filter's code.
-STORED = "As the mail server stores it"
-
 # The view's grid, as the form's: a section's heading at column 2, labels
 # at column 4, values two past the longest label, column 18 at least.
 HEADING = 1
@@ -297,14 +294,14 @@ class Lines:
 
     # ------------------------------------------------------------------------
     def code(self, source: str) -> None:
-        """The filter's text from column 4, its own lines kept, each one
+        """The filter's text from column 2, its own lines kept, each one
         too long broken where the room ends."""
-        room = self.width - LABEL
+        room = self.width - HEADING
 
         for line in block(source).expandtabs(4).split("\n"):
             for start in range(0, max(len(line), 1), room):
                 self.lines.append(
-                    Text(" " * LABEL + line[start : start + room])
+                    Text(" " * HEADING + line[start : start + room])
                 )
 
 
@@ -432,38 +429,20 @@ def then_fields(item: dict) -> list[tuple[str, str]]:
 
 
 # ----------------------------------------------------------------------------
-def order_lines(item: dict, document: dict) -> list[tuple[str, str]]:
-    """The Order section: where mail reaches the filter, then each finding
-    about it, as ``(words, reason)``; the reason empty but for a finding
-    that names this filter as the one that cannot run."""
-    filters = list(document.get("filters", []) or [])
-    names = [str(each.get("name", "")) for each in filters]
+def finding_lines(item: dict, document: dict) -> list[tuple[str, str]]:
+    """Each finding about the filter, as ``(words, reason)``; the reason
+    empty but for a finding that names this filter as the one that cannot
+    run. Where it runs is the list's to say, not these (#584)."""
     name = str(item.get("name", ""))
-    index = names.index(name) if name in names else -1
     position = {
         str(each.get("name", "")): one_line(str(each.get("position", "")))
-        for each in filters
+        for each in document.get("filters", []) or []
     }
 
     def named(other: str) -> str:
         return f'{position.get(other, "?")} "{one_line(other)}"'
 
-    before = named(names[index - 1]) if index > 0 else ""
-    after = named(names[index + 1]) if 0 <= index < len(names) - 1 else ""
-
-    if before and after:
-        where = f"Mail reaches it after {before} and before {after}."
-
-    elif after:
-        where = f"Mail reaches it first, before {after}."
-
-    elif before:
-        where = f"Mail reaches it last, after {before}."
-
-    else:
-        where = "It is the only filter."
-
-    found = [(where, "")]
+    found = []
 
     for finding in document.get("findings", []) or []:
         certain = finding.get("certainty") == "certain"
@@ -513,15 +492,16 @@ def readable(item: dict) -> bool:
 
 # ----------------------------------------------------------------------------
 def view_lines(
-    item: dict, document: dict, width: int, code: bool
-) -> tuple[list[Text], int | None]:
+    item: dict, document: dict, width: int, raw: bool
+) -> list[Text]:
     """The view of ``item``, the filter set ``document`` it came in, at
-    ``width``: its lines, and the line the code's heading is on, where the
-    code is shown. Not its name, state or place, which its row shows
-    (#584). One mailctl cannot read back is shown only as the server
-    stores it, even where its parts could be put in words."""
-    if not readable(item):
-        return code_only(item, width)
+    ``width``, a blank line under the line over it: When and Then, or,
+    ``raw``, its code alone, as a message is readable or its raw source.
+    Not its name, state or place, which its row shows (#584). One mailctl
+    cannot read back is shown only raw, even where its parts could be put
+    in words."""
+    if not readable(item) or (raw and has_source(item)):
+        return raw_lines(item, width)
 
     when = when_fields(item)
     then = then_fields(item)
@@ -529,6 +509,7 @@ def view_lines(
         (len(label) for label, value in when + then if value), default=0
     )
     lines = Lines(width, max(LABEL + LABEL_WIDTH + 1, LABEL + longest + 2))
+    lines.blank()
     lines.words("When", HEADING, style="bold")
 
     for label, value in when:
@@ -546,32 +527,22 @@ def view_lines(
         else "Later filters see it too.",
         LABEL,
     )
-    lines.blank()
-    lines.words("Order", HEADING, style="bold")
 
-    for words, reason in order_lines(item, document):
+    for words, reason in finding_lines(item, document):
         lines.words(words, LABEL, LABEL + 2)
 
         if reason:
             lines.words(reason, LABEL + 2)
 
-    heading = None
-
-    if code and has_source(item):
-        lines.blank()
-        heading = len(lines.lines)
-        lines.words(STORED, HEADING, style="bold")
-        lines.code(str(item["source"]))
-
-    return lines.lines, heading
+    return lines.lines
 
 
 # ----------------------------------------------------------------------------
-def code_only(item: dict, width: int) -> tuple[list[Text], int | None]:
-    """The view of a filter mailctl cannot read back: its code as the
-    server stores it, under its heading; or, where none was sent, that it
-    cannot be shown."""
+def raw_lines(item: dict, width: int) -> list[Text]:
+    """The filter's code, as the server sent it, under a blank line; or,
+    where none was sent, that there is nothing to show."""
     lines = Lines(width, LABEL + LABEL_WIDTH + 1)
+    lines.blank()
 
     if not has_source(item):
         lines.words(
@@ -580,12 +551,11 @@ def code_only(item: dict, width: int) -> tuple[list[Text], int | None]:
             HEADING,
         )
 
-        return lines.lines, None
+        return lines.lines
 
-    lines.words(STORED, HEADING, style="bold")
     lines.code(str(item["source"]))
 
-    return lines.lines, 0
+    return lines.lines
 
 
 # ############################################################################

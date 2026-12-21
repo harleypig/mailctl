@@ -194,6 +194,11 @@ COMMANDS: tuple[Command, ...] = (
         path="filter apply",
         menu="Filter",
     ),
+    # The filter readable or as its code, on Mail's key for a message's
+    # raw source and under its words (#584).
+    Command(
+        FILTERS, "u", "source", "Raw source", menu="Filter", checked="raw"
+    ),
     # The next broken filter, wrapping (#584 D15): the ones the heading
     # counts.
     Command(
@@ -216,8 +221,7 @@ COMMANDS: tuple[Command, ...] = (
     Command(FILTERS, "escape", "stop", "Stop", menu="Go", group=1),
     Command(FILTERS, "escape", "back", "Back", menu="Go", group=1),
     # The previous and next filter, Left and Right on the list and on the
-    # filter shown under it (#584, the operator's fifth note); and the
-    # filter's code, in the pane (D13).
+    # filter shown under it (#584, the operator's fifth note).
     Command(
         FILTERS,
         None,
@@ -237,15 +241,6 @@ COMMANDS: tuple[Command, ...] = (
         group=1,
         menu_key="right",
         pane=(FILTER_LIST, FILTER_PANE),
-    ),
-    Command(
-        FILTERS,
-        "v",
-        "code",
-        "Show the filter code",
-        menu="Filter",
-        group=1,
-        checked="code_shown",
     ),
     # The line between the list and the filter, by key as well as by
     # dragging it, as Mail's folder column (#584).
