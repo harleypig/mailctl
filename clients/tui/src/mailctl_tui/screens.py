@@ -24,7 +24,6 @@ from textual.containers import (
     Vertical,
     VerticalScroll,
 )
-from textual.coordinate import Coordinate
 from textual.timer import Timer
 from textual.widget import Widget
 from textual.widgets import (
@@ -180,15 +179,16 @@ class MessageList(DataTable):
 
     # ------------------------------------------------------------------------
     async def _on_click(self, event: events.Click) -> None:
-        # A click anywhere on the highlighted row goes into the message,
-        # as Enter does, and as Filters' list does (#584 4.1).
+        # Textual calls each class's own click handler in turn, so the
+        # table's is kept from running a second time here: run twice, a
+        # click on another row moved to it and then opened it (#584).
+        event.prevent_default()
         meta = event.style.meta
 
         if event.chain >= 2:
             # A double click opens the message, as Enter does, where the
             # double_click_message setting says to; else it does no more
             # than its first click did (#584).
-            event.prevent_default()
             screen = self.screen
 
             if (
@@ -201,12 +201,10 @@ class MessageList(DataTable):
 
             return
 
-        if meta.get("row") == self.cursor_row and "column" in meta:
-            self.cursor_coordinate = Coordinate(
-                self.cursor_row, meta["column"]
-            )
-
-        await super()._on_click(event)
+        # One click moves to the message, which the pane then shows; on
+        # the one highlighted it does nothing more (#584).
+        if meta.get("row") != self.cursor_row:
+            await super()._on_click(event)
 
 
 class Reader(ScrollableContainer):
@@ -1195,9 +1193,9 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
-        """Enter on a row, or a click on the highlighted one, goes into the
-        message, as on Filters; one whose read failed or was stopped is
-        read again (#584)."""
+        """Enter on a row, or a double click on it, goes into the message,
+        as on Filters; one whose read failed or was stopped is read again
+        (#584)."""
         event.stop()
 
         if self.shown is None or self.busy:

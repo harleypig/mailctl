@@ -262,10 +262,10 @@ async def test_an_answer_for_a_message_left_behind_is_dropped(
 
 # ----------------------------------------------------------------------------
 async def test_enter_and_escape_go_into_the_message_and_back(scene):
-    """Enter, Tab, or a click on the highlighted row go into the message
-    the pane shows, reading nothing more; Escape and Shift+Tab come back
-    to the list. Filters does the same with its filter. Break: keep
-    Enter reading the message again, or Escape doing nothing in the
+    """Enter, Tab, or a double click on the highlighted row go into the
+    message the pane shows, reading nothing more; Escape and Shift+Tab
+    come back to the list. Filters does the same with its filter. Break:
+    keep Enter reading the message again, or Escape doing nothing in the
     pane, and this goes red."""
     follow_scene(scene)
     app = scene.app()
@@ -278,11 +278,11 @@ async def test_enter_and_escape_go_into_the_message_and_back(scene):
         for into, out in (
             ("enter", "escape"),
             ("tab", "shift+tab"),
-            ("click", "escape"),
+            ("double_click", "escape"),
         ):
-            if into == "click":
+            if into == "double_click":
                 # On the highlighted row, away from its cursor's column.
-                await pilot.click("#messages", offset=(60, 1))
+                await pilot.double_click("#messages", offset=(60, 1))
 
             else:
                 await pilot.press(into)

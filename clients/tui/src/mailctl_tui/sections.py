@@ -13,7 +13,6 @@ from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.containers import Vertical
-from textual.coordinate import Coordinate
 from textual.message import Message
 from textual.widgets import DataTable, RichLog, Rule, Static
 
@@ -74,16 +73,16 @@ class FilterList(DataTable):
 
     # ------------------------------------------------------------------------
     async def _on_click(self, event: events.Click) -> None:
-        # Textual's table selects a row only where the click lands in the
-        # column its cursor was last in, so a click anywhere on the
-        # highlighted row opens it, as Enter does (#584 4.1).
+        # Textual calls each class's own click handler in turn, so the
+        # table's is kept from running a second time here: run twice, a
+        # click on another row moved to it and then opened it (#584).
+        event.prevent_default()
         meta = event.style.meta
 
         if event.chain >= 2:
             # A double click edits the filter, as e does, where the
             # double_click_filter setting says to; else it does no more
             # than its first click did (#584).
-            event.prevent_default()
             screen = self.screen
 
             if (
@@ -95,12 +94,10 @@ class FilterList(DataTable):
 
             return
 
-        if meta.get("row") == self.cursor_row and "column" in meta:
-            self.cursor_coordinate = Coordinate(
-                self.cursor_row, meta["column"]
-            )
-
-        await super()._on_click(event)
+        # One click moves to the filter, which the pane then shows; on the
+        # one highlighted it does nothing more (#584).
+        if meta.get("row") != self.cursor_row:
+            await super()._on_click(event)
 
 
 class ListEdge(Rule):
@@ -469,7 +466,7 @@ class FiltersScreen(Framed):
 
     # ------------------------------------------------------------------------
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
-        """Enter on a row, or a click on the highlighted one, opens it."""
+        """Enter on a row opens it."""
         event.stop()
         self.action_open()
 

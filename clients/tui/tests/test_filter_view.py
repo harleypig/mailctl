@@ -623,34 +623,37 @@ async def test_enter_tab_and_esc_move_between_list_and_filter(scene):
 
 
 # ----------------------------------------------------------------------------
-async def test_a_click_highlights_and_a_second_opens(scene):
-    """Check 14. Break: open on RowHighlighted, or not at all."""
+async def test_a_click_highlights_and_a_second_opens_nothing(scene):
+    """The operator, 2026-12-21: one click on a filter puts the focus on
+    the list and the filter in the pane, and opens nothing, a click on
+    the filter already highlighted included. Driven by Pilot, whose click
+    Textual dispatches as a terminal's is. Break: let the table's own
+    click handler run after the list's, and this goes red."""
     scene.write(capabilities=CAPABILITIES, filters=five())
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
         screen = await on_filters(pilot, app)
         table = screen.query_one("#filters", DataTable)
-        table.move_cursor(row=3)
+        view = screen.query_one(FilterText)
+        view.focus()
         await pilot.pause(0.1)
 
-        # One click, as a terminal's press and release make one; Pilot's
-        # own click arrives twice over, so it cannot show the difference.
-        # On a row not highlighted, it highlights it: the pane shows it,
-        # and the focus stays on the list.
-        await table._on_click(click(table, 4, 2))
+        # Row 4 of the list is the fourth filter: its heading is row 0.
+        await pilot.click(DataTable, offset=(6, 4))
         await pilot.pause(0.2)
 
-        assert table.cursor_row == 4
-        assert showing(app) == "old-work"
+        assert table.cursor_row == 3
+        assert showing(app) == "amazon"
         assert table.has_focus
+        assert app.screen is screen
 
-        # On the highlighted row, in a column the cursor was not in, it
-        # opens it: the focus to the filter.
-        await table._on_click(click(table, 4, 3))
+        await pilot.click(DataTable, offset=(30, 4))
         await pilot.pause(0.2)
 
-        assert screen.query_one(FilterText).has_focus
+        assert table.cursor_row == 3
+        assert table.has_focus
+        assert app.screen is screen
 
 
 # ----------------------------------------------------------------------------

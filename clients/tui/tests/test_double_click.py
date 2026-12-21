@@ -11,7 +11,8 @@ click with a chain of two, as a terminal's two quick clicks are.
 import pytest
 from conftest import keep_settings, reach, settle
 from mailctl_tui import prefs
-from mailctl_tui.screens import AddScreen, MessageList, Reader
+from mailctl_tui.filterview import FilterText
+from mailctl_tui.screens import AddScreen, MailScreen, MessageList, Reader
 from mailctl_tui.sections import FilterList, FiltersScreen
 from mailctl_tui.tree import FolderTree
 from test_form import EDITABLE, open_edit
@@ -155,6 +156,57 @@ async def test_one_click_means_the_same_either_way(
     assert on[:2] == off[:2]
     assert on[0] == 1
     assert type(on[2]) is type(off[2])
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("widget", "size"), [(MessageList, WIDE), (FilterList, SMALL)]
+)
+async def test_one_click_focuses_the_list_and_shows_the_row(
+    scene, widget, size
+):
+    """The operator, 2026-12-21: a single click focuses the list and shows
+    the row clicked in the pane, and opens nothing; a click on the row
+    already highlighted, nothing more. Break: let the table's own click
+    handler run a second time after the list's, which opens the row it
+    has just moved to, and this goes red."""
+    scene.flow(folders=folders("INBOX"), filters=EDITABLE)
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        if widget is MessageList:
+            screen = await ready(pilot, app)
+            pane = screen.query_one(Reader)
+
+        else:
+            screen = await filters_shown(pilot, app)
+            pane = screen.query_one(FilterText)
+
+        table = screen.query_one(widget)
+        pane.focus()
+        await pilot.pause()
+
+        await pilot.click(widget, offset=(8, 2))
+        await pilot.pause(0.3)
+
+        assert table.cursor_row == 1
+        assert app.focused is table
+        assert app.screen is screen
+
+        if isinstance(screen, MailScreen):
+            mail = screen
+            await settle(pilot, lambda: mail.shown == mail.highlighted_key())
+
+        else:
+            assert isinstance(screen, FiltersScreen)
+            assert screen.shown == screen.names[1]
+
+        await pilot.click(widget, offset=(30, 2))
+        await pilot.pause(0.3)
+
+        assert table.cursor_row == 1
+        assert app.focused is table
+        assert app.screen is screen
 
 
 # ----------------------------------------------------------------------------
