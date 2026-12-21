@@ -57,6 +57,12 @@ def status(app) -> str:
 
 
 # ----------------------------------------------------------------------------
+def note(app) -> str:
+    """The tip row: what the user must see, as a key's answer (#584)."""
+    return str(app.screen.query_one("Notice", Static).render())
+
+
+# ----------------------------------------------------------------------------
 async def ready(pilot, app) -> MailScreen:
     """Mail, its folders read and the default folder listed."""
     await reach(pilot, app, MailScreen)
@@ -239,7 +245,7 @@ async def test_the_keys_open_and_close_a_folder_and_move_in_and_out(scene):
         await pilot.press("space")
         await pilot.pause()
 
-        assert status(app) == "INBOX has no folders inside it."
+        assert note(app) == "INBOX has no folders inside it."
 
 
 # ----------------------------------------------------------------------------
@@ -304,7 +310,7 @@ async def test_a_parent_the_server_does_not_list_holds_folders(scene):
 
         assert tree_rows(app) == [" INBOX", "-Lists", "  GitHub"]
         assert len(scene.params("mail.search")) == 1
-        assert status(app) == "Lists holds folders, not mail."
+        assert note(app) == "Lists holds folders, not mail."
 
 
 # ----------------------------------------------------------------------------
@@ -405,24 +411,24 @@ async def test_keys_widen_narrow_and_reset_the_folder_column(scene):
         await pilot.press(">", ">", ">", ">")
         await settle(pilot, lambda: width(app) == 14)
 
-        assert status(app) == "Folder column: 14 wide."
+        assert note(app) == "Folder column: 14 wide."
         # The divider is right of the tree.
         assert app.screen.query_one(Divider).region.x == 14
 
         await pilot.press("=")
         await settle(pilot, lambda: width(app) == 10)
 
-        assert status(app) == "Folder column: back to 10."
+        assert note(app) == "Folder column: back to 10."
 
         await pilot.press(*["<"] * 6)
         await settle(pilot, lambda: width(app) == 6)
 
-        assert status(app) == "Folder column: 6 is the narrowest."
+        assert note(app) == "Folder column: 6 is the narrowest."
 
         await pilot.press(*[">"] * 40)
         await settle(pilot, lambda: width(app) == 39)
 
-        assert status(app) == "Folder column: 39 is the widest at this size."
+        assert note(app) == "Folder column: 39 is the widest at this size."
 
 
 # ----------------------------------------------------------------------------
@@ -468,7 +474,7 @@ async def test_a_drag_on_the_divider_sets_the_width(scene):
         await pilot.pause()
 
         assert width(app) == 16
-        assert status(app) == "Folder column: 16 wide."
+        assert note(app) == "Folder column: 16 wide."
         assert not mail.selections
 
         await pilot.mouse_up(None, offset=(16, 5))
@@ -511,7 +517,7 @@ async def test_a_double_click_on_the_divider_resets_the_width(scene):
         await pilot.double_click(Divider, offset=(0, 3))
         await settle(pilot, lambda: width(app) == 10)
 
-        assert status(app) == "Folder column: back to 10."
+        assert note(app) == "Folder column: back to 10."
 
 
 # ----------------------------------------------------------------------------
@@ -572,7 +578,7 @@ async def test_with_the_tree_hidden_the_strip_shows_no_plus(scene):
         await pilot.pause()
 
         assert width(app) == 0
-        assert status(app).endswith("the folder tree is hidden; t shows it.")
+        assert note(app).endswith("the folder tree is hidden; t shows it.")
 
 
 # ############################################################################

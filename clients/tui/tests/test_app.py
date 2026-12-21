@@ -105,7 +105,7 @@ async def test_lists_the_filters_as_the_document_has_them(scene):
                 "",
             ],
         ]
-        assert shown(app, "#status") == "Read 2 filters."
+        assert shown(app, "Notice") == "Read 2 filters."
         # Both are broken: one can never run, and neither carries a
         # document mailctl can read back.
         assert shown(app, "#filters-heading") == (
@@ -169,7 +169,7 @@ async def test_an_empty_filter_set_says_so(scene):
             "No filters yet. a adds one; or, in Mail, a makes one from a "
             "message."
         )
-        assert shown(app, "#status") == "Read 0 filters."
+        assert shown(app, "Notice") == "Read 0 filters."
 
 
 # ----------------------------------------------------------------------------
@@ -216,7 +216,8 @@ async def test_a_server_alert_is_shown_as_it_arrives(scene):
     async with app.run_test(size=SIZE) as pilot:
         await settle(pilot, lambda: bool(app.alerts))
 
-        assert shown(app, "Notice") == words
+        # The server's message, on the status line (#584).
+        assert shown(app, "#status") == words
 
         await to_filters(pilot, app)
         log = app.screen.query_one("#alerts", RichLog)
@@ -235,7 +236,13 @@ async def test_no_alert_keeps_the_alert_panel_hidden(scene):
         await settle(pilot, lambda: len(cells(app)) == 2)
 
         assert not app.screen.query_one("#alerts", RichLog).has_class("shown")
-        # The notice line is always there; with no alert it holds the tip.
+        # The notice line is always there; with no alert, once the note
+        # of the filters read goes, it holds the tip.
+        assert shown(app, "Notice") == "Read 2 filters."
+
+        app.screen.user_acted()
+        await pilot.pause()
+
         assert shown(app, "Notice") == TIPS[0].text()
 
 
@@ -307,10 +314,10 @@ async def test_a_declined_prompt_is_answered_as_declined(scene):
         await reach(pilot, app, PasswordScreen)
         await pilot.press("escape")
         await to_filters(pilot, app)
-        await settle(pilot, lambda: "No password" in shown(app, "#status"))
+        await settle(pilot, lambda: "No password" in shown(app, "Notice"))
 
         assert cells(app) == []
-        assert shown(app, "#status") == "No password given. Ctrl+R asks again."
+        assert shown(app, "Notice") == "No password given. Ctrl+R asks again."
         assert scene.seen()["password"] == "declined"
 
         await pilot.press("ctrl+r")

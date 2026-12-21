@@ -233,7 +233,7 @@ async def collect_waits(scene) -> dict[str, list[str]]:
         await settle(pilot, lambda: "Esc stops it" in shown(app, "#status"))
         seen["waiting"] = words_on(app.screen)
         await pilot.press("escape")
-        await settle(pilot, lambda: "Stopped;" in shown(app, "#status"))
+        await settle(pilot, lambda: "Stopped;" in shown(app, "Notice"))
         seen["stopped"] = words_on(app.screen)
         await pilot.press("4")
         await reach(pilot, app, AccountScreen)

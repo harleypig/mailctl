@@ -407,7 +407,7 @@ async def test_rows_are_added_and_removed_by_click_and_key(scene):
         await pilot.pause()
 
         assert len(matches(app)) == 1
-        assert "A filter needs at least one match." in shown(app, "#status")
+        assert "A filter needs at least one match." in shown(app, "Notice")
 
         await pilot.click(app.screen.query_one("#add-match", Button))
         await pilot.pause(0.2)
@@ -429,7 +429,7 @@ async def test_rows_are_added_and_removed_by_click_and_key(scene):
 
         assert matches(app) == [first, third]
         assert app.focused is third.query_one(Select)
-        assert "Removed the Subject match." in shown(app, "#status")
+        assert "Removed the Subject match." in shown(app, "Notice")
 
 
 # ----------------------------------------------------------------------------

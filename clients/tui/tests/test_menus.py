@@ -351,7 +351,7 @@ async def test_a_menu_is_shown_only_where_the_view_can_use_it(scene):
         await pilot.pause()
 
         assert not isinstance(app.screen, MenuScreen)
-        assert "has nothing for this screen" in shown(app, "#status")
+        assert "has nothing for this screen" in shown(app, "Notice")
 
 
 # ----------------------------------------------------------------------------
@@ -371,7 +371,7 @@ async def test_an_entry_not_usable_now_is_listed_and_says_why(scene):
         await pilot.press("down", "enter")
         await closed(pilot, app)
 
-        assert "the message is still being read" in shown(app, "#status")
+        assert "the message is still being read" in shown(app, "Notice")
 
     assert all("like" not in params for params in scene.params("mail.search"))
 
@@ -582,7 +582,7 @@ async def test_the_flip_is_kept_and_survives_a_restart(scene, own_config):
         await settle(pilot, lambda: app.screen.has_class("-side"))
 
         assert cursor.cursor_row == 1
-        assert "Side by side. Kept for next time." in shown(app, "#status")
+        assert "Side by side. Kept for next time." in shown(app, "Notice")
 
         await app.run_action("theme('dark')")
 
@@ -802,7 +802,7 @@ async def test_left_and_right_go_to_the_message_before_and_after(scene):
         await pilot.press("right")
         await pilot.pause(0.1)
 
-        assert "This is the last message." in mail.status_words
+        assert "This is the last message." in mail.note_words
 
         mail.query_one("#reader").focus()
         await pilot.press("left")
@@ -816,7 +816,7 @@ async def test_left_and_right_go_to_the_message_before_and_after(scene):
         await pilot.press("left")
         await pilot.pause(0.1)
 
-        assert "This is the first message." in mail.status_words
+        assert "This is the first message." in mail.note_words
 
         await pilot.press("right_square_bracket", "left_square_bracket")
         await pilot.pause(0.4)

@@ -334,7 +334,7 @@ class FiltersScreen(Framed):
             self.put_status(words, self.WAITING)
 
         elif self.mailctl.needs_settings:
-            self.show_steady(words)
+            self.show_prompt(words)
 
         else:
             self.show_status(words, attention=self.mailctl.filters_failed)

@@ -358,7 +358,7 @@ async def test_a_key_not_usable_now_is_dimmed_and_says_why(scene):
         await pilot.press("a")
         await pilot.pause()
 
-        assert shown(app, "#status") == (
+        assert shown(app, "Notice") == (
             "a Filter mail like this message: no message is shown; choose "
             "one in the list."
         )
@@ -550,9 +550,9 @@ async def test_the_header_names_the_account_and_where_the_keys_are(
 
 
 # ----------------------------------------------------------------------------
-async def test_the_notice_line_names_what_the_old_name_left(scene):
-    """``initialize``'s ``old_name``, on every section's notice line, and
-    no provider word in it."""
+async def test_the_status_line_names_what_the_old_name_left(scene):
+    """``initialize``'s ``old_name``, an app's message, on every section's
+    status line, and no provider word in it (#584)."""
     scene.flow(
         old_name={
             "settings": [
@@ -586,13 +586,12 @@ async def test_the_notice_line_names_what_the_old_name_left(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        await settle(pilot, lambda: bool(app.notice))
+        await settle(pilot, lambda: bool(app.message))
 
         for key, mode in (("1", "mail"), ("2", "filters"), ("4", "account")):
             await go(pilot, app, key, mode)
 
-            assert shown(app, "Notice") == words
-            assert app.screen.query_one("Notice").has_class("shown")
+            assert shown(app, "#status") == words
 
     assert provider_words([words]) == []
 
@@ -605,7 +604,11 @@ async def test_no_notice_leaves_the_tip_on_the_notice_line(scene):
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
 
-        # Always there, it holds the tip until there is a notice (#584).
+        # Always there, it holds the tip while nothing needs saying; the
+        # stub's folder list refused is a note, gone at the next key.
+        app.screen.user_acted()
+        await pilot.pause()
+
         assert shown(app, "Notice") == TIPS[0].text()
 
 

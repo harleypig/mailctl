@@ -345,7 +345,7 @@ async def test_a_message_body_keeps_its_lines_and_loses_its_controls(scene):
 
 # ----------------------------------------------------------------------------
 async def test_an_alert_over_another_screen_is_shown(scene):
-    """An alert arriving during a search reaches the notice line over the
+    """An alert arriving during a search reaches the status line over the
     search, a toast, and the alert panel on Filters. Break: drop the toast
     and this goes red."""
     scene.flow(alerts=[ALERT], alerts_on="mail.search")
@@ -355,7 +355,7 @@ async def test_an_alert_over_another_screen_is_shown(scene):
     async with app.run_test(size=SIZE) as pilot:
         await search(pilot, app)
 
-        assert shown(app, "Notice") == words
+        assert app.message == words
         assert [str(n.message) for n in app._notifications] == [words]
 
         await pilot.press("2")
@@ -496,11 +496,11 @@ async def test_escape_while_a_message_opens_stops_waiting(scene):
 
         await settle(pilot, lambda: bool(cancelled(scene)))
         await settle(
-            pilot, lambda: shown(app, "#status").startswith("Stopped;")
+            pilot, lambda: shown(app, "Notice").startswith("Stopped;")
         )
         await pilot.pause(0.3)
 
-        assert shown(app, "#status") == "Stopped; nothing was changed."
+        assert shown(app, "Notice") == "Stopped; nothing was changed."
 
         assert app.screen is searching
         assert not getattr(app.screen, "message", None)
@@ -536,7 +536,7 @@ async def test_escape_while_the_like_request_waits_stops_waiting(scene):
 
         await settle(pilot, lambda: bool(cancelled(scene)))
         await settle(
-            pilot, lambda: shown(app, "#status").startswith("Stopped;")
+            pilot, lambda: shown(app, "Notice").startswith("Stopped;")
         )
         await pilot.pause(0.3)
 
@@ -636,7 +636,7 @@ async def test_any_other_invalid_parameter_is_shown_as_the_api_said(scene):
         await pilot.press("escape")
         await reach(pilot, app, MailScreen)
 
-        assert shown(app, "#status") == (
+        assert shown(app, "Notice") == (
             "Couldn't fill a filter in from this message: mailctl refused. "
             "a tries again."
         )
@@ -933,7 +933,7 @@ async def test_a_failed_save_says_so_and_goes_back(scene):
         assert shown(app, "#plan-status") == (
             "Not saved.  Enter goes back to the form."
         )
-        assert shown(app, "#status") == (
+        assert shown(app, "Notice") == (
             "Can't save 'github': mailctl refused."
         )
 

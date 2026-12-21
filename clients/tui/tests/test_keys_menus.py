@@ -12,7 +12,7 @@ from mailctl_tui.offer import COMMANDS, key_words
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.sections import FiltersScreen
 from mailctl_tui.tree import FolderTree
-from test_tree import folders, on_tree, ready, status, tree_rows
+from test_tree import folders, note, on_tree, ready, tree_rows
 from textual.widgets import DataTable, Input
 
 SMALL = (80, 24)
@@ -350,7 +350,7 @@ async def test_s_says_where_find_went_and_sends_nothing(scene):
         await pilot.press("s")
         await pilot.pause(0.2)
 
-        assert status(app) == "Find is / now."
+        assert note(app) == "Find is / now."
         assert not isinstance(app.focused, Input)
 
     assert len(scene.params("mail.search")) == 1

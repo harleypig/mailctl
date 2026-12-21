@@ -101,11 +101,11 @@ async def test_a_wait_moves_counts_seconds_and_escape_stops_it(scene):
 
         await settle(pilot, lambda: bool(cancel_ids(scene)))
         await settle(
-            pilot, lambda: shown(app, "#status").startswith("Stopped;")
+            pilot, lambda: shown(app, "Notice").startswith("Stopped;")
         )
 
         assert cancel_ids(scene) == [request_id(scene, "mail.view")]
-        assert shown(app, "#status") == "Stopped; nothing was changed."
+        assert shown(app, "Notice") == "Stopped; nothing was changed."
         assert not getattr(app.screen, "message", None)
 
 
@@ -132,7 +132,7 @@ async def test_the_same_for_the_filter_like_a_message(scene):
 
         await settle(pilot, lambda: bool(cancel_ids(scene)))
         await settle(
-            pilot, lambda: shown(app, "#status").startswith("Stopped;")
+            pilot, lambda: shown(app, "Notice").startswith("Stopped;")
         )
 
         methods = [
@@ -319,7 +319,7 @@ async def test_a_refusal_on_the_form_clears_when_a_field_changes(scene):
 
 # ----------------------------------------------------------------------------
 async def test_ten_alerts_show_one_notice_and_one_toast(scene):
-    """R18: ten alerts at once show one notice line counting the rest and
+    """R18: ten alerts at once show one status line counting the rest and
     at most one toast; Account lists all ten. Break: toast each, or keep
     only the last, and this goes red."""
     alerts = [
@@ -333,8 +333,8 @@ async def test_ten_alerts_show_one_notice_and_one_toast(scene):
         await settle(pilot, lambda: len(app.alerts) == 10)
         await pilot.pause(0.2)
 
-        assert app.notice.endswith("and 9 more: 4 Account")
-        assert shown(app, "Notice") == app.notice
+        assert app.message.endswith("and 9 more: 4 Account")
+        assert shown(app, "#status") == app.message
         assert len(app._notifications) <= 1
 
         await pilot.press("4")
@@ -509,7 +509,7 @@ async def test_a_first_run_opens_on_account_naming_the_settings(scene):
         await pilot.press("1")
         await reach(pilot, app, MailScreen)
 
-        assert shown(app, "#status") == said
+        assert shown(app, "Notice") == said
         assert not app.screen.active_bindings["slash"].enabled
 
 

@@ -285,7 +285,7 @@ async def test_the_heading_counts_the_filters_and_the_broken(scene):
             "Stop",
         ]
         assert not screen.query("#filters-legend")
-        assert "Read 6 filters." in drawn[-1]
+        assert "Read 6 filters." in drawn[-2]
 
 
 # ----------------------------------------------------------------------------
@@ -425,7 +425,7 @@ async def test_no_filters_says_so_in_the_pane(scene):
         await pilot.press("right")
         await pilot.pause(0.1)
 
-        assert "there is no filter to go to." in app.screen.status_words
+        assert "there is no filter to go to." in app.screen.note_words
 
 
 # ----------------------------------------------------------------------------
@@ -455,7 +455,7 @@ async def test_a_list_that_cannot_be_read_says_so(scene):
         await reach(pilot, app, FiltersScreen)
         await pilot.pause(0.2)
 
-        assert app.screen.status_words == (
+        assert app.screen.note_words == (
             "Couldn't read the filters: mailctl refused. Ctrl+R tries again."
         )
 
@@ -500,7 +500,7 @@ async def test_bang_with_no_finding_says_so(scene):
         await pilot.pause(0.1)
 
         assert screen.query_one("#filters", DataTable).cursor_row == 0
-        assert "No filter here is broken." in screen.status_words
+        assert "No filter here is broken." in screen.note_words
 
 
 # ############################################################################
@@ -617,7 +617,7 @@ async def test_enter_tab_and_esc_move_between_list_and_filter(scene):
         await pilot.pause(0.1)
 
         assert table.has_focus
-        assert "this is the first screen of Filters" in screen.status_words
+        assert "this is the first screen of Filters" in screen.note_words
 
 
 # ----------------------------------------------------------------------------
@@ -724,7 +724,7 @@ async def test_left_and_right_step_from_the_list_and_the_filter(scene):
         await pilot.press("right")
         await pilot.pause(0.1)
 
-        assert "This is the last filter." in screen.status_words
+        assert "This is the last filter." in screen.note_words
         assert view.max_scroll_x == 0
 
         await pilot.press("escape")
@@ -732,7 +732,7 @@ async def test_left_and_right_step_from_the_list_and_the_filter(scene):
         await pilot.press("left")
         await pilot.pause(0.1)
 
-        assert "This is the first filter." in screen.status_words
+        assert "This is the first filter." in screen.note_words
 
 
 # ----------------------------------------------------------------------------
@@ -890,13 +890,13 @@ async def test_a_filter_mailctl_cannot_read_back(scene):
         await pilot.pause(0.1)
 
         assert [line.rstrip() for line in pane(app)] == drawn
-        assert "its code is all it shows" in screen.status_words
+        assert "its code is all it shows" in screen.note_words
 
         await pilot.press("e")
         await reach(pilot, app, CantEditScreen)
 
         assert "Can't edit 'big-mail':" in popup(app)
-        assert "Can't edit" not in screen.status_words
+        assert "Can't edit" not in screen.note_words
 
 
 # ----------------------------------------------------------------------------
@@ -1142,9 +1142,7 @@ async def test_without_the_code_v_is_not_now(scene):
         await pilot.press("v")
         await pilot.pause(0.1)
 
-        assert (
-            "mailctl doesn't send a filter's code yet." in screen.status_words
-        )
+        assert "mailctl doesn't send a filter's code yet." in screen.note_words
 
 
 # ----------------------------------------------------------------------------
@@ -1252,7 +1250,7 @@ async def test_ctrl_r_on_a_filter_gone_says_so(scene):
             pilot,
             lambda: (
                 '"newsletters" is no longer in the filter set.'
-                in screen.status_words
+                in screen.note_words
             ),
         )
 
@@ -1319,6 +1317,7 @@ async def test_the_filters_tips_are_on_the_tip_row(scene):
 
     async with app.run_test(size=SMALL) as pilot:
         await on_filters(pilot, app)
+        app.screen.user_acted()
         app.action_show_tip()
         await pilot.pause(0.1)
         first = app.notice
@@ -1405,7 +1404,7 @@ async def test_many_filters_take_half_the_room_and_scroll(scene):
         await pilot.pause(0.1)
 
         assert list_height(app) == 9
-        assert "half the room, is the most" in screen.status_words
+        assert "half the room, is the most" in screen.note_words
 
 
 # ----------------------------------------------------------------------------
@@ -1423,17 +1422,17 @@ async def test_keys_move_the_line_and_stop_at_half_and_the_last(scene):
         await settle(pilot, lambda: list_height(app) == 4)
 
         assert app.filter_list == 4
-        assert "Filter list: 4 rows." in screen.status_words
+        assert "Filter list: 4 rows." in screen.note_words
 
         await pilot.press(*["minus"] * 5)
         await settle(pilot, lambda: list_height(app) == 2)
 
-        assert "2 rows is the fewest" in screen.status_words
+        assert "2 rows is the fewest" in screen.note_words
 
         await pilot.press(*["plus"] * 9)
         await settle(pilot, lambda: list_height(app) == 6)
 
-        assert "every filter shows already" in screen.status_words
+        assert "every filter shows already" in screen.note_words
         assert app.filter_list == 0
 
         await pilot.press("minus", "equals_sign")

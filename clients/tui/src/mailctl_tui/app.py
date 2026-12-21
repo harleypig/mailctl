@@ -65,7 +65,7 @@ DEFAULT_API = "mailctl-api"
 NO_METHOD = -32601
 
 # How long a toast stays: while one alert's toast shows, the next alert
-# goes to the notice line alone, so a burst raises one toast (R18).
+# goes to the status line alone, so a burst raises one toast (R18).
 TOAST_SECONDS = 5.0
 
 # The global commands the "mailctl stopped" screen leaves on: only the way
@@ -256,6 +256,9 @@ class MailctlApp(App[None]):
     # The mail server's host name, as the API names it.
     host = ""
     notice: reactive[str] = reactive("")
+    # The status line's message of the app's or the server's, as an alert,
+    # on every screen until its time is up or a wait takes the line.
+    message: reactive[str] = reactive("")
     # The menu open, and the screen it is open over.
     menu_open: reactive[str | None] = reactive(None)
     menu_owner: Screen | None = None
@@ -316,6 +319,7 @@ class MailctlApp(App[None]):
         self.notice_is_tip = False
         self.row_state = "tip"
         self.row_timer: Timer | None = None
+        self.message_timer: Timer | None = None
         self.reminders: list[str] = []
         # The tips of the screen shown, still to come this round, ahead of
         # the general ones; and which screen's they are.
@@ -398,7 +402,7 @@ class MailctlApp(App[None]):
         self.old_name = old_name_line(reply.get("old_name"))
 
         if self.old_name:
-            self.notification(self.old_name)
+            self.show_message(self.old_name)
 
         self.refresh_bindings()
 
@@ -843,6 +847,25 @@ class MailctlApp(App[None]):
         self.restart_row()
 
     # ------------------------------------------------------------------------
+    def show_message(self, words: str) -> None:
+        """Show an app's or a server's message on the status line of every
+        screen, for ``tips.TIP_SECONDS`` (#584)."""
+        self.message = words
+
+        if self.message_timer is not None:
+            self.message_timer.stop()
+
+        self.message_timer = self.set_timer(tips.TIP_SECONDS, self.end_message)
+
+    # ------------------------------------------------------------------------
+    def end_message(self) -> None:
+        """The message's time is up: the next tip turn starts with the
+        reminders, so a server alert gone from the line is not lost."""
+        self.message = ""
+        self.message_timer = None
+        self.reminders = self.reminders_now()
+
+    # ------------------------------------------------------------------------
     def restart_row(self) -> None:
         if self.row_timer is not None:
             self.row_timer.stop()
@@ -984,7 +1007,7 @@ class MailctlApp(App[None]):
 
     # ------------------------------------------------------------------------
     def on_api_notification(self, method: str, params: dict) -> None:
-        """``server.alert`` is shown as it arrives on the notice line of
+        """``server.alert`` is shown as it arrives on the status line of
         every screen, and kept under the filters; the API sends each once
         per session, so each is shown once. An ``event`` goes to the screen
         carrying a plan out."""
@@ -999,7 +1022,7 @@ class MailctlApp(App[None]):
         words = alert_line(document.get("alert", {}))
         self.alerts.append(words)
         more = len(self.alerts) - 1
-        self.notification(
+        self.show_message(
             f"{words}  and {more} more: 4 Account" if more else words
         )
 
@@ -1009,7 +1032,7 @@ class MailctlApp(App[None]):
         if self.account_screen is not None:
             self.account_screen.add_alert(words)
 
-        # One toast for a burst: the notice line counts the rest (R18).
+        # One toast for a burst: the status line counts the rest (R18).
         now = time.monotonic()
 
         if now >= self.alert_toast_until:

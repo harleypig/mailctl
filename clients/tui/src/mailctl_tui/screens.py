@@ -338,6 +338,7 @@ class MailScreen(Framed):
         self.folders_read = False
         # The folder column's width where a drag began, while it goes on.
         self.drag_from: int | None = None
+        # Where Mail is while no folder is open, so the status line's.
         self.steady_words = self.status_words = (
             f"Choose a folder, or {key_words(command(MAIL, 'find').key or '')}"
             " to find mail."
@@ -1173,10 +1174,7 @@ class MailScreen(Framed):
         if not self.listing:
             return
 
-        self.steady_words = self.listing_steady()
-
-        if self.status_kind == self.STEADY:
-            self.put_status(self.steady_words, self.STEADY)
+        self.show_steady(self.listing_steady())
 
     # ------------------------------------------------------------------------
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:

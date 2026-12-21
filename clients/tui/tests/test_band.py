@@ -248,8 +248,9 @@ async def test_a_resize_replaces_a_tip_that_no_longer_fits(scene):
 
 # ----------------------------------------------------------------------------
 async def test_an_alert_cleared_comes_back_round(scene, quick):
-    """Check 26. Break: start the tips again without the reminder and the
-    alert is gone from the row for good."""
+    """Check 26: an alert on the status line, and once its time is up,
+    named again on the tip row. Break: start the tips again without the
+    reminder and the alert is gone for good."""
     scene.flow(folders=FOLDERS)
     app = scene.app()
 
@@ -257,10 +258,11 @@ async def test_an_alert_cleared_comes_back_round(scene, quick):
         await listed(pilot, app)
         app.on_api_notification("server.alert", {"document": {"alert": ALERT}})
 
-        assert "Quota at 90%" in app.notice
+        assert "Quota at 90%" in app.message
+        assert "Quota at 90%" not in app.notice
 
-        await settle(pilot, lambda: app.notice == "")
-        await settle(pilot, lambda: bool(app.notice))
+        await settle(pilot, lambda: app.message == "")
+        await settle(pilot, lambda: "alert" in app.notice)
 
         assert app.notice == (
             "1 server alert this session; 4 shows them under Account."
@@ -310,3 +312,83 @@ async def test_a_wait_leaves_the_tip_row_alone(scene):
 
         assert app.notice == shown
         assert "Esc" in str(mail.query_one("#status").render())
+
+
+# ----------------------------------------------------------------------------
+def rows(app) -> tuple[str, str]:
+    """The tip row and the status line, as drawn."""
+    lines = drawn(app)
+
+    return lines[-2].strip(), lines[-1].strip()
+
+
+# ----------------------------------------------------------------------------
+async def test_each_kind_of_message_is_on_its_row(scene):
+    """The tip row says what the user must see, a tip only while nothing
+    does; the status line, what the app and the server are doing, and
+    Mail's place while nothing is (#584). Break: put a note or a prompt
+    back on the status line, an alert on the tip row, or leave the tip
+    showing under a note, and this goes red."""
+    scene.flow(folders=FOLDERS)
+    app = scene.app()
+
+    async with app.run_test(size=WIDE) as pilot:
+        mail = await listed(pilot, app)
+        app.screen.user_acted()
+        await pilot.pause()
+        tip, place = rows(app)
+
+        assert tip.startswith("Tip: ")
+        assert place.startswith("INBOX")
+
+        # A note, and one needing attention: the tip row, until a key.
+        for attention in (False, True):
+            mail.show_status("Not saved.", attention=attention)
+            await pilot.pause()
+
+            assert rows(app) == ("Not saved.", place)
+            assert mail.query_one("Notice").has_class(
+                "-attention" if attention else "-note"
+            )
+
+            await pilot.press("ctrl+underscore")
+            await pilot.pause()
+
+            assert rows(app) == (tip, place)
+
+        # A note of what was just done, from the app.
+        app.record("Saved it.")
+        await pilot.pause()
+
+        assert rows(app)[0].endswith("Saved it.")
+        assert rows(app)[1] == place
+
+        # The screen's own prompt, while it stands, in place of the tip.
+        app.notice_is_tip, app.notice = True, tip
+        mail.show_prompt("Enter finds the mail there; Esc goes back.")
+        await pilot.pause()
+
+        assert rows(app) == (
+            "Enter finds the mail there; Esc goes back.",
+            place,
+        )
+
+        mail.show_prompt("")
+        await pilot.pause()
+
+        assert rows(app) == (tip, place)
+
+        # The server's message, and a wait: the status line.
+        app.show_message("Alert from the mail server: Quota at 90%")
+        await pilot.pause()
+
+        assert rows(app) == (
+            tip,
+            f"{place}  Alert from the mail server: Quota at 90%",
+        )
+
+        mail.show_retrying("Connecting again, try 2 of 3 ...")
+        await pilot.pause()
+
+        assert rows(app)[1].endswith("Connecting again, try 2 of 3 ...")
+        assert rows(app)[0] == tip

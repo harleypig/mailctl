@@ -17,7 +17,7 @@ from mailctl_tui.app import PasswordScreen
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.settings import SaveSettingsScreen, home_words
 from mailctl_tui.themes import THEMES
-from test_tree import folders, on_tree, ready, status, tree_rows
+from test_tree import folders, note, on_tree, ready, tree_rows
 from textual.events import MouseMove
 from textual.widgets import Static
 
@@ -147,7 +147,7 @@ async def test_a_theme_picked_goes_to_the_state_file(scene, own_config):
         await ready(pilot, app)
         await app.run_action("theme('dark')")
 
-        assert status(app) == "Theme: dark. Kept for next time."
+        assert note(app) == "Theme: dark. Kept for next time."
 
     assert state()["theme"] == "dark"
     header = prefs.state_path().read_text(encoding="utf-8").splitlines()[0]
@@ -177,7 +177,7 @@ async def test_a_change_the_settings_file_overrides_says_so(scene):
         await ready(pilot, app)
         await app.run_action("theme('dark')")
 
-        assert status(app) == (
+        assert note(app) == (
             'Theme: dark, for this run. Your settings file says "light"; '
             'View, Save settings to file keeps "dark".'
         )

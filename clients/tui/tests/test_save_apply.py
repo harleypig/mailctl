@@ -337,7 +337,7 @@ async def test_a_filter_that_deletes_asks_for_the_count_typed(scene):
         await pilot.pause()
 
         assert app.screen.state == ApplyScreen.PLANNED
-        assert shown(app, "#status") == (
+        assert shown(app, "Notice") == (
             "Not yet: type 14 first to confirm deleting."
         )
 
@@ -456,9 +456,9 @@ async def test_stopping_the_plan_says_so_and_goes_back_to_where(scene):
             pilot, lambda: scene.seen().get("held") == "filter.apply.plan"
         )
         await pilot.press("escape")
-        await settle(pilot, lambda: "Stopped;" in shown(app, "#status"))
+        await settle(pilot, lambda: "Stopped;" in shown(app, "Notice"))
 
-        assert shown(app, "#status") == "Stopped; nothing was changed."
+        assert shown(app, "Notice") == "Stopped; nothing was changed."
         assert app.screen.state == ApplyScreen.CHOOSE
 
     assert cancel_ids(scene) == [request_id(scene, "filter.apply.plan")]
@@ -495,7 +495,7 @@ async def test_a_refused_apply_says_nothing_was_changed(scene):
         await pilot.press("escape")
         await settle(pilot, lambda: app.screen.state == ApplyScreen.FAILED)
 
-        assert shown(app, "#status") == (
+        assert shown(app, "Notice") == (
             "Nothing was changed: mailctl refused. p tries again."
         )
         assert shown(app, "#apply-text") == (

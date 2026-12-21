@@ -95,7 +95,7 @@ async def test_a_note_goes_at_the_next_key_or_click(scene, then):
         mail = app.screen
         mail.query_one("#messages").focus()
         await pilot.press("greater_than_sign")
-        await settle(pilot, lambda: "Folder column:" in shown(app, "#status"))
+        await settle(pilot, lambda: "Folder column:" in shown(app, "Notice"))
 
         if then == "tree":
             mail.query_one("#tree").focus()
@@ -109,7 +109,7 @@ async def test_a_note_goes_at_the_next_key_or_click(scene, then):
 
         await pilot.pause(0.2)
 
-        assert "Folder column" not in shown(app, "#status")
+        assert "Folder column" not in shown(app, "Notice")
         assert mail.status_kind != Framed.NOTE
 
 
@@ -136,19 +136,18 @@ async def test_a_wait_line_goes_with_its_wait(scene):
 
 
 # ----------------------------------------------------------------------------
-async def test_no_tip_while_a_failure_stands(scene):
-    """A failure left on the status line once its popup closes blanks
-    the tip row; the next key clears both, and the tips are back. Break:
-    leave the tip showing under the failure, or keep the row blank after
-    it, and this goes red."""
+async def test_a_failure_stands_on_the_tip_row_in_place_of_the_tip(scene):
+    """A failure left once its popup closes is on the tip row, in place of
+    the tip, and the status line is the screen's; the next key clears it,
+    and the tips are back. Break: put the failure on the status line, or
+    leave the tip showing, or keep the row blank after it, and this goes
+    red (#584)."""
     scene.flow(refuse="mail.search", refusal_message="no such folder")
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        tip = shown(app, "Notice")
-
-        assert tip.startswith("Tip:")
+        assert app.notice_is_tip
 
         app.screen.query_one("#folder").value = "Nowhere"
         app.screen.query_one("#folder").focus()
@@ -158,9 +157,9 @@ async def test_no_tip_while_a_failure_stands(scene):
         await reach(pilot, app, MailScreen)
         await pilot.pause(0.1)
 
-        assert shown(app, "#status").startswith("Couldn't find the mail")
+        assert shown(app, "Notice").startswith("Couldn't find the mail")
         assert app.notice_is_tip
-        assert shown(app, "Notice") == ""
+        assert "Couldn't" not in shown(app, "#status")
 
         await pilot.press("tab")
         await pilot.pause(0.1)
@@ -308,9 +307,9 @@ async def test_a_refusal_is_said_in_a_popup(scene, site, how):
     """Each request that fails where only the user can go on opens the
     error popup over its screen: mailctl's words whole at 80x24 and how
     to go on. Enter, Escape or a click on Close closes it, the focus back
-    where it was, and the status line keeps it short, the tip row blank
-    meanwhile. Break: say it on the status line alone, cut its words, or
-    leave mailctl's words on the status line, and this goes red."""
+    where it was, and the tip row keeps it short, in place of the tip.
+    Break: say it on a row alone, cut its words, or leave mailctl's words
+    on the status line, and this goes red."""
     reach_it, method, first, heading, then, under, short = SITES[site]
     scene.flow(
         refuse=method,
@@ -347,12 +346,11 @@ async def test_a_refusal_is_said_in_a_popup(scene, site, how):
 
         assert app.screen is screen
         assert app.focused is focused
-        assert shown(app, "#status") == short
-        assert REFUSAL not in status_line(app)
+        if short:
+            assert shown(app, "Notice") == short
 
-        # No tip under it; a notification of what was done still shows.
-        if short and app.notice_is_tip:
-            assert shown(app, "Notice") == ""
+        assert REFUSAL not in status_line(app)
+        assert REFUSAL not in shown(app, "Notice")
 
 
 # ############################################################################
@@ -397,7 +395,7 @@ async def test_a_connection_that_failed_pops_up_with_no_retries(scene):
         await pilot.press("escape")
         await reach(pilot, app, MailScreen)
 
-        assert shown(app, "#status") == (
+        assert shown(app, "Notice") == (
             "Couldn't find the mail: couldn't connect to the mail server. "
             "Ctrl+R tries again."
         )
@@ -499,6 +497,6 @@ async def test_a_start_refused_is_said_in_a_popup(scene):
         await reach(pilot, app, FiltersScreen)
         await pilot.pause(0.1)
 
-        assert shown(app, "#status") == (
+        assert shown(app, "Notice") == (
             "Couldn't start mailctl: mailctl refused."
         )

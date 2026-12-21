@@ -692,7 +692,7 @@ async def test_a_theme_chosen_is_in_force_after_a_restart(scene, own_config):
         await choose(pilot, app, "theme light")
 
         assert app.theme == THEMES["light"].name
-        assert "Theme: light. Kept for next time." in shown(app, "#status")
+        assert "Theme: light. Kept for next time." in shown(app, "Notice")
 
     kept = prefs.state_path().read_text(encoding="utf-8").splitlines()
 
@@ -706,7 +706,7 @@ async def test_a_theme_chosen_is_in_force_after_a_restart(scene, own_config):
         await ready(pilot, again)
 
         assert again.theme == THEMES["light"].name
-        assert "could not" not in shown(again, "#status")
+        assert "could not" not in shown(again, "Notice")
 
 
 # ----------------------------------------------------------------------------
@@ -723,7 +723,7 @@ async def test_deleting_the_preferences_brings_back_the_default(
         await reach(pilot, app, MailScreen)
 
         assert app.theme == THEMES["terminal"].name
-        assert "could not" not in shown(app, "#status")
+        assert "could not" not in shown(app, "Notice")
 
 
 # ----------------------------------------------------------------------------
@@ -749,7 +749,7 @@ async def test_an_unreadable_preference_falls_back_and_says_so(
         await reach(pilot, app, MailScreen)
 
         assert app.theme == THEMES["terminal"].name
-        assert said in shown(app, "#status")
+        assert said in shown(app, "Notice")
 
         # Choosing a theme leaves the settings file as it was (#584).
         await ready(pilot, app)
@@ -775,7 +775,7 @@ async def test_a_theme_that_cannot_be_kept_is_used_and_says_so(
         await choose(pilot, app, "theme dark")
 
         assert app.theme == THEMES["dark"].name
-        assert "for this run only" in shown(app, "#status")
+        assert "for this run only" in shown(app, "Notice")
 
 
 # ----------------------------------------------------------------------------
@@ -800,7 +800,7 @@ async def test_what_this_issue_writes_uses_no_provider_word(scene):
         said.append(text(app))
         await pilot.press("escape")
         await choose(pilot, app, "theme dark")
-        said.append(shown(app, "#status"))
+        said.append(shown(app, "Notice"))
         await pilot.press("2")
         await reach(pilot, app, FiltersScreen)
         await pilot.pause(0.2)

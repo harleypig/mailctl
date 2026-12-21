@@ -169,7 +169,7 @@ class Gated(Screen):
             wait.stopped.set_result(None)
 
         self.waited(wait)
-        self.show_status(f"Stopping: {wait.doing} ...")
+        self.show_stopping(f"Stopping: {wait.doing} ...")
         self.refresh_bindings()
         self.app.run_worker(self._stopped(wait), group="stopped")
 
@@ -217,6 +217,11 @@ class Gated(Screen):
     def show_retrying(self, words: str) -> None:
         """Say that a request is being sent again; a framed screen has a
         status line for it."""
+
+    # ------------------------------------------------------------------------
+    def show_stopping(self, words: str) -> None:
+        """Say that a request is being stopped."""
+        self.show_status(words)
 
     # ------------------------------------------------------------------------
     async def ask(
@@ -493,10 +498,16 @@ class MenuBar(Widget):
             await self.app.run_action(f"menu({name!r})")
 
 
+# The tip row's kinds of words, each a class for its colour.
+KINDS = ("-attention", "-note", "-notification", "-prompt", "-tip")
+
+
 class Notice(Static):
-    """The tip row, above the status line: a notification of what just
-    happened, in the warning colour, or a tip, muted. Always there, blank
-    when there is nothing to say, so the panes never move (#584)."""
+    """The tip row, above the status line: what the user must see, first;
+    then a notification of what just happened, the screen's own prompt,
+    and, with none of those, a tip, muted. Always there, blank when there
+    is nothing to say, so the panes never move (#584). The tips are the
+    only filler, kept apart from the rest (:meth:`filler`)."""
 
     DEFAULT_CSS = """
     Notice {
@@ -505,6 +516,9 @@ class Notice(Static):
         color: $warning;
         text-wrap: nowrap;
         text-overflow: ellipsis;
+    }
+    Notice.-note, Notice.-prompt {
+        color: $text;
     }
     Notice.-tip {
         color: $text-muted;
@@ -516,17 +530,37 @@ class Notice(Static):
         self.watch(self.app, "notice", self.show_notice)
 
     # ------------------------------------------------------------------------
-    def show_notice(self, words: str) -> None:
-        # No tip while the status line says something the user must see,
-        # so it is not lost among them; a notification still shows (#584).
+    def filler(self) -> str:
+        """The tip, shown only while there is nothing else to say."""
         app = cast("MailctlApp", self.app)
 
-        if app.notice_is_tip and getattr(self.screen, "attention", False):
-            words = ""
+        return app.notice if app.notice_is_tip else ""
+
+    # ------------------------------------------------------------------------
+    def show_notice(self, *_args: object) -> None:
+        app = cast("MailctlApp", self.app)
+        screen = self.screen
+        note = getattr(screen, "note_words", "")
+        prompt = getattr(screen, "prompt_words", "")
+
+        if note:
+            urgent = getattr(screen, "attention", False)
+            words, kind = note, "-attention" if urgent else "-note"
+
+        elif app.notice and not app.notice_is_tip:
+            words, kind = app.notice, "-notification"
+
+        elif prompt:
+            words, kind = prompt, "-prompt"
+
+        else:
+            words, kind = self.filler(), "-tip"
 
         self.update(Text(words))
         self.set_class(bool(words), "shown")
-        self.set_class(app.notice_is_tip, "-tip")
+
+        for each in KINDS:
+            self.set_class(each == kind, each)
 
 
 class Framed(Gated):
@@ -560,9 +594,11 @@ class Framed(Gated):
     }
     """
 
-    # The kinds of words on the status line: what the screen says while
-    # nothing else stands, a wait under way, a note of what was just done,
-    # and a note the user must see. A note goes at the next key or click.
+    # The status line says what the app and the server are doing: a wait
+    # under way, or, while nothing is, what the screen shows of where it
+    # is (STEADY). The tip row says what the user must see: a note of what
+    # was just done, or one needing attention, which goes at the next key
+    # or click; and the screen's own prompt, while it stands (#584).
     STEADY = "steady"
     WAITING = "wait"
     NOTE = "note"
@@ -574,14 +610,17 @@ class Framed(Gated):
         self.status_words = ""
         self.steady_words = ""
         self.status_kind = self.STEADY
+        self.note_words = ""
+        self.note_kind = ""
+        self.prompt_words = ""
         self.ticker: Timer | None = None
         self.tick = 0
 
     # ------------------------------------------------------------------------
     @property
     def attention(self) -> bool:
-        """Whether the status line says something the user must see."""
-        return self.status_kind == self.ATTENTION
+        """Whether the tip row says something the user must see."""
+        return self.note_kind == self.ATTENTION
 
     # ------------------------------------------------------------------------
     def compose(self) -> ComposeResult:
@@ -593,7 +632,7 @@ class Framed(Gated):
 
         with Horizontal(id="status-line"):
             yield Static(self.where_words(), id="place", markup=False)
-            yield Static(Text(self.status_words), id="status", markup=False)
+            yield Static(Text(self.status_shown()), id="status", markup=False)
 
     # ------------------------------------------------------------------------
     def where_words(self) -> Text:
@@ -614,8 +653,10 @@ class Framed(Gated):
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
+        self.watch(self.app, "message", self.show_status_line)
+
         if self.mailctl.needs_settings:
-            self.show_steady(self.mailctl.needs_settings)
+            self.show_prompt(self.mailctl.needs_settings)
 
         elif self.mailctl.start_failure:
             self.show_status(self.mailctl.start_failure, attention=True)
@@ -660,6 +701,21 @@ class Framed(Gated):
         self.put_status(words, self.WAITING)
 
     # ------------------------------------------------------------------------
+    def show_stopping(self, words: str) -> None:
+        """A stopped request, until the API says what it did: the app at
+        work, so on the status line."""
+        self.put_status(words, self.WAITING)
+
+    # ------------------------------------------------------------------------
+    def stopped_answer(self, words: str) -> None:
+        """What a stopped request did, on the tip row; the status line is
+        the screen's again, unless another wait has begun."""
+        if self.wait is None and self.status_kind == self.WAITING:
+            self.put_status(self.steady_words, self.STEADY)
+
+        self.show_status(words)
+
+    # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
         yield from ()
 
@@ -671,30 +727,43 @@ class Framed(Gated):
 
     # ------------------------------------------------------------------------
     def show_status(self, words: str, attention: bool = False) -> None:
-        """Say what just happened on the status line, until the next key
-        or click; ``attention``, something the user must see, and the tip
-        row is blank meanwhile. No words, and the steady line is back
-        (#584)."""
+        """Say what just happened on the tip row, until the next key or
+        click; ``attention``, something the user must see. No words, and
+        the row is the prompt's or the tips' again (#584)."""
         if not words:
-            self.put_status(self.steady_words, self.STEADY)
+            self.put_note("", "")
 
         else:
-            self.put_status(words, self.ATTENTION if attention else self.NOTE)
+            self.put_note(words, self.ATTENTION if attention else self.NOTE)
+
+    # ------------------------------------------------------------------------
+    def show_prompt(self, words: str) -> None:
+        """What the screen is waiting for the user to do, as a plan's
+        question, on the tip row while it stands. Shown at once, in place
+        of a note, since the screen it was about has changed; none, and a
+        note stands."""
+        self.prompt_words = words
+        if words:
+            self.put_note("", "")
+
+        else:
+            self.put_note(self.note_words, self.note_kind)
 
     # ------------------------------------------------------------------------
     def show_steady(self, words: str) -> None:
         """What the status line says while nothing else stands: what the
-        screen is waiting for, as a plan's question. Shown at once, in
-        place of a note, since the screen it was about has changed."""
+        screen shows of where it is, as Mail's count in the folder."""
         self.steady_words = words
-        self.put_status(words, self.STEADY)
+
+        if self.status_kind == self.STEADY:
+            self.put_status(words, self.STEADY)
 
     # ------------------------------------------------------------------------
     def user_acted(self) -> None:
         """A key pressed or a click: a note of what was done before it is
         no longer what is happening (#584)."""
-        if self.status_kind in (self.NOTE, self.ATTENTION):
-            self.put_status(self.steady_words, self.STEADY)
+        if self.note_kind:
+            self.put_note("", "")
 
     # ------------------------------------------------------------------------
     def on_mouse_down(self, event: events.MouseDown) -> None:
@@ -703,19 +772,35 @@ class Framed(Gated):
         self.user_acted()
 
     # ------------------------------------------------------------------------
+    def status_shown(self) -> str:
+        """The status line: a wait first; then a message of the app's or
+        the server's; then the screen's steady words."""
+        if self.status_kind == self.WAITING:
+            return self.status_words
+
+        return self.mailctl.message or self.status_words
+
+    # ------------------------------------------------------------------------
+    def show_status_line(self, *_args: object) -> None:
+        for widget in self.query("#status").results(Static):
+            widget.update(Text(self.status_shown()))
+
+    # ------------------------------------------------------------------------
     def put_status(self, words: str, kind: str) -> None:
         """The status line's words, one line, cut short rather than
-        wrapped; the tip row blank or back as ``kind`` asks."""
-        was = self.attention
+        wrapped."""
         self.status_words = words
         self.status_kind = kind
+        self.show_status_line()
 
-        for widget in self.query("#status").results(Static):
-            widget.update(Text(words))
+    # ------------------------------------------------------------------------
+    def put_note(self, words: str, kind: str) -> None:
+        """The tip row's note, or none, and the row drawn again."""
+        self.note_words = words
+        self.note_kind = kind
 
-        if was != self.attention:
-            for notice in self.query(Notice).results(Notice):
-                notice.show_notice(self.mailctl.notice)
+        for notice in self.query(Notice).results(Notice):
+            notice.show_notice()
 
     # ------------------------------------------------------------------------
     def failed(
