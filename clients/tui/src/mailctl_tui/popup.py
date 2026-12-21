@@ -4,8 +4,9 @@ Each says what was asked, why it cannot be done, and what to do instead,
 every word wrapped and none cut. Enter, Escape or a click on Close
 closes it, and the focus goes back where it was. :class:`Popup` is that
 shape; a filter that can't be edited (``sections.CantEditScreen``), an
-apply over the message limit and a save refused because the filter set
-changed are its three.
+apply over the message limit, a save refused because the filter set
+changed, and any other request that failed where only the user can go on
+(:class:`ErrorScreen`) are its four.
 """
 
 from typing import ClassVar
@@ -17,11 +18,13 @@ from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Static
 
-from . import render
+from . import render, retry
+from .client import ApiError, ApiGone
 from .frame import Gated
 from .offer import (
     ADD,
     CEILING,
+    ERROR,
     FILTERS,
     PLAN,
     SET_CHANGED,
@@ -30,7 +33,14 @@ from .offer import (
     key_words,
 )
 
-__all__ = ["CeilingScreen", "Popup", "SetChangedScreen"]
+__all__ = [
+    "CeilingScreen",
+    "ErrorScreen",
+    "Popup",
+    "SetChangedScreen",
+    "error_words",
+    "short_words",
+]
 
 
 # ----------------------------------------------------------------------------
@@ -150,6 +160,53 @@ class CeilingScreen(Popup):
     # ------------------------------------------------------------------------
     def action_raise_limit(self) -> None:
         self.dismiss("raise")
+
+
+class ErrorScreen(Popup):
+    """A request that failed where only the user can go on: what was
+    asked as its heading, mailctl's words, and how to go on (#584)."""
+
+    SCREEN = ERROR
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(ERROR)]
+
+    # ------------------------------------------------------------------------
+    def __init__(self, heading: str, why: str, then: str = ""):
+        lines = [("error-why", why)]
+
+        if then:
+            lines.append(("error-then", then))
+
+        super().__init__(heading, lines)
+
+
+# ----------------------------------------------------------------------------
+def error_words(exc: ApiError | ApiGone, again: str = "") -> tuple[str, str]:
+    """What the error popup says of ``exc``: what happened, in mailctl's
+    words, and how to go on, ``again`` the key that tries again."""
+    then = f"{again} tries again." if again else ""
+
+    if isinstance(exc, ApiError) and retry.connection_failed(exc):
+        return (
+            "mailctl couldn't connect to the mail server: "
+            f"{render.error_message(exc)}",
+            f"Check the network; {then}" if then else "Check the network.",
+        )
+
+    return render.failure(exc), then
+
+
+# ----------------------------------------------------------------------------
+def short_words(exc: ApiError | ApiGone, short: str, again: str = "") -> str:
+    """What the status line keeps of ``exc`` once its popup closes:
+    ``short``, what could not be done, and why in a word."""
+    why = (
+        "couldn't connect to the mail server"
+        if retry.connection_failed(exc)
+        else "mailctl refused"
+    )
+    words = f"{short}: {why}."
+
+    return f"{words} {again} tries again." if again else words
 
 
 class SetChangedScreen(Popup):

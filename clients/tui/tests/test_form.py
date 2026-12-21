@@ -10,10 +10,10 @@ import copy
 import pytest
 from conftest import FILTERS, LIKE, MESSAGE, PLAN, reach, settle
 from mailctl_tui.matches import BODY, DIVIDER, HeaderName, MatchRow
-from mailctl_tui.popup import SetChangedScreen
+from mailctl_tui.popup import ErrorScreen, SetChangedScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from mailctl_tui.sections import CantEditScreen, FiltersScreen
-from test_flow import open_form, ready, shown
+from test_flow import error_popup, open_form, ready, shown
 from test_menus import entries, open_menu, screen_text
 from textual.widgets import Button, Input, Select, Static
 from textual.widgets._select import SelectOverlay
@@ -243,15 +243,15 @@ async def test_filters_offers_add_and_edit_first_in_its_menu(scene):
 
 # ----------------------------------------------------------------------------
 async def test_the_scratch_form_is_in_filters_and_goes_back_there(scene):
-    """Check 4. Break: open it as Mail's AddScreen and the status line
-    names Mail, so this goes red."""
+    """Check 4. The status line names no section: the screen says where
+    it is (#584). Break: open it as Mail's AddScreen, so this goes red."""
     scene.flow(filters_after=RENAMED)
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
         await open_scratch(pilot, app)
 
-        assert lines(app)[-1].strip().startswith("Filters")
+        assert not lines(app)[-1].strip().startswith("Filters")
         assert app.current_mode == "filters"
 
         await pilot.press("escape")
@@ -957,6 +957,11 @@ async def test_a_change_refused_after_the_rename_says_so(scene):
         await pilot.press("ctrl+s")
         await reach(pilot, app, PlanScreen)
         await pilot.press("y")
+        _heading, words = await error_popup(pilot, app)
+
+        assert words[0] == "mailctl refused: the folder name is not allowed"
+
+        await pilot.press("escape")
         await settle(pilot, lambda: app.screen.state == "failed")
         await pilot.press("enter")
         await reach(pilot, app, AddScreen)
@@ -1010,6 +1015,9 @@ async def test_a_rename_refused_as_the_filter_set_changed_says_so(
         assert str(
             app.screen.query_one("#set-changed-why", Static).render()
         ) == (f"{first}: the filter set changed")
+        assert not any(
+            isinstance(each, ErrorScreen) for each in app.screen_stack
+        )
 
 
 # ----------------------------------------------------------------------------

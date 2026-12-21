@@ -11,6 +11,7 @@ Textual's own commands.
 """
 
 import asyncio
+from collections.abc import Awaitable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
@@ -27,7 +28,8 @@ from textual.timer import Timer
 from textual.widget import Widget
 from textual.widgets import Rule, Static
 
-from .client import ApiError
+from . import retry
+from .client import ApiError, ApiGone
 from .fit import cut
 from .offer import (
     ANYWHERE,
@@ -36,7 +38,6 @@ from .offer import (
     KEYS,
     MENU,
     MENUS,
-    SECTIONS,
     Command,
     bindings,
     key_words,
@@ -208,8 +209,13 @@ class Gated(Screen):
         """A wait has ended on this screen, answered or stopped."""
 
     # ------------------------------------------------------------------------
-    def show_status(self, words: str) -> None:
+    def show_status(self, words: str, attention: bool = False) -> None:
         """Say what is happening on the screen; a framed screen has a
+        status line for it."""
+
+    # ------------------------------------------------------------------------
+    def show_retrying(self, words: str) -> None:
+        """Say that a request is being sent again; a framed screen has a
         status line for it."""
 
     # ------------------------------------------------------------------------
@@ -227,10 +233,17 @@ class Gated(Screen):
         does, and ``Stopped`` once the user has stopped it. A worker that is
         cancelled, as quitting does, asks the API to stop it too. A login
         the server refuses for a password just typed is asked again, by the
-        app (section 3.10)."""
-        return await self.mailctl.logging_in(
-            lambda: self._ask_once(method, params, doing, write), self
-        )
+        app (section 3.10); a read whose connection failed is sent again,
+        as many times as the app retries (#584)."""
+
+        def once(attempt: int) -> Awaitable[Any]:
+            said = retry.doing_words(doing, attempt)
+
+            return self.mailctl.logging_in(
+                lambda: self._ask_once(method, params, said, write), self
+            )
+
+        return await retry.retrying(once, doing, self.show_retrying, write)
 
     # ------------------------------------------------------------------------
     async def _ask_once(
@@ -504,9 +517,16 @@ class Notice(Static):
 
     # ------------------------------------------------------------------------
     def show_notice(self, words: str) -> None:
+        # No tip while the status line says something the user must see,
+        # so it is not lost among them; a notification still shows (#584).
+        app = cast("MailctlApp", self.app)
+
+        if app.notice_is_tip and getattr(self.screen, "attention", False):
+            words = ""
+
         self.update(Text(words))
         self.set_class(bool(words), "shown")
-        self.set_class(cast("MailctlApp", self.app).notice_is_tip, "-tip")
+        self.set_class(app.notice_is_tip, "-tip")
 
 
 class Framed(Gated):
@@ -540,12 +560,28 @@ class Framed(Gated):
     }
     """
 
+    # The kinds of words on the status line: what the screen says while
+    # nothing else stands, a wait under way, a note of what was just done,
+    # and a note the user must see. A note goes at the next key or click.
+    STEADY = "steady"
+    WAITING = "wait"
+    NOTE = "note"
+    ATTENTION = "attention"
+
     # ------------------------------------------------------------------------
     def __init__(self) -> None:
         super().__init__()
         self.status_words = ""
+        self.steady_words = ""
+        self.status_kind = self.STEADY
         self.ticker: Timer | None = None
         self.tick = 0
+
+    # ------------------------------------------------------------------------
+    @property
+    def attention(self) -> bool:
+        """Whether the status line says something the user must see."""
+        return self.status_kind == self.ATTENTION
 
     # ------------------------------------------------------------------------
     def compose(self) -> ComposeResult:
@@ -561,18 +597,10 @@ class Framed(Gated):
 
     # ------------------------------------------------------------------------
     def where_words(self) -> Text:
-        """The status line's start: the section, the account, and where in
-        it the screen is. Cut from its end, so the section's name stays."""
-        words = dict(SECTIONS).get(self.SECTION, "")
-        account = one_line(self.mailctl.account)
-
-        if account:
-            words += f"  {account}"
-
-        if where := self.where():
-            words += f"  {where}"
-
-        return Text(words)
+        """The status line's start: where in the section the screen is,
+        where the screen does not show it already. Never the section or
+        the account, which the screen and the menu bar show (#584)."""
+        return Text(self.where())
 
     # ------------------------------------------------------------------------
     def where(self) -> str:
@@ -586,13 +614,11 @@ class Framed(Gated):
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
-        self.watch(self.app, "account", self.show_where, init=False)
-
         if self.mailctl.needs_settings:
-            self.show_status(self.mailctl.needs_settings)
+            self.show_steady(self.mailctl.needs_settings)
 
         elif self.mailctl.start_failure:
-            self.show_status(self.mailctl.start_failure)
+            self.show_status(self.mailctl.start_failure, attention=True)
 
         elif self.mailctl.prefs.note:
             # Said once, on the first screen shown.
@@ -608,9 +634,14 @@ class Framed(Gated):
 
     # ------------------------------------------------------------------------
     def waited(self, wait: Wait) -> None:
+        """The wait's line goes with it: what the line said is no longer
+        so (#584)."""
         if self.ticker is not None:
             self.ticker.stop()
             self.ticker = None
+
+        if self.status_kind == self.WAITING:
+            self.put_status(self.steady_words, self.STEADY)
 
     # ------------------------------------------------------------------------
     def show_wait(self) -> None:
@@ -620,7 +651,13 @@ class Framed(Gated):
             return
 
         self.tick += 1
-        self.show_status(wait_line(wait, self.tick))
+        self.put_status(wait_line(wait, self.tick), self.WAITING)
+
+    # ------------------------------------------------------------------------
+    def show_retrying(self, words: str) -> None:
+        """A request sent again after its connection failed: a wait of its
+        own, so no key takes it off the line (#584)."""
+        self.put_status(words, self.WAITING)
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
@@ -633,13 +670,71 @@ class Framed(Gated):
         return names[0]
 
     # ------------------------------------------------------------------------
-    def show_status(self, words: str) -> None:
-        """Say what is happening, or what just happened, on the status
-        line: one line, cut short rather than wrapped."""
+    def show_status(self, words: str, attention: bool = False) -> None:
+        """Say what just happened on the status line, until the next key
+        or click; ``attention``, something the user must see, and the tip
+        row is blank meanwhile. No words, and the steady line is back
+        (#584)."""
+        if not words:
+            self.put_status(self.steady_words, self.STEADY)
+
+        else:
+            self.put_status(words, self.ATTENTION if attention else self.NOTE)
+
+    # ------------------------------------------------------------------------
+    def show_steady(self, words: str) -> None:
+        """What the status line says while nothing else stands: what the
+        screen is waiting for, as a plan's question. Shown at once, in
+        place of a note, since the screen it was about has changed."""
+        self.steady_words = words
+        self.put_status(words, self.STEADY)
+
+    # ------------------------------------------------------------------------
+    def user_acted(self) -> None:
+        """A key pressed or a click: a note of what was done before it is
+        no longer what is happening (#584)."""
+        if self.status_kind in (self.NOTE, self.ATTENTION):
+            self.put_status(self.steady_words, self.STEADY)
+
+    # ------------------------------------------------------------------------
+    def on_mouse_down(self, event: events.MouseDown) -> None:
+        """A click anywhere on the screen, before the click itself: as a
+        key, the app's to see before any binding, is (#584)."""
+        self.user_acted()
+
+    # ------------------------------------------------------------------------
+    def put_status(self, words: str, kind: str) -> None:
+        """The status line's words, one line, cut short rather than
+        wrapped; the tip row blank or back as ``kind`` asks."""
+        was = self.attention
         self.status_words = words
+        self.status_kind = kind
 
         for widget in self.query("#status").results(Static):
             widget.update(Text(words))
+
+        if was != self.attention:
+            for notice in self.query(Notice).results(Notice):
+                notice.show_notice(self.mailctl.notice)
+
+    # ------------------------------------------------------------------------
+    def failed(
+        self,
+        exc: ApiError | ApiGone,
+        heading: str,
+        short: str,
+        again: str = "",
+        then: str = "",
+        in_place: bool = False,
+    ) -> None:
+        """A request that failed where only the user can go on: said in
+        full in a popup over the screen, and ``short`` left on the status
+        line, until the next key after it closes; or nowhere, where the
+        screen says it ``in_place``. ``again`` names the key that tries
+        again; ``then``, how to go on, where no key does (#584)."""
+        self.mailctl.failed(
+            self, exc, heading, short, again, then, in_place=in_place
+        )
 
     # ------------------------------------------------------------------------
     def on_key(self, event: events.Key) -> None:

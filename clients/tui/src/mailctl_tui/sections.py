@@ -47,7 +47,6 @@ from .offer import (
     widget_bindings,
 )
 from .popup import Popup
-from .render import failure
 from .screens import FiltersAddScreen
 from .text import one_line
 from .wait import Stopped
@@ -215,7 +214,26 @@ class FiltersScreen(Framed):
                 self.draw()
 
             if self.mailctl.filters_words:
-                self.show_status(self.mailctl.filters_words)
+                self.show_filters_words(
+                    self.mailctl.filters_words,
+                    not (
+                        self.mailctl.filters_failed
+                        or self.mailctl.needs_settings
+                    ),
+                )
+
+    # ------------------------------------------------------------------------
+    def show_filters_words(self, words: str, waiting: bool) -> None:
+        """What came of reading the filters before this screen asked: a
+        wait, the settings a first run needs, or a failure to see."""
+        if waiting:
+            self.put_status(words, self.WAITING)
+
+        elif self.mailctl.needs_settings:
+            self.show_steady(words)
+
+        else:
+            self.show_status(words, attention=self.mailctl.filters_failed)
 
     # ------------------------------------------------------------------------
     def pane_with_focus(self) -> str:
@@ -420,20 +438,6 @@ class FiltersScreen(Framed):
         return None
 
     # ------------------------------------------------------------------------
-    def where(self) -> str:
-        """The filter highlighted, by its place in the list."""
-        if not (found := self.query("#filters")):
-            # Composing: the list is not there yet.
-            return ""
-
-        row = found.only_one(DataTable).cursor_row
-
-        if not 0 <= row < len(self.names):
-            return ""
-
-        return f"filter {row + 1} of {len(self.names)}"
-
-    # ------------------------------------------------------------------------
     def show_filters(self, document: dict) -> None:
         """Lay out ``filter.list``'s document in the order it sends the
         filters, which is the order the server tries them: nothing here
@@ -622,10 +626,12 @@ class FiltersScreen(Framed):
             return
 
         except (ApiError, ApiGone) as exc:
-            self.show_status(failure(exc))
-
             if self.mailctl.filters is None:
                 self.unread()
+
+            self.failed(
+                exc, "Read the filters", "Couldn't read the filters", "Ctrl+R"
+            )
 
             return
 

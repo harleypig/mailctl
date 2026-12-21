@@ -11,6 +11,7 @@ import asyncio
 import pytest
 from conftest import CAPABILITIES, SIZE, name_it, opened, reach, settle
 from mailctl_tui.frame import KeyMapScreen, MenuBar, MenuScreen
+from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from mailctl_tui.sections import AccountScreen, FiltersScreen, FoldersScreen
 from mailctl_tui.tips import TIPS
@@ -310,6 +311,12 @@ async def test_escape_leaves_the_review_after_a_save(scene, refused):
     async with app.run_test(size=SIZE) as pilot:
         await open_plan(pilot, app)
         await pilot.press("y")
+
+        if refused:
+            # Said in a popup first, which Escape closes (#584).
+            await reach(pilot, app, ErrorScreen)
+            await pilot.press("escape")
+
         await settle(
             pilot,
             lambda: app.screen.state in (PlanScreen.SAVED, PlanScreen.FAILED),

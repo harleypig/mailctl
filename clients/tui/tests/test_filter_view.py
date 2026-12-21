@@ -8,9 +8,10 @@ import pytest
 from conftest import CAPABILITIES, reach, settle
 from mailctl_tui.filterview import FilterText
 from mailctl_tui.frame import menu_entries
-from mailctl_tui.screens import AddScreen
+from mailctl_tui.screens import AddScreen, MailScreen
 from mailctl_tui.sections import CantEditScreen, FiltersScreen
 from rich.style import Style
+from test_flow import error_popup
 from test_legibility import text
 from textual import events
 from textual.widgets import DataTable, Rule, Static
@@ -422,7 +423,9 @@ async def test_no_filters_says_so_in_the_pane(scene):
 
 # ----------------------------------------------------------------------------
 async def test_a_list_that_cannot_be_read_says_so(scene):
-    """Check 11. Break: leave row 2, or the pane, blank on a refusal."""
+    """Check 11. A popup says so at the start, over Mail (#584); closed,
+    Filters says so too. Break: leave row 2, or the pane, blank on a
+    refusal."""
     scene.write(
         capabilities=CAPABILITIES,
         filters=five(),
@@ -433,9 +436,21 @@ async def test_a_list_that_cannot_be_read_says_so(scene):
 
     async with app.run_test(size=SMALL) as pilot:
         await settle(pilot, lambda: app.filters_failed)
+
+        assert await error_popup(pilot, app) == (
+            "Read the filters",
+            ["mailctl refused: the server said no", "Ctrl+R tries again."],
+        )
+
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
         await pilot.press("2")
         await reach(pilot, app, FiltersScreen)
         await pilot.pause(0.2)
+
+        assert app.screen.status_words == (
+            "Couldn't read the filters: mailctl refused. Ctrl+R tries again."
+        )
 
         assert rows(app)[1].strip() == (
             "The filters could not be read. Ctrl+R tries again."
@@ -532,7 +547,9 @@ async def test_the_pane_follows_the_highlight(scene):
         await pilot.pause(0.2)
 
         assert pane(app)[0] == " newsletters"
-        assert "filter 3 of 6" in str(screen.where_words())
+        # The list's number column says which it is; the status line
+        # does not say it again (#584).
+        assert str(screen.where_words()) == ""
 
         await pilot.press("j", "j", "j")
         await pilot.pause(0.2)

@@ -28,7 +28,12 @@ from mailctl_tui.frame import (
     menus_shown,
 )
 from mailctl_tui.offer import ADD, COMMANDS, FILTERS, MAIL, PLAN
-from mailctl_tui.popup import CeilingScreen, Popup, SetChangedScreen
+from mailctl_tui.popup import (
+    CeilingScreen,
+    ErrorScreen,
+    Popup,
+    SetChangedScreen,
+)
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.sections import CantEditScreen, FiltersScreen
 from mailctl_tui.settings import SaveSettingsScreen
@@ -139,7 +144,9 @@ async def test_the_frame_at_80x24(scene):
         assert mail.query_one("Notice").region.y == 22
         assert mail.query_one("#status-line").region.y == 23
         assert shown(app, "Notice") == TIPS[0].text()
-        assert shown(app, "#place") == "INBOX.Lists  1 of 2, unread"
+        # The folder and the place in the list; not that it is unread,
+        # which its row shows, nor the section or the account (#584).
+        assert shown(app, "#place") == "INBOX.Lists  1 of 2"
         assert not mail.has_class("-tree-hidden")
         # No title row (#584): the list's headings are on the row under
         # the menu bar, and one plain line parts the list from the
@@ -233,7 +240,6 @@ async def test_f10_opens_the_menus_and_an_entry_runs_its_command(scene):
 
         assert mail.raw
         assert app.focused is mail.query_one("#messages")
-        assert shown(app, "#place").endswith(", raw source")
         assert "\\x1b[2J" in shown(app, "#body")
         assert "[bold]issue[/]" in shown(app, "#body")
         assert scene.params("mail.view")[-1] == {
@@ -439,7 +445,7 @@ async def test_an_overlay_leaves_the_frame_under_it_on_screen(
         assert "F10 menus" in drawn.splitlines()[0]
         assert {"Folder", "View", "Help"} <= set(drawn.splitlines()[0].split())
         assert beside in drawn
-        assert "2 message(s) in 'INBOX.Lists'." in drawn.splitlines()[-1]
+        assert "INBOX.Lists  1 of 2" in drawn.splitlines()[-1]
 
 
 # ----------------------------------------------------------------------------
@@ -489,6 +495,9 @@ OVERLAYS = {
         "github", 612, 500, "in 'INBOX'"
     ),
     "SetChangedScreen": lambda app: SetChangedScreen("Can't save 'github'"),
+    "ErrorScreen": lambda app: ErrorScreen(
+        "Read the folders", "mailctl refused: no", "Ctrl+R tries again."
+    ),
 }
 
 # Drawn opaque on purpose: the key map covers the screen in every theme.

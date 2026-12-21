@@ -23,6 +23,7 @@ __all__ = [
     "CEILING",
     "COMMANDS",
     "ENTER",
+    "ERROR",
     "FILTERS",
     "FILTER_KEYS",
     "FILTER_STEPS",
@@ -66,6 +67,7 @@ SETTINGS = "settings"
 CANT_EDIT = "cant-edit"
 CEILING = "ceiling"
 SET_CHANGED = "set-changed"
+ERROR = "error"
 STOPPED = "stopped"
 MENU = "menu"
 ANYWHERE = "anywhere"
@@ -459,6 +461,8 @@ COMMANDS: tuple[Command, ...] = (
     Command(CEILING, "escape", "back", "Close"),
     Command(CEILING, "l", "raise_limit", "Raise the limit for this run"),
     Command(SET_CHANGED, "escape", "back", "Close"),
+    # A request that failed where only the user can go on (#584).
+    Command(ERROR, "escape", "back", "Close"),
     Command(STOPPED, "ctrl+r", "restart", "Start it again"),
     # An open menu's own keys; Up, Down, Enter and Escape act in it, Left
     # and Right go to the menu beside it.

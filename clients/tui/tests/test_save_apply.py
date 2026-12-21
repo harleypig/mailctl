@@ -11,10 +11,10 @@ import pytest
 from conftest import SIZE, reach, settle
 from mailctl_tui.apply import ApplyScreen
 from mailctl_tui.frame import MenuScreen
-from mailctl_tui.popup import CeilingScreen, SetChangedScreen
+from mailctl_tui.popup import CeilingScreen, ErrorScreen, SetChangedScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from mailctl_tui.sections import FiltersScreen
-from test_flow import open_form, open_plan, ready, shown
+from test_flow import error_popup, open_form, open_plan, ready, shown
 from test_menus import entries, open_menu, screen_text
 from test_waits import cancel_ids, request_id
 from textual.command import CommandPalette
@@ -468,7 +468,8 @@ async def test_stopping_the_plan_says_so_and_goes_back_to_where(scene):
 # ----------------------------------------------------------------------------
 async def test_a_refused_apply_says_nothing_was_changed(scene):
     """A refusal at execute says nothing was changed, in the API's
-    words, and offers a fresh plan."""
+    words, in a popup and on the screen, and offers a fresh plan; the
+    status line keeps it short (#584)."""
     scene.flow(
         apply_plans=[apply_plan()],
         refuse="filter.apply.execute",
@@ -482,8 +483,21 @@ async def test_a_refused_apply_says_nothing_was_changed(scene):
         await reach(pilot, app, ApplyScreen)
         await planned(pilot, app, scene)
         await pilot.press("y")
+
+        assert await error_popup(pilot, app) == (
+            "Apply to mail already here",
+            [
+                "mailctl refused: the folder's messages were renumbered",
+                "p tries again.",
+            ],
+        )
+
+        await pilot.press("escape")
         await settle(pilot, lambda: app.screen.state == ApplyScreen.FAILED)
 
+        assert shown(app, "#status") == (
+            "Nothing was changed: mailctl refused. p tries again."
+        )
         assert shown(app, "#apply-text") == (
             "Nothing was changed: mailctl refused: the folder's messages "
             "were renumbered"
@@ -763,16 +777,17 @@ async def test_the_set_changed_popup_closes_and_gives_the_focus_back(
 
 
 # ----------------------------------------------------------------------------
-async def test_another_refused_save_opens_no_popup(scene):
-    """Only the filter set having changed opens it. Break: open it for
-    every refused save, and this goes red."""
+async def test_another_refused_save_opens_the_error_popup(scene):
+    """Only the filter set having changed opens that popup; another
+    refusal opens the error popup (#584). Break: open the set-changed
+    popup for every refused save, and this goes red."""
     scene.flow(refuse="filter.add.execute", refusal_message="no")
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
         await open_plan(pilot, app)
         await pilot.press("y")
-        await settle(pilot, lambda: "refused" in shown(app, "#plan-status"))
+        await reach(pilot, app, ErrorScreen)
         await pilot.pause(0.2)
 
         assert not any(

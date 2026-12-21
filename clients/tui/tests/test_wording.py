@@ -17,7 +17,14 @@ import pytest
 from conftest import FILTERS, SIZE, digest, reach, settle
 from mailctl_tui import render
 from mailctl_tui.app import PasswordScreen, StoppedScreen
+from mailctl_tui.client import ApiError
 from mailctl_tui.frame import KeyMapScreen, MenuBar, menu_entries, menus_shown
+from mailctl_tui.popup import (
+    CeilingScreen,
+    ErrorScreen,
+    SetChangedScreen,
+    error_words,
+)
 from mailctl_tui.screens import PlanScreen
 from mailctl_tui.sections import AccountScreen, CantEditScreen, FiltersScreen
 from test_flow import held_message, open_plan, ready, shown
@@ -99,6 +106,33 @@ def words_on(screen) -> list[str]:
 
 
 # ----------------------------------------------------------------------------
+def popups() -> dict:
+    """Each popup but can't-edit's, built as the code that opens it
+    builds it, a refusal and a failed connection for the error popup's
+    two wordings (#584)."""
+    refused = ApiError(1, "no", {"error": {"message": "no", "code": "x"}})
+    lost = ApiError(
+        1,
+        "cannot reach mail.example.com:993",
+        {
+            "error": {
+                "message": "cannot reach mail.example.com:993",
+                "code": "connection_failed",
+            }
+        },
+    )
+
+    return {
+        "over the limit": CeilingScreen("github", 612, 500, "in 'INBOX'"),
+        "set changed": SetChangedScreen("Can't save 'github': it changed"),
+        "refused": ErrorScreen("Read the folders", *error_words(refused)),
+        "no connection": ErrorScreen(
+            "Read the folders", *error_words(lost, "Ctrl+R")
+        ),
+    }
+
+
+# ----------------------------------------------------------------------------
 def provider_words(texts: list[str]) -> list[str]:
     return [text for text in texts if PROVIDER_WORDS.search(text)]
 
@@ -149,6 +183,15 @@ async def collect(scene) -> dict[str, list[str]]:
         seen["can't edit"] = words_on(app.screen)
         await pilot.press("escape")
         await reach(pilot, app, FiltersScreen)
+
+        # The other popups (#584), each as its own code words it.
+        for name, popup in popups().items():
+            app.push_screen(popup)
+            await reach(pilot, app, type(popup))
+            seen[name] = words_on(app.screen)
+            await pilot.press("escape")
+            await reach(pilot, app, FiltersScreen)
+
         await pilot.press("escape")
 
         await pilot.press("2", "?")
@@ -268,7 +311,10 @@ async def test_the_walk_reaches_every_kind_of_text(scene):
     assert "Go to Mail" in joined["filters"]
     assert "Reload" in joined["filters"]
     assert "me@example.com  F10 menus" in joined["filters"]
-    assert "Filters  me@example.com" in joined["filters"]
+    assert "Can't apply 'github'" in joined["over the limit"]
+    assert "plans it again" in joined["set changed"]
+    assert "mailctl refused: no" in joined["refused"]
+    assert "couldn't connect to the mail server" in joined["no connection"]
     assert "not in the TUI yet" in joined["folders"]
     assert "mailctl server test" in joined["account"]
     assert "This screen" in joined["keys"]

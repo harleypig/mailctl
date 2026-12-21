@@ -22,7 +22,7 @@ from textual.widgets.option_list import Option
 from . import render
 from .client import ApiError, ApiGone
 from .frame import Framed
-from .offer import APPLY, bindings, key_words
+from .offer import APPLY, FILTERS, bindings, command, key_words
 from .popup import CeilingScreen
 from .wait import Stopped, Wait
 
@@ -155,7 +155,7 @@ class ApplyScreen(Framed):
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
         self.query_one("#where", OptionList).focus()
-        self.show_status("Enter finds the mail there; Esc goes back.")
+        self.show_steady("Enter finds the mail there; Esc goes back.")
 
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
@@ -228,7 +228,13 @@ class ApplyScreen(Framed):
             return
 
         except (ApiError, ApiGone) as exc:
-            self.choose(render.failure(exc))
+            self.choose()
+            self.failed(
+                exc,
+                command(FILTERS, "apply").description.rstrip("."),
+                "Couldn't find the mail",
+                "Enter",
+            )
 
             return
 
@@ -253,7 +259,8 @@ class ApplyScreen(Framed):
             "on the next screen."
         )
         self.query_one("#where", OptionList).focus()
-        self.show_status(words or "Enter finds the mail there; Esc goes back.")
+        self.show_steady("Enter finds the mail there; Esc goes back.")
+        self.show_status(words)
 
     # ------------------------------------------------------------------------
     def show_plan(self) -> None:
@@ -279,7 +286,7 @@ class ApplyScreen(Framed):
             go.label = Text(render.apply_button(self.plan, key=""))
 
         self.query_one("#apply-back", Button).focus()
-        self.show_status(render.apply_prompt(self.plan))
+        self.show_steady(render.apply_prompt(self.plan))
 
     # ------------------------------------------------------------------------
     def say(self, words: str) -> None:
@@ -405,7 +412,7 @@ class ApplyScreen(Framed):
         except (ApiError, ApiGone) as exc:
             self.set_state(self.FAILED)
             self.say(f"Nothing was changed: {render.failure(exc)}")
-            self.show_status("p makes a fresh plan; Esc goes back.")
+            self.show_steady("p makes a fresh plan; Esc goes back.")
 
             fields = render.error_fields(exc)
 
@@ -414,6 +421,14 @@ class ApplyScreen(Framed):
             ):
                 # More match now than when it was planned (#584).
                 self.over_limit(fields["count"], fields.get("limit"))
+
+            else:
+                self.failed(
+                    exc,
+                    command(FILTERS, "apply").description.rstrip("."),
+                    "Nothing was changed",
+                    "p",
+                )
 
             return
 
@@ -433,14 +448,15 @@ class ApplyScreen(Framed):
         back = self.query_one("#apply-back", Button)
         back.label = Text("Close  Enter")
         back.focus()
-        self.show_status("Enter or Esc closes, and the folder is read again.")
+        self.show_steady("Enter or Esc closes, and the folder is read again.")
 
     # ------------------------------------------------------------------------
     def stopped_answer(self, words: str) -> None:
         if self.state == self.APPLYING:
             self.set_state(self.FAILED)
             self.say(words)
-            self.show_status("Esc goes back.")
+            self.show_steady("Esc goes back.")
+            self.show_status(words)
 
         else:
             self.choose(words)

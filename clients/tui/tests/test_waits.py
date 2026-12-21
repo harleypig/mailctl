@@ -17,6 +17,7 @@ from mailctl_tui.sections import AccountScreen, FiltersScreen
 from mailctl_tui.wait import INDICATOR
 from test_app import cells, to_filters
 from test_flow import (
+    error_popup,
     held_like,
     held_message,
     open_form,
@@ -285,19 +286,25 @@ async def test_a_save_stopped_too_late_says_it_finished(scene):
 
 # ----------------------------------------------------------------------------
 async def test_a_refusal_on_the_form_clears_when_a_field_changes(scene):
-    """R16: shown on the form that sent the request, in the API's words,
-    and gone once any field changes. Break: leave it until the next
-    request and this goes red."""
+    """R16: shown on the form that sent the request, short, the API's
+    words in a popup over it (#584), and gone once any field changes.
+    Break: leave it until the next request and this goes red."""
     scene.flow(refuse="filter.add.plan", refusal_message="no such folder")
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
         await open_form(pilot, app)
         await pilot.press("ctrl+s")
-        await settle(pilot, lambda: "refused" in shown(app, "#add-status"))
+        _heading, words = await error_popup(pilot, app)
 
-        assert shown(app, "#add-status") == "mailctl refused: no such folder"
-        assert isinstance(app.screen, AddScreen)
+        assert words[0] == "mailctl refused: no such folder"
+
+        await pilot.press("escape")
+        await reach(pilot, app, AddScreen)
+
+        assert shown(app, "#add-status") == (
+            "Not saved: mailctl refused. Ctrl+S tries again."
+        )
 
         await pilot.press("x")
         await settle(
@@ -518,9 +525,12 @@ async def test_a_search_matching_nothing_names_the_next_step(scene):
         app.screen.query_one("#search-from", Input).value = "nobody"
         app.screen.query_one("#folder", Input).focus()
         await pilot.press("enter")
-        await settle(pilot, lambda: "matches" in shown(app, "#status"))
+        await settle(pilot, lambda: "matches" in shown(app, "#body"))
 
-        assert shown(app, "#status") == (
+        # In the pane, where the messages would be; not again on the
+        # status line (#584).
+        assert shown(app, "#body") == (
             "Nothing in 'INBOX' matches. / changes the criteria, or choose "
             "another folder."
         )
+        assert shown(app, "#status") == ""

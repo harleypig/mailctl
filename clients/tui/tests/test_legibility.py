@@ -35,7 +35,7 @@ from mailctl_tui.themes import THEMES, Toggle
 from rich.cells import cell_len
 from rich.color import Color
 from test_flow import open_form, open_plan, ready, search, shown
-from test_wording import provider_words
+from test_wording import popups, provider_words
 from textual.command import CommandPalette
 from textual.containers import VerticalScroll
 from textual.widgets import DataTable, Input, Label
@@ -180,8 +180,8 @@ def text(app) -> str:
 async def every_screen(pilot, app, scene, check) -> dict[str, list[str]]:
     """``check`` run on every screen the TUI has, with each kind of
     control focused: a listing's cursor row, a field, a toggle, a list
-    of options, the review, the key map, the command list, and the
-    can't-edit popup."""
+    of options, the review, the key map, the command list, and every
+    popup."""
     found = {}
 
     def look(name: str) -> None:
@@ -225,6 +225,16 @@ async def every_screen(pilot, app, scene, check) -> dict[str, list[str]]:
     look("can't edit")
     await pilot.press("escape")
     await reach(pilot, app, FiltersScreen)
+
+    # The other popups, over Filters (#584).
+    for name, popup in popups().items():
+        app.push_screen(popup)
+        await reach(pilot, app, type(popup))
+        await pilot.pause(0.1)
+        look(name)
+        await pilot.press("escape")
+        await reach(pilot, app, FiltersScreen)
+
     await pilot.press("escape")
     await pilot.pause(0.1)
     await pilot.press("?")

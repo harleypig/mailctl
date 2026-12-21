@@ -27,6 +27,7 @@ from conftest import (
 )
 from mailctl_tui import render
 from mailctl_tui.matches import MatchRow
+from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.screens import (
     AddScreen,
     MailScreen,
@@ -46,6 +47,21 @@ def shown(app, selector: str) -> str:
     """A Static's characters, as drawn: markup read as markup would be
     missing from them."""
     return str(app.screen.query_one(selector, Static).render())
+
+
+# ----------------------------------------------------------------------------
+async def error_popup(pilot, app) -> tuple[str, list[str]]:
+    """The error popup, once it is up: its heading and each line of its
+    words, as it wraps, joined (#584)."""
+    await reach(pilot, app, ErrorScreen)
+    await pilot.pause(0.1)
+    box = app.screen.query_one("Vertical")
+
+    return str(box.border_title), [
+        " ".join(str(widget.render()).split())
+        for widget in app.screen.query(Static)
+        if widget.id
+    ]
 
 
 # ----------------------------------------------------------------------------
@@ -129,8 +145,9 @@ def footer_keys(app) -> set[str]:
 async def test_a_search_sends_what_was_typed_and_shows_the_document(scene):
     """The folder named is the one the API searched, spelt as it spells
     it; each row its state in one letter, the date, the sender's name and
-    the subject, and no UID (#584). Break: word the status from the typed
-    folder, or show the UID, and this goes red."""
+    the subject, and no UID (#584). The status line's start names it and
+    the place in the list, and nothing repeats the count (#584). Break:
+    word it from the typed folder, or show the UID, and this goes red."""
     scene.flow()
     app = scene.app()
     now = datetime.now()
@@ -158,7 +175,8 @@ async def test_a_search_sends_what_was_typed_and_shows_the_document(scene):
             "From",
             "Subject",
         ]
-        assert shown(app, "#status") == "2 message(s) in 'INBOX.Lists'."
+        assert shown(app, "#place") == "INBOX.Lists  1 of 2"
+        assert shown(app, "#status") == ""
 
     assert scene.params("mail.search") == [
         {
@@ -177,6 +195,8 @@ async def test_a_search_sends_what_was_typed_and_shows_the_document(scene):
 
 # ----------------------------------------------------------------------------
 async def test_an_empty_search_leaves_the_folder_to_the_api(scene):
+    """An empty folder is said in the pane, where the messages would be,
+    and not again on the status line (#584)."""
     scene.flow(listing={**LISTING, "messages": [], "folder": "INBOX"})
     app = scene.app()
 
@@ -185,11 +205,12 @@ async def test_an_empty_search_leaves_the_folder_to_the_api(scene):
         await pilot.press("slash")
         await reach(pilot, app, MailScreen)
         await pilot.press("enter")
-        await settle(pilot, lambda: "empty" in shown(app, "#status"))
+        await settle(pilot, lambda: "empty" in shown(app, "#body"))
 
-        assert shown(app, "#status") == (
+        assert shown(app, "#body") == (
             "'INBOX' is empty. Choose another folder in the tree."
         )
+        assert shown(app, "#status") == ""
 
     assert scene.params("mail.search") == [{}]
 
@@ -261,8 +282,9 @@ async def test_keys_while_the_message_is_read_still_work(scene):
 async def test_a_refused_message_says_so_and_gives_the_keys_back(scene):
     """A refused ``mail.view`` is worded in the pane, where the message
     would be, and the list works on: it moves, the pane following, and
-    Enter reads the message again (#401, #584). Break: word it on the
-    status line alone, or leave the keys dimmed, and this goes red."""
+    Enter reads the message again (#401, #584). No popup: the pane says
+    it, and nothing waits on the user. Break: word it on the status line
+    alone, or leave the keys dimmed, and this goes red."""
     scene.flow(refuse="mail.view", refusal_message="no such message")
     app = scene.app()
 
@@ -275,7 +297,8 @@ async def test_a_refused_message_says_so_and_gives_the_keys_back(scene):
             "mailctl refused: no such message\n\n"
             "Enter reads it again; the list works as before."
         )
-        assert shown(app, "#status") == "2 message(s) in 'INBOX.Lists'."
+        assert shown(app, "#status") == ""
+        assert not isinstance(app.screen, ErrorScreen)
         assert {"enter", "slash", "ctrl+r"} <= footer_keys(app)
         assert "a" not in footer_keys(app)
 
@@ -317,7 +340,7 @@ async def test_a_message_body_keeps_its_lines_and_loses_its_controls(scene):
             "Subject: [repo] New issue",
             "Attached: 'log.txt' (12 bytes)",
         ]
-        assert shown(app, "#place") == "INBOX.Lists  1 of 2, unread"
+        assert shown(app, "#place") == "INBOX.Lists  1 of 2"
 
 
 # ----------------------------------------------------------------------------
@@ -509,7 +532,7 @@ async def test_escape_while_the_like_request_waits_stops_waiting(scene):
         await settle(pilot, lambda: message.wait is None)
 
         assert app.screen is message
-        assert shown(app, "#place") == "INBOX.Lists  1 of 2, unread"
+        assert shown(app, "#place") == "INBOX.Lists  1 of 2"
 
         await settle(pilot, lambda: bool(cancelled(scene)))
         await settle(
@@ -595,16 +618,30 @@ async def test_an_api_without_like_opens_an_empty_form_and_says_so(scene):
 # ----------------------------------------------------------------------------
 async def test_any_other_invalid_parameter_is_shown_as_the_api_said(scene):
     """A -32602 from a current API is a refusal of what was sent, shown in
-    its own words, never an empty form passed off as "not yet". Break: take
-    every -32602 for an older API and this goes red."""
+    its own words in a popup over the message, never an empty form passed
+    off as "not yet" (#584). Break: take every -32602 for an older API
+    and this goes red."""
     scene.flow(like_refusal="'uid' must be at least 1")
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
-        await open_form(pilot, app)
+        await open_message(pilot, app)
+        await pilot.press("a")
 
-        assert shown(app, ".note") == (
-            "mailctl refused: 'uid' must be at least 1"
+        assert await error_popup(pilot, app) == (
+            "Filter mail like this message",
+            ["mailctl refused: 'uid' must be at least 1", "a tries again."],
+        )
+
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
+
+        assert shown(app, "#status") == (
+            "Couldn't fill a filter in from this message: mailctl refused. "
+            "a tries again."
+        )
+        assert not any(
+            isinstance(each, AddScreen) for each in app.screen_stack
         )
 
 
@@ -616,11 +653,11 @@ async def test_an_unknown_parameter_other_than_like_is_a_refusal(scene):
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
-        await open_form(pilot, app)
+        await open_message(pilot, app)
+        await pilot.press("a")
+        _heading, words = await error_popup(pilot, app)
 
-        assert shown(app, ".note") == (
-            "mailctl refused: unknown parameter(s) colour"
-        )
+        assert words[0] == "mailctl refused: unknown parameter(s) colour"
 
 
 # ----------------------------------------------------------------------------
@@ -841,6 +878,8 @@ async def test_a_plan_that_changes_nothing_offers_no_save(scene):
 
 # ----------------------------------------------------------------------------
 async def test_a_refused_plan_is_worded_as_the_api_sent_it(scene):
+    """In a popup, whole; the form's own row keeps it short, until a field
+    changes (R16, #584)."""
     scene.flow(
         refuse="filter.add.plan",
         refusal_message="a filter named 'github' already exists",
@@ -850,12 +889,22 @@ async def test_a_refused_plan_is_worded_as_the_api_sent_it(scene):
     async with app.run_test(size=SIZE) as pilot:
         await open_form(pilot, app)
         await pilot.press("ctrl+s")
-        await settle(pilot, lambda: "refused" in shown(app, "#add-status"))
+
+        assert await error_popup(pilot, app) == (
+            "Save filter",
+            [
+                "mailctl refused: a filter named 'github' already exists",
+                "Ctrl+S tries again.",
+            ],
+        )
+
+        await pilot.press("escape")
+        await reach(pilot, app, AddScreen)
 
         assert shown(app, "#add-status") == (
-            "mailctl refused: a filter named 'github' already exists"
+            "Not saved: mailctl refused. Ctrl+S tries again."
         )
-        assert isinstance(app.screen, AddScreen)
+        assert shown(app, "#status") == ""
 
 
 # ----------------------------------------------------------------------------
@@ -868,10 +917,24 @@ async def test_a_failed_save_says_so_and_goes_back(scene):
     async with app.run_test(size=SIZE) as pilot:
         await open_plan(pilot, app)
         await pilot.press("y")
-        await settle(pilot, lambda: "refused" in shown(app, "#plan-status"))
 
-        assert shown(app, "#plan-status").startswith(
-            "Not saved. mailctl refused: the filter set changed"
+        assert await error_popup(pilot, app) == (
+            "Save on the server",
+            [
+                "mailctl refused: the filter set changed",
+                "Close this, then Enter goes back to the form.",
+            ],
+        )
+
+        await pilot.press("escape")
+        await reach(pilot, app, PlanScreen)
+
+        # Short under the popup, not mailctl's words again (#584).
+        assert shown(app, "#plan-status") == (
+            "Not saved.  Enter goes back to the form."
+        )
+        assert shown(app, "#status") == (
+            "Can't save 'github': mailctl refused."
         )
 
         await pilot.press("enter")

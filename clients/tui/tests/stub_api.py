@@ -34,7 +34,8 @@ API says. ``STUB_SCENE`` names a JSON file holding:
 - ``refuse``: a method name to answer with a refusal, as mailctl words
   one, from ``refusal_message``, coded ``refusal_code`` (``refused``
   where absent) with ``refusal_fields``; from its ``refuse_from``th
-  request on, where that is given, and every one otherwise;
+  request on, where that is given, and every one otherwise; up to its
+  ``refuse_until``th, where that is given, and answered after it;
 - ``rename_plan``: the ``filter.rename.plan`` document, kept under the id
   ``r-1``, and ``rename_result``: what ``filter.rename.execute`` returns;
 - ``filters_after``: the ``filter.list`` document once any ``execute``
@@ -339,9 +340,13 @@ def main() -> int:
 
             logged_in = True
 
-        if method == scene.get("refuse") and len(
-            GIVEN.get(method, [])
-        ) >= scene.get("refuse_from", 1):
+        asked = len(GIVEN.get(method, []))
+
+        if (
+            method == scene.get("refuse")
+            and asked >= scene.get("refuse_from", 1)
+            and asked <= scene.get("refuse_until", asked)
+        ):
             send(
                 refusal(
                     ident,

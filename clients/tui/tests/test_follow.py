@@ -340,7 +340,9 @@ async def test_the_raw_source_stays_chosen_from_message_to_message(scene):
 
         assert mail.raw
         assert mail.message.get("uid") == 40
-        assert shown(app, "#place").endswith(", raw source")
+        # The pane shows it is the source; the status line does not say
+        # so again (#584).
+        assert "raw source" not in shown(app, "#place")
 
 
 # ----------------------------------------------------------------------------

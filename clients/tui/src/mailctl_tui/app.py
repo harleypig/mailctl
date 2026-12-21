@@ -30,7 +30,7 @@ from textual.screen import ModalScreen, Screen
 from textual.timer import Timer
 from textual.widgets import Footer, Input, Label, Static
 
-from . import prefs, tips
+from . import prefs, retry, tips
 from .client import ApiClient, ApiError, ApiGone, Declined
 from .frame import (
     Framed,
@@ -42,6 +42,7 @@ from .frame import (
     menus_shown,
 )
 from .offer import ANYWHERE, COMMANDS, STOPPED, bindings, offered
+from .popup import ErrorScreen, error_words, short_words
 from .render import (
     alert_line,
     error_code,
@@ -59,6 +60,9 @@ from .themes import NAMES, THEMES, theme_name
 __all__ = ["MailctlApp", "PasswordScreen", "StoppedScreen", "main"]
 
 DEFAULT_API = "mailctl-api"
+
+# JSON-RPC's code for a method the API does not have: an older mailctl.
+NO_METHOD = -32601
 
 # How long a toast stays: while one alert's toast shows, the next alert
 # goes to the notice line alone, so a burst raises one toast (R18).
@@ -377,10 +381,13 @@ class MailctlApp(App[None]):
 
                 return
 
-            self.start_failure = failure(exc)
+            # Kept for a section not yet shown; a popup says it whole.
+            self.start_failure = short_words(exc, "Couldn't start mailctl")
 
             if isinstance(self.screen, Framed):
-                self.screen.show_status(self.start_failure)
+                self.screen.show_status(self.start_failure, attention=True)
+
+            self.show_error("Start mailctl", exc)
 
             return
 
@@ -410,23 +417,29 @@ class MailctlApp(App[None]):
         return None
 
     # ------------------------------------------------------------------------
-    def filters_status(self, words: str) -> None:
-        """The Filters status line, kept for a screen not yet shown."""
+    def filters_status(self, words: str, waiting: bool = False) -> None:
+        """The Filters status line, kept for a screen not yet shown; a
+        wait, or a failure the user must see."""
         self.filters_words = words
 
         if self.filters_screen is not None:
-            self.filters_screen.show_status(words)
+            self.filters_screen.show_filters_words(words, waiting)
 
     # ------------------------------------------------------------------------
     async def load_filters(self) -> None:
         """Read the filters at the start, before Filters is shown: no
         screen waits on this request, so the Filters status line keeps
         what came of it."""
-        self.filters_status("Reading the filters ...")
+        doing = "Reading the filters"
+        self.filters_status(f"{doing} ...", waiting=True)
 
         try:
-            document = await self.logging_in(
-                lambda: self.client.request("filter.list"), None
+            document = await retry.retrying(
+                lambda _attempt: self.logging_in(
+                    lambda: self.client.request("filter.list"), None
+                ),
+                doing,
+                lambda words: self.filters_status(words, waiting=True),
             )
 
         except ApiError as exc:
@@ -435,25 +448,109 @@ class MailctlApp(App[None]):
 
                 return
 
-            self.filters_unread(failure(exc))
+            self.filters_unread(exc)
 
             return
 
         except ApiGone as exc:
-            self.filters_unread(failure(exc))
+            self.filters_unread(exc)
 
             return
 
         self.show_filters(document)
 
     # ------------------------------------------------------------------------
-    def filters_unread(self, words: str) -> None:
-        """The first read of the filters failed: Filters says so."""
+    def filters_unread(self, exc: ApiError | ApiGone) -> None:
+        """The first read of the filters failed: Filters says so, and a
+        popup does where only the user can go on."""
         self.filters_failed = True
-        self.filters_status(words)
+
+        if (
+            isinstance(exc, ApiGone)
+            or exc.code == NO_METHOD
+            or error_code(exc) == "password_declined"
+        ):
+            self.filters_status(failure(exc))
+
+        else:
+            self.filters_status(
+                short_words(exc, "Couldn't read the filters", "Ctrl+R")
+            )
+            self.show_error("Read the filters", exc, "Ctrl+R")
 
         if self.filters_screen is not None:
             self.filters_screen.unread()
+
+    # ------------------------------------------------------------------------
+    def failed(
+        self,
+        screen: Framed,
+        exc: ApiError | ApiGone,
+        heading: str,
+        short: str,
+        again: str = "",
+        then: str = "",
+        in_place: bool = False,
+    ) -> None:
+        """A request of ``screen``'s that failed, after any retries: in a
+        popup, and short on its status line. The API ended, and its own
+        screen says so; a password the user declined, and the status line
+        alone says so, as the user has only just answered; and a method
+        an older mailctl does not have, which trying again cannot change,
+        is said on the status line alone, as a filter it cannot fill in
+        from a message is (#584)."""
+        say = screen.show_status if not in_place else (lambda *_args: None)
+
+        if isinstance(exc, ApiGone) or exc.code == NO_METHOD:
+            say(failure(exc))
+
+            return
+
+        if error_code(exc) == "password_declined":
+            say(failure(exc, again or "Ctrl+R"), True)
+
+            return
+
+        if not in_place:
+            screen.show_status(
+                short_words(exc, short, "" if then else again), attention=True
+            )
+
+        self.show_error(heading, exc, again, then)
+
+    # ------------------------------------------------------------------------
+    def show_error(
+        self,
+        heading: str,
+        exc: ApiError | ApiGone,
+        again: str = "",
+        then: str = "",
+    ) -> None:
+        """The error popup, over the screen up now, ``then`` in place of
+        the key that tries ``again``; one saying the same is not opened
+        twice, as two reads failing on one connection would."""
+        why, next_step = error_words(exc, "" if then else again)
+        then = " ".join(words for words in (next_step, then) if words)
+
+        for screen in self.screen_stack:
+            if isinstance(screen, ErrorScreen) and screen.lines[0][1] == why:
+                return
+
+        self.push_screen(ErrorScreen(heading, why, then))
+
+    # ------------------------------------------------------------------------
+    async def on_event(self, event: events.Event) -> None:
+        """A key: the status line's note of what was done before it goes,
+        before the key does anything, a priority key's action too (#584).
+        A click is the screen's own to see (``Framed.on_mouse_down``)."""
+        if (
+            isinstance(event, events.Key)
+            and not event.is_forwarded
+            and isinstance(self.screen, Framed)
+        ):
+            self.screen.user_acted()
+
+        await super().on_event(event)
 
     # ------------------------------------------------------------------------
     def show_filters(self, document: dict) -> None:

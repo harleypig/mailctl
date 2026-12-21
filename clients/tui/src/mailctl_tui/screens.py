@@ -39,7 +39,7 @@ from textual.widgets import (
 )
 from textual.worker import Worker
 
-from . import render
+from . import popup, render, retry
 from .apply import ApplyScreen
 from .client import ApiError, ApiGone
 from .fit import fill
@@ -332,7 +332,7 @@ class MailScreen(Framed):
         self.folders_read = False
         # The folder column's width where a drag began, while it goes on.
         self.drag_from: int | None = None
-        self.status_words = (
+        self.steady_words = self.status_words = (
             f"Choose a folder, or {key_words(command(MAIL, 'find').key or '')}"
             " to find mail."
         )
@@ -583,10 +583,11 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def where_words(self) -> Text:
-        """The status line's start: the folder by its full path, or the
-        one the tree's cursor is on while the tree has the focus; the
-        message by its place in the list, whether it is unread, and
-        whether the raw source is shown (#584)."""
+        """The status line's start: the folder by its full path, which
+        the tree may cut or hide, or the one the tree's cursor is on while
+        the tree has the focus; the message by its place in the list. Not
+        whether it is unread, nor whether the raw source is shown, which
+        the list and the pane show (#584)."""
         if not self.query("#tree"):
             # Composing: the panes are not there yet.
             return Text("")
@@ -610,12 +611,6 @@ class MailScreen(Framed):
 
         if messages and 0 <= row < len(messages):
             words += f"  {row + 1} of {len(messages)}"
-
-            if render.read_mark(messages[row]) == "u":
-                words += ", unread"
-
-        if self.raw and self.message:
-            words += ", raw source"
 
         return Text(words)
 
@@ -909,7 +904,12 @@ class MailScreen(Framed):
         except (ApiError, ApiGone) as exc:
             # A first run says what settings are missing; that stays.
             if not self.mailctl.needs_settings:
-                self.show_status(render.failure(exc))
+                self.failed(
+                    exc,
+                    "Read the folders",
+                    "Couldn't read the folders",
+                    "Ctrl+R",
+                )
 
             # Reload still reads the listing again: the folders failing
             # is no reason to keep a stale list (#584).
@@ -1045,7 +1045,7 @@ class MailScreen(Framed):
             return
 
         except (ApiError, ApiGone) as exc:
-            self.show_status(render.failure(exc))
+            self.failed(exc, "Find mail", "Couldn't find the mail", "Ctrl+R")
 
             return
 
@@ -1064,7 +1064,7 @@ class MailScreen(Framed):
         table = self.query_one("#messages", DataTable)
         table.move_cursor(row=0)
         self.lay_out()
-        self.show_status(self.listing_words())
+        self.show_steady(self.listing_steady())
         self.show_where()
         self.mark_folder(str(listing.get("folder") or ""))
         self.follow()
@@ -1105,6 +1105,17 @@ class MailScreen(Framed):
             )
 
         return f"{len(messages)} message(s) in {folder}."
+
+    # ------------------------------------------------------------------------
+    def listing_steady(self) -> str:
+        """The status line while the listing shows: only what the screen
+        does not, that there may be more than are listed. The folder and
+        the count are at the line's start, and an empty listing is said
+        in the pane (#584)."""
+        if self.listing.get("messages") and self.listing.get("more"):
+            return "The newest messages only; there may be more."
+
+        return ""
 
     # ------------------------------------------------------------------------
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
@@ -1232,16 +1243,6 @@ class MailScreen(Framed):
             self.show_message()
 
     # ------------------------------------------------------------------------
-    def waited(self, wait: Wait) -> None:
-        super().waited(wait)
-
-        # A read of the message is the pane's: once it ends, however it
-        # ends, its line goes from the status line, and the listing's
-        # words are back.
-        if wait.call.method == "mail.view" and wait.doing in self.status_words:
-            self.show_status(self.listing_words())
-
-    # ------------------------------------------------------------------------
     @work(exclusive=True, group="view")
     async def view(self, key: tuple) -> None:
         """Read the message ``key`` names from the folder the listing came
@@ -1284,6 +1285,18 @@ class MailScreen(Framed):
                 self.pane_words = words
                 self.show_message()
                 self.refresh_bindings()
+
+                # The pane says a refusal of this message where it would
+                # be, and the list works on; a connection that failed is
+                # the user's to see to, so a popup says that (#584).
+                if retry.connection_failed(exc):
+                    self.failed(
+                        exc,
+                        "Open the message",
+                        "Couldn't open the message",
+                        "Enter",
+                        in_place=True,
+                    )
 
             return
 
@@ -1331,7 +1344,12 @@ class MailScreen(Framed):
             return
 
         except (ApiError, ApiGone) as exc:
-            self.show_status(render.failure(exc, again="u"))
+            self.failed(
+                exc,
+                "Show the raw source",
+                "Couldn't read the raw source",
+                "u",
+            )
 
             return
 
@@ -1429,6 +1447,16 @@ class MailScreen(Framed):
         except Stopped:
             return
 
+        except (ApiError, ApiGone) as exc:
+            self.failed(
+                exc,
+                command(MAIL, "add_like").description.rstrip("."),
+                "Couldn't fill a filter in from this message",
+                "a",
+            )
+
+            return
+
         self.show_status("")
         headers = self.message.get("headers")
         self.app.push_screen(
@@ -1453,6 +1481,7 @@ async def like_filter(screen: Gated, message: dict) -> tuple[dict | None, str]:
     client's, and the API offers it as ``mail.search`` with ``like`` and
     ``build_filter``. An older API refuses those parameters; then the form
     opens empty and says so, and nothing is worked out here in its place.
+    Any other refusal is raised, for the screen to say (#584).
     """
     params: dict = {
         "folder": message.get("folder"),
@@ -1477,10 +1506,7 @@ async def like_filter(screen: Gated, message: dict) -> tuple[dict | None, str]:
                 "so the criteria are empty."
             )
 
-        return None, render.failure(exc, again="a")
-
-    except ApiGone as exc:
-        return None, render.failure(exc)
+        raise
 
     if not isinstance(document, dict) or not isinstance(
         document.get("criteria"), dict
@@ -2438,8 +2464,22 @@ class AddScreen(Framed):
             return
 
         except (ApiError, ApiGone) as exc:
-            self.say(render.failure(exc, again="Ctrl+S"))
+            # The form's own row says it, and goes once a field changes
+            # (R16); the popup says it whole.
+            self.say(
+                render.failure(exc, again="Ctrl+S")
+                if isinstance(exc, ApiGone)
+                or render.error_code(exc) == "password_declined"
+                else popup.short_words(exc, "Not saved", "Ctrl+S")
+            )
             self.show_status("")
+            self.failed(
+                exc,
+                command(ADD, "plan").description.rstrip("."),
+                "Not saved",
+                "Ctrl+S",
+                in_place=True,
+            )
 
             return
 
@@ -2863,12 +2903,10 @@ class PlanScreen(Framed):
 
         except (ApiError, ApiGone) as exc:
             self.set_state(
-                self.FAILED,
-                f"Not saved. {render.failure(exc, again='y')}  Enter goes "
-                "back to the form.",
+                self.FAILED, "Not saved.  Enter goes back to the form."
             )
             self.show_status("")
-            self.set_changed(
+            self.refused(
                 exc,
                 f"Can't save {render.quoted(self.plan.get('filter', ''))}",
             )
@@ -2902,12 +2940,10 @@ class PlanScreen(Framed):
 
         except (ApiError, ApiGone) as exc:
             self.set_state(
-                self.FAILED,
-                f"Not saved. {render.failure(exc, again='y')}  Enter goes "
-                "back to the form.",
+                self.FAILED, "Not saved.  Enter goes back to the form."
             )
             self.show_status("")
-            self.set_changed(
+            self.refused(
                 exc,
                 f"Can't save {render.quoted(self.plan.get('filter', ''))}",
             )
@@ -2957,7 +2993,7 @@ class PlanScreen(Framed):
                 self.show_status("")
 
                 if not isinstance(exc, Stopped):
-                    self.set_changed(
+                    self.refused(
                         exc,
                         f"Renamed to {render.quoted(edit.new_name)}, but "
                         "the other changes were not saved",
@@ -2972,16 +3008,30 @@ class PlanScreen(Framed):
         self.finished(result)
 
     # ------------------------------------------------------------------------
-    def set_changed(self, exc: ApiError | ApiGone, first: str) -> None:
-        """A save refused because the filter set changed since it was
-        planned, said in a popup, ``first`` and then mailctl's words
-        (#584)."""
+    def refused(self, exc: ApiError | ApiGone, first: str) -> None:
+        """A save refused, said in a popup: because the filter set changed
+        since it was planned, ``first`` and then mailctl's words, and how
+        to plan it again; else mailctl's words, and the way back to the
+        form (#584)."""
         if isinstance(exc, ApiError) and (
             render.error_code(exc) == "filterset_changed"
         ):
+            self.show_status(
+                f"{first}: the filter set changed.", attention=True
+            )
             self.app.push_screen(
                 SetChangedScreen(f"{first}: {render.error_message(exc)}")
             )
+
+            return
+
+        self.failed(
+            exc,
+            command(PLAN, "save").description.rstrip("."),
+            first,
+            "y",
+            "Close this, then Enter goes back to the form.",
+        )
 
     # ------------------------------------------------------------------------
     def finished(self, result: object, first: str = "") -> None:
