@@ -211,63 +211,85 @@ async def test_a_message_is_read_pinned_to_the_listing(scene):
 
 
 # ----------------------------------------------------------------------------
-async def test_keys_while_a_message_opens_reach_nothing(scene):
-    """A key other than Escape pressed while ``mail.view`` is on its way
-    leaves the search screen where it is and asks for nothing more, and
-    the message still opens once the answer comes (#401). Break: let the
-    search screen's keys run during the wait and Enter or a search sends
-    another request, and this goes red."""
+async def test_keys_while_the_message_is_read_still_work(scene):
+    """The read of the message the pane follows holds nothing up: while it
+    is on its way the pane says so, Enter goes into the pane and asks for
+    nothing more, and Escape stops the read, the pane saying so; back in
+    the list, Enter reads it again (#401, #514, #584). Break: dim the
+    list's keys during the read, as for a message Enter opened, or leave
+    the pane blank while it waits, and this goes red."""
     scene.flow(hold="mail.view")
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
         await search(pilot, app)
-        searching = app.screen
-        await pilot.press("enter")
+        mail = app.screen
         await settle(pilot, lambda: scene.seen().get("held") == "mail.view")
 
-        await pilot.press("enter", "slash", "r")
-        await pilot.pause(0.3)
+        assert shown(app, "#body") == "Opening the message ..."
+        assert "enter" in footer_keys(app)
 
-        assert app.screen is searching
-        assert footer_keys(app) == {"escape"}
-
-        searching.query_one("#folder", Input).focus()
         await pilot.press("enter")
+        await settle(pilot, lambda: mail.pane_with_focus() == "reader-pane")
         await pilot.pause(0.3)
 
-        scene.release()
+        assert len(scene.params("mail.view")) == 1
+
+        await pilot.press("escape")
+        await settle(pilot, lambda: "Stopped" in shown(app, "#body"))
+
+        assert shown(app, "#body") == (
+            "Stopped before the message was read. Enter reads it."
+        )
+
+        await pilot.press("escape")
+        await settle(pilot, lambda: mail.pane_with_focus() == "list-pane")
+        await pilot.press("enter")
         await opened(pilot, app)
-        await pilot.pause(0.3)
-        assert app.screen.message
 
-        # The message is read in Mail's reader (#584), the folder field
-        # keeping the focus, and the keys are back.
-        assert {"escape", "enter", "ctrl+r"} <= footer_keys(app)
+        assert mail.pane_with_focus() == "reader-pane"
+        assert "First line" in shown(app, "#body")
 
-    assert scene.params("mail.view") == [
-        {"uid": 41, "folder": "INBOX.Lists", "uidvalidity": 1700}
-    ]
+    assert (
+        scene.params("mail.view")
+        == [{"uid": 41, "folder": "INBOX.Lists", "uidvalidity": 1700}] * 2
+    )
     assert len(scene.params("mail.search")) == 1
 
 
 # ----------------------------------------------------------------------------
 async def test_a_refused_message_says_so_and_gives_the_keys_back(scene):
-    """A refused ``mail.view`` is worded on the search screen, whose keys
-    work again (#401). Break: clear the wait only when the message opens
-    and ``/`` stays dimmed, and this goes red."""
+    """A refused ``mail.view`` is worded in the pane, where the message
+    would be, and the list works on: it moves, the pane following, and
+    Enter reads the message again (#401, #584). Break: word it on the
+    status line alone, or leave the keys dimmed, and this goes red."""
     scene.flow(refuse="mail.view", refusal_message="no such message")
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
         await search(pilot, app)
-        searching = app.screen
-        await pilot.press("enter")
-        await settle(pilot, lambda: "no such message" in shown(app, "#status"))
+        mail = app.screen
+        await settle(pilot, lambda: "no such message" in shown(app, "#body"))
 
-        assert app.screen is searching
+        assert shown(app, "#body") == (
+            "mailctl refused: no such message\n\n"
+            "Enter reads it again; the list works as before."
+        )
+        assert shown(app, "#status") == "2 message(s) in 'INBOX.Lists'."
         assert {"enter", "slash", "ctrl+r"} <= footer_keys(app)
         assert "a" not in footer_keys(app)
+
+        await pilot.press("down")
+        await settle(pilot, lambda: len(scene.params("mail.view")) == 2)
+        await settle(pilot, lambda: "no such message" in shown(app, "#body"))
+
+        assert mail.query_one("#messages", DataTable).cursor_row == 1
+
+        await pilot.press("enter")
+        await settle(pilot, lambda: len(scene.params("mail.view")) == 3)
+
+        assert mail.pane_with_focus() == "reader-pane"
+        assert scene.params("mail.view")[-1]["uid"] == 40
 
         await pilot.press("slash")
         await settle(pilot, lambda: isinstance(app.focused, Input))

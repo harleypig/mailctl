@@ -150,7 +150,10 @@ async def test_the_frame_at_80x24(scene):
         assert mail.query_one("#list-pane").region.height == 8
         assert set(drawn[9][11:].strip()) == {"─"}
         assert mail.query_one("#reader-pane").region.height == 11
-        assert "Choose a message" in shown(app, "#body")
+        # The pane follows the highlight, the first message's (#584).
+        await opened(pilot, app)
+
+        assert "First line" in shown(app, "#body")
 
 
 # ----------------------------------------------------------------------------
@@ -213,7 +216,6 @@ async def test_f10_opens_the_menus_and_an_entry_runs_its_command(scene):
 
     async with app.run_test(size=SMALL) as pilot:
         await listed(pilot, app)
-        await pilot.press("enter")
         await opened(pilot, app)
         await open_menu(pilot, app, "f10", "Message")
 
@@ -347,10 +349,10 @@ async def test_a_menu_is_shown_only_where_the_view_can_use_it(scene):
 
 # ----------------------------------------------------------------------------
 async def test_an_entry_not_usable_now_is_listed_and_says_why(scene):
-    """Before a message is open, Filter mail like this message is listed
-    ``(not now)``; choosing it says why and sends nothing. Break: run it
-    anyway and this goes red."""
-    scene.flow(folders=FOLDERS)
+    """While the message highlighted is still being read, Filter mail like
+    this message is listed ``(not now)``; choosing it says why and sends
+    nothing. Break: run it anyway and this goes red."""
+    scene.flow(folders=FOLDERS, hold="mail.view")
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
@@ -362,7 +364,7 @@ async def test_an_entry_not_usable_now_is_listed_and_says_why(scene):
         await pilot.press("down", "enter")
         await closed(pilot, app)
 
-        assert "no message is open" in shown(app, "#status")
+        assert "the message is still being read" in shown(app, "#status")
 
     assert all("like" not in params for params in scene.params("mail.search"))
 
@@ -754,11 +756,12 @@ def test_a_long_address_list_is_cut_to_three_lines_with_a_count():
 
 
 # ----------------------------------------------------------------------------
-async def test_left_and_right_open_the_message_before_and_after(scene):
-    """From the list and from the message, Right opens the message after
-    the one highlighted and Left the one before, the focus staying where
-    it is; at either end they say so, and [ and ] do nothing. Break: bind
-    them on the list alone, and the message's half goes red."""
+async def test_left_and_right_go_to_the_message_before_and_after(scene):
+    """From the list and from the message, Right highlights the message
+    after the one highlighted and Left the one before, the pane following
+    and the focus staying where it is; at either end they say so, and [
+    and ] do nothing. Break: bind them on the list alone, and the
+    message's half goes red."""
     scene.flow(folders=FOLDERS)
     app = scene.app()
 
@@ -767,8 +770,10 @@ async def test_left_and_right_open_the_message_before_and_after(scene):
         mail = app.screen
         assert isinstance(mail, MailScreen)
         table = mail.query_one("#messages", DataTable)
+        # The pane follows the first message highlighted (#584).
+        await settle(pilot, lambda: mail.message.get("uid") == 41)
         await pilot.press("right")
-        await settle(pilot, lambda: len(scene.params("mail.view")) == 1)
+        await settle(pilot, lambda: len(scene.params("mail.view")) == 2)
 
         assert scene.params("mail.view")[-1]["uid"] == 40
         assert table.cursor_row == 1
@@ -782,7 +787,7 @@ async def test_left_and_right_open_the_message_before_and_after(scene):
 
         mail.query_one("#reader").focus()
         await pilot.press("left")
-        await settle(pilot, lambda: len(scene.params("mail.view")) == 2)
+        await settle(pilot, lambda: len(scene.params("mail.view")) == 3)
 
         assert scene.params("mail.view")[-1]["uid"] == 41
         assert table.cursor_row == 0
@@ -795,9 +800,9 @@ async def test_left_and_right_open_the_message_before_and_after(scene):
         assert "This is the first message." in mail.status_words
 
         await pilot.press("right_square_bracket", "left_square_bracket")
-        await pilot.pause(0.2)
+        await pilot.pause(0.4)
 
-        assert len(scene.params("mail.view")) == 2
+        assert len(scene.params("mail.view")) == 3
 
 
 # ----------------------------------------------------------------------------

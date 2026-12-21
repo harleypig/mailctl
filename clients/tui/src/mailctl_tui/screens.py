@@ -24,6 +24,8 @@ from textual.containers import (
     Vertical,
     VerticalScroll,
 )
+from textual.coordinate import Coordinate
+from textual.timer import Timer
 from textual.widget import Widget
 from textual.widgets import (
     Button,
@@ -35,6 +37,7 @@ from textual.widgets import (
     Static,
     Tree,
 )
+from textual.worker import Worker
 
 from . import render
 from .apply import ApplyScreen
@@ -109,6 +112,13 @@ INVALID_PARAMS = -32602
 UNKNOWN_PARAMETERS = "unknown parameter(s) "
 LIKE_PARAMETERS = ("like", "build_filter")
 
+# How long the highlight rests on a message before the pane reads it, in
+# seconds: longer than a held key repeats (about 30 a second), so running
+# down the list asks for nothing until it stops, and short enough that a
+# single press reads as at once. Tests patch it, as Textual has no clock
+# to fake.
+FOLLOW_AFTER = 0.2
+
 
 # ----------------------------------------------------------------------------
 def criteria_document(terms: list[dict], match: str, compare: str) -> dict:
@@ -140,9 +150,9 @@ class SearchField(Input):
 
 
 class MessageList(DataTable):
-    """The messages listed, whose Enter opens one; j and k move, g and G go
-    to the first and last, and Left and Right open the message before or
-    after."""
+    """The messages listed, the one highlighted shown in the pane, whose
+    Enter goes into it; j and k move, g and G go to the first and last,
+    and Left and Right to the message before or after."""
 
     OWN_KEYS = LIST_KEYS
     BINDINGS: ClassVar[list[BindingType]] = [
@@ -154,18 +164,31 @@ class MessageList(DataTable):
     def check_action(
         self, action: str, parameters: tuple[object, ...]
     ) -> bool | None:
-        # Dimmed while the view waits on an answer: a message about to
-        # open, or a listing about to replace it (#401, #514).
-        if action == "select_cursor" and getattr(self.screen, "wait", None):
+        # Dimmed while the view waits on an answer other than the message
+        # the pane follows: a listing about to replace it (#401, #514).
+        if action == "select_cursor" and getattr(self.screen, "busy", False):
             return None
 
         return True
 
+    # ------------------------------------------------------------------------
+    async def _on_click(self, event: events.Click) -> None:
+        # A click anywhere on the highlighted row goes into the message,
+        # as Enter does, and as Filters' list does (#584 4.1).
+        meta = event.style.meta
+
+        if meta.get("row") == self.cursor_row and "column" in meta:
+            self.cursor_coordinate = Coordinate(
+                self.cursor_row, meta["column"]
+            )
+
+        await super()._on_click(event)
+
 
 class Reader(ScrollableContainer):
-    """The message open, which j and k scroll a line, and g and G to its
-    top and bottom; Left and Right open the message before or after, so
-    it never scrolls sideways."""
+    """The message highlighted, which j and k scroll a line, and g and G
+    to its top and bottom; Left and Right go to the message before or
+    after, so it never scrolls sideways."""
 
     OWN_KEYS = READER_KEYS
     BINDINGS: ClassVar[list[BindingType]] = [*widget_bindings(READER_KEYS)]
@@ -183,8 +206,9 @@ class TreeStrip(Static):
 
 class MailScreen(Framed):
     """Mail: the folder tree at the left, which can be hidden; the
-    folder's messages over the message open, or beside it; and the message
-    readable or as its raw source (#584)."""
+    folder's messages over the message highlighted, or beside it, the
+    message following the highlight as it moves; and the message readable
+    or as its raw source (#584)."""
 
     SCREEN = MAIL
     SECTION = "mail"
@@ -290,7 +314,15 @@ class MailScreen(Framed):
         super().__init__()
         self.listing: dict = {}
         self.searched: dict | None = None
-        self.opening_uid: int | None = None
+        # The message the pane is for, the one highlighted, as (folder,
+        # UIDVALIDITY, UID); the timer that reads it once the highlight
+        # rests there, and the read under way; what the pane says while it
+        # holds no message; and what the listing asked is doing.
+        self.shown: tuple | None = None
+        self.follow_timer: Timer | None = None
+        self.read_worker: Worker | None = None
+        self.pane_words = ""
+        self.listing_doing = ""
         self.message: dict = {}
         self.source: dict | None = None
         self.raw = False
@@ -307,8 +339,24 @@ class MailScreen(Framed):
     # ------------------------------------------------------------------------
     @property
     def opening(self) -> bool:
-        """Whether a message is on its way to be opened."""
+        """Whether the message the pane follows is on its way."""
         return self.wait is not None and self.wait.call.method == "mail.view"
+
+    # ------------------------------------------------------------------------
+    @property
+    def busy(self) -> bool:
+        """Whether a wait is on other than the read of the message the pane
+        follows, which nothing waits for: moving on stops it (#584)."""
+        return self.wait is not None and not self.opening
+
+    # ------------------------------------------------------------------------
+    @property
+    def reading(self) -> bool:
+        """Whether the message the pane follows is about to be read, or
+        is on its way."""
+        return self.follow_timer is not None or (
+            self.read_worker is not None and not self.read_worker.is_finished
+        )
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
@@ -612,22 +660,22 @@ class MailScreen(Framed):
             return self.tree_shown
 
         if action in ("tree", "flip", "find", "find_moved"):
-            return not self.opening
+            return True
 
         if action in ("toggle_folder", "open_all", "close_all"):
             return self.folders_read
 
-        if self.wait is not None:
+        if self.busy:
             return False
 
         if action == "back":
-            return self.in_field()
+            return self.in_field() or self.pane_with_focus() == "reader-pane"
 
         if action in ("add_like", "source"):
             return bool(self.message)
 
         if action == "open":
-            return bool(self.listing.get("messages"))
+            return self.shown is not None
 
         if action in ("previous_message", "next_message"):
             return self.step_to(action) is not None
@@ -642,17 +690,17 @@ class MailScreen(Framed):
         if action in ("wider", "narrower", "usual_width"):
             return "the folder tree is hidden; t shows it."
 
-        if self.opening:
-            return "waiting for the message; Esc stops it."
-
-        if self.wait is not None:
+        if self.busy:
             return "waiting for mailctl; Esc stops it."
 
         if action == "back":
             return "this is the first screen of Mail; 1 to 4 go to a section."
 
         if action in ("add_like", "source"):
-            return "no message is open; Enter on one in the list opens it."
+            if self.shown is not None and self.reading:
+                return "the message is still being read."
+
+            return "no message is shown; choose one in the list."
 
         if action == "open":
             return "the list is empty; choose a folder first."
@@ -718,10 +766,16 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def action_back(self) -> None:
-        """Call off a drag of the divider; or leave the search field, the
-        fields going when they are empty."""
+        """Call off a drag of the divider; from the message, back to the
+        list, as on Filters; or leave the search field, the fields going
+        when they are empty."""
         if self.drag_from is not None:
             self.cancel_drag()
+
+            return
+
+        if self.pane_with_focus() == "reader-pane":
+            self.query_one("#messages", DataTable).focus()
 
             return
 
@@ -752,14 +806,10 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def step(self, action: str) -> None:
-        """Highlight the message before or after and open it, the focus
-        left where it is (#584)."""
-        if (row := self.step_to(action)) is None:
-            return
-
-        table = self.query_one("#messages", DataTable)
-        table.move_cursor(row=row)
-        table.action_select_cursor()
+        """Highlight the message before or after, which the pane follows,
+        the focus left where it is (#584)."""
+        if (row := self.step_to(action)) is not None:
+            self.query_one("#messages", DataTable).move_cursor(row=row)
 
     # ------------------------------------------------------------------------
     def action_previous_message(self) -> None:
@@ -843,6 +893,10 @@ class MailScreen(Framed):
     async def read_folders(self, again: bool = False) -> None:
         """Read the account's folders into the tree, then list the default
         one's messages; ``again``, the listing shown read again."""
+        self.stop_reading()
+        self.listing_doing = "Reading the folders"
+        self.note_pane()
+
         try:
             listing = await self.ask(
                 "folder.list", doing="Reading the folders"
@@ -863,6 +917,10 @@ class MailScreen(Framed):
 
         else:
             self.show_folders(listing if isinstance(listing, dict) else {})
+
+        finally:
+            self.listing_doing = ""
+            self.note_pane()
 
         if again:
             params = dict(self.searched or {})
@@ -901,14 +959,16 @@ class MailScreen(Framed):
     def on_data_table_row_highlighted(
         self, event: DataTable.RowHighlighted
     ) -> None:
+        """The pane follows the highlight."""
         event.stop()
+        self.follow()
         self.show_where()
 
     # ------------------------------------------------------------------------
     def on_tree_node_selected(self, event: Tree.NodeSelected) -> None:
         event.stop()
 
-        if event.node.data and self.wait is None:
+        if event.node.data and not self.busy:
             self.open_folder(str(event.node.data))
 
     # ------------------------------------------------------------------------
@@ -933,7 +993,7 @@ class MailScreen(Framed):
     def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()
 
-        if self.wait is None:
+        if not self.busy:
             self.search(self.params())
 
     # ------------------------------------------------------------------------
@@ -965,6 +1025,7 @@ class MailScreen(Framed):
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="search")
     async def search(self, params: dict) -> None:
+        self.stop_reading()
         self.searched = params
         self.refresh_bindings()
         folder = params.get("folder")
@@ -973,6 +1034,8 @@ class MailScreen(Framed):
             if folder
             else "Searching the default folder"
         )
+        self.listing_doing = doing
+        self.note_pane()
 
         try:
             listing = await self.ask("mail.search", params, doing=doing)
@@ -984,6 +1047,10 @@ class MailScreen(Framed):
             self.show_status(render.failure(exc))
 
             return
+
+        finally:
+            self.listing_doing = ""
+            self.note_pane()
 
         self.show_listing(listing)
 
@@ -999,6 +1066,8 @@ class MailScreen(Framed):
         self.show_status(self.listing_words())
         self.show_where()
         self.mark_folder(str(listing.get("folder") or ""))
+        self.follow()
+        self.note_pane()
         self.refresh_bindings()
 
         if messages:
@@ -1038,23 +1107,152 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
+        """Enter on a row, or a click on the highlighted one, goes into the
+        message, as on Filters; one whose read failed or was stopped is
+        read again (#584)."""
         event.stop()
 
-        if event.row_key.value is not None and self.wait is None:
-            self.opening_uid = int(event.row_key.value)
-            self.view(self.opening_uid)
+        if self.shown is None or self.busy:
+            return
+
+        if not self.message and not self.reading:
+            self.pane_words = "Opening the message ..."
+            self.show_message()
+            self.read_worker = self.view(self.shown)
+
+        self.query_one("#reader", Reader).focus()
+
+    # ------------------------------------------------------------------------
+    def highlighted_key(self) -> tuple | None:
+        """The message highlighted, as (folder, UIDVALIDITY, UID); None
+        where the list is empty."""
+        messages = self.listing.get("messages", [])
+        row = self.query_one("#messages", DataTable).cursor_row
+
+        if not 0 <= row < len(messages) or not isinstance(messages[row], dict):
+            return None
+
+        return (
+            self.listing.get("folder"),
+            self.listing.get("uidvalidity"),
+            messages[row].get("uid"),
+        )
+
+    # ------------------------------------------------------------------------
+    def follow(self) -> None:
+        """The pane to the message highlighted: what it shows goes at once,
+        and the message is read once the highlight has rested on it for
+        ``FOLLOW_AFTER``, so a run of quick moves reads only the last
+        (#584)."""
+        key = self.highlighted_key()
+
+        if key == self.shown:
+            return
+
+        self.stop_reading()
+        self.shown = key
+        self.message = {}
+        self.source = None
+        self.pane_words = "Opening the message ..." if key else ""
+
+        if key is not None:
+            self.follow_timer = self.set_timer(FOLLOW_AFTER, self.read_shown)
+
+        self.show_message()
+        self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def read_shown(self) -> None:
+        """The highlight has rested: read the message it is on, once
+        nothing else is on its way."""
+        self.follow_timer = None
+
+        if self.shown is None:
+            return
+
+        if self.busy:
+            self.follow_timer = self.set_timer(FOLLOW_AFTER, self.read_shown)
+
+            return
+
+        self.read_worker = self.view(self.shown)
+        self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def stop_reading(self) -> None:
+        """Stop reading the message the pane follows: the highlight has
+        left it, or something else is asked, and the API answers one
+        request at a time. Whatever was not read is read again once the
+        highlight next rests on it."""
+        if self.follow_timer is not None:
+            self.follow_timer.stop()
+            self.follow_timer = None
+
+        wait = self.wait
+
+        if wait is not None and self.opening:
+            # As Escape stops it, without the words: the worker ends on
+            # Stopped, and an answer that still comes is no one's.
+            self.mailctl.client.cancel(wait.call)
+            self.wait = None
+            self.waited(wait)
+
+            if not wait.stopped.done():
+                wait.stopped.set_result(None)
+
+        else:
+            # A read not yet waiting has nothing to cancel yet.
+            self.workers.cancel_group(self, "view")
+            self.workers.cancel_group(self, "source")
+
+        if not self.message or (self.raw and self.source is None):
+            self.shown = None
+
+    # ------------------------------------------------------------------------
+    def leave(self) -> None:
+        """Going to another section: the message the pane follows is not
+        read meanwhile, and is read on coming back."""
+        if self.opening or self.follow_timer is not None:
+            self.stop_reading()
+            self.refresh_bindings()
+
+        else:
+            super().leave()
+
+    # ------------------------------------------------------------------------
+    def on_screen_resume(self) -> None:
+        self.follow()
+
+    # ------------------------------------------------------------------------
+    def note_pane(self) -> None:
+        """Say again what the pane holds, where it holds no message."""
+        # Composing: the pane is not there yet, and says so once it is.
+        if not self.message and self.query("#body"):
+            self.show_message()
+
+    # ------------------------------------------------------------------------
+    def waited(self, wait: Wait) -> None:
+        super().waited(wait)
+
+        # A read of the message is the pane's: once it ends, however it
+        # ends, its line goes from the status line, and the listing's
+        # words are back.
+        if wait.call.method == "mail.view" and wait.doing in self.status_words:
+            self.show_status(self.listing_words())
 
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="view")
-    async def view(self, uid: int) -> None:
-        """Read one message from the folder the listing came from, pinned
-        to the UIDVALIDITY the listing reported, so the API refuses it
-        should the folder have been renumbered since."""
-        folder = self.listing.get("folder")
+    async def view(self, key: tuple) -> None:
+        """Read the message ``key`` names from the folder the listing came
+        from, pinned to the UIDVALIDITY the listing reported, so the API
+        refuses it should the folder have been renumbered since. Every
+        read is a peek: nothing marks it read (#519). An answer for a
+        message the highlight has left is no one's."""
+        folder, uidvalidity, uid = key
         params: dict = {"uid": uid, "folder": folder}
 
-        if self.listing.get("uidvalidity") is not None:
-            params["uidvalidity"] = self.listing["uidvalidity"]
+        if uidvalidity is not None:
+            params["uidvalidity"] = uidvalidity
 
         try:
             document = await self.ask(
@@ -1064,18 +1262,38 @@ class MailScreen(Framed):
             )
 
         except Stopped:
+            if key == self.shown and not self.message:
+                self.pane_words = (
+                    "Stopped before the message was read. Enter reads it."
+                )
+                self.show_message()
+
             return
 
         except (ApiError, ApiGone) as exc:
-            self.show_status(render.failure(exc))
+            if key == self.shown and not self.message:
+                words = render.failure(exc, again="Enter")
 
+                # A declined password already says Enter asks again.
+                if "Enter" not in words:
+                    words += (
+                        "\n\nEnter reads it again; the list works as before."
+                    )
+
+                self.pane_words = words
+                self.show_message()
+                self.refresh_bindings()
+
+            return
+
+        if key != self.shown:
             return
 
         self.message = (
             document.get("message", {}) if isinstance(document, dict) else {}
         )
         self.source = None
-        self.show_status(self.listing_words())
+        self.pane_words = ""
         self.show_message()
         self.show_where()
         self.refresh_bindings()
@@ -1128,12 +1346,7 @@ class MailScreen(Framed):
         headers.set_class(self.raw or not self.message, "-raw")
 
         if not self.message:
-            body.update(
-                Text(
-                    "Choose a message in the list and press Enter to read it "
-                    "here."
-                )
-            )
+            body.update(Text(self.pane_note()))
 
         elif self.raw:
             body.update(Text(self.source_text()))
@@ -1146,6 +1359,22 @@ class MailScreen(Framed):
             animate=False
         )
         self.show_where()
+
+    # ------------------------------------------------------------------------
+    def pane_note(self) -> str:
+        """What the pane says while it holds no message: the message being
+        read, or why it was not; the folder being read; or that it is
+        empty (#584)."""
+        if self.pane_words:
+            return self.pane_words
+
+        if self.listing_doing:
+            return f"{self.listing_doing} ..."
+
+        if self.listing and not self.listing.get("messages"):
+            return self.listing_words()
+
+        return "Choose a folder; the message highlighted in it shows here."
 
     # ------------------------------------------------------------------------
     def headers(self) -> str:

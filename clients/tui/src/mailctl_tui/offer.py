@@ -269,6 +269,8 @@ COMMANDS: tuple[Command, ...] = (
         menu="Folder",
         group=1,
     ),
+    # The message highlighted, which the pane already shows: Enter on the
+    # list goes into it, as Open filter does on Filters (#584).
     Command(
         MAIL,
         None,
@@ -287,9 +289,9 @@ COMMANDS: tuple[Command, ...] = (
         menu="Message",
     ),
     Command(MAIL, "u", "source", "Raw source", menu="Message", checked="raw"),
-    # The message before or after the one highlighted, opened: Left and
-    # Right on the list and on the message (#584, the operator's fifth
-    # note).
+    # The message before or after the one highlighted, which the pane
+    # follows: Left and Right on the list and on the message (#584, the
+    # operator's fifth note).
     Command(
         MAIL,
         None,

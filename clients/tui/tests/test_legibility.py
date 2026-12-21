@@ -403,14 +403,13 @@ async def test_the_pane_with_the_focus_reads_without_colour(
 
     async with app.run_test(size=SMALL) as pilot:
         await search(pilot, app)
-        await pilot.press("enter")
         await settle(pilot, lambda: bool(app.screen.message))
         strips = app.screen._compositor.render_strips()
 
         assert not underlined(strips[2], "GitHub")
         assert set(text(app).splitlines()[9][11:].strip()) == {"─"}
 
-        await pilot.press("tab")
+        await pilot.press("enter")
         await settle(
             pilot, lambda: app.screen.pane_with_focus() == "reader-pane"
         )

@@ -335,10 +335,10 @@ async def test_escape_leaves_the_review_after_a_save(scene, refused):
 
 # ----------------------------------------------------------------------------
 async def test_a_key_not_usable_now_is_dimmed_and_says_why(scene):
-    """R5. Before a message is open, ``a`` "Filter mail like this message"
-    is in the footer dimmed, and pressing it says why; once one is open it
-    works. Break: hide it instead (``check_action`` returning False) and
-    this goes red."""
+    """R5. Before a message is shown, ``a`` "Filter mail like this
+    message" is in the footer dimmed, and pressing it says why; once one
+    is shown it works. Break: hide it instead (``check_action`` returning
+    False) and this goes red."""
     scene.flow()
     app = scene.app()
 
@@ -352,14 +352,13 @@ async def test_a_key_not_usable_now_is_dimmed_and_says_why(scene):
         await pilot.pause()
 
         assert shown(app, "#status") == (
-            "a Filter mail like this message: no message is open; Enter on "
-            "one in the list opens it."
+            "a Filter mail like this message: no message is shown; choose "
+            "one in the list."
         )
         assert not isinstance(app.screen, AddScreen)
 
         await pilot.press("slash", "enter")
         await settle(pilot, lambda: bool(rows(app)))
-        await pilot.press("enter")
         await opened(pilot, app)
         await pilot.press("a")
         await reach(pilot, app, AddScreen)

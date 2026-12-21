@@ -20,7 +20,8 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   absent refuses those parameters, as an API without them does, and
   ``like_refusal`` refuses with that -32602 message instead;
 - ``message``: the ``mail.view`` document, and ``source``: what it
-  returns with ``raw``;
+  returns with ``raw``; ``messages``, where given, the ``mail.view``
+  document for each UID it names, as text, ``message`` serving the rest;
 - ``folders``: the ``folder.list`` document; absent, the method is
   refused as one the stub does not have;
 - ``plan``: the ``filter.add.plan`` document, kept under the id ``p-1``;
@@ -415,7 +416,9 @@ def main() -> int:
             result = scene["source"]
 
         elif method == "mail.view":
-            result = scene["message"]
+            result = scene.get("messages", {}).get(
+                str(params.get("uid")), scene.get("message")
+            )
 
         elif method == "folder.list" and "folders" in scene:
             result = scene["folders"]
