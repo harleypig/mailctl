@@ -724,3 +724,27 @@ async def test_a_folder_with_no_count_says_none_on_the_status_line(scene):
         await pilot.pause(0.2)
 
         assert "message" not in status(app)
+
+
+# ----------------------------------------------------------------------------
+async def test_counts_refused_the_folders_are_read_without(scene):
+    """A server that cannot count every folder in one request refuses
+    ``counts``: the folders are read again without, and the tree shows
+    names. Break: show the refusal instead, and the tree stays empty."""
+    scene.flow(
+        folders=counted_folders(),
+        refuse="folder.list",
+        refusal_code="server_capability_missing",
+        refusal_message="the mail server does not advertise LIST-STATUS",
+        refuse_until=1,
+    )
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await shown_small(pilot, app)
+
+        assert [p.get("counts") for p in scene.params("folder.list")] == [
+            True,
+            None,
+        ]
+        assert tree_rows(app) == [" INBOX", " Archive", " Junk", "+Lists"]

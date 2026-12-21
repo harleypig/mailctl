@@ -121,6 +121,12 @@ LIKE_PARAMETERS = ("like", "build_filter")
 FOLLOW_AFTER = 0.2
 
 
+# The refusals of ``folder.list``'s counts that leave the folders to read
+# without them: a provider that cannot count, or a server that cannot
+# count every folder in one request.
+COUNTS_REFUSED = ("unsupported", "server_capability_missing")
+
+
 # ----------------------------------------------------------------------------
 def criteria_document(terms: list[dict], match: str, compare: str) -> dict:
     return {
@@ -896,10 +902,7 @@ class MailScreen(Framed):
         self.note_pane()
 
         try:
-            # With each folder's own unread and total, for the tree.
-            listing = await self.ask(
-                "folder.list", {"counts": True}, doing="Reading the folders"
-            )
+            listing = await self.read_folder_list()
 
         except Stopped:
             return
@@ -940,6 +943,22 @@ class MailScreen(Framed):
 
         elif self.searched is None:
             self.search({})
+
+    # ------------------------------------------------------------------------
+    async def read_folder_list(self) -> object:
+        """``folder.list`` with how many messages each folder holds, for
+        the tree; without, where the provider or the server cannot count
+        them in one request, so the folders still show (#584)."""
+        try:
+            return await self.ask(
+                "folder.list", {"counts": True}, doing="Reading the folders"
+            )
+
+        except ApiError as exc:
+            if render.error_code(exc) not in COUNTS_REFUSED:
+                raise
+
+        return await self.ask("folder.list", doing="Reading the folders")
 
     # ------------------------------------------------------------------------
     def show_folders(self, document: dict) -> None:
