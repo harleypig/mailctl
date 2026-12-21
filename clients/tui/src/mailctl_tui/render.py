@@ -1053,16 +1053,34 @@ def failure(exc: ApiError | ApiGone, again: str = "Ctrl+R") -> str:
         if error_code(exc) == "password_declined":
             return f"No password given. {again} asks again."
 
-        error = exc.data.get("error")
-        message = (
-            (error.get("message") if isinstance(error, dict) else None)
-            or exc.data.get("message")
-            or exc.message
-        )
-
-        return f"mailctl refused: {one_line(str(message))}"
+        return f"mailctl refused: {error_message(exc)}"
 
     return one_line(str(exc))
+
+
+# ----------------------------------------------------------------------------
+def error_message(exc: ApiError) -> str:
+    """A refusal's own words, on one line, as mailctl wrote them."""
+    error = exc.data.get("error")
+    message = (
+        (error.get("message") if isinstance(error, dict) else None)
+        or exc.data.get("message")
+        or exc.message
+    )
+
+    return one_line(str(message))
+
+
+# ----------------------------------------------------------------------------
+def error_fields(exc: ApiError | ApiGone) -> dict:
+    """A refusal's ``fields``; empty where it has none."""
+    if not isinstance(exc, ApiError):
+        return {}
+
+    error = exc.data.get("error")
+    fields = error.get("fields") if isinstance(error, dict) else None
+
+    return fields if isinstance(fields, dict) else {}
 
 
 # ----------------------------------------------------------------------------

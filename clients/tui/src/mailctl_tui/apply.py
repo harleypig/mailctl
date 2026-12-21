@@ -23,6 +23,7 @@ from . import render
 from .client import ApiError, ApiGone
 from .frame import Framed
 from .offer import APPLY, bindings, key_words
+from .popup import CeilingScreen
 from .wait import Stopped, Wait
 
 __all__ = ["ApplyScreen", "FiltersApplyScreen"]
@@ -236,6 +237,9 @@ class ApplyScreen(Framed):
         self.plan = (reply.get("document") or {}).get("plan") or {}
         self.show_plan()
 
+        if self.plan.get("over_limit"):
+            self.over_limit(self.count(), self.plan.get("max_messages"))
+
     # ------------------------------------------------------------------------
     def choose(self, words: str = "") -> None:
         """Back to where to look, saying ``words``."""
@@ -341,11 +345,31 @@ class ApplyScreen(Framed):
             self.action_back()
 
     # ------------------------------------------------------------------------
+    def over_limit(self, count: int, limit: object) -> None:
+        """Say in a popup that ``count`` match, over ``limit``, so nothing
+        was changed; its offer raises the limit to ``count`` (#584)."""
+
+        def raised(chosen: str | None) -> None:
+            if chosen == "raise":
+                self.raise_to(count)
+
+        self.app.push_screen(
+            CeilingScreen(
+                self.name_applied, count, limit, render.apply_where(self.plan)
+            ),
+            raised,
+        )
+
+    # ------------------------------------------------------------------------
     def action_raise_limit(self) -> None:
         """Plan again with the ceiling at the count; the plan still needs
         ``y``."""
+        self.raise_to(self.count())
+
+    # ------------------------------------------------------------------------
+    def raise_to(self, count: int) -> None:
         self.discard_plan()
-        self.make_plan({**self.asked, "max_messages": self.count()})
+        self.make_plan({**self.asked, "max_messages": count})
 
     # ------------------------------------------------------------------------
     def action_replan(self) -> None:
@@ -382,6 +406,14 @@ class ApplyScreen(Framed):
             self.set_state(self.FAILED)
             self.say(f"Nothing was changed: {render.failure(exc)}")
             self.show_status("p makes a fresh plan; Esc goes back.")
+
+            fields = render.error_fields(exc)
+
+            if render.error_code(exc) == "max_messages" and isinstance(
+                fields.get("count"), int
+            ):
+                # More match now than when it was planned (#584).
+                self.over_limit(fields["count"], fields.get("limit"))
 
             return
 

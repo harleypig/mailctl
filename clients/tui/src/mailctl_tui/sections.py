@@ -12,10 +12,8 @@ from rich.text import Text
 from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import BindingType
-from textual.containers import Horizontal, Vertical
 from textual.coordinate import Coordinate
-from textual.screen import ModalScreen
-from textual.widgets import Button, DataTable, RichLog, Rule, Static
+from textual.widgets import DataTable, RichLog, Rule, Static
 
 from . import tips
 from .apply import FiltersApplyScreen
@@ -33,7 +31,7 @@ from .filterview import (
     when_cell,
 )
 from .fit import cut, fill
-from .frame import Framed, Gated
+from .frame import Framed
 from .offer import (
     ACCOUNT,
     CANT_EDIT,
@@ -48,6 +46,7 @@ from .offer import (
     list_keys,
     widget_bindings,
 )
+from .popup import Popup
 from .render import failure
 from .screens import FiltersAddScreen
 from .text import one_line
@@ -86,7 +85,7 @@ class FilterList(DataTable):
         await super()._on_click(event)
 
 
-class CantEditScreen(Gated, ModalScreen[None]):
+class CantEditScreen(Popup):
     """Why the filter asked to be edited cannot be, over Filters; Enter,
     Escape or a click on Close closes it, and the focus goes back where
     it was (#584)."""
@@ -94,61 +93,15 @@ class CantEditScreen(Gated, ModalScreen[None]):
     SCREEN = CANT_EDIT
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(CANT_EDIT)]
 
-    # As the settings save is drawn: over the frame, which stays seen
-    # round it, in the terminal's colours too.
-    DEFAULT_CSS = """
-    CantEditScreen {
-        background: transparent;
-        align: center middle;
-        &:ansi {
-            background: transparent;
-        }
-    }
-    CantEditScreen > Vertical {
-        width: 74;
-        max-width: 100%;
-        height: auto;
-        max-height: 100%;
-        padding: 0 1;
-        border: solid $accent;
-        border-title-style: bold;
-        background: $panel;
-    }
-    CantEditScreen #cant-edit-why {
-        margin: 1 0 0 0;
-    }
-    CantEditScreen #cant-edit-code {
-        margin: 1 0 0 0;
-    }
-    CantEditScreen Horizontal {
-        height: auto;
-        margin: 1 0 0 0;
-    }
-    """
-
     # ------------------------------------------------------------------------
     def __init__(self, item: dict, code_shown: bool):
-        super().__init__()
+        super().__init__(command(FILTERS, "edit").description.rstrip("."), [])
         self.item = item
         self.code_shown = code_shown
+        self.lines = [("cant-edit-why", cant_edit(item))]
 
-    # ------------------------------------------------------------------------
-    def compose(self) -> ComposeResult:
-        box = Vertical()
-        box.border_title = command(FILTERS, "edit").description.rstrip(".")
-
-        with box:
-            yield Static(
-                Text(cant_edit(self.item)), id="cant-edit-why", markup=False
-            )
-
-            if has_source(self.item):
-                yield Static(
-                    Text(self.code_words()), id="cant-edit-code", markup=False
-                )
-
-            with Horizontal():
-                yield Button("Close  Esc", id="close", compact=True)
+        if has_source(item):
+            self.lines.append(("cant-edit-code", self.code_words()))
 
     # ------------------------------------------------------------------------
     def code_words(self) -> str:
@@ -160,15 +113,6 @@ class CantEditScreen(Gated, ModalScreen[None]):
             return f"Its code is shown under the list; {key} hides it."
 
         return f"To read its code, press {key} ({code.description})."
-
-    # ------------------------------------------------------------------------
-    def on_mount(self) -> None:
-        self.query_one(Button).focus()
-
-    # ------------------------------------------------------------------------
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        event.stop()
-        self.dismiss()
 
 
 class FiltersScreen(Framed):

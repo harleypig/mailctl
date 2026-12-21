@@ -7,9 +7,11 @@ screen as drawn, or what the stub was sent.
 
 import re
 
+import pytest
 from conftest import SIZE, reach, settle
 from mailctl_tui.apply import ApplyScreen
 from mailctl_tui.frame import MenuScreen
+from mailctl_tui.popup import CeilingScreen, SetChangedScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from mailctl_tui.sections import FiltersScreen
 from test_flow import open_form, open_plan, ready, shown
@@ -17,7 +19,7 @@ from test_menus import entries, open_menu, screen_text
 from test_waits import cancel_ids, request_id
 from textual.command import CommandPalette
 from textual.containers import VerticalScroll
-from textual.widgets import Button, Input
+from textual.widgets import Button, Input, Static
 
 SMALL = (80, 24)
 
@@ -366,7 +368,11 @@ async def test_over_the_limit_raises_it_for_this_run_and_still_asks(scene):
         await saved(pilot, app)
         await pilot.press("enter")
         await reach(pilot, app, ApplyScreen)
-        await planned(pilot, app, scene)
+        await pilot.press("enter")
+        # The popup says it first (#584); closed, the plan still does.
+        await reach(pilot, app, CeilingScreen)
+        await pilot.press("escape")
+        await reach(pilot, app, ApplyScreen)
 
         assert shown(app, "#apply-text").startswith(
             "612 messages match in 'INBOX'. mailctl changes at most 500 in "
@@ -486,4 +492,289 @@ async def test_a_refused_apply_says_nothing_was_changed(scene):
         await pilot.press("p")
         await settle(
             pilot, lambda: len(scene.params("filter.apply.plan")) == 2
+        )
+
+
+# ############################################################################
+# Refusals said in a popup, as a filter that can't be edited is (#584)
+# ############################################################################
+
+CEILING_WHY = (
+    "Can't apply 'github': 612 messages match in 'INBOX', and mailctl "
+    "changes at most 500 in one run. It never changes only some of them, "
+    "so nothing has been changed."
+)
+CEILING_RAISE = (
+    "To apply it to all 612, press l (Raise the limit for this run). That "
+    "makes a fresh plan, which still asks before anything changes."
+)
+
+# The core's own words for a save refused so (``filterset_changed``).
+SET_CHANGED = (
+    "the filter set 'main' changed on the server after this change was "
+    "planned, so nothing was sent and the change made there is kept. Plan "
+    "the change again against what it holds now."
+)
+
+
+# ----------------------------------------------------------------------------
+def popup_words(app) -> list[str]:
+    """Each line of words in the popup up now, as it wraps, joined."""
+    return [
+        " ".join(str(widget.render()).split())
+        for widget in app.screen.query(Static)
+        if widget.id
+    ]
+
+
+# ----------------------------------------------------------------------------
+def drawn_inside(app, title: str) -> list[str]:
+    """The words drawn inside the popup titled ``title``, its sides and
+    its buttons left out: what the user reads, cut or whole."""
+    lines = screen_text(app).splitlines()
+    top = next(i for i, each in enumerate(lines) if f"─ {title}" in each)
+    bottom = next(i for i in range(top, len(lines)) if "└" in lines[i])
+
+    assert all(len(line) <= 80 for line in lines)
+
+    return " ".join(
+        line[line.index("│") + 1 : line.rindex("│")]
+        for line in lines[top + 1 : bottom]
+    ).split()
+
+
+# ----------------------------------------------------------------------------
+async def over_the_limit(pilot, app) -> None:
+    """Saved, apply chosen, and the plan over the limit, its popup up."""
+    await saved(pilot, app)
+    await pilot.press("enter")
+    await reach(pilot, app, ApplyScreen)
+    await pilot.press("enter")
+    await reach(pilot, app, CeilingScreen)
+    await pilot.pause(0.1)
+
+
+# ----------------------------------------------------------------------------
+async def test_over_the_limit_says_so_in_a_popup(scene):
+    """The operator, 2026-12-20: "treat those other refusals the same" as
+    the filter that can't be edited. A plan over the limit opens a popup
+    saying so and how to raise it, every word drawn at 80x24. Break: show
+    the plan without the popup, or let the words run past its side, and
+    this goes red."""
+    scene.flow(apply_plans=[apply_plan(612, over=True)])
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await over_the_limit(pilot, app)
+
+        assert popup_words(app) == [CEILING_WHY, CEILING_RAISE]
+        assert [str(button.label) for button in app.screen.query(Button)] == [
+            "Close  Esc",
+            "Raise the limit to 612  l",
+        ]
+
+        inside = drawn_inside(app, "Apply to mail already here")
+
+        assert " ".join(inside).startswith(f"{CEILING_WHY} {CEILING_RAISE}")
+
+    assert scene.params("filter.apply.execute") == []
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("how", ["enter", "escape", "click"])
+async def test_the_limit_popup_closes_and_gives_the_focus_back(scene, how):
+    """Enter, Escape or a click on Close closes it; the focus is back on
+    the plan's Back, nothing more was asked of the API, and l there still
+    raises the limit. Break: leave Escape unbound, or raise on Enter, and
+    this goes red."""
+    scene.flow(apply_plans=[apply_plan(612, over=True)])
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await over_the_limit(pilot, app)
+        before = list(scene.seen()["methods"])
+
+        if how == "click":
+            await pilot.click("#close")
+
+        else:
+            await pilot.press(how)
+
+        await reach(pilot, app, ApplyScreen)
+        await pilot.pause(0.1)
+
+        assert app.focused is app.screen.query_one("#apply-back", Button)
+        assert app.screen.state == ApplyScreen.PLANNED
+        assert scene.seen()["methods"] == before
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("how", ["l", "click"])
+async def test_the_limit_popup_raises_the_limit(scene, how):
+    """l, or a click on its button, closes the popup and plans again with
+    the limit at the count; that plan still asks. Break: close without
+    planning again, and this goes red."""
+    scene.flow(apply_plans=[apply_plan(612, over=True), apply_plan(612)])
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await over_the_limit(pilot, app)
+
+        if how == "click":
+            await pilot.click("#raise")
+
+        else:
+            await pilot.press(how)
+
+        await settle(
+            pilot,
+            lambda: (
+                len(scene.params("filter.apply.plan")) == 2
+                and isinstance(app.screen, ApplyScreen)
+                and app.screen.state == ApplyScreen.PLANNED
+            ),
+        )
+
+        assert app.focused is app.screen.query_one("#apply-back", Button)
+
+    assert scene.params("filter.apply.plan")[1]["max_messages"] == 612
+    assert scene.params("filter.apply.execute") == []
+
+
+# ----------------------------------------------------------------------------
+async def test_an_apply_over_the_limit_by_the_time_it_runs_says_so_too(
+    scene,
+):
+    """More mail matched by the time the plan was carried out: the
+    refusal, coded ``max_messages``, opens the same popup with the count
+    it gives, and l plans again with the limit there. Break: open it only
+    for a plan, and this goes red."""
+    scene.flow(
+        apply_plans=[apply_plan(), apply_plan(640)],
+        refuse="filter.apply.execute",
+        refusal_code="max_messages",
+        refusal_message="640 message(s) match but the ceiling is 500.",
+        refusal_fields={"count": 640, "limit": 500, "why": "never part"},
+    )
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await saved(pilot, app)
+        await pilot.press("enter")
+        await reach(pilot, app, ApplyScreen)
+        await planned(pilot, app, scene)
+        await pilot.press("y")
+        await reach(pilot, app, CeilingScreen)
+
+        assert popup_words(app)[0].startswith(
+            "Can't apply 'github': 640 messages match in 'INBOX', and "
+            "mailctl changes at most 500 in one run."
+        )
+
+        await pilot.press("l")
+        await settle(
+            pilot, lambda: len(scene.params("filter.apply.plan")) == 2
+        )
+
+    assert scene.params("filter.apply.plan")[1]["max_messages"] == 640
+
+
+# ----------------------------------------------------------------------------
+async def set_changed(pilot, app) -> None:
+    """A plan to save, y pressed, and the save refused because the
+    filter set changed, its popup up."""
+    await open_plan(pilot, app)
+    await pilot.press("y")
+    await reach(pilot, app, SetChangedScreen)
+    await pilot.pause(0.1)
+
+
+# ----------------------------------------------------------------------------
+async def test_a_save_refused_as_the_filter_set_changed_says_so_in_a_popup(
+    scene,
+):
+    """The save refused, coded ``filterset_changed``, opens a popup with
+    mailctl's words whole at 80x24 and how to plan it again. Break: say
+    it on the plan's status line alone, and this goes red."""
+    scene.flow(
+        refuse="filter.add.execute",
+        refusal_code="filterset_changed",
+        refusal_message=SET_CHANGED,
+    )
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await set_changed(pilot, app)
+
+        assert popup_words(app) == [
+            f"Can't save 'github': {SET_CHANGED}",
+            "Close this, then Enter goes back to the form, where Ctrl+S "
+            "(Save filter) plans it again.",
+        ]
+        assert [str(b.label) for b in app.screen.query(Button)] == [
+            "Close  Esc"
+        ]
+        inside = drawn_inside(app, "Save on the server")
+
+        assert " ".join(inside).startswith(
+            f"Can't save 'github': {SET_CHANGED}"
+        )
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("how", ["enter", "escape", "click"])
+async def test_the_set_changed_popup_closes_and_gives_the_focus_back(
+    scene, how
+):
+    """Enter, Escape or a click on Close closes it; the focus is back
+    where it was on the plan, nothing more was asked of the API, and
+    Enter there goes back to the form, as the popup said. Break: leave
+    Escape unbound, and this goes red."""
+    scene.flow(
+        refuse="filter.add.execute",
+        refusal_code="filterset_changed",
+        refusal_message=SET_CHANGED,
+    )
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await open_plan(pilot, app)
+        focused = app.focused
+        await pilot.press("y")
+        await reach(pilot, app, SetChangedScreen)
+        await pilot.pause(0.1)
+        before = list(scene.seen()["methods"])
+
+        if how == "click":
+            await pilot.click("#close")
+
+        else:
+            await pilot.press(how)
+
+        await reach(pilot, app, PlanScreen)
+        await pilot.pause(0.1)
+
+        assert app.focused is focused
+        assert app.screen.state == PlanScreen.FAILED
+        assert scene.seen()["methods"] == before
+
+        await pilot.press("enter")
+        await reach(pilot, app, AddScreen)
+
+
+# ----------------------------------------------------------------------------
+async def test_another_refused_save_opens_no_popup(scene):
+    """Only the filter set having changed opens it. Break: open it for
+    every refused save, and this goes red."""
+    scene.flow(refuse="filter.add.execute", refusal_message="no")
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await open_plan(pilot, app)
+        await pilot.press("y")
+        await settle(pilot, lambda: "refused" in shown(app, "#plan-status"))
+        await pilot.pause(0.2)
+
+        assert not any(
+            isinstance(each, SetChangedScreen) for each in app.screen_stack
         )

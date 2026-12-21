@@ -72,6 +72,7 @@ from .offer import (
     key_words,
     widget_bindings,
 )
+from .popup import SetChangedScreen
 from .text import block, one_line
 from .themes import Toggle
 from .tree import (
@@ -2867,6 +2868,10 @@ class PlanScreen(Framed):
                 "back to the form.",
             )
             self.show_status("")
+            self.set_changed(
+                exc,
+                f"Can't save {render.quoted(self.plan.get('filter', ''))}",
+            )
 
             return
 
@@ -2902,6 +2907,10 @@ class PlanScreen(Framed):
                 "back to the form.",
             )
             self.show_status("")
+            self.set_changed(
+                exc,
+                f"Can't save {render.quoted(self.plan.get('filter', ''))}",
+            )
 
             return
 
@@ -2947,6 +2956,13 @@ class PlanScreen(Framed):
                 )
                 self.show_status("")
 
+                if not isinstance(exc, Stopped):
+                    self.set_changed(
+                        exc,
+                        f"Renamed to {render.quoted(edit.new_name)}, but "
+                        "the other changes were not saved",
+                    )
+
                 return
 
             finally:
@@ -2954,6 +2970,18 @@ class PlanScreen(Framed):
 
         self.show_status("")
         self.finished(result)
+
+    # ------------------------------------------------------------------------
+    def set_changed(self, exc: ApiError | ApiGone, first: str) -> None:
+        """A save refused because the filter set changed since it was
+        planned, said in a popup, ``first`` and then mailctl's words
+        (#584)."""
+        if isinstance(exc, ApiError) and (
+            render.error_code(exc) == "filterset_changed"
+        ):
+            self.app.push_screen(
+                SetChangedScreen(f"{first}: {render.error_message(exc)}")
+            )
 
     # ------------------------------------------------------------------------
     def finished(self, result: object, first: str = "") -> None:

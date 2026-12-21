@@ -10,11 +10,12 @@ import copy
 import pytest
 from conftest import FILTERS, LIKE, MESSAGE, PLAN, reach, settle
 from mailctl_tui.matches import BODY, DIVIDER, HeaderName, MatchRow
+from mailctl_tui.popup import SetChangedScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from mailctl_tui.sections import CantEditScreen, FiltersScreen
 from test_flow import open_form, ready, shown
 from test_menus import entries, open_menu, screen_text
-from textual.widgets import Button, Input, Select
+from textual.widgets import Button, Input, Select, Static
 from textual.widgets._select import SelectOverlay
 
 SMALL = (80, 24)
@@ -965,6 +966,50 @@ async def test_a_change_refused_after_the_rename_says_so(scene):
             "refused: the folder name is not allowed"
         )
         assert lines(app)[1].strip() == "Edit the filter 'b'"
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("refused", "first"),
+    [
+        ("filter.rename.execute", "Can't save 'all-lists'"),
+        (
+            "filter.add.execute",
+            "Renamed to 'b', but the other changes were not saved",
+        ),
+    ],
+)
+async def test_a_rename_refused_as_the_filter_set_changed_says_so(
+    scene, refused, first
+):
+    """Refused, coded ``filterset_changed``, at the rename or at the
+    change after it, the save says so in a popup, as one without a
+    rename does (#584). Break: open it on the plain save alone, and this
+    goes red."""
+    scene.flow(
+        filters=EDITABLE,
+        plan=EDIT_PLAN,
+        rename_plan=RENAME_PLAN,
+        rename_result=RENAME_RESULT,
+        refuse=refused,
+        refusal_code="filterset_changed",
+        refusal_message="the filter set changed",
+    )
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await open_edit(pilot, app)
+        await reach(pilot, app, AddScreen)
+        await named(pilot, app, "b")
+        matches(app)[0].query_one(".value", Input).value = "@other.example"
+        await pilot.press("ctrl+s")
+        await reach(pilot, app, PlanScreen)
+        await pilot.press("y")
+        await reach(pilot, app, SetChangedScreen)
+
+        assert str(
+            app.screen.query_one("#set-changed-why", Static).render()
+        ) == (f"{first}: the filter set changed")
 
 
 # ----------------------------------------------------------------------------

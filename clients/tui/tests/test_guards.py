@@ -35,6 +35,7 @@ from mailctl_tui.offer import (
     offered,
 )
 from mailctl_tui.offer import FILTERS as FILTER_LIST
+from mailctl_tui.popup import CeilingScreen, SetChangedScreen
 from mailctl_tui.screens import (
     AddScreen,
     FolderTree,
@@ -188,6 +189,8 @@ SCREENS = (
     StoppedScreen,
     SaveSettingsScreen,
     CantEditScreen,
+    CeilingScreen,
+    SetChangedScreen,
 )
 
 # The widgets that bind keys to their own actions, and the screen each is

@@ -28,6 +28,7 @@ from mailctl_tui.frame import (
     menus_shown,
 )
 from mailctl_tui.offer import ADD, COMMANDS, FILTERS, MAIL, PLAN
+from mailctl_tui.popup import CeilingScreen, Popup, SetChangedScreen
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.sections import CantEditScreen, FiltersScreen
 from mailctl_tui.settings import SaveSettingsScreen
@@ -462,9 +463,11 @@ def overlays() -> list[type]:
         loaded = importlib.import_module(f"mailctl_tui.{module.name}")
 
         for _name, value in inspect.getmembers(loaded, inspect.isclass):
+            # The popups' shape is never shown on its own; its three are.
             if (
                 issubclass(value, ModalScreen)
                 and value.__module__ == loaded.__name__
+                and value is not Popup
             ):
                 found.append(value)
 
@@ -482,6 +485,10 @@ OVERLAYS = {
     "CantEditScreen": lambda app: CantEditScreen(
         {"name": "big-mail", "source": "# rule:[big-mail]"}, False
     ),
+    "CeilingScreen": lambda app: CeilingScreen(
+        "github", 612, 500, "in 'INBOX'"
+    ),
+    "SetChangedScreen": lambda app: SetChangedScreen("Can't save 'github'"),
 }
 
 # Drawn opaque on purpose: the key map covers the screen in every theme.

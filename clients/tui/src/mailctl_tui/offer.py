@@ -20,6 +20,7 @@ __all__ = [
     "ANYWHERE",
     "APPLY",
     "CANT_EDIT",
+    "CEILING",
     "COMMANDS",
     "ENTER",
     "FILTERS",
@@ -36,6 +37,7 @@ __all__ = [
     "READER_KEYS",
     "SECTIONS",
     "SETTINGS",
+    "SET_CHANGED",
     "STOPPED",
     "TREE",
     "Command",
@@ -62,6 +64,8 @@ ACCOUNT = "account"
 KEYS = "keys"
 SETTINGS = "settings"
 CANT_EDIT = "cant-edit"
+CEILING = "ceiling"
+SET_CHANGED = "set-changed"
 STOPPED = "stopped"
 MENU = "menu"
 ANYWHERE = "anywhere"
@@ -449,6 +453,12 @@ COMMANDS: tuple[Command, ...] = (
     # Why a filter cannot be edited, over Filters; Enter presses its
     # button (#584).
     Command(CANT_EDIT, "escape", "back", "Close"),
+    # An apply over the message limit, and a save refused because the
+    # filter set changed since it was planned: popups as can't-edit's is,
+    # the first offering the limit raised, on the plan's own key (#584).
+    Command(CEILING, "escape", "back", "Close"),
+    Command(CEILING, "l", "raise_limit", "Raise the limit for this run"),
+    Command(SET_CHANGED, "escape", "back", "Close"),
     Command(STOPPED, "ctrl+r", "restart", "Start it again"),
     # An open menu's own keys; Up, Down, Enter and Escape act in it, Left
     # and Right go to the menu beside it.
