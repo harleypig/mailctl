@@ -576,17 +576,19 @@ async def test_with_the_tree_hidden_the_strip_shows_no_plus(scene):
 
 
 # ############################################################################
-# Each folder's own unread and total
+# How many messages each folder holds
 # ############################################################################
 
 
 # ----------------------------------------------------------------------------
 def counted_folders() -> dict:
-    """Lists holds 5 unread of 40 of its own, and its folders far more,
-    so a sum over them would read 14/951; Archive has no counts."""
+    """Lists holds 40 messages of its own, and its folders far more, so
+    a sum over them would read 951; Archive is empty, and Junk has no
+    count."""
     document = folders(
         "INBOX",
         "INBOX.Archive",
+        "INBOX.Junk",
         "INBOX.Lists",
         "INBOX.Lists.GitHub",
         "INBOX.Lists.Python",
@@ -594,6 +596,7 @@ def counted_folders() -> dict:
     )
     counts = {
         "INBOX": (120, 3),
+        "INBOX.Archive": (0, 0),
         "INBOX.Lists": (40, 5),
         "INBOX.Lists.GitHub": (900, 7),
         "INBOX.Lists.Python": (11, 2),
@@ -615,11 +618,11 @@ async def at_width(pilot, app, wanted: int) -> None:
 
 
 # ----------------------------------------------------------------------------
-async def test_a_wide_column_shows_each_folders_unread_and_total(scene):
-    """Wide enough: unread/total at the row's end, lined up; Archive,
-    given none, shows none rather than zeros. Asked of the API with
-    ``counts``. Break: read the folders without ``counts``, or show a
-    missing count as 0, and this goes red."""
+async def test_a_wide_column_shows_how_many_each_folder_holds(scene):
+    """The operator: the total only, none where it is 0. Lined up; Junk,
+    given none, shows none. Asked of the API with ``counts``. Break: read
+    the folders without ``counts``, show the unread, or show a 0, and
+    this goes red."""
     scene.flow(folders=counted_folders())
     app = scene.app()
 
@@ -629,18 +632,19 @@ async def test_a_wide_column_shows_each_folders_unread_and_total(scene):
 
         assert scene.params("folder.list")[0] == {"counts": True}
         assert tree_rows(app) == [
-            " INBOX         3/120",
+            " INBOX" + " " * 11 + "120",
             " Archive",
-            "+Lists         5/ 40",
+            " Junk",
+            "+Lists" + " " * 12 + "40",
         ]
-        assert "messages" not in status(app)
+        assert "in the folder" not in status(app)
 
 
 # ----------------------------------------------------------------------------
-async def test_a_parent_shows_its_own_counts_never_its_folders(scene):
+async def test_a_parent_shows_its_own_count_never_its_folders(scene):
     """The operator: folder1 shows the mail in folder1 only, open or
     closed. Break: add the folders' counts into their parent's and
-    Lists reads 14/951."""
+    Lists reads 951."""
     scene.flow(folders=counted_folders())
     app = scene.app()
 
@@ -652,48 +656,33 @@ async def test_a_parent_shows_its_own_counts_never_its_folders(scene):
         await pilot.pause()
 
         assert tree_rows(app) == [
-            " INBOX         3/120",
+            " INBOX" + " " * 11 + "120",
             " Archive",
-            "-Lists         5/ 40",
-            "  GitHub       7/900",
-            "  Python       2/ 11",
+            " Junk",
+            "-Lists" + " " * 12 + "40",
+            "  GitHub" + " " * 9 + "900",
+            "  Python" + " " * 10 + "11",
         ]
 
 
 # ----------------------------------------------------------------------------
-async def test_narrower_the_total_goes_first_and_the_unread_stays(scene):
-    """At the usual 10 columns there is no room for both: the unread
-    alone. Break: keep both however narrow, and the names are cut to
-    nothing."""
+async def test_too_narrow_for_the_count_the_status_line_has_it(scene):
+    """At 8 columns, names only, and the status line says how many the
+    open folder holds, since the line's start counts only the 3 listed.
+    Break: drop the status line's count and this goes red."""
     scene.flow(folders=counted_folders())
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
         await shown_small(pilot, app)
+        await at_width(pilot, app, 8)
 
-        assert width(app) == 10
-        assert tree_rows(app) == [" INBOX   3", " Archive", "+Lists   5"]
-        assert "messages" not in status(app)
-
-
-# ----------------------------------------------------------------------------
-async def test_too_narrow_for_either_the_status_line_has_them(scene):
-    """At 6 columns, names only, and the status line says the open
-    folder's own total and unread. Break: drop the status line's counts
-    and this goes red."""
-    scene.flow(folders=counted_folders())
-    app = scene.app()
-
-    async with app.run_test(size=SMALL) as pilot:
-        await shown_small(pilot, app)
-        await at_width(pilot, app, 6)
-
-        assert tree_rows(app) == [" INBOX", " Arch…", "+Lists"]
+        assert tree_rows(app) == [" INBOX", " Archive", " Junk", "+Lists"]
         # The width's note stands until the next key.
-        assert app.screen.steady_words == "40 messages, 5 unread."
+        assert app.screen.steady_words == "40 messages in the folder."
         await pilot.press("j")
         await settle(pilot, lambda: "40 messages" in status(app))
-        assert status(app) == "40 messages, 5 unread."
+        assert status(app) == "40 messages in the folder."
 
         await at_width(pilot, app, 20)
         await pilot.press("k")
@@ -701,9 +690,9 @@ async def test_too_narrow_for_either_the_status_line_has_them(scene):
 
 
 # ----------------------------------------------------------------------------
-async def test_with_the_tree_hidden_the_status_line_has_them(scene):
-    """The column collapsed: the open folder's counts on the status line,
-    gone again once the tree is back. Break: say the counts only for a
+async def test_with_the_tree_hidden_the_status_line_has_it(scene):
+    """The column collapsed: the open folder's count on the status line,
+    gone again once the tree is back. Break: say the count only for a
     narrow column, never a hidden one, and this goes red."""
     scene.flow(folders=counted_folders())
     app = scene.app()
@@ -714,7 +703,7 @@ async def test_with_the_tree_hidden_the_status_line_has_them(scene):
         await pilot.press("j")
         await settle(pilot, lambda: "40 messages" in status(app))
 
-        assert status(app) == "40 messages, 5 unread."
+        assert status(app) == "40 messages in the folder."
 
         await pilot.press("t")
         await pilot.press("escape")
@@ -722,7 +711,7 @@ async def test_with_the_tree_hidden_the_status_line_has_them(scene):
 
 
 # ----------------------------------------------------------------------------
-async def test_a_folder_with_no_counts_says_none_on_the_status_line(scene):
+async def test_a_folder_with_no_count_says_none_on_the_status_line(scene):
     """No counts given anywhere: the tree shows names only and the status
     line says nothing of counts, never zeros. Break: say 0 messages."""
     scene.flow(folders=folders("INBOX", "INBOX.Lists", prefix="INBOX."))
@@ -735,4 +724,3 @@ async def test_a_folder_with_no_counts_says_none_on_the_status_line(scene):
         await pilot.pause(0.2)
 
         assert "message" not in status(app)
-        assert "unread" not in status(app)

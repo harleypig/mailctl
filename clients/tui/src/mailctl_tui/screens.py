@@ -78,7 +78,6 @@ from .themes import Toggle
 from .tree import (
     FOLDER_WIDTH,
     NARROWEST,
-    NEITHER,
     Divider,
     FolderTree,
     folder_names,
@@ -1114,10 +1113,11 @@ class MailScreen(Framed):
     # ------------------------------------------------------------------------
     def listing_steady(self) -> str:
         """The status line while the listing shows: only what the screen
-        does not. The open folder's own total and unread, where the tree
-        is hidden or too narrow to show either; and that there may be more
-        than are listed. The folder and the count listed are at the line's
-        start, and an empty listing is said in the pane (#584)."""
+        does not. How many messages the open folder holds, where the tree
+        is hidden or too narrow to show it and the listing has fewer; and
+        that there may be more than are listed. The folder and the count
+        listed are at the line's start, and an empty listing is said in
+        the pane (#584)."""
         words = []
 
         if counts := self.folder_counts():
@@ -1130,31 +1130,22 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def folder_counts(self) -> str:
-        """The open folder's own total and unread, as the folders were
-        last read, where the tree shows neither; empty where it shows
-        them, or the server gave none."""
+        """How many messages the open folder holds, as the folders were
+        last read, where the tree does not show it and the line's start,
+        which counts those listed, says fewer; empty otherwise."""
         tree = self.query_one("#tree", FolderTree)
 
-        if self.tree_shown and tree.counts_shown() != NEITHER:
+        if self.tree_shown and tree.counts_shown():
             return ""
 
         folder = tree.folders.get(str(self.listing.get("folder") or ""))
+        total = folder.messages if folder is not None else None
+        listed = len(self.listing.get("messages", []) or [])
 
-        if folder is None:
+        if not total or total == listed:
             return ""
 
-        words = []
-
-        if folder.messages is not None:
-            words.append(
-                f"{folder.messages} message"
-                f"{'' if folder.messages == 1 else 's'}"
-            )
-
-        if folder.unseen is not None:
-            words.append(f"{folder.unseen} unread")
-
-        return ", ".join(words) + "." if words else ""
+        return f"{total} message{'' if total == 1 else 's'} in the folder."
 
     # ------------------------------------------------------------------------
     def restate(self) -> None:
