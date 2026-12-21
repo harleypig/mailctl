@@ -263,6 +263,7 @@ def test_every_command_with_a_menu_is_in_it_on_its_own_screen():
         "edit": "Filter",
         "add_match": "Filter",
         "remove_match": "Filter",
+        "reset": "Filter",
         "next_finding": "Filter",
         "next": "Filter",
         "previous": "Filter",

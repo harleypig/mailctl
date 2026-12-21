@@ -6,7 +6,8 @@ closes it, and the focus goes back where it was. :class:`Popup` is that
 shape; a filter that can't be edited (``sections.CantEditScreen``), an
 apply over the message limit, a save refused because the filter set
 changed, and any other request that failed where only the user can go on
-(:class:`ErrorScreen`) are its four.
+(:class:`ErrorScreen`) are its four. The form's reset asks in the same
+shape before it throws changes away (:class:`ResetScreen`).
 """
 
 from typing import ClassVar
@@ -27,6 +28,7 @@ from .offer import (
     ERROR,
     FILTERS,
     PLAN,
+    RESET,
     SET_CHANGED,
     bindings,
     command,
@@ -37,6 +39,7 @@ __all__ = [
     "CeilingScreen",
     "ErrorScreen",
     "Popup",
+    "ResetScreen",
     "SetChangedScreen",
     "error_words",
     "short_words",
@@ -230,3 +233,47 @@ class SetChangedScreen(Popup):
                 ),
             ],
         )
+
+
+class ResetScreen(Popup):
+    """Asked before the form's reset throws away what was changed: Close,
+    the button the focus starts on, keeps the changes; ``y`` or the
+    button resets (#584)."""
+
+    SCREEN = RESET
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(RESET)]
+
+    # ------------------------------------------------------------------------
+    def __init__(self, editing: str | None):
+        if editing is not None:
+            back = f"the filter {render.quoted(editing)} as it was last saved"
+
+        else:
+            back = "how the form was when it opened"
+
+        super().__init__(
+            command(ADD, "reset").description.rstrip("."),
+            [
+                (
+                    "reset-what",
+                    f"Put every field back to {back}? What you changed "
+                    "here since then is lost; nothing on the mail server "
+                    "changes.",
+                ),
+                (
+                    "reset-keys",
+                    f"Press {named(RESET, 'reset')} to reset, or Close to "
+                    "keep your changes.",
+                ),
+            ],
+            (
+                (
+                    "reset",
+                    f"Reset  {key_words(str(command(RESET, 'reset').key))}",
+                ),
+            ),
+        )
+
+    # ------------------------------------------------------------------------
+    def action_reset(self) -> None:
+        self.dismiss("reset")

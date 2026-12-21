@@ -32,6 +32,7 @@ from mailctl_tui.popup import (
     CeilingScreen,
     ErrorScreen,
     Popup,
+    ResetScreen,
     SetChangedScreen,
 )
 from mailctl_tui.screens import MailScreen
@@ -579,6 +580,7 @@ OVERLAYS = {
         "github", 612, 500, "in 'INBOX'"
     ),
     "SetChangedScreen": lambda app: SetChangedScreen("Can't save 'github'"),
+    "ResetScreen": lambda app: ResetScreen("github"),
     "ErrorScreen": lambda app: ErrorScreen(
         "Read the folders", "mailctl refused: no", "Ctrl+R tries again."
     ),

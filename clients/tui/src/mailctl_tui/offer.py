@@ -36,6 +36,7 @@ __all__ = [
     "MESSAGE_STEPS",
     "PLAN",
     "READER_KEYS",
+    "RESET",
     "SECTIONS",
     "SETTINGS",
     "SET_CHANGED",
@@ -67,6 +68,7 @@ SETTINGS = "settings"
 CANT_EDIT = "cant-edit"
 CEILING = "ceiling"
 SET_CHANGED = "set-changed"
+RESET = "reset"
 ERROR = "error"
 STOPPED = "stopped"
 MENU = "menu"
@@ -400,6 +402,9 @@ COMMANDS: tuple[Command, ...] = (
     # neither a text field nor a drop-down takes.
     Command(ADD, "ctrl+n", "add_match", "Add a match", menu="Filter"),
     Command(ADD, "ctrl+y", "remove_match", "Remove this match", menu="Filter"),
+    # Every field back as the filter was last saved, or as a new one's
+    # form opened: one step, no undo history (#584).
+    Command(ADD, "ctrl+o", "reset", "Reset the form...", menu="Filter"),
     Command(ADD, "escape", "stop", "Stop", menu="Go", group=1),
     Command(ADD, "escape", "back", "Back", menu="Go", group=1),
     Command(ADD, None, "move_to", "Move it to", needs_action="fileinto"),
@@ -488,6 +493,9 @@ COMMANDS: tuple[Command, ...] = (
     Command(CEILING, "escape", "back", "Close"),
     Command(CEILING, "l", "raise_limit", "Raise the limit for this run"),
     Command(SET_CHANGED, "escape", "back", "Close"),
+    # Asked before the form's changes are thrown away.
+    Command(RESET, "escape", "back", "Close"),
+    Command(RESET, "y", "reset", "Reset the form"),
     # A request that failed where only the user can go on (#584).
     Command(ERROR, "escape", "back", "Close"),
     Command(STOPPED, "ctrl+r", "restart", "Start it again"),

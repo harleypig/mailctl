@@ -10,10 +10,10 @@ import copy
 import pytest
 from conftest import FILTERS, LIKE, MESSAGE, PLAN, reach, settle
 from mailctl_tui.matches import BODY, DIVIDER, HeaderName, MatchRow
-from mailctl_tui.popup import ErrorScreen, SetChangedScreen
+from mailctl_tui.popup import ErrorScreen, ResetScreen, SetChangedScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from mailctl_tui.sections import CantEditScreen, FiltersScreen
-from test_flow import error_popup, open_form, ready, shown
+from test_flow import error_popup, open_form, open_message, ready, shown
 from test_menus import entries, open_menu, screen_text
 from textual.widgets import Button, Input, Select, Static
 from textual.widgets._select import SelectOverlay
@@ -1042,3 +1042,155 @@ def test_the_divider_is_a_value_no_header_can_have():
     """A header's name holds no space, so a reserved value never meets
     one."""
     assert " " in DIVIDER
+
+
+# ############################################################################
+# Reset
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+async def reset_asked(pilot, app) -> None:
+    await pilot.press("ctrl+o")
+    await reach(pilot, app, ResetScreen)
+
+
+# ----------------------------------------------------------------------------
+async def test_reset_with_nothing_changed_does_nothing(scene):
+    """Reset is dimmed while the form is as it opened, and pressed then,
+    says so and asks nothing. Break: ask anyway, or offer it, and this
+    goes red."""
+    scene.flow(filters=EDITABLE)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await open_edit(pilot, app)
+        await reach(pilot, app, AddScreen)
+        form = app.screen
+        await settle(pilot, lambda: form.opened_state is not None)
+
+        assert not form.changed_since_opened()
+        assert form.check_action("reset", ()) is None
+
+        await pilot.press("ctrl+o")
+        await pilot.pause(0.1)
+
+        assert app.screen is form
+        assert shown(app, "Notice").endswith(
+            "nothing has changed since it was last saved."
+        )
+
+
+# ----------------------------------------------------------------------------
+async def test_reset_puts_an_edit_back_as_last_saved(scene):
+    """A filter edited, then reset: asked first, Close keeps the changes,
+    and Reset puts every field back as the filter was saved. Break: reset
+    without asking, keep a field, or keep the added row, and this goes
+    red."""
+    scene.flow(filters=EDITABLE)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await open_edit(pilot, app)
+        await reach(pilot, app, AddScreen)
+        form = app.screen
+        await settle(pilot, lambda: form.opened_state is not None)
+        await named(pilot, app, "renamed")
+        matches(app)[0].query_one(".value", Input).value = "@other.example"
+        form.query_one("#mark_read").value = False
+        await pilot.press("ctrl+n")
+        await pilot.pause(0.1)
+
+        assert form.check_action("reset", ()) is True
+
+        await reset_asked(pilot, app)
+
+        assert shown(app, "#reset-what") == (
+            "Put every field back to the filter 'all-lists' as it was last "
+            "saved? What you changed here since then is lost; nothing on "
+            "the mail server changes."
+        )
+
+        await pilot.press("escape")
+        await reach(pilot, app, AddScreen)
+
+        assert app.screen is form
+        assert form.query_one("#name", Input).value == "renamed"
+
+        await reset_asked(pilot, app)
+        await pilot.press("y")
+        await settle(
+            pilot,
+            lambda: (
+                isinstance(app.screen, AddScreen) and app.screen is not form
+            ),
+        )
+        again = app.screen
+        await pilot.pause(0.1)
+
+        assert again.query_one("#name", Input).value == "all-lists"
+        assert [(row.chosen()[1], row.text()) for row in matches(app)] == [
+            ("To", "@lists.example.com")
+        ]
+        assert again.query_one("#mark_read").value
+        assert again.query_one("#move_to", Input).value == "Lists"
+        assert shown(app, "Notice") == (
+            "Reset: the filter as it was last saved."
+        )
+        assert not again.changed_since_opened()
+
+        # Escape still goes back to Filters, as from the form it replaced.
+        await pilot.press("escape")
+        await reach(pilot, app, FiltersScreen)
+
+
+# ----------------------------------------------------------------------------
+async def test_reset_puts_a_form_from_a_message_back_as_it_opened(scene):
+    """A new filter from a message, changed, then reset by the button:
+    the form filled in from the message again, nothing planned. Break: reset
+    to an empty form, or send a request, and this goes red."""
+    scene.flow()
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await open_message(pilot, app)
+        await pilot.press("a")
+        await reach(pilot, app, AddScreen)
+        form = app.screen
+        await settle(pilot, lambda: form.opened_state is not None)
+        guessed = [(row.chosen()[1], row.text()) for row in matches(app)]
+        sent = list(scene.seen()["methods"])
+        await named(pilot, app, "github")
+        matches(app)[0].query_one(".value", Input).value = "changed"
+        await pilot.pause()
+        await reset_asked(pilot, app)
+
+        assert shown(app, "#reset-what") == (
+            "Put every field back to how the form was when it opened? What "
+            "you changed here since then is lost; nothing on the mail "
+            "server changes."
+        )
+
+        await pilot.click("#reset")
+        await settle(
+            pilot,
+            lambda: (
+                isinstance(app.screen, AddScreen) and app.screen is not form
+            ),
+        )
+        await pilot.pause(0.1)
+
+        assert app.screen.query_one("#name", Input).value == ""
+        assert [(row.chosen()[1], row.text()) for row in matches(app)] == (
+            guessed
+        )
+        assert shown(app, "#add-title") == (
+            "Add a filter from the selected message"
+        )
+        assert shown(app, "Notice") == "Reset: the form as it opened."
+        # Nothing planned or saved; the folders read again, as on opening.
+        assert [
+            method
+            for method in scene.seen()["methods"][len(sent) :]
+            if method != "folder.list"
+        ] == []

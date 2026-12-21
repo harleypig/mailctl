@@ -23,6 +23,7 @@ from mailctl_tui.frame import KeyMapScreen, MenuBar, menu_entries, menus_shown
 from mailctl_tui.popup import (
     CeilingScreen,
     ErrorScreen,
+    ResetScreen,
     SetChangedScreen,
     error_words,
 )
@@ -126,6 +127,8 @@ def popups() -> dict:
     return {
         "over the limit": CeilingScreen("github", 612, 500, "in 'INBOX'"),
         "set changed": SetChangedScreen("Can't save 'github': it changed"),
+        "reset an edit": ResetScreen("github"),
+        "reset a new filter": ResetScreen(None),
         "refused": ErrorScreen("Read the folders", *error_words(refused)),
         "no connection": ErrorScreen(
             "Read the folders", *error_words(lost, "Ctrl+R")

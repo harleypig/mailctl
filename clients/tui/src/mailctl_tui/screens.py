@@ -72,7 +72,7 @@ from .offer import (
     key_words,
     widget_bindings,
 )
-from .popup import SetChangedScreen
+from .popup import ResetScreen, SetChangedScreen
 from .text import block, one_line
 from .themes import Toggle
 from .tree import (
@@ -1738,6 +1738,10 @@ class AddScreen(Framed):
         ``editing``, the name of the filter whose ``document`` and
         ``actions`` fill it in."""
         super().__init__()
+        # What the form opened with, so reset builds it again from them.
+        self.opened_with = (document, note, headers, actions)
+        # What the form held once it was drawn, which reset compares with.
+        self.opened_state: dict | None = None
         self.note = note
         self.headers = headers
         self.editing = editing
@@ -1883,9 +1887,39 @@ class AddScreen(Framed):
 
         self.narrow(self.size.width)
         self.check()
+        self.call_after_refresh(self.keep_opened_state)
 
         if self.offers("move_to") and self.folders() is None:
             self.read_folders()
+
+    # ------------------------------------------------------------------------
+    def keep_opened_state(self) -> None:
+        self.opened_state = self.form_state()
+        self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def form_state(self) -> dict:
+        """What the form holds, as the user sees it: an empty match row
+        added counts, and the folder list read in place of the field to
+        type in does not."""
+        return {
+            "name": self.value("#name"),
+            "criteria": self.criteria(),
+            "folder": self.folder(),
+            "toggles": [
+                (toggle.id, toggle.value)
+                for toggle in self.query(Toggle).results(Toggle)
+            ],
+            "where": self.value("#where"),
+            "anchor": self.value("#anchor"),
+        }
+
+    # ------------------------------------------------------------------------
+    def changed_since_opened(self) -> bool:
+        return (
+            self.opened_state is not None
+            and self.form_state() != self.opened_state
+        )
 
     # ------------------------------------------------------------------------
     def on_resize(self, event: events.Resize) -> None:
@@ -2246,6 +2280,9 @@ class AddScreen(Framed):
                 self.focused_row() is not None and len(self.match_rows()) > 1
             )
 
+        if action == "reset":
+            return self.changed_since_opened()
+
         return True
 
     # ------------------------------------------------------------------------
@@ -2262,6 +2299,15 @@ class AddScreen(Framed):
                 return "A filter needs at least one match."
 
             return "the focus is not in a match."
+
+        if action == "reset":
+            since = (
+                "it was last saved"
+                if self.editing is not None
+                else "it opened"
+            )
+
+            return f"nothing has changed since {since}."
 
         return None
 
@@ -2313,6 +2359,37 @@ class AddScreen(Framed):
         self.go_to(rest[0].query_one(".header"))
         self.show_status(f"Removed the {one_line(named)} match.")
         self.call_after_refresh(self.changed)
+
+    # ------------------------------------------------------------------------
+    def action_reset(self) -> None:
+        """Ask, then put every field back as the form opened: the filter as
+        last saved, or a new one as it began (#584). One step; no undo."""
+        if not self.changed_since_opened():
+            self.show_status(f"Reset the form: {self.why('reset')}")
+
+            return
+
+        self.app.push_screen(ResetScreen(self.editing), self.reset_answered)
+
+    # ------------------------------------------------------------------------
+    async def reset_answered(self, answer: str | None) -> None:
+        if answer != "reset":
+            return
+
+        document, note, headers, actions = self.opened_with
+        again = type(self)(
+            document,
+            note,
+            headers=headers,
+            editing=self.editing,
+            actions=actions,
+        )
+        await self.app.switch_screen(again)
+        again.show_status(
+            "Reset: the filter as it was last saved."
+            if self.editing is not None
+            else "Reset: the form as it opened."
+        )
 
     # ------------------------------------------------------------------------
     def action_plan(self) -> None:
@@ -2485,6 +2562,10 @@ class AddScreen(Framed):
         its new name from now on (#523 D27)."""
         self.editing = name
         self.query_one("#add-title", Static).update(Text(self.heading()))
+
+        if self.opened_state is not None:
+            # Saved under it, so reset puts it back to this name.
+            self.opened_state["name"] = name
 
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="plan")
