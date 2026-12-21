@@ -23,7 +23,9 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   returns with ``raw``; ``messages``, where given, the ``mail.view``
   document for each UID it names, as text, ``message`` serving the rest;
 - ``folders``: the ``folder.list`` document; absent, the method is
-  refused as one the stub does not have;
+  refused as one the stub does not have. A folder's ``messages``,
+  ``unseen`` and ``size`` are sent only to a request asking ``counts``,
+  as the API sends them;
 - ``plan``: the ``filter.add.plan`` document, kept under the id ``p-1``;
 - ``events`` and ``result``: the ``event`` documents
   ``filter.add.execute`` sends, in order, and its result;
@@ -179,6 +181,26 @@ def noted(called: list[str], message: dict) -> None:
         message.get("params", {})
     )
     record(methods=called, params=GIVEN)
+
+
+# ----------------------------------------------------------------------------
+def counted(document: dict, counts: bool) -> dict:
+    """``folder.list``'s document as sent: each folder's counts only where
+    they were asked for."""
+    if counts:
+        return document
+
+    return {
+        **document,
+        "folders": [
+            {
+                key: value
+                for key, value in folder.items()
+                if key not in ("messages", "unseen", "size")
+            }
+            for folder in document.get("folders", [])
+        ],
+    }
 
 
 # ----------------------------------------------------------------------------
@@ -426,7 +448,7 @@ def main() -> int:
             )
 
         elif method == "folder.list" and "folders" in scene:
-            result = scene["folders"]
+            result = counted(scene["folders"], bool(params.get("counts")))
 
         elif method == "filter.add.plan":
             plans.add("p-1")

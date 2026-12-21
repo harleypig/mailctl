@@ -11,11 +11,18 @@ of the rows shown, drawn again as a folder is opened or closed.
 The inbox is first, whatever the sort says; the rest are sorted without
 regard to case. On a server that keeps every folder inside the inbox, the
 inbox's prefix is left out of what is shown, as webmail does.
+
+Each row ends in the folder's own unread and total, ``3/120``, where the
+column has room for them beside the name; with less, the unread alone;
+with less still, neither, and the status line says the open folder's. A
+folder's counts are its own messages, never those of the folders inside
+it, and one the server gave none for shows none.
 """
 
 from dataclasses import dataclass, field
 from typing import ClassVar
 
+from rich.cells import cell_len
 from rich.style import Style
 from rich.text import Text
 from textual import events
@@ -30,10 +37,13 @@ from .offer import MAIL, TREE, enter_binding, widget_bindings
 from .text import one_line
 
 __all__ = [
+    "BOTH",
     "DEEPEST",
     "FOLDER_WIDTH",
     "NARROWEST",
+    "NEITHER",
     "PANES_KEEP",
+    "UNREAD",
     "WIDEST",
     "Divider",
     "Folder",
@@ -54,6 +64,15 @@ PANES_KEEP = 40
 # The level from which a row is set in no further.
 DEEPEST = 3
 
+# The fewest columns a name keeps before the counts give way to it: the
+# total first, then the unread.
+NAME_KEEPS = 5
+
+# What the rows show of the counts, as the column's width allows.
+BOTH = "both"
+UNREAD = "unread"
+NEITHER = "neither"
+
 
 # ----------------------------------------------------------------------------
 def widest(columns: int) -> int:
@@ -68,7 +87,8 @@ class Folder:
     """A row the tree can show: the folder's full name, which is what is
     opened; the name shown; its level; its parent and its folders; and
     whether the server lists it. One it does not, but whose folders it
-    lists, holds folders, not mail."""
+    lists, holds folders, not mail. Its own messages and unread, where
+    the server gave them."""
 
     name: str
     part: str
@@ -76,6 +96,8 @@ class Folder:
     parent: str | None
     listed: bool
     children: list[str] = field(default_factory=list)
+    messages: int | None = None
+    unseen: int | None = None
 
 
 # ----------------------------------------------------------------------------
@@ -86,6 +108,15 @@ def order(part: str, depth: int) -> tuple[int, str, str]:
     inbox = depth == 0 and part.casefold() == "inbox"
 
     return (0 if inbox else 1, part.casefold(), part)
+
+
+# ----------------------------------------------------------------------------
+def count(value: object) -> int | None:
+    """A count as ``folder.list`` gave it; None where it gave none."""
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+
+    return None
 
 
 # ----------------------------------------------------------------------------
@@ -100,11 +131,12 @@ def folders_of(document: dict) -> tuple[dict[str, Folder], list[str]]:
         and prefix.endswith(delimiter)
         and prefix[: -len(delimiter)].casefold() == "inbox"
     )
-    names = [
-        str(item.get("name"))
+    items = {
+        str(item.get("name")): item
         for item in document.get("folders", [])
         if isinstance(item, dict) and item.get("name")
-    ]
+    }
+    names = list(items)
     found: dict[str, Folder] = {}
 
     for name in names:
@@ -127,6 +159,9 @@ def folders_of(document: dict) -> tuple[dict[str, Folder], list[str]]:
                     found[parent].children.append(full)
 
             parent = full
+
+        found[name].messages = count(items[name].get("messages"))
+        found[name].unseen = count(items[name].get("unseen"))
 
     for folder in found.values():
         folder.children.sort(
@@ -191,6 +226,11 @@ class FolderTree(Tree[str]):
         self.open: set[str] = set()
         # The folder listed, drawn bold.
         self.listed = ""
+        # Over the rows shown: the deepest a mark is set in, and the
+        # widest unread and total.
+        self.indent = 0
+        self.unread_width = 0
+        self.total_width = 0
         super().__init__(*args, **kwargs)
         self.auto_expand = False
         self.show_root = False
@@ -242,9 +282,29 @@ class FolderTree(Tree[str]):
         the folder above it once that is closed."""
         cursor = self.cursor_node.data if self.cursor_node else None
         self.clear()
+        rows = [self.folders[name] for name in self.rows()]
+        self.indent = max(
+            (min(each.depth, DEEPEST) for each in rows), default=0
+        )
+        self.unread_width = max(
+            (
+                len(str(each.unseen))
+                for each in rows
+                if each.unseen is not None
+            ),
+            default=0,
+        )
+        self.total_width = max(
+            (
+                len(str(each.messages))
+                for each in rows
+                if each.messages is not None
+            ),
+            default=0,
+        )
 
-        for name in self.rows():
-            self.root.add_leaf(self.folders[name].part, data=name)
+        for folder in rows:
+            self.root.add_leaf(folder.part, data=folder.name)
 
         self.root.expand()
 
@@ -284,6 +344,50 @@ class FolderTree(Tree[str]):
             self.post_message(self.Changed())
 
     # ------------------------------------------------------------------------
+    def room(self) -> int:
+        """The columns a row has."""
+        return self.scrollable_content_region.width
+
+    # ------------------------------------------------------------------------
+    def counts_cell(self, folder: Folder, shown: str) -> str:
+        """The counts at the row's end as ``shown`` asks, each part at its
+        width over the rows, so they line up; blank where none was
+        given."""
+        if shown == NEITHER:
+            return ""
+
+        unread = "" if folder.unseen is None else str(folder.unseen)
+        cell = unread.rjust(self.unread_width)
+
+        if shown == BOTH:
+            total = "" if folder.messages is None else str(folder.messages)
+            between = "/" if unread and total else " "
+            cell += between + total.rjust(self.total_width)
+
+        return " " + cell
+
+    # ------------------------------------------------------------------------
+    def counts_shown(self) -> str:
+        """What the rows show of the counts at the column's width now:
+        both, where every name keeps ``NAME_KEEPS`` columns beside them;
+        else the unread, where that is so; else neither. Neither where no
+        folder has any."""
+        keeps = self.room() - self.indent - 1 - NAME_KEEPS
+        unread = 1 + self.unread_width
+
+        if self.unread_width and self.total_width:
+            if keeps >= unread + 1 + self.total_width:
+                return BOTH
+
+        elif self.total_width and keeps >= 1 + 1 + self.total_width:
+            return BOTH
+
+        if self.unread_width and keeps >= unread:
+            return UNREAD
+
+        return NEITHER
+
+    # ------------------------------------------------------------------------
     def render_label(
         self, node: TreeNode[str], base_style: Style, style: Style
     ) -> Text:
@@ -300,8 +404,13 @@ class FolderTree(Tree[str]):
         if folder.children:
             mark = "-" if folder.name in self.open else "+"
 
-        room = max(1, self.scrollable_content_region.width - len(indent) - 1)
-        label = Text(indent + mark + cut(one_line(folder.part), room))
+        counts = self.counts_cell(folder, self.counts_shown())
+        room = max(1, self.room() - len(indent) - 1 - len(counts))
+        name = cut(one_line(folder.part), room)
+        label = Text(indent + mark + name)
+
+        if counts:
+            label.append(" " * (room - cell_len(name)) + counts)
 
         # The folder listed, or the row it is hidden under, is bold.
         if self.listed and folder.name == self.shown_for(self.listed):

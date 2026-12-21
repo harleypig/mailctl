@@ -78,6 +78,7 @@ from .themes import Toggle
 from .tree import (
     FOLDER_WIDTH,
     NARROWEST,
+    NEITHER,
     Divider,
     FolderTree,
     folder_names,
@@ -430,6 +431,7 @@ class MailScreen(Framed):
         self.query_one("#folder-pane").styles.width = self.folder_width()
         self.call_after_refresh(self.lay_out)
         self.call_after_refresh(self.show_message)
+        self.call_after_refresh(self.restate)
 
     # ------------------------------------------------------------------------
     def set_width(self, width: int) -> None:
@@ -849,6 +851,7 @@ class MailScreen(Framed):
 
         self.refresh_bindings()
         self.call_after_refresh(self.lay_out)
+        self.call_after_refresh(self.restate)
 
     # ------------------------------------------------------------------------
     def action_flip(self) -> None:
@@ -894,8 +897,9 @@ class MailScreen(Framed):
         self.note_pane()
 
         try:
+            # With each folder's own unread and total, for the tree.
             listing = await self.ask(
-                "folder.list", doing="Reading the folders"
+                "folder.list", {"counts": True}, doing="Reading the folders"
             )
 
         except Stopped:
@@ -948,6 +952,7 @@ class MailScreen(Framed):
         self.mark_folder(str(self.listing.get("folder") or ""))
         self.folders_read = True
         self.refresh_bindings()
+        self.call_after_refresh(self.restate)
 
     # ------------------------------------------------------------------------
     def on_tree_node_highlighted(self, event: Tree.NodeHighlighted) -> None:
@@ -1109,13 +1114,59 @@ class MailScreen(Framed):
     # ------------------------------------------------------------------------
     def listing_steady(self) -> str:
         """The status line while the listing shows: only what the screen
-        does not, that there may be more than are listed. The folder and
-        the count are at the line's start, and an empty listing is said
-        in the pane (#584)."""
-        if self.listing.get("messages") and self.listing.get("more"):
-            return "The newest messages only; there may be more."
+        does not. The open folder's own total and unread, where the tree
+        is hidden or too narrow to show either; and that there may be more
+        than are listed. The folder and the count listed are at the line's
+        start, and an empty listing is said in the pane (#584)."""
+        words = []
 
-        return ""
+        if counts := self.folder_counts():
+            words.append(counts)
+
+        if self.listing.get("messages") and self.listing.get("more"):
+            words.append("The newest messages only; there may be more.")
+
+        return " ".join(words)
+
+    # ------------------------------------------------------------------------
+    def folder_counts(self) -> str:
+        """The open folder's own total and unread, as the folders were
+        last read, where the tree shows neither; empty where it shows
+        them, or the server gave none."""
+        tree = self.query_one("#tree", FolderTree)
+
+        if self.tree_shown and tree.counts_shown() != NEITHER:
+            return ""
+
+        folder = tree.folders.get(str(self.listing.get("folder") or ""))
+
+        if folder is None:
+            return ""
+
+        words = []
+
+        if folder.messages is not None:
+            words.append(
+                f"{folder.messages} message"
+                f"{'' if folder.messages == 1 else 's'}"
+            )
+
+        if folder.unseen is not None:
+            words.append(f"{folder.unseen} unread")
+
+        return ", ".join(words) + "." if words else ""
+
+    # ------------------------------------------------------------------------
+    def restate(self) -> None:
+        """The steady words again, as the tree's width or the folders read
+        changes what the tree shows; a note or a wait is left standing."""
+        if not self.listing:
+            return
+
+        self.steady_words = self.listing_steady()
+
+        if self.status_kind == self.STEADY:
+            self.put_status(self.steady_words, self.STEADY)
 
     # ------------------------------------------------------------------------
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
