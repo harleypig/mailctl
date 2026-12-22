@@ -37,6 +37,7 @@ __all__ = [
     "OTHER",
     "OTHER_FOLDER",
     "Choice",
+    "FolderCell",
     "FolderGroups",
     "FolderSelect",
     "HeaderName",
@@ -286,6 +287,148 @@ class SearchFolder(ListSelect):
 
     PROMPT = "your default folder"
     NAME_WIDTH = 40
+
+
+class FolderCell(Horizontal):
+    """A form's folder: the list of the account's folders, or, once its
+    last-named entry ``TYPING`` is chosen, a field to type a name in with a
+    button back to the list (#584).
+
+    What was last chosen and what was last typed are both kept while the
+    form is open, so going from one to the other and back loses neither;
+    the form's value is the one that shows. ``folders`` None, there is no
+    list to go to, so the field stands alone. The list or the field has
+    the id ``IDENT``."""
+
+    IDENT: ClassVar[str]
+    LIST: ClassVar[type[ListSelect]]
+    FIELD: ClassVar[type[Input]]
+    TYPING: ClassVar[str]
+    # What the field says while empty: opened with no list to choose from,
+    # and typed in place of the list.
+    ALONE: ClassVar[str] = ""
+    TYPED: ClassVar[str]
+
+    DEFAULT_CSS = """
+    FolderCell {
+        width: 1fr;
+        height: auto;
+    }
+    FolderCell > Input, FolderCell > Select {
+        width: 1fr;
+    }
+    FolderCell > Button {
+        margin-left: 1;
+    }
+    """
+
+    class Switched(Message):
+        """The list has given way to the field, or the field to the
+        list."""
+
+    # ------------------------------------------------------------------------
+    def __init__(self, folders: FolderGroups | None, folder: str):
+        super().__init__()
+        self.folders = folders
+        listed = self.lists(folder)
+        self.chosen = folder if listed else ""
+        self.typed = "" if listed else folder
+        self.typing = not listed
+
+    # ------------------------------------------------------------------------
+    @staticmethod
+    def entries(folders: FolderGroups) -> list[Choice]:
+        """The list's entries."""
+        raise NotImplementedError
+
+    # ------------------------------------------------------------------------
+    def lists(self, folder: str) -> bool:
+        """Whether the list can show ``folder``, or no folder; one that is
+        not in it is typed, so it shows as it is and not as a blank."""
+        return self.folders is not None and (
+            not folder or any(folder in group for group in self.folders)
+        )
+
+    # ------------------------------------------------------------------------
+    def compose(self) -> ComposeResult:
+        yield self.cell()
+        back = Button("Choose from the list", classes="to-list", compact=True)
+        back.display = self.typing and self.folders is not None
+
+        yield back
+
+    # ------------------------------------------------------------------------
+    def cell(self) -> Widget:
+        if self.typing or self.folders is None:
+            return self.FIELD(
+                value=self.typed,
+                placeholder=self.ALONE if self.folders is None else self.TYPED,
+                id=self.IDENT,
+            )
+
+        return self.LIST(
+            self.entries(self.folders), self.chosen or None, id=self.IDENT
+        )
+
+    # ------------------------------------------------------------------------
+    async def switch(self, typing: bool) -> None:
+        """Show the field, or the list."""
+        self.typing = typing
+        old = self.query_one(f"#{self.IDENT}")
+
+        if isinstance(old, Input):
+            self.typed = old.value
+
+        await old.remove()
+        await self.mount(self.cell(), before=0)
+        self.show_button()
+        self.post_message(self.Switched())
+
+    # ------------------------------------------------------------------------
+    def show_button(self) -> None:
+        self.query_one(".to-list").display = (
+            self.typing and self.folders is not None
+        )
+
+    # ------------------------------------------------------------------------
+    async def know(self, folders: FolderGroups) -> None:
+        """The account's folders, read after the form opened: a field
+        nobody is in, holding nothing the list cannot show, becomes the
+        list; any other keeps its text and gains the way to it."""
+        self.folders = folders
+        field = self.query_one(f"#{self.IDENT}", Input)
+
+        if field.has_focus or not self.lists(field.value):
+            self.show_button()
+
+            return
+
+        self.chosen = field.value
+        await self.switch(typing=False)
+        self.typed = ""
+
+    # ------------------------------------------------------------------------
+    async def on_select_changed(self, event: Select.Changed) -> None:
+        if event.value != self.TYPING:
+            self.chosen = (
+                event.value
+                if isinstance(event.value, str) and event.value != NO_FOLDER
+                else ""
+            )
+
+            return
+
+        await self.switch(typing=True)
+        self.query_one(f"#{self.IDENT}").focus()
+
+    # ------------------------------------------------------------------------
+    async def on_button_pressed(self, event: Button.Pressed) -> None:
+        """Back to the list, open, on the folder last chosen from it."""
+        event.stop()
+        await self.switch(typing=False)
+        select = self.query_one(f"#{self.IDENT}", ListSelect)
+        select.focus()
+        self.call_after_refresh(select.action_show_overlay)
 
 
 class HeaderName(Input):

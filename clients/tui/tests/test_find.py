@@ -19,6 +19,7 @@ from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.screens import MailScreen
 from test_flow import ready, rows, shown
 from textual.widgets import Button, Select
+from textual.widgets._select import SelectOverlay
 
 SMALL = (80, 24)
 
@@ -300,6 +301,34 @@ async def test_the_body_the_folder_and_how_many(scene):
         # Not one of the account's, so it is shown as it was typed.
         assert form.query_one("#find-folder", FindField).value == "Shared"
         assert form.query_one("#find-limit", Select).value == ALL
+
+
+# ----------------------------------------------------------------------------
+async def test_the_folder_goes_from_the_list_to_a_typed_name_and_back(scene):
+    """As the filter form's does, being the same field (#584). Break: give
+    the search form a field of its own again."""
+    scene.flow(folders=FOLDERS)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await started(pilot, app)
+        form = await open_find(pilot, app)
+        form.query_one("#find-folder", Select).value = "Archive"
+        await pilot.pause(0.1)
+        form.query_one("#find-folder", Select).value = OTHER_FOLDER
+        await settle(pilot, lambda: isinstance(app.focused, FindField))
+        await pilot.press(*"Shared", "tab", "enter")
+        await settle(pilot, lambda: isinstance(app.focused, SelectOverlay))
+
+        assert form.query_one("#find-folder", Select).value == "Archive"
+        assert form.folder() == "Archive"
+
+        await pilot.press("escape")
+        form.query_one("#find-folder", Select).value = OTHER_FOLDER
+        await settle(pilot, lambda: isinstance(app.focused, FindField))
+
+        assert form.folder() == "Shared"
+        assert app.screen is form
 
 
 # ----------------------------------------------------------------------------

@@ -47,6 +47,7 @@ from .matches import (
     FILTER_VERSION,
     NEW_FOLDER,
     NO_FOLDER,
+    FolderCell,
     FolderGroups,
     FolderSelect,
     MatchValue,
@@ -1869,6 +1870,18 @@ class FormField(Input):
     BINDINGS: ClassVar[list[BindingType]] = [*enter_binding(ADD, "submit")]
 
 
+class MoveTo(FolderCell):
+    """Move it to: one of the account's folders, none, or a new one typed
+    (#523)."""
+
+    IDENT = "move_to"
+    LIST = FolderSelect
+    FIELD = FormField
+    TYPING = NEW_FOLDER
+    TYPED = "the new folder's name"
+    entries = staticmethod(folder_choices)
+
+
 @dataclass
 class Edit:
     """An edit of the filter ``name``, saved as ``new_name``: the rename's
@@ -2128,7 +2141,7 @@ class AddScreen(Framed):
         if self.offers("move_to"):
             yield from row(
                 "Move it to",
-                self.folder_cell(str(done.get("move_to") or "")),
+                MoveTo(self.folders(), str(done.get("move_to") or "")),
                 ident="move-row",
             )
 
@@ -2156,27 +2169,10 @@ class AddScreen(Framed):
         return folder_groups(document) if isinstance(document, dict) else None
 
     # ------------------------------------------------------------------------
-    def folder_cell(self, folder: str) -> Widget:
-        """Move it to: the folders to choose from; a field to type in where
-        they are not known, or the filter's folder is not among them, so
-        the name shows as it is rather than as a blank (#523)."""
-        folders = self.folders()
-
-        if folders is not None and (
-            not folder or any(folder in group for group in folders)
-        ):
-            return FolderSelect(
-                folder_choices(folders), folder or None, id="move_to"
-            )
-
-        return FormField(value=folder, id="move_to")
-
-    # ------------------------------------------------------------------------
     @work(group="folders")
     async def read_folders(self) -> None:
         """Read the folders for Move it to, where Mail has not: quietly,
-        since the field to type in works meanwhile. Once read, an untouched
-        field becomes the list."""
+        since the field to type in works meanwhile."""
         try:
             document = await self.mailctl.logging_in(
                 lambda: self.mailctl.client.request("folder.list"), None
@@ -2189,35 +2185,14 @@ class AddScreen(Framed):
             return
 
         self.mailctl.folders = document
-        found = self.query("#move_to")
+        folders = self.folders()
 
-        if not found or not isinstance(field := found.first(), FormField):
-            return
-
-        if field.has_focus or (
-            field.value
-            and not any(field.value in group for group in self.folders() or ())
-        ):
-            return
-
-        await self.folder_choice(field.value)
+        for cell in self.query(MoveTo).results(MoveTo):
+            if folders is not None:
+                await cell.know(folders)
 
     # ------------------------------------------------------------------------
-    async def folder_choice(self, folder: str, typed: bool = False) -> None:
-        """Put the list, or with ``typed`` a field to type a new folder's
-        name in, focused, in Move it to's place."""
-        old = self.query_one("#move_to")
-        cell: Widget = (
-            FormField(placeholder="the new folder's name", id="move_to")
-            if typed
-            else self.folder_cell(folder)
-        )
-        await old.remove()
-        await self.query_one("#move-row").mount(cell)
-
-        if typed:
-            cell.focus()
-
+    def on_folder_cell_switched(self, event: FolderCell.Switched) -> None:
         self.changed()
 
     # ------------------------------------------------------------------------
@@ -2349,8 +2324,6 @@ class AddScreen(Framed):
             # the person, who can untick it; nothing after changes it.
             for toggle in self.query("#create_folder").results(Toggle):
                 toggle.value = True
-
-            self.run_worker(self.folder_choice("", typed=True))
 
         self.changed()
 

@@ -14,9 +14,11 @@ from mailctl_tui.matches import (
     MatchValue,
     grouped,
 )
-from mailctl_tui.screens import FormField, PlanScreen
+from mailctl_tui.popup import ResetScreen
+from mailctl_tui.screens import AddScreen, FormField, MoveTo, PlanScreen
 from mailctl_tui.tree import folder_groups
 from test_form import EDIT_PLAN, EDITABLE, open_edit, open_scratch
+from textual.widgets import Button
 from textual.widgets._select import SelectOverlay
 
 SMALL = (80, 24)
@@ -430,3 +432,219 @@ async def test_the_folder_list_is_the_header_list_s_kind_and_scrolls(scene):
             header.query_one(SelectOverlay).styles.width
         )
         assert overlay.max_scroll_y > 0
+
+
+# ############################################################################
+# From the list to a name typed, and back
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def back(app) -> Button:
+    return app.screen.query_one(".to-list", Button)
+
+
+# ----------------------------------------------------------------------------
+async def type_new(pilot, app) -> FormField:
+    """New folder... chosen from the list."""
+    (await chooser(pilot, app)).value = NEW_FOLDER
+    # The name is a field of the same kind, so the id tells them apart.
+    await settle(
+        pilot,
+        lambda: (
+            isinstance(app.focused, FormField) and app.focused.id == "move_to"
+        ),
+    )
+    field = app.focused
+    assert isinstance(field, FormField)
+
+    return field
+
+
+# ----------------------------------------------------------------------------
+async def to_list(pilot, app, how: str) -> FolderSelect:
+    """Back to the list, by Tab and Enter or by a click; it opens."""
+    if how == "keys":
+        await pilot.press("tab", "enter")
+
+    else:
+        back(app).scroll_visible(animate=False)
+        await pilot.pause(0.1)
+        await pilot.click(".to-list")
+
+    select = await chooser(pilot, app)
+    await settle(pilot, lambda: select.expanded)
+
+    return select
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("how", ["keys", "mouse"])
+@pytest.mark.parametrize("size", [SMALL, (60, 20)])
+async def test_the_list_and_a_typed_name_each_keep_their_last(
+    scene, how, size
+):
+    """The operator: "I should be able to come back to that and change my
+    mind back and forth (it should remember what I typed the last time".
+    Break: build either side empty, or leave no way back."""
+    scene.flow(folders=FOLDERS)
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await open_scratch(pilot, app)
+        await filled(pilot, app)
+        select = await chooser(pilot, app)
+
+        assert not back(app).display
+
+        select.value = "Lists"
+        await pilot.pause(0.1)
+        await type_new(pilot, app)
+        await pilot.press(*"Brand")
+        select = await to_list(pilot, app, how)
+
+        assert select.value == "Lists"
+        assert not back(app).display
+
+        # A letter goes to the folder it begins, and Enter chooses it.
+        await pilot.press("z", "enter")
+        await settle(pilot, lambda: select.value == "Zeta")
+        field = await type_new(pilot, app)
+
+        assert field.value == "Brand"
+
+        await pilot.press("end", *"New")
+        select = await to_list(pilot, app, how)
+
+        assert select.value == "Zeta"
+
+        await pilot.press("escape")
+        field = await type_new(pilot, app)
+
+        assert field.value == "BrandNew"
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("showing", ["list", "field"])
+async def test_the_side_that_shows_is_the_one_sent(scene, showing):
+    """Break: send the typed name while the list shows, or the reverse."""
+    scene.flow(folders=FOLDERS)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await open_scratch(pilot, app)
+        await filled(pilot, app)
+        (await chooser(pilot, app)).value = "Zeta"
+        await pilot.pause(0.1)
+        await type_new(pilot, app)
+        await pilot.press(*"Brand")
+
+        if showing == "list":
+            await to_list(pilot, app, "keys")
+            await pilot.press("escape")
+
+        actions = await saved_actions(pilot, app, scene)
+
+    assert actions["move_to"] == ("Zeta" if showing == "list" else "Brand")
+
+
+# ----------------------------------------------------------------------------
+async def test_a_cleared_name_still_goes_back_and_is_forgotten(scene):
+    """The operator's case: the name typed, then deleted. Break: offer the
+    list only while there is text."""
+    scene.flow(folders=FOLDERS)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await open_scratch(pilot, app)
+        await type_new(pilot, app)
+        await pilot.press("a", "backspace")
+        select = await to_list(pilot, app, "keys")
+
+        assert select.value is FolderSelect.NULL
+
+        await pilot.press("escape")
+
+        assert (await type_new(pilot, app)).value == ""
+
+
+# ----------------------------------------------------------------------------
+async def test_a_reopened_form_remembers_no_typed_name(scene):
+    """Break: keep the typed name on the app, or the class."""
+    scene.flow(folders=FOLDERS)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await open_scratch(pilot, app)
+        first = app.screen
+        await type_new(pilot, app)
+        await pilot.press(*"Brand", "escape")
+        await settle(pilot, lambda: not first.is_attached)
+        await pilot.press("a")
+        await reach(pilot, app, AddScreen)
+
+        assert (await type_new(pilot, app)).value == ""
+
+
+# ----------------------------------------------------------------------------
+async def test_reset_puts_the_folder_back_and_forgets_the_typed_name(scene):
+    """Break: carry the typed name into the form reset builds."""
+    scene.flow(filters=EDITABLE, plan=EDIT_PLAN, folders=FOLDERS)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await open_edit(pilot, app)
+        await type_new(pilot, app)
+        edited = app.screen
+        await pilot.press(*"Brand", "ctrl+o")
+        await reach(pilot, app, ResetScreen)
+        await pilot.press("y")
+        await settle(pilot, lambda: not edited.is_attached)
+        await reach(pilot, app, AddScreen)
+
+        assert (await chooser(pilot, app)).value == "Lists"
+        assert (await type_new(pilot, app)).value == ""
+
+
+# ----------------------------------------------------------------------------
+async def test_a_folder_the_account_lost_can_be_left_and_come_back_to(scene):
+    """An edit's folder that is gone opens typed, with the way to the list,
+    and is still there on coming back. Break: offer the list only after
+    New folder... was chosen."""
+    gone = {**FOLDERS, "folders": [{"name": "INBOX"}, {"name": "Zeta"}]}
+    scene.flow(filters=EDITABLE, plan=EDIT_PLAN, folders=gone)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await settle(pilot, lambda: app.folders is not None)
+        await open_edit(pilot, app)
+        await reach(pilot, app, AddScreen)
+        cell(app).focus()
+        await pilot.pause()
+        await to_list(pilot, app, "keys")
+        await pilot.press("escape")
+
+        assert (await type_new(pilot, app)).value == "Lists"
+
+
+# ----------------------------------------------------------------------------
+async def test_the_folders_read_while_typing_offer_the_list(scene):
+    """The folders not read yet, the field stands alone, with no list to
+    go to; read while a name is being typed, the name stays and the way to
+    the list appears. Break: show the button only on New folder..."""
+    scene.flow()
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await open_scratch(pilot, app)
+
+        assert not back(app).display
+
+        cell(app).focus()
+        await pilot.press(*"Bra")
+        await app.screen.query_one(MoveTo).know(folder_groups(FOLDERS))
+
+        assert cell(app).value == "Bra"
+        assert back(app).display
+
+        await to_list(pilot, app, "keys")

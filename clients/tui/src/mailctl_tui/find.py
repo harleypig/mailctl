@@ -20,6 +20,7 @@ from textual.widgets import Input, Select, Static
 from .matches import (
     FILTER_VERSION,
     OTHER_FOLDER,
+    FolderCell,
     FolderGroups,
     HeaderName,
     MatchRow,
@@ -68,6 +69,18 @@ class FindField(Input):
     """The folder to search, typed; its Enter searches."""
 
     BINDINGS: ClassVar[list[BindingType]] = [*enter_binding(FIND, "submit")]
+
+
+class FindFolder(FolderCell):
+    """The folder to search: one of the account's, or one typed."""
+
+    IDENT = "find-folder"
+    LIST = SearchFolder
+    FIELD = FindField
+    TYPING = OTHER_FOLDER
+    ALONE = "your default folder"
+    TYPED = "the folder's name"
+    entries = staticmethod(search_folders)
 
 
 class FindName(HeaderName):
@@ -155,7 +168,7 @@ class FindScreen(Popup):
             yield self.when
             yield from row(
                 "Folder",
-                self.folder_cell(str(self.asked.get("folder") or "")),
+                FindFolder(self.folders, str(self.asked.get("folder") or "")),
                 ident="find-in",
             )
             yield from row(
@@ -176,30 +189,6 @@ class FindScreen(Popup):
             return USUAL
 
         return ALL if self.asked["limit"] is None else self.asked["limit"]
-
-    # ------------------------------------------------------------------------
-    def folder_cell(self, folder: str) -> Widget:
-        """The folders to choose from; a field to type in where they are
-        not known, or ``folder`` is not among them."""
-        if self.folders is not None and (
-            not folder or any(folder in group for group in self.folders)
-        ):
-            return SearchFolder(
-                search_folders(self.folders), folder or None, id="find-folder"
-            )
-
-        return FindField(
-            value=folder, placeholder="your default folder", id="find-folder"
-        )
-
-    # ------------------------------------------------------------------------
-    async def type_folder(self) -> None:
-        """``Other folder...`` chosen: a field to type its name in takes
-        the list's place, with the focus."""
-        field = FindField(placeholder="the folder's name", id="find-folder")
-        await self.query_one("#find-folder").remove()
-        await self.query_one("#find-in").mount(field)
-        field.focus()
 
     # ------------------------------------------------------------------------
     def start(self) -> Widget:
@@ -261,9 +250,6 @@ class FindScreen(Popup):
 
     # ------------------------------------------------------------------------
     def on_select_changed(self, event: Select.Changed) -> None:
-        if event.value == OTHER_FOLDER:
-            self.run_worker(self.type_folder())
-
         self.changed()
 
     # ------------------------------------------------------------------------
