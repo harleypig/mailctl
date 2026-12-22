@@ -1911,7 +1911,9 @@ def cmd_folders(args) -> int:
             return emit_json(
                 args,
                 json_output.folder_listing(
-                    listing, counts.statuses if counts else None
+                    listing,
+                    utilities.mail.folder_roles(sessions, config, listing),
+                    counts.statuses if counts else None,
                 ),
             )
 

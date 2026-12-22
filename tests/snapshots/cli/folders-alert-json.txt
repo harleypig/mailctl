@@ -8,15 +8,18 @@ exit: 0
   "folders": [
     {
       "name": "INBOX",
-      "subscribed": true
+      "subscribed": true,
+      "role": null
     },
     {
       "name": "INBOX.Lists",
-      "subscribed": true
+      "subscribed": true,
+      "role": null
     },
     {
       "name": "INBOX.spam",
-      "subscribed": false
+      "subscribed": false,
+      "role": null
     }
   ]
 }

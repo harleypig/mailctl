@@ -2272,11 +2272,35 @@ def test_folder_list_lists_every_folder_and_opens_no_filter_set(start):
 
     assert listed["delimiter"] == "."
     assert listed["folders"] == [
-        {"name": "INBOX", "subscribed": True},
-        {"name": "INBOX.Lists", "subscribed": True},
-        {"name": "INBOX.spam", "subscribed": False},
+        {"name": "INBOX", "subscribed": True, "role": None},
+        {"name": "INBOX.Lists", "subscribed": True, "role": None},
+        {"name": "INBOX.spam", "subscribed": False, "role": None},
     ]
     assert "sieve_connects" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("counts", [False, True])
+def test_folder_list_says_each_folders_role(start, monkeypatch, counts):
+    """#584: red if a marked folder's role is dropped, with counts or
+    without, if a setting's folder has none, or if a setting is read for a
+    role the server marks."""
+    monkeypatch.setenv("MAILCTL_JUNK_FOLDER", "spam")
+    monkeypatch.setenv("MAILCTL_TRASH_FOLDER", "Lists")
+    client = initialized(
+        start,
+        marked={"Bin": "\\Trash", "Outbox": "\\Sent"},
+        imap_caps=["LIST-STATUS", "STATUS=SIZE"],
+    )
+    listed = client.request("folder.list", {"counts": counts})["result"]
+
+    assert {item["name"]: item["role"] for item in listed["folders"]} == {
+        "Bin": "trash",
+        "INBOX": None,
+        "INBOX.Lists": None,
+        "INBOX.spam": "junk",
+        "Outbox": "sent",
+    }
 
 
 # ----------------------------------------------------------------------------
@@ -2288,6 +2312,7 @@ def test_folder_list_counts_each_folder_from_one_request(start):
     assert spam == {
         "name": "INBOX.spam",
         "subscribed": False,
+        "role": None,
         "messages": 12,
         "unseen": 12,
         "size": 30822,

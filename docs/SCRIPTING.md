@@ -18,7 +18,7 @@ exit status. `server probe --json` prints its own versioned document (see
 |---------|----------|
 | `filterset list` | `{"version", "filtersets": [{"name", "active"}]}` |
 | `filterset backups` | `{"version", "backups": [{"path", "taken", "filterset", "filters"}]}` — newest first; `taken` is UTC, as `2026-12-17T09:40:00.250Z`; `filters` is `null` where the file will not parse |
-| `folder list` | `{"version", "delimiter", "prefix", "folders": [{"name", "subscribed"}]}`; with `--counts`, each folder also has `"messages", "unseen", "size"` (`null` where the server gave none) |
+| `folder list` | `{"version", "delimiter", "prefix", "folders": [{"name", "subscribed", "role"}]}`; `role` is what the folder is for (below); with `--counts`, each folder also has `"messages", "unseen", "size"` (`null` where the server gave none) |
 | `mail search` | `{"version", "folder", "uidvalidity", "more", "sort", "messages": [{"uid", "received", "size", "flags", "has_attachments", "from", "subject", "folder", "preview"}]}`; `preview` is the message's opening line of text, `""` where it has none |
 | `mail senders` | `{"version", "folder", "by", "messages", "unread", "groups", "senders": [{"key", "name", "total", "unread", "unread_percent"}]}` — busiest first; `messages`, `unread`, and `groups` count everything matched, rows `--top` and `--min` left out included; `key` is `null` for mail with no address or no List-Id |
 | `mail view` | `{"version", "message": {"uid", "folder", "uidvalidity", "size", "flags", "headers": [{"name", "value"}], "body", "body_from_html", "attachments": [{"name", "content_type", "size"}]}}` |
@@ -34,6 +34,12 @@ exit status. `server probe --json` prints its own versioned document (see
   and text outside printable ASCII is escaped as `\uXXXX`.
 * `received` is ISO 8601 in local time, with no offset, because the
   server's date reaches mailctl without one.
+* A folder's `role` is `trash`, `junk`, `drafts`, `sent`, `archive`,
+  `all`, or `flagged`, as the server marks it, else `null`. Where the
+  server marks no folder as `trash`, `junk`, or `drafts`, the one
+  `trash_folder`, `junk_folder`, or `drafts_folder` names has that role.
+  The inbox has no mark, so its `role` is `null`: know it by its name,
+  `INBOX`.
 * A plan's `changes` is `false` where the command would do nothing; its
   `diff`, on a filter set change, is then `null`. A `folder rename` plan
   always changes something; its `diff` is `null` when no filter files into

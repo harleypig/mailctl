@@ -1376,16 +1376,22 @@ def switch_execute(command: str) -> Callable[[Server, Params, object], dict]:
 def folder_list(server: Server, params: Params, _ident: object) -> dict:
     """``folder list``: every folder and whether it is subscribed; with
     ``counts`` true, each folder's messages, unread, and size too."""
-    session, _config = server._open()
+    session, config = server._open()
     counts = params.take("counts", bool, False)
     params.done()
 
     if counts:
         counted = utilities.folders.list_folder_counts(session)
+        listing, statuses = counted.listing, counted.statuses
 
-        return json_output.folder_listing(counted.listing, counted.statuses)
+    else:
+        listing, statuses = utilities.folders.list_folders(session), None
 
-    return json_output.folder_listing(utilities.folders.list_folders(session))
+    return json_output.folder_listing(
+        listing,
+        utilities.mail.folder_roles(session, config, listing),
+        statuses,
+    )
 
 
 # ----------------------------------------------------------------------------

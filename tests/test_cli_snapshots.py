@@ -785,6 +785,11 @@ JSON_SCENARIOS = {
     # Progress is said on the way, so it goes to stderr with the rest.
     "list-verbose-json": (["filterset", "list", "--verbose", "--json"], {}),
     "folders-json": (["folder", "list", "--json"], {}),
+    # #584: each folder's role, as the server marks it or a setting names it.
+    "folders-roles-json": (
+        ["folder", "list", "--json"],
+        {**MARKED_FOLDERS, "config": 'junk_folder = "spam"\n'},
+    ),
     # #157: one LIST-STATUS; size only where STATUS=SIZE is advertised.
     "folders-counts-json": (["folder", "list", "--counts", "--json"], COUNTED),
     "folders-counts-nosize-json": (

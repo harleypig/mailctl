@@ -26,6 +26,12 @@ FEATURES:
   as `no_such_folder`, and a move into the folder the message is in as
   `move_same_folder` (new). The API gains the pairs `mail.move` and
   `mail.delete`.
+* **`mailctl folder list --json` and the API's `folder.list` say what each
+  folder is for** ([#584]). Each folder gains `role`: `trash`, `junk`,
+  `drafts`, `sent`, `archive`, `all`, or `flagged`, as the server marks
+  it, or as `trash_folder`, `junk_folder`, or `drafts_folder` names it
+  where the server marks none; `null` for every other folder, the inbox
+  included.
 * **`mailctl filterset backups` lists the backups, newest first**
   ([#507]). Each line says when the backup was taken, the filter set it
   was taken of, how many filters it holds, and its file, which `filterset
@@ -2382,6 +2388,7 @@ NOTES:
 [#509]: https://github.com/harleypig/mailctl/issues/509
 [#547]: https://github.com/harleypig/mailctl/issues/547
 [#548]: https://github.com/harleypig/mailctl/issues/548
+[#584]: https://github.com/harleypig/mailctl/issues/584
 [#551]: https://github.com/harleypig/mailctl/issues/551
 [#507]: https://github.com/harleypig/mailctl/issues/507
 [#508]: https://github.com/harleypig/mailctl/issues/508
