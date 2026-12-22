@@ -22,6 +22,7 @@ __all__ = [
     "CANT_EDIT",
     "CEILING",
     "COMMANDS",
+    "DELETE",
     "ENTER",
     "ERROR",
     "FILTERS",
@@ -35,6 +36,7 @@ __all__ = [
     "MENU",
     "MENUS",
     "MESSAGE_STEPS",
+    "MOVE",
     "PLAN",
     "READER_KEYS",
     "RESET",
@@ -72,6 +74,8 @@ SET_CHANGED = "set-changed"
 RESET = "reset"
 ERROR = "error"
 FIND = "find"
+DELETE = "delete"
+MOVE = "move"
 STOPPED = "stopped"
 MENU = "menu"
 ANYWHERE = "anywhere"
@@ -346,6 +350,56 @@ COMMANDS: tuple[Command, ...] = (
         menu_key="right",
         pane=(LIST_PANE, READER_PANE),
     ),
+    # The message highlighted, gone from its folder (#548). Whether a
+    # delete moves it to the trash folder or is for good is the plan's to
+    # say. A terminal may keep Shift+Delete for itself, so D does it too.
+    Command(
+        MAIL,
+        "m",
+        "move_message",
+        "Move to folder...",
+        path="mail move",
+        menu="Message",
+        group=2,
+    ),
+    Command(
+        MAIL,
+        "delete",
+        "delete",
+        "Delete",
+        path="mail delete",
+        menu="Message",
+        group=2,
+    ),
+    Command(
+        MAIL,
+        "D",
+        "delete_for_good",
+        "Delete for good...",
+        path="mail delete --discard",
+        menu="Message",
+        group=2,
+    ),
+    Command(
+        MAIL,
+        "shift+delete",
+        "delete_for_good",
+        "Delete for good...",
+        shown=False,
+        path="mail delete --discard",
+        menu="Message",
+        group=2,
+    ),
+    # Every message in the list, as a search's results.
+    Command(
+        MAIL,
+        "X",
+        "delete_listed",
+        "Delete all listed...",
+        path="mail delete",
+        menu="Message",
+        group=2,
+    ),
     # Search on vim's keys, the operator's choice (#584).
     Command(MAIL, "/", "find", "Find...", path="mail search", menu="Search"),
     Command(
@@ -502,6 +556,12 @@ COMMANDS: tuple[Command, ...] = (
     Command(FIND, "ctrl+l", "clear", "Clear the search"),
     Command(FIND, "ctrl+n", "add_match", "Add a match"),
     Command(FIND, "ctrl+y", "remove_match", "Remove this match"),
+    # Asked before mail is deleted for good, or every message listed is;
+    # and the folder to move one to (#548).
+    Command(DELETE, "escape", "back", "Close"),
+    Command(DELETE, "n", "back", "Close", shown=False),
+    Command(DELETE, "y", "delete", "Delete"),
+    Command(MOVE, "escape", "back", "Close"),
     Command(STOPPED, "ctrl+r", "restart", "Start it again"),
     # An open menu's own keys; Up, Down, Enter and Escape act in it, Left
     # and Right go to the menu beside it.
@@ -581,6 +641,7 @@ COMMANDS: tuple[Command, ...] = (
 # list keeps Enter while it has the focus.
 ENTER: tuple[Command, ...] = (
     Command(FIND, "enter", "submit", "Search"),
+    Command(MOVE, "enter", "submit", "Move it there"),
     Command(MAIL, "enter", "select_cursor", "Open"),
     Command(ADD, "enter", "submit", "Save filter..."),
 )
@@ -668,6 +729,7 @@ KEY_WORDS = {
     "question_mark": "?",
     "exclamation_mark": "!",
     "enter": "Enter",
+    "delete": "Delete",
     "f10": "F10",
     "f9": "F9",
     "up": "Up",

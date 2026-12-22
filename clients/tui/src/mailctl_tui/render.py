@@ -987,6 +987,25 @@ def applied_words(document: dict) -> str:
 
 
 # ----------------------------------------------------------------------------
+def removed_words(result: dict) -> str:
+    """What ``mail.delete.execute`` or ``mail.move.execute`` did: ``Moved
+    to Trash.``, by the folder's own name; ``Deleted 37 messages for
+    good.``"""
+    deleted = int(result.get("deleted") or 0)
+    count = deleted or int(result.get("moved") or 0)
+
+    if not count:
+        return "Nothing was moved or deleted."
+
+    many = "" if count == 1 else f" {messages_words(count)}"
+
+    if deleted:
+        return f"Deleted{many} for good."
+
+    return f"Moved{many} to {one_line(str(result.get('destination') or ''))}."
+
+
+# ----------------------------------------------------------------------------
 def alert_line(alert: dict) -> str:
     kind = one_line(str(alert.get("kind", "alert")))
     channel = one_line(str(alert.get("channel", "mail")))

@@ -43,6 +43,12 @@ from mailctl_tui.popup import (
     ResetScreen,
     SetChangedScreen,
 )
+from mailctl_tui.remove import (
+    DeleteLimitScreen,
+    DeleteScreen,
+    MoveField,
+    MoveScreen,
+)
 from mailctl_tui.screens import (
     AddScreen,
     FolderTree,
@@ -200,6 +206,9 @@ SCREENS = (
     ErrorScreen,
     ResetScreen,
     FindScreen,
+    DeleteScreen,
+    DeleteLimitScreen,
+    MoveScreen,
 )
 
 # The widgets that bind keys to their own actions, and the screen each is
@@ -217,6 +226,7 @@ ENTER_WIDGETS = {
     FindField: "find",
     FindName: "find",
     FindValue: "find",
+    MoveField: "move",
 }
 
 
@@ -385,13 +395,13 @@ async def test_a_command_is_hidden_unless_its_capability_is_declared(
 
     Break: have ``check_action`` return True for every action and the
     first half goes red."""
-    planted = Command(ANYWHERE, "m", "mark", "Mark", requires="mark")
+    planted = Command(ANYWHERE, "w", "mark", "Mark", requires="mark")
     monkeypatch.setattr(app_module, "COMMANDS", (*COMMANDS, planted))
 
     class Planted(MailctlApp):
         BINDINGS = [  # noqa: RUF012 -- a class built to break the guard
             *MailctlApp.BINDINGS,
-            Binding("m", "mark", "Mark"),
+            Binding("w", "mark", "Mark"),
         ]
         marked = 0
 
@@ -404,12 +414,12 @@ async def test_a_command_is_hidden_unless_its_capability_is_declared(
 
         async with app.run_test(size=SIZE) as pilot:
             await settle(pilot, lambda app=app: app.filters is not None)
-            await pilot.press("m")
+            await pilot.press("w")
             await pilot.pause()
 
             keys = {key for key, _binding in footer_keys(app)}
 
-            assert ("m" in keys) is declared
+            assert ("w" in keys) is declared
             assert app.marked == (1 if declared else 0)
 
 

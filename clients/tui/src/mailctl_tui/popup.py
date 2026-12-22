@@ -8,7 +8,8 @@ apply over the message limit, a save refused because the filter set
 changed, and any other request that failed where only the user can go on
 (:class:`ErrorScreen`) are its four. The form's reset asks in the same
 shape before it throws changes away (:class:`ResetScreen`), and Mail's
-search form is one too (``find.FindScreen``).
+search form is one too (``find.FindScreen``), as are what is asked before
+a message is deleted or moved (:mod:`.remove`).
 """
 
 from typing import ClassVar
@@ -40,10 +41,12 @@ from .offer import (
 __all__ = [
     "CeilingScreen",
     "ErrorScreen",
+    "LimitScreen",
     "Popup",
     "ResetScreen",
     "SetChangedScreen",
     "error_words",
+    "named",
     "short_words",
 ]
 
@@ -146,40 +149,49 @@ class Popup(Gated, ModalScreen[str | None]):
         self.dismiss(None if ident == "close" else ident)
 
 
-class CeilingScreen(Popup):
-    """An apply that matches more messages than mailctl changes in one
-    run: nothing was changed, and ``l`` or the button plans it again with
-    the limit at the count, a plan that still asks first."""
+class LimitScreen(Popup):
+    """More messages than mailctl changes in one run: ``why``, nothing
+    having been changed, and ``again``, what raising the limit to
+    ``count`` does, by ``l`` or the button."""
 
     SCREEN = CEILING
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(CEILING)]
 
     # ------------------------------------------------------------------------
-    def __init__(self, name: str, count: int, limit: object, where: str):
+    def __init__(self, heading: str, why: str, again: str, count: int):
         raise_key = key_words(str(command(CEILING, "raise_limit").key))
         super().__init__(
-            command(FILTERS, "apply").description.rstrip("."),
-            [
-                (
-                    "ceiling-why",
-                    f"Can't apply {render.quoted(name)}: "
-                    f"{render.messages_words(count)} match {where}, and "
-                    f"mailctl changes at most {limit} in one run. It never "
-                    "changes only some of them, so nothing has been changed.",
-                ),
-                (
-                    "ceiling-raise",
-                    f"To apply it to all {count}, press "
-                    f"{named(CEILING, 'raise_limit')}. That makes a fresh "
-                    "plan, which still asks before anything changes.",
-                ),
-            ],
+            heading,
+            [("ceiling-why", why), ("ceiling-raise", again)],
             (("raise", f"Raise the limit to {count}  {raise_key}"),),
         )
 
     # ------------------------------------------------------------------------
     def action_raise_limit(self) -> None:
         self.dismiss("raise")
+
+
+class CeilingScreen(LimitScreen):
+    """An apply that matches more messages than mailctl changes in one
+    run: nothing was changed, and raising the limit plans it again, a
+    plan that still asks first."""
+
+    SCREEN = CEILING
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(CEILING)]
+
+    # ------------------------------------------------------------------------
+    def __init__(self, name: str, count: int, limit: object, where: str):
+        super().__init__(
+            command(FILTERS, "apply").description.rstrip("."),
+            f"Can't apply {render.quoted(name)}: "
+            f"{render.messages_words(count)} match {where}, and mailctl "
+            f"changes at most {limit} in one run. It never changes only "
+            "some of them, so nothing has been changed.",
+            f"To apply it to all {count}, press "
+            f"{named(CEILING, 'raise_limit')}. That makes a fresh plan, "
+            "which still asks before anything changes.",
+            count,
+        )
 
 
 class ErrorScreen(Popup):

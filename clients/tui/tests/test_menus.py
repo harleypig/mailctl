@@ -32,10 +32,12 @@ from mailctl_tui.offer import ADD, COMMANDS, FILTERS, MAIL, PLAN
 from mailctl_tui.popup import (
     CeilingScreen,
     ErrorScreen,
+    LimitScreen,
     Popup,
     ResetScreen,
     SetChangedScreen,
 )
+from mailctl_tui.remove import DeleteLimitScreen, DeleteScreen, MoveScreen
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.sections import CantEditScreen, FiltersScreen
 from mailctl_tui.settings import SaveSettingsScreen
@@ -583,6 +585,10 @@ OVERLAYS = {
     "SetChangedScreen": lambda app: SetChangedScreen("Can't save 'github'"),
     "ResetScreen": lambda app: ResetScreen("github"),
     "FindScreen": lambda app: FindScreen({}, (["INBOX"], [])),
+    "LimitScreen": lambda app: LimitScreen("Delete", "Too many", "l", 612),
+    "DeleteLimitScreen": lambda app: DeleteLimitScreen(612, 500),
+    "DeleteScreen": lambda app: DeleteScreen({"count": 1}),
+    "MoveScreen": lambda app: MoveScreen({}, "INBOX", (["INBOX"], ["Lists"])),
     "ErrorScreen": lambda app: ErrorScreen(
         "Read the folders", "mailctl refused: no", "Ctrl+R tries again."
     ),
@@ -926,7 +932,8 @@ async def test_the_message_menu_shows_left_and_right_where_they_step(scene):
         steps = {
             entry.command.description: entry.keys
             for entry in menu_entries(app, mail, "Message")
-            if "message" in entry.command.action
+            if entry.command.action.endswith("s_message")
+            or entry.command.action == "next_message"
         }
 
         assert steps == {"Previous message": "Left", "Next message": "Right"}
@@ -936,7 +943,8 @@ async def test_the_message_menu_shows_left_and_right_where_they_step(scene):
         steps = {
             entry.command.description: entry.keys
             for entry in menu_entries(app, mail, "Message")
-            if "message" in entry.command.action
+            if entry.command.action.endswith("s_message")
+            or entry.command.action == "next_message"
         }
 
         assert steps == {"Previous message": "", "Next message": ""}

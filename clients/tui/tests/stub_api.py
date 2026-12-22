@@ -34,6 +34,12 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   first request, and so on, the last for every request after; each kept
   under the id ``a-1``, ``a-2``, and on; ``apply_result``: what
   ``filter.apply.execute`` returns;
+- ``delete_mode``: ``discard`` for a user whose setting deletes for good;
+  ``gone``: UIDs listed but no longer there. ``mail.delete.plan`` and
+  ``mail.move.plan`` are worked out from these, ``folders`` and
+  ``listing`` as the API works them out, refusals included, and kept
+  under ``d-1``, ``d-2``, and on; what an ``execute`` takes away is gone
+  from every later ``mail.search``;
 - ``refuse``: a method name to answer with a refusal, as mailctl words
   one, from ``refusal_message``, coded ``refusal_code`` (``refused``
   where absent) with ``refusal_fields``; from its ``refuse_from``th
@@ -291,11 +297,118 @@ def ask_password(ident: object, digest: str) -> dict | None:
     return refusal(ident, "the server refused the login", "auth_failed")
 
 
+class Refused(Exception):
+    """A refusal of the stub's own: its message, code and fields."""
+
+
+# ----------------------------------------------------------------------------
+def removal_plan(scene: dict, method: str, params: dict) -> dict:
+    """The document ``mail.delete.plan`` or ``mail.move.plan`` returns, or
+    its refusal, as mailctl/utilities/move_delete.py decides them."""
+    listing = scene["listing"]
+    folder = params.get("folder", listing["folder"])
+    known = scene.get("folders", {}).get("folders", [])
+    held = {
+        item["uid"]: item
+        for item in listing["messages"]
+        if item["uid"] not in scene.get("gone", [])
+    }
+    deletes = method == "mail.delete.plan"
+    uids = params["uids"] if deletes else [params["uid"]]
+    limit = params.get("max_messages", 500)
+
+    if not uids:
+        raise Refused("name at least one message UID", "no_uids", {})
+
+    if deletes and len(uids) > limit:
+        raise Refused(
+            f"{len(uids)} message(s) selected but the ceiling is {limit}",
+            "max_messages",
+            {"count": len(uids), "limit": limit},
+        )
+
+    plan: dict = {
+        "command": "mail delete" if deletes else "mail move",
+        "changes": True,
+        "folder": folder,
+        "uidvalidity": listing["uidvalidity"],
+    }
+
+    if deletes:
+        trash = [each["name"] for each in known if each.get("role") == "trash"]
+        in_trash = folder in trash
+        discard = params.get("discard")
+
+        if discard is None:
+            discard = in_trash or scene.get("delete_mode") == "discard"
+
+        if not discard and not trash:
+            raise Refused(
+                "the server marks no folder as the one holding deleted "
+                "mail, and trash_folder names none. Nothing was deleted.",
+                "no_trash_folder",
+                {"setting": "trash_folder"},
+            )
+
+        plan |= {
+            "destination": "" if discard else trash[0],
+            "discard": discard,
+            "in_trash": in_trash,
+            "count": len(uids),
+        }
+
+    else:
+        plan["destination"] = params["destination"]
+
+        if params["destination"] not in [each["name"] for each in known]:
+            raise Refused(
+                f"no folder named {params['destination']!r} on the server",
+                "no_such_folder",
+                {},
+            )
+
+    if missing := [uid for uid in uids if uid not in held]:
+        raise Refused(
+            f"no message with uid {missing[0]} in {folder!r}; nothing was "
+            "changed",
+            "no_such_message",
+            {"folder": folder, "uids": missing},
+        )
+
+    if deletes:
+        plan["messages"] = [held[uid] for uid in uids]
+
+    else:
+        plan["message"] = held[uids[0]]
+
+    return {"version": 2, "plan": plan}
+
+
+# ----------------------------------------------------------------------------
+def removal_result(plan: dict) -> dict:
+    """What an ``execute`` of ``plan`` returns."""
+    kept = {key: plan[key] for key in ("command", "folder", "destination")}
+
+    if plan["command"] == "mail move":
+        kept |= {"uid": plan["message"]["uid"], "moved": 1}
+
+    else:
+        kept |= {
+            "uids": [item["uid"] for item in plan["messages"]],
+            "moved": 0 if plan["discard"] else plan["count"],
+            "deleted": plan["count"] if plan["discard"] else 0,
+        }
+
+    return {"version": 2, "result": kept}
+
+
 # ----------------------------------------------------------------------------
 def main() -> int:
     scene = json.loads(SCENE.read_text(encoding="utf-8"))
     called: list[str] = []
     plans = set()
+    removals: dict[str, dict] = {}
+    removed: set[int] = set()
     executed = False
     logged_in = False
     threading.Thread(target=read_lines, daemon=True).start()
@@ -435,7 +548,15 @@ def main() -> int:
             result = scene["like"]
 
         elif method == "mail.search":
-            result = scene["listing"]
+            result = {
+                **scene["listing"],
+                "messages": [
+                    item
+                    for item in scene["listing"]["messages"]
+                    if item["uid"] not in {*removed, *scene.get("gone", [])}
+                    or called.count(method) == 1
+                ],
+            }
 
         elif method == "mail.view" and params.get("raw"):
             result = scene["source"]
@@ -470,6 +591,31 @@ def main() -> int:
 
             plans.discard(params["plan_id"])
             result = scene.get("apply_result")
+
+        elif method in ("mail.delete.plan", "mail.move.plan"):
+            try:
+                document = removal_plan(scene, method, params)
+
+            except Refused as exc:
+                send(refusal(ident, *exc.args))
+
+                continue
+
+            plan_id = f"d-{len(removals) + 1}"
+            removals[plan_id] = document["plan"]
+            plans.add(plan_id)
+            result = {"plan_id": plan_id, "document": document}
+
+        elif method in ("mail.delete.execute", "mail.move.execute"):
+            if params.get("plan_id") not in plans:
+                send(refusal(ident, "no plan with that id", "plan_unknown"))
+
+                continue
+
+            plans.discard(params["plan_id"])
+            result = removal_result(removals[params["plan_id"]])
+            done = result["result"]
+            removed.update(done.get("uids") or [done["uid"]])
 
         elif method in ("filter.add.execute", "plan.discard"):
             if params.get("plan_id") not in plans:

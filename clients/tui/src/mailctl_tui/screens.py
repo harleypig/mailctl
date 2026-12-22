@@ -71,6 +71,7 @@ from .offer import (
     widget_bindings,
 )
 from .popup import ResetScreen, SetChangedScreen
+from .remove import DeleteLimitScreen, DeleteScreen, MoveScreen, heading
 from .text import block, one_line
 from .themes import Toggle
 from .tree import (
@@ -79,6 +80,7 @@ from .tree import (
     Divider,
     FolderTree,
     folder_groups,
+    recounted,
     widest,
 )
 from .wait import Stopped, Wait
@@ -115,6 +117,9 @@ FOLLOW_AFTER = 0.2
 # without them: a provider that cannot count, or a server that cannot
 # count every folder in one request.
 COUNTS_REFUSED = ("unsupported", "server_capability_missing")
+
+# The refusals of a delete or a move that mean the list is out of date.
+LIST_STALE = ("no_such_message", "uidvalidity_changed")
 
 
 # ############################################################################
@@ -302,6 +307,9 @@ class MailScreen(Framed):
         self.side = False
         self.tree_shown = True
         self.folders_read = False
+        # A delete or a move under way, from its key to its answer, the
+        # question it may ask between the two included.
+        self.removing = False
         # The folder column's width where a drag began, while it goes on.
         self.drag_from: int | None = None
         # Where Mail is while no folder is open, so the status line's.
@@ -320,8 +328,9 @@ class MailScreen(Framed):
     @property
     def busy(self) -> bool:
         """Whether a wait is on other than the read of the message the pane
-        follows, which nothing waits for: moving on stops it (#584)."""
-        return self.wait is not None and not self.opening
+        follows, which nothing waits for: moving on stops it (#584); or a
+        message is being deleted or moved."""
+        return self.removing or (self.wait is not None and not self.opening)
 
     # ------------------------------------------------------------------------
     @property
@@ -617,8 +626,9 @@ class MailScreen(Framed):
             return True
 
         if action == "find":
-            # The filter form about to open would land on the search form.
-            return not any(
+            # The filter form about to open would land on the search form,
+            # and so would what a delete asks.
+            return not self.removing and not any(
                 worker.group == "like" and not worker.is_finished
                 for worker in self.workers
             )
@@ -637,6 +647,16 @@ class MailScreen(Framed):
 
         if action == "open":
             return self.shown is not None
+
+        if action == "delete":
+            # Not from the tree, where it would read as the folder's.
+            return (
+                self.highlighted_key() is not None
+                and self.pane_with_focus() != "folder-pane"
+            )
+
+        if action in ("delete_for_good", "delete_listed", "move_message"):
+            return self.highlighted_key() is not None
 
         if action in ("previous_message", "next_message"):
             return self.step_to(action) is not None
@@ -665,6 +685,17 @@ class MailScreen(Framed):
 
         if action == "open":
             return "the list is empty; choose a folder first."
+
+        if action in (
+            "delete",
+            "delete_for_good",
+            "delete_listed",
+            "move_message",
+        ):
+            if self.highlighted_key() is None:
+                return "the list is empty; choose a folder first."
+
+            return "it deletes a message, not a folder; Tab goes to the list."
 
         if not self.listing.get("messages") and action in (
             "previous_message",
@@ -884,19 +915,21 @@ class MailScreen(Framed):
             self.note_pane()
 
         if again:
-            params = dict(self.searched or {})
-
-            # The search as it was asked; the folder the API named only
-            # where it was asked without one.
-            if "folder" not in params and (
-                folder := self.listing.get("folder")
-            ):
-                params["folder"] = folder
-
-            self.search(params)
+            self.list_again()
 
         elif self.searched is None:
             self.search({})
+
+    # ------------------------------------------------------------------------
+    def list_again(self) -> None:
+        """Read the listing shown again: the search as it was asked, the
+        folder the API named only where it was asked without one."""
+        params = dict(self.searched or {})
+
+        if "folder" not in params and (folder := self.listing.get("folder")):
+            params["folder"] = folder
+
+        self.search(params)
 
     # ------------------------------------------------------------------------
     async def read_folder_list(self) -> object:
@@ -1412,6 +1445,318 @@ class MailScreen(Framed):
             )
 
         return text
+
+    # ------------------------------------------------------------------------
+    # Deleting and moving
+    # ------------------------------------------------------------------------
+
+    # ------------------------------------------------------------------------
+    def action_delete(self) -> None:
+        """Delete the message highlighted, as mailctl's settings say to."""
+        self.take_out("delete")
+
+    # ------------------------------------------------------------------------
+    def action_delete_for_good(self) -> None:
+        self.take_out("delete_for_good")
+
+    # ------------------------------------------------------------------------
+    def action_delete_listed(self) -> None:
+        self.take_out("delete_listed")
+
+    # ------------------------------------------------------------------------
+    def action_move_message(self) -> None:
+        self.take_out("move_message")
+
+    # ------------------------------------------------------------------------
+    def take_out(self, action: str) -> None:
+        """Start ``action`` on the message highlighted, or on every one
+        listed, pinned to the listing they were chosen from."""
+        key = self.highlighted_key()
+
+        if key is None or self.busy:
+            return
+
+        folder, uidvalidity, uid = key
+        messages = self.listing.get("messages", [])
+        message = messages[self.query_one("#messages", DataTable).cursor_row]
+        params: dict = {"folder": folder}
+
+        if uidvalidity is not None:
+            params["uidvalidity"] = uidvalidity
+
+        self.removing = True
+        self.stop_reading()
+        self.refresh_bindings()
+
+        if action == "move_message":
+            self.moving({**params, "uid": uid}, message)
+
+            return
+
+        if action == "delete_for_good":
+            params["discard"] = True
+
+        params["uids"] = (
+            [item.get("uid") for item in messages]
+            if action == "delete_listed"
+            else [uid]
+        )
+        self.deleting(params, action)
+
+    # ------------------------------------------------------------------------
+    @work(group="remove")
+    async def deleting(self, params: dict, action: str) -> None:
+        """Plan a delete and carry it out. Whether it moves the messages or
+        destroys them is the plan's to say: one that does not say plainly
+        that it only moves them is asked about first, as every delete but
+        the plain one is."""
+        asks = action != "delete"
+        changing = False
+        doing = "Deleting the message"
+
+        try:
+            plan_id, plan = await self.plan_delete(params, asks)
+
+            if asks or plan.get("discard") is not False:
+                listed = action == "delete_listed"
+                answer = await self.app.push_screen_wait(
+                    DeleteScreen(plan, listed)
+                )
+
+                if answer != "delete":
+                    self.discard_plan(plan_id)
+                    self.show_status("Nothing was deleted.")
+
+                    return
+
+                if listed:
+                    count = int(plan.get("count") or 0)
+                    doing = f"Deleting {render.messages_words(count)}"
+
+            changing = True
+            self.removed(
+                await self.ask(
+                    "mail.delete.execute",
+                    {"plan_id": plan_id},
+                    doing=doing,
+                    write=True,
+                )
+            )
+
+        except Stopped:
+            return
+
+        except (ApiError, ApiGone) as exc:
+            self.remove_failed(exc, action, changing)
+
+        finally:
+            self.done_removing()
+
+    # ------------------------------------------------------------------------
+    async def plan_delete(self, params: dict, asks: bool) -> tuple[str, dict]:
+        """``mail.delete.plan``'s id and plan. One over the limit offers to
+        raise it for this run; declined, ``Stopped`` is raised."""
+        doing = "Looking at what to delete" if asks else "Deleting the message"
+
+        while True:
+            try:
+                reply = await self.ask("mail.delete.plan", params, doing=doing)
+
+            except ApiError as exc:
+                fields = render.error_fields(exc)
+                count = fields.get("count")
+
+                if (
+                    render.error_code(exc) != "max_messages"
+                    or not isinstance(count, int)
+                    or "max_messages" in params
+                ):
+                    raise
+
+                answer = await self.app.push_screen_wait(
+                    DeleteLimitScreen(count, fields.get("limit"))
+                )
+
+                if answer != "raise":
+                    self.show_status("Nothing was deleted.")
+
+                    raise Stopped from None
+
+                params = {**params, "max_messages": count}
+
+            else:
+                plan = (reply.get("document") or {}).get("plan") or {}
+
+                return str(reply.get("plan_id", "")), plan
+
+    # ------------------------------------------------------------------------
+    @work(group="remove")
+    async def moving(self, params: dict, message: dict) -> None:
+        """Ask for the folder, then move the message there: choosing it is
+        the decision, so nothing more is asked."""
+        document = self.mailctl.folders
+        form = MoveScreen(
+            message,
+            str(params["folder"]),
+            folder_groups(document) if isinstance(document, dict) else None,
+        )
+        changing = False
+
+        try:
+            destination = await self.app.push_screen_wait(form)
+
+            if destination is None:
+                return
+
+            doing = f"Moving the message to {render.quoted(destination)}"
+            reply = await self.ask(
+                "mail.move.plan",
+                {**params, "destination": destination},
+                doing=doing,
+            )
+            changing = True
+            self.removed(
+                await self.ask(
+                    "mail.move.execute",
+                    {"plan_id": reply.get("plan_id")},
+                    doing=doing,
+                    write=True,
+                )
+            )
+
+        except Stopped:
+            return
+
+        except (ApiError, ApiGone) as exc:
+            self.remove_failed(exc, "move_message", changing)
+
+        finally:
+            self.done_removing()
+
+    # ------------------------------------------------------------------------
+    def done_removing(self) -> None:
+        """The keys are the user's again, and the pane follows the
+        highlight; under a popup or in another section, once Mail is back
+        (:meth:`on_screen_resume`)."""
+        self.removing = False
+
+        if self.is_current:
+            self.follow()
+            self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def remove_failed(
+        self, exc: ApiError | ApiGone, action: str, changing: bool
+    ) -> None:
+        """Say why a delete or a move failed, and how to go on. A list out
+        of date is read again, and so is one whose change had begun."""
+        code = render.error_code(exc)
+        stale = code in LIST_STALE
+        then = ""
+
+        if code == "no_trash_folder":
+            then = (
+                "There is no trash folder to move it to. "
+                f"{popup.named(MAIL, 'delete_for_good')} deletes a message "
+                "without one."
+            )
+
+        elif stale:
+            then = (
+                "Something else changed the folder since it was listed, so "
+                "the list is read again."
+            )
+
+        self.failed(
+            exc,
+            heading(action),
+            "Couldn't move the message"
+            if action == "move_message"
+            else "Couldn't delete it",
+            key_words(command(MAIL, action).key or ""),
+            then,
+        )
+
+        # A change that failed part way may have taken some of them.
+        if stale or changing:
+            self.list_again()
+
+    # ------------------------------------------------------------------------
+    def removed(self, document: object, say: bool = True) -> None:
+        """What a delete or a move did: the messages leave the list, the
+        folders' counts follow, and the tip row says so."""
+        result = document.get("result") if isinstance(document, dict) else None
+
+        if not isinstance(result, dict):
+            return
+
+        uids = result.get("uids") or [result.get("uid")]
+        folder = str(result.get("folder") or "")
+
+        if isinstance(self.mailctl.folders, dict):
+            self.mailctl.folders = recounted(
+                self.mailctl.folders,
+                folder,
+                str(result.get("destination") or ""),
+                len(uids),
+            )
+            self.query_one("#tree", FolderTree).load(
+                self.mailctl.folders, self.mailctl.open_folders
+            )
+
+        if folder == self.listing.get("folder"):
+            self.drop(set(uids))
+
+        if say:
+            self.show_status(render.removed_words(result))
+
+    # ------------------------------------------------------------------------
+    def drop(self, uids: set) -> None:
+        """Take ``uids`` out of the list without reading it again. The
+        highlight stays on its message, or goes to the next one left, or
+        the last, and the pane follows it."""
+        messages = self.listing.get("messages", [])
+        table = self.query_one("#messages", DataTable)
+        above = messages[: table.cursor_row]
+        kept = [item for item in messages if item.get("uid") not in uids]
+        place = sum(item.get("uid") not in uids for item in above)
+        self.listing = {**self.listing, "messages": kept}
+
+        if not kept and self.listing.get("more"):
+            # The folder holds more than were listed.
+            self.list_again()
+
+        table.move_cursor(row=min(place, max(0, len(kept) - 1)))
+        self.lay_out()
+        self.restate()
+        self.show_where()
+        self.follow()
+        self.note_pane()
+
+        if not kept and self.pane_with_focus() == "reader-pane":
+            table.focus()
+
+    # ------------------------------------------------------------------------
+    def ran_anyway(self, wait: Wait, result: object) -> None:
+        """A delete or a move stopped too late has still been made; a plan
+        made after its stop is wanted by nobody."""
+        if wait.call.method in ("mail.delete.execute", "mail.move.execute"):
+            self.removed(result, say=False)
+
+        elif wait.call.method in (
+            "mail.delete.plan",
+            "mail.move.plan",
+        ) and isinstance(result, dict):
+            self.discard_plan(str(result.get("plan_id", "")))
+
+    # ------------------------------------------------------------------------
+    @work(group="discard")
+    async def discard_plan(self, plan_id: str) -> None:
+        # A plan the API no longer holds needs no discarding.
+        with contextlib.suppress(ApiError, ApiGone):
+            await self.mailctl.client.request(
+                "plan.discard", {"plan_id": plan_id}
+            )
 
     # ------------------------------------------------------------------------
     def action_add_like(self) -> None:

@@ -47,6 +47,7 @@ __all__ = [
     "FolderTree",
     "folder_groups",
     "folders_of",
+    "recounted",
     "widest",
 ]
 
@@ -196,6 +197,32 @@ def folder_groups(document: dict) -> tuple[list[str], list[str]]:
         )
 
     return sorted(server, key=place), sorted(user, key=place)
+
+
+# ----------------------------------------------------------------------------
+def recounted(
+    document: dict, folder: str, destination: str, count: int
+) -> dict:
+    """``folder.list``'s document with ``count`` messages gone from
+    ``folder``, to ``destination`` where one is named. A folder the server
+    gave no count for keeps none."""
+    change = {destination: count, folder: -count}
+
+    def counted(item: object) -> object:
+        if not isinstance(item, dict) or item.get("name") not in change:
+            return item
+
+        held = item.get("messages")
+
+        if not isinstance(held, int):
+            return item
+
+        return {**item, "messages": max(0, held + change[item["name"]])}
+
+    return {
+        **document,
+        "folders": [counted(item) for item in document.get("folders", [])],
+    }
 
 
 class FolderTree(Tree[str]):

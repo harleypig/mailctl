@@ -92,6 +92,14 @@ TIPS: tuple[Tip, ...] = (
         ((MAIL, "add_like"),),
     ),
     Tip(
+        "Tip: {} deletes the message; {} moves it to another folder.",
+        ((MAIL, "delete"), (MAIL, "move_message")),
+    ),
+    Tip(
+        "Tip: {} deletes every message listed, as a search's; it asks first.",
+        ((MAIL, "delete_listed"),),
+    ),
+    Tip(
         "Tip: In Filters, {} applies a filter to mail already in a folder.",
         ((FILTERS, "apply"),),
     ),

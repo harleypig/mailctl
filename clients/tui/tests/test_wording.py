@@ -28,6 +28,7 @@ from mailctl_tui.popup import (
     SetChangedScreen,
     error_words,
 )
+from mailctl_tui.remove import DeleteLimitScreen, DeleteScreen, MoveScreen
 from mailctl_tui.screens import PlanScreen
 from mailctl_tui.sections import AccountScreen, CantEditScreen, FiltersScreen
 from test_flow import held_message, open_plan, ready, shown
@@ -109,6 +110,20 @@ def words_on(screen) -> list[str]:
 
 
 # ----------------------------------------------------------------------------
+def delete_plan(**changes) -> dict:
+    """A ``mail.delete.plan``'s plan, moving two messages to the trash."""
+    return {
+        "folder": "INBOX",
+        "destination": "Trash",
+        "discard": False,
+        "in_trash": False,
+        "count": 2,
+        "messages": [{"from": "Boss <boss@example.com>", "subject": "Lunch"}],
+        **changes,
+    }
+
+
+# ----------------------------------------------------------------------------
 def popups() -> dict:
     """Each popup but can't-edit's, built as the code that opens it
     builds it, a refusal and a failed connection for the error popup's
@@ -130,6 +145,21 @@ def popups() -> dict:
         "set changed": SetChangedScreen("Can't save 'github': it changed"),
         "reset an edit": ResetScreen("github"),
         "reset a new filter": ResetScreen(None),
+        "delete for good": DeleteScreen(delete_plan(discard=True)),
+        "delete in the trash": DeleteScreen(
+            delete_plan(discard=True, in_trash=True, folder="Trash")
+        ),
+        "delete all": DeleteScreen(delete_plan(), listed=True),
+        "delete all for good": DeleteScreen(
+            delete_plan(discard=True), listed=True
+        ),
+        "delete over the limit": DeleteLimitScreen(612, 500),
+        "move": MoveScreen(
+            {"from": "Boss", "subject": "Lunch"},
+            "INBOX",
+            (["INBOX", "Trash"], ["Lists"]),
+        ),
+        "move, typed": MoveScreen({}, "INBOX", None),
         "refused": ErrorScreen("Read the folders", *error_words(refused)),
         "find": FindScreen({}, (["INBOX"], ["Lists"])),
         "no connection": ErrorScreen(
