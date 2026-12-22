@@ -34,6 +34,7 @@ from mailctl_tui.offer import ADD, COMMANDS, FILTERS, MAIL, PLAN
 from mailctl_tui.popup import (
     CeilingScreen,
     ErrorScreen,
+    FolderAliasScreen,
     LimitScreen,
     Popup,
     ResetScreen,
@@ -587,6 +588,9 @@ OVERLAYS = {
     ),
     "SetChangedScreen": lambda app: SetChangedScreen("Can't save 'github'"),
     "ResetScreen": lambda app: ResetScreen("github"),
+    "FolderAliasScreen": lambda app: FolderAliasScreen(
+        "Spam", {"name": "Spam", "role": "junk"}
+    ),
     "FindScreen": lambda app: FindScreen({}, (["INBOX"], [])),
     "LimitScreen": lambda app: LimitScreen("Delete", "Too many", "l", 612),
     "DeleteLimitScreen": lambda app: DeleteLimitScreen(612, 500),

@@ -190,6 +190,7 @@ PLAN = {
             "case_variants": [],
             "mailbox_disabled_by": None,
         },
+        "alias": None,
         "missing_extensions": [],
         "placement": {
             "dead_on_arrival": [

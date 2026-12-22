@@ -7,9 +7,11 @@ shape; a filter that can't be edited (``sections.CantEditScreen``), an
 apply over the message limit, a save refused because the filter set
 changed, and any other request that failed where only the user can go on
 (:class:`ErrorScreen`) are its four. The form's reset asks in the same
-shape before it throws changes away (:class:`ResetScreen`), and Mail's
-search form is one too (``find.FindScreen``), as are what is asked before
-a message is deleted or moved (:mod:`.remove`).
+shape before it throws changes away (:class:`ResetScreen`), as it does
+before a filter creates a folder under a name the mail server gives one of
+its own (:class:`FolderAliasScreen`). Mail's search form is one too
+(``find.FindScreen``), as are what is asked before a message is deleted
+or moved (:mod:`.remove`).
 """
 
 from typing import ClassVar
@@ -30,6 +32,7 @@ from .offer import (
     CEILING,
     ERROR,
     FILTERS,
+    FOLDER_ALIAS,
     PLAN,
     RESET,
     SET_CHANGED,
@@ -37,10 +40,12 @@ from .offer import (
     command,
     key_words,
 )
+from .text import one_line
 
 __all__ = [
     "CeilingScreen",
     "ErrorScreen",
+    "FolderAliasScreen",
     "LimitScreen",
     "Popup",
     "ResetScreen",
@@ -306,3 +311,46 @@ class ResetScreen(Popup):
     # ------------------------------------------------------------------------
     def action_reset(self) -> None:
         self.dismiss("reset")
+
+
+class FolderAliasScreen(Popup):
+    """Asked before a filter creates ``folder``, named as ``alias``, a name
+    the mail server's documentation gives one of its own folders: Close,
+    the button the focus starts on, goes back to the form; ``y`` or the
+    button goes on (#616)."""
+
+    SCREEN = FOLDER_ALIAS
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(FOLDER_ALIAS)]
+
+    # ------------------------------------------------------------------------
+    def __init__(self, folder: str, alias: dict):
+        create = command(FOLDER_ALIAS, "create")
+        super().__init__(
+            "Folder name",
+            [
+                (
+                    "alias-what",
+                    f"{render.quoted(alias.get('name', ''))} is a name the "
+                    "mail server's documentation gives its "
+                    f"{one_line(str(alias.get('role', '')))} folder, so the "
+                    f"server may treat {render.quoted(folder)} as one. See:",
+                ),
+                ("alias-reference", one_line(str(alias.get("reference", "")))),
+                (
+                    "alias-keys",
+                    f"Press {named(FOLDER_ALIAS, 'create')} to go on, which "
+                    "still asks before anything is saved, or Close to go "
+                    "back to the form.",
+                ),
+            ],
+            (
+                (
+                    "create",
+                    f"{create.description}  {key_words(str(create.key))}",
+                ),
+            ),
+        )
+
+    # ------------------------------------------------------------------------
+    def action_create(self) -> None:
+        self.dismiss("create")

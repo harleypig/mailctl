@@ -70,7 +70,7 @@ from .offer import (
     key_words,
     widget_bindings,
 )
-from .popup import ResetScreen, SetChangedScreen
+from .popup import FolderAliasScreen, ResetScreen, SetChangedScreen
 from .remove import DeleteLimitScreen, DeleteScreen, MoveScreen, heading
 from .text import block, one_line
 from .themes import Toggle
@@ -2657,11 +2657,42 @@ class AddScreen(Framed):
             return
 
         self.show_status("")
-        self.app.push_screen(
-            self.plan_screen(
-                str(reply.get("plan_id", "")), reply.get("document", {}), edit
-            )
+        plan_id = str(reply.get("plan_id", ""))
+        document = reply.get("document", {})
+
+        if not await self.folder_name_accepted(document.get("plan", {})):
+            await self.discard_plans(plan_id, edit.rename_id if edit else "")
+
+            return
+
+        self.app.push_screen(self.plan_screen(plan_id, document, edit))
+
+    # ------------------------------------------------------------------------
+    async def folder_name_accepted(self, plan: dict) -> bool:
+        """Whether to go on with ``plan``: asked where it would create a
+        folder under a name the mail server gives one of its own. mailctl
+        finds the name, and its ``notice`` is false where the user's
+        settings silence this (#616)."""
+        alias = plan.get("alias")
+
+        if not alias or not alias.get("notice") or not plan.get("changes"):
+            return True
+
+        folder = str((plan.get("folder") or {}).get("folder", ""))
+        answer = await self.app.push_screen_wait(
+            FolderAliasScreen(folder, alias)
         )
+
+        return answer == "create"
+
+    # ------------------------------------------------------------------------
+    async def discard_plans(self, *plan_ids: str) -> None:
+        for plan_id in filter(None, plan_ids):
+            # A plan the API no longer holds needs no discarding.
+            with contextlib.suppress(ApiError, ApiGone):
+                await self.mailctl.client.request(
+                    "plan.discard", {"plan_id": plan_id}
+                )
 
     # ------------------------------------------------------------------------
     async def renaming(self, edit: Edit, reply: dict) -> dict | None:

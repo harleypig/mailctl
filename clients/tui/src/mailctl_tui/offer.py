@@ -31,6 +31,7 @@ __all__ = [
     "FILTER_STEPS",
     "FIND",
     "FOLDERS",
+    "FOLDER_ALIAS",
     "KEYS",
     "LIST_KEYS",
     "MAIL",
@@ -73,6 +74,7 @@ CANT_EDIT = "cant-edit"
 CEILING = "ceiling"
 SET_CHANGED = "set-changed"
 RESET = "reset"
+FOLDER_ALIAS = "folder-alias"
 ERROR = "error"
 FIND = "find"
 DELETE = "delete"
@@ -549,6 +551,10 @@ COMMANDS: tuple[Command, ...] = (
     # Asked before the form's changes are thrown away.
     Command(RESET, "escape", "back", "Close"),
     Command(RESET, "y", "reset", "Reset the form"),
+    # Asked before a filter creates a folder under a name the mail server
+    # gives one of its own (#616).
+    Command(FOLDER_ALIAS, "escape", "back", "Close"),
+    Command(FOLDER_ALIAS, "y", "create", "Create it anyway"),
     # A request that failed where only the user can go on (#584).
     Command(ERROR, "escape", "back", "Close"),
     # Mail's search form, on the filter form's keys where they do the same;

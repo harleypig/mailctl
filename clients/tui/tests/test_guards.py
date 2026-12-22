@@ -41,6 +41,7 @@ from mailctl_tui.offer import FILTERS as FILTER_LIST
 from mailctl_tui.popup import (
     CeilingScreen,
     ErrorScreen,
+    FolderAliasScreen,
     ResetScreen,
     SetChangedScreen,
 )
@@ -205,6 +206,7 @@ SCREENS = (
     CeilingScreen,
     SetChangedScreen,
     ErrorScreen,
+    FolderAliasScreen,
     ResetScreen,
     FindScreen,
     DeleteScreen,

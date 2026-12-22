@@ -25,6 +25,7 @@ from mailctl_tui.frame import KeyMapScreen, MenuBar, menu_entries, menus_shown
 from mailctl_tui.popup import (
     CeilingScreen,
     ErrorScreen,
+    FolderAliasScreen,
     ResetScreen,
     SetChangedScreen,
     error_words,
@@ -165,6 +166,15 @@ def popups() -> dict:
         "set changed": SetChangedScreen("Can't save 'github': it changed"),
         "reset an edit": ResetScreen("github"),
         "reset a new filter": ResetScreen(None),
+        "folder name": FolderAliasScreen(
+            "INBOX.Spam",
+            {
+                "name": "Spam",
+                "role": "junk",
+                "reference": "https://docs.example.com/folders.html",
+                "notice": True,
+            },
+        ),
         "delete for good": DeleteScreen(delete_plan(discard=True)),
         "delete in the trash": DeleteScreen(
             delete_plan(discard=True, in_trash=True, folder="Trash")
@@ -384,6 +394,7 @@ async def test_the_walk_reaches_every_kind_of_text(scene):
     assert "Reload" in joined["filters"]
     assert "me@example.com  F10 menus" in joined["filters"]
     assert "Can't apply 'github'" in joined["over the limit"]
+    assert "gives its junk folder" in joined["folder name"]
     assert "plans it again" in joined["set changed"]
     assert "This interface" in joined["about"]
     assert "mailctl       9.8.7" in joined["about"]
