@@ -467,6 +467,38 @@ def test_a_command_that_reads_no_settings_refuses_them_first(argv, capsys):
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("command", [["version"], ["version", "--json"]])
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--provider", "mxroute"],
+        ["--provider", "nosuch"],
+        ["--env-file", "/nonexistent/x.env"],
+        ["--env-file=/nonexistent/x.env", "--provider=nosuch", "--verbose"],
+    ],
+    ids=["provider", "unknown-provider", "missing-env-file", "both"],
+)
+def test_version_ignores_the_settings_options_before_it(
+    options, command, monkeypatch, capsys
+):
+    """#612 - version ignores them: the same output as without them, and
+    neither value is looked at, by the pass that reads the provider ahead
+    of the parse included."""
+
+    def read(*_args, **_kwargs):
+        raise AssertionError("version read the settings")
+
+    monkeypatch.setattr(cli, "load_config", read)
+
+    assert cli.main(command) == 0
+    plain = capsys.readouterr()
+
+    assert cli.main([*options, *command]) == 0
+    assert capsys.readouterr() == plain
+    assert plain.out
+
+
+# ----------------------------------------------------------------------------
 def test_an_old_name_after_a_provider_is_still_the_command(capsys):
     """The top level now takes options with a value; the value is not
     mistaken for the command word."""
