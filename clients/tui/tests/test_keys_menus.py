@@ -281,6 +281,7 @@ def test_every_command_with_a_menu_is_in_it_on_its_own_screen():
         "keys": "Help",
         "command_palette": "Help",
         "show_tip": "Help",
+        "about": "Help",
     }
     wrong = []
 

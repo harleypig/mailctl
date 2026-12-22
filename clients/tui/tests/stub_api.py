@@ -28,6 +28,9 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   ``unseen`` and ``size`` are sent only to a request asking ``counts``,
   as the API sends them;
 - ``config_test``: the ``config.test`` document;
+- ``about``: the ``version`` document, answered whatever ``initialize``
+  was; null refuses it as an API without the method does. Its libraries
+  are made up, so no word of theirs is a provider's;
 - ``plan``: the ``filter.add.plan`` document, kept under the id ``p-1``;
 - ``events`` and ``result``: the ``event`` documents
   ``filter.add.execute`` sends, in order, and its result;
@@ -86,6 +89,19 @@ import time
 from pathlib import Path
 
 SCENE = Path(os.environ["STUB_SCENE"])
+
+ABOUT = {
+    "version": 2,
+    "mailctl": "9.8.7",
+    "commit": "0123456789abcdef0123456789abcdef01234567",
+    "python": "3.99.1",
+    "libraries": [
+        {"name": "stublib", "version": "1.2.3"},
+        {"name": "wirelib", "version": "4.5.6"},
+    ],
+    "protocol": 1,
+    "json_version": 2,
+}
 
 
 # ----------------------------------------------------------------------------
@@ -569,6 +585,9 @@ def main() -> int:
 
         elif method == "folder.list" and "folders" in scene:
             result = counted(scene["folders"], bool(params.get("counts")))
+
+        elif method == "version" and scene.get("about", ABOUT):
+            result = scene.get("about", ABOUT)
 
         elif method == "config.test" and "config_test" in scene:
             result = scene["config_test"]

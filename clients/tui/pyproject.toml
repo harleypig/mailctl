@@ -25,6 +25,9 @@ dev = [
   "pytest-asyncio>=1.0,<2",
 ]
 
+[project.urls]
+Repository = "https://github.com/harleypig/mailctl"
+
 [project.scripts]
 mailctl-tui = "mailctl_tui.app:main"
 

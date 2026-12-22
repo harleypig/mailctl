@@ -89,6 +89,10 @@ class Gated(Screen):
 
     SCREEN: ClassVar[str]
 
+    # Whether its commands wait for mailctl to have its settings. A menu's
+    # and About's do not: they only move about, on a first run too.
+    NEEDS_SETTINGS: ClassVar[bool] = True
+
     # ------------------------------------------------------------------------
     @property
     def mailctl(self) -> "MailctlApp":
@@ -114,7 +118,11 @@ class Gated(Screen):
                 if not offered(item, self.mailctl.capabilities):
                     return False
 
-                if self.mailctl.needs_settings and action != "back":
+                if (
+                    self.NEEDS_SETTINGS
+                    and self.mailctl.needs_settings
+                    and action != "back"
+                ):
                     return None
 
                 return True if self.wanted(action) else None
@@ -1213,6 +1221,7 @@ class MenuScreen(Gated, ModalScreen[None]):
     or a click outside closes it; the focus goes back to where it was."""
 
     SCREEN = MENU
+    NEEDS_SETTINGS = False
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(MENU)]
 
     # Transparent, in the terminal's colours too: an ANSI colour has no

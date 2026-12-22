@@ -17,8 +17,9 @@ import re
 import pytest
 from conftest import FILTERS, SIZE, digest, reach, settle
 from mailctl_tui import render
+from mailctl_tui.about import AboutScreen
 from mailctl_tui.app import PasswordScreen, StoppedScreen
-from mailctl_tui.client import ApiError
+from mailctl_tui.client import NO_METHOD, ApiError
 from mailctl_tui.find import FindScreen
 from mailctl_tui.frame import KeyMapScreen, MenuBar, menu_entries, menus_shown
 from mailctl_tui.popup import (
@@ -124,6 +125,25 @@ def delete_plan(**changes) -> dict:
 
 
 # ----------------------------------------------------------------------------
+async def about_answer() -> dict:
+    """An API's ``version`` document, its library's name made up."""
+    return {
+        "version": 2,
+        "mailctl": "9.8.7",
+        "commit": None,
+        "python": "3.99.1",
+        "libraries": [{"name": "stublib", "version": "1.2.3"}],
+        "protocol": 1,
+        "json_version": 2,
+    }
+
+
+# ----------------------------------------------------------------------------
+async def about_too_old() -> dict:
+    raise ApiError(NO_METHOD, "no method")
+
+
+# ----------------------------------------------------------------------------
 def popups() -> dict:
     """Each popup but can't-edit's, built as the code that opens it
     builds it, a refusal and a failed connection for the error popup's
@@ -159,6 +179,8 @@ def popups() -> dict:
             "INBOX",
             (["INBOX", "Trash"], ["Lists"]),
         ),
+        "about": AboutScreen(about_answer),
+        "about, too old": AboutScreen(about_too_old),
         "move, typed": MoveScreen({}, "INBOX", None),
         "refused": ErrorScreen("Read the folders", *error_words(refused)),
         "find": FindScreen({}, (["INBOX"], ["Lists"])),
@@ -363,6 +385,9 @@ async def test_the_walk_reaches_every_kind_of_text(scene):
     assert "me@example.com  F10 menus" in joined["filters"]
     assert "Can't apply 'github'" in joined["over the limit"]
     assert "plans it again" in joined["set changed"]
+    assert "This interface" in joined["about"]
+    assert "mailctl       9.8.7" in joined["about"]
+    assert "too old to say its version" in joined["about, too old"]
     assert "mailctl refused: no" in joined["refused"]
     assert "couldn't connect to the mail server" in joined["no connection"]
     assert "not in the TUI yet" in joined["folders"]

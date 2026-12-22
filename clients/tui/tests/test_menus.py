@@ -20,6 +20,7 @@ from conftest import (
     settle,
 )
 from mailctl_tui import prefs
+from mailctl_tui.about import AboutScreen
 from mailctl_tui.app import PasswordScreen
 from mailctl_tui.find import FindScreen
 from mailctl_tui.frame import (
@@ -591,6 +592,9 @@ OVERLAYS = {
     "DeleteLimitScreen": lambda app: DeleteLimitScreen(612, 500),
     "DeleteScreen": lambda app: DeleteScreen({"count": 1}),
     "MoveScreen": lambda app: MoveScreen({}, "INBOX", (["INBOX"], ["Lists"])),
+    "AboutScreen": lambda app: AboutScreen(
+        lambda: app.client.request("version")
+    ),
     "ErrorScreen": lambda app: ErrorScreen(
         "Read the folders", "mailctl refused: no", "Ctrl+R tries again."
     ),

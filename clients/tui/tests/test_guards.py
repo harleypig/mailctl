@@ -23,6 +23,7 @@ import pytest
 from conftest import FILTERS, SIZE, reach, settle
 from mailctl_tui import app as app_module
 from mailctl_tui import frame as frame_module
+from mailctl_tui.about import AboutScreen
 from mailctl_tui.app import MailctlApp, PasswordScreen, StoppedScreen
 from mailctl_tui.apply import ApplyScreen, FiltersApplyScreen
 from mailctl_tui.filterview import FilterText
@@ -209,6 +210,7 @@ SCREENS = (
     DeleteScreen,
     DeleteLimitScreen,
     MoveScreen,
+    AboutScreen,
 )
 
 # The widgets that bind keys to their own actions, and the screen each is

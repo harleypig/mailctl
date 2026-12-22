@@ -15,6 +15,7 @@ from textual.binding import Binding
 from .themes import NAMES as THEME_NAMES
 
 __all__ = [
+    "ABOUT",
     "ACCOUNT",
     "ADD",
     "ANYWHERE",
@@ -76,6 +77,7 @@ ERROR = "error"
 FIND = "find"
 DELETE = "delete"
 MOVE = "move"
+ABOUT = "about"
 STOPPED = "stopped"
 MENU = "menu"
 ANYWHERE = "anywhere"
@@ -562,6 +564,11 @@ COMMANDS: tuple[Command, ...] = (
     Command(DELETE, "n", "back", "Close", shown=False),
     Command(DELETE, "y", "delete", "Delete"),
     Command(MOVE, "escape", "back", "Close"),
+    # Help's About; Up and Down scroll it where it is taller than the
+    # terminal (#612).
+    Command(ABOUT, "escape", "back", "Close"),
+    Command(ABOUT, "up", "up", "Up"),
+    Command(ABOUT, "down", "down", "Down"),
     Command(STOPPED, "ctrl+r", "restart", "Start it again"),
     # An open menu's own keys; Up, Down, Enter and Escape act in it, Left
     # and Right go to the menu beside it.
@@ -593,6 +600,7 @@ COMMANDS: tuple[Command, ...] = (
         menu="Help",
     ),
     Command(ANYWHERE, None, "show_tip", "Show a tip", menu="Help"),
+    Command(ANYWHERE, None, "about", "About", menu="Help"),
     # The theme has no key of its own; the View menu and the command list
     # reach it (D16).
     *(

@@ -30,8 +30,8 @@ from textual.screen import ModalScreen, Screen
 from textual.timer import Timer
 from textual.widgets import Footer, Input, Label, Static
 
-from . import configtest, prefs, retry, tips
-from .client import ApiClient, ApiError, ApiGone, Declined
+from . import about, configtest, prefs, retry, tips
+from .client import NO_METHOD, ApiClient, ApiError, ApiGone, Declined
 from .frame import (
     Framed,
     Gated,
@@ -60,9 +60,6 @@ from .themes import NAMES, THEMES, theme_name
 __all__ = ["MailctlApp", "PasswordScreen", "StoppedScreen", "main"]
 
 DEFAULT_API = "mailctl-api"
-
-# JSON-RPC's code for a method the API does not have: an older mailctl.
-NO_METHOD = -32601
 
 # How long a toast stays: while one alert's toast shows, the next alert
 # goes to the status line alone, so a burst raises one toast (R18).
@@ -764,6 +761,13 @@ class MailctlApp(App[None]):
         self.push_screen(KeyMapScreen(under))
 
     # ------------------------------------------------------------------------
+    def action_about(self) -> None:
+        # The client is looked up as it asks: a restart replaces it.
+        self.push_screen(
+            about.AboutScreen(lambda: self.client.request("version"))
+        )
+
+    # ------------------------------------------------------------------------
     def action_menu(self, name: str | None = None) -> None:
         """Open a menu: ``name``, or the first on the bar. Over an open
         menu, its own key or F10 closes it and another's opens that one.
@@ -1085,8 +1089,13 @@ def build_parser() -> argparse.ArgumentParser:
         "know are passed to mailctl-api, which takes mailctl's connection "
         "settings.",
         epilog="'mailctl-tui config test' runs the configuration check, "
-        "prints what it found and exits, without opening the interface. It "
-        "takes the same arguments.",
+        "and 'mailctl-tui version' says which versions of the TUI, mailctl "
+        "and their libraries are in use. Each prints what it found and "
+        "exits, without opening the interface, and takes the same "
+        "arguments.",
+    )
+    parser.add_argument(
+        "--version", action="version", version=about.version_line()
     )
     parser.add_argument(
         "--api",
@@ -1106,6 +1115,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if check is not None:
         return configtest.run([*api, *check])
+
+    asked = about.without_word(passed)
+
+    if asked is not None:
+        return about.run([*api, *asked])
 
     MailctlApp([*api, *passed]).run()
 
