@@ -154,10 +154,11 @@ is what makes them facts for your account. Check both:
   If it looks like `Lists/News`, your server is not Maildir++ and the folder
   examples in [USAGE.md][usage] need reading with that substitution.
 * **Is there an `INBOX.spam`, and is it lowercase?** It may be `INBOX.Spam`,
-  `INBOX.Junk`, or absent entirely — MXroute removed the option that created
-  it, so a newer account may never have had one. **Whatever appears here is
-  the truth for your account.** Copy the spelling exactly if you ever file
-  into it.
+  `INBOX.Junk`, or absent entirely. MXroute [removed the panel
+  option][blog-spam] that delivered spam to it, so a newer account may never
+  have had one; [MXroute specifics][spam-option] has the short version.
+  **Whatever appears here is the truth for your account.** Copy the spelling
+  exactly if you ever file into it.
 
 **Stop if** the folder count is 1 or the list is missing folders you can see
 in webmail. Something is wrong with the account or the connection, and every
@@ -441,7 +442,9 @@ If the backup and the current script differ in ways you did not expect, that
 is worth reporting with both files in hand — they are the whole evidence of
 what happened.
 
+[blog-spam]: https://blog.mxroute.com/why-we-removed-the-deliver-spam-to-spam-folder-option-in-panel-mxroute-com
 [compare]: USAGE.md#--compare-tests-the-whole-header-value
 [config]: CONFIGURATION.md
 [observed]: MXROUTE.md#observed-on-one-server-not-promised
+[spam-option]: MXROUTE.md#inboxspam-and-the-option-mxroute-removed
 [usage]: USAGE.md
