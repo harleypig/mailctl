@@ -147,6 +147,7 @@ password_cmd = "pass show email/you@yourdomain.com"
 
 # Whether `folder create` and `folder rename` warn when the new name is one
 # the mail host documents as standing for a special folder, such as "Spam"
-# or "Sent Items" on MXroute. The folder is created either way.
+# or "Sent Items" on MXroute. Only a folder at the top level or directly
+# under the inbox counts. The folder is created or renamed either way.
 # MAILCTL_FOLDER_ALIAS_NOTICE overrides it. Default: true.
 #folder_alias_notice = false

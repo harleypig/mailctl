@@ -392,7 +392,8 @@ with the page that says so. A folder in the account's own listing with such a
 name, at the top level or directly under the inbox and nowhere deeper, has
 that role, beside any other folder with it, only where the server's mark and
 the settings give the folder none ([#584][i584], [#616][i616]). Creating a
-folder under one is a finding in the plan, never a refusal.
+folder with such a name there, or renaming one to it, is a finding in the
+plan, never a refusal.
 
 **Drift from a stored baseline is warned about, never refused**
 ([#19][i19]): the live server wins, the difference is reported, and

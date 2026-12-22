@@ -370,16 +370,16 @@ one server.
 
 **The account's owner reports `INBOX.spam` as provided by the server** on
 their own account. What makes it, and whether anything is delivered there, is
-not known (*Unknown*, below). **It appears to mark the folder with no role**:
-a client reading mailctl's folder list showed it with no role. No probe has
-recorded the folder's `LIST` attributes. `SPECIAL-USE` is advertised
+not known (*Unknown*, below). **The server appears to mark the folder with no
+role**: a client reading mailctl's folder list showed it with no role. No
+probe has recorded the folder's `LIST` attributes. `SPECIAL-USE` is advertised
 (*Identity and the IMAP capability list, 2026-09-28*), so a server may mark a
-junk folder. It sits directly under the inbox and `spam` is one of the
-documented aliases (*Default folders and their aliases*, above), so mailctl
-gives it the junk role beside any folder the server marks `\Junk` or the
-`junk_folder` setting names. A role the server or a setting gives `INBOX.spam`
-itself is kept, and an account without the folder gets no junk folder this way
-([#584][i584], [#616][i616]).
+junk folder. `INBOX.spam` sits directly under the inbox, and `spam` is one of
+the documented aliases (*Default folders and their aliases*, above), so
+mailctl gives it the junk role beside any folder the server marks `\Junk` or
+the `junk_folder` setting names. A role the server or a setting gives
+`INBOX.spam` itself is kept, and an account without the folder gets no junk
+folder this way ([#584][i584], [#616][i616]).
 
 ### Folder subscription, 2026-08-14
 

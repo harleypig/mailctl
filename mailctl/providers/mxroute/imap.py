@@ -11,8 +11,8 @@ The spam folder is a naming trap on this host: an account may have
 of them the server files spam into, if either, is not known (RECORD.md).
 Folder names are matched against the server's own list rather than taken on
 trust (the dialect's ``normalize``). ``provider.py`` holds the names MXroute
-documents as aliases, only to give such a folder its role where it has no
-other.
+documents as aliases, to give such a folder its role where it has no other
+and to warn when one is created or renamed to.
 
 It is the transport's side of the provider. What the server's advertised
 capabilities mean for mailctl is the dialect's (``dialect.py``).

@@ -29,9 +29,9 @@ active script, and the folder delimiter from the server on every run.
 
   They are not made for you. mailctl gives a folder with one of these names
   that role, unless the server or a setting gives it another, and warns when
-  you create a folder under one or rename a folder to one; see [*Folder and
-  provider*][folders]. Only a folder at the top level or directly under the
-  inbox counts, in the case shown: `Spam` and `INBOX.spam` do, and
+  you create a folder with one of these names or rename a folder to one; see
+  [*Folder and provider*][folders]. Only a folder at the top level or directly
+  under the inbox counts, in the case shown: `Spam` and `INBOX.spam` do, and
   `Lists.Spam`, `Work.Archive`, `SPAM`, and `Spammy` do not. MXroute does not
   say how closely its server matches.
 * The special folders sit **at the top level**, beside the inbox, and the IMAP
