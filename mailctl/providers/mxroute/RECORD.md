@@ -463,8 +463,8 @@ folder this way ([#584][i584], [#616][i616]).
 ### Probe and folder roles, 2026-12-22
 
 `mailctl server probe --json`, run by the account's owner at 10:02 UTC on
-**`heracles.mxrouting.net`**, the same account and server as on 2026-09-28
-and 2026-09-29 ([#616][i616]). **Nothing it reports has changed since then.**
+**`heracles.mxrouting.net`**, the same server as on 2026-09-28 and 2026-09-29
+([#616][i616]). **Nothing it reports has changed since then.**
 
 | Observed | Value | Against the last reading |
 |---|---|---|
