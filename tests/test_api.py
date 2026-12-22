@@ -2403,7 +2403,7 @@ def test_a_plan_naming_a_folder_as_an_alias_says_so(
     client = initialized(start)
 
     for method, params, name, role in (
-        ("folder.create", {"folder": "Lists/Spam"}, "Spam", "junk"),
+        ("folder.create", {"folder": "Archives"}, "Archives", "archive"),
         (
             "folder.rename",
             {"old": "INBOX.Lists", "new": "Archive"},

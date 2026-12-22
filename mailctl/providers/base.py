@@ -1033,8 +1033,8 @@ class Provider:
 
     ``folder_aliases`` are the folder names the host documents as standing
     for one of its special folders, each with the role it stands for, and
-    ``folder_aliases_reference`` is the page that says so. They match the
-    last part of a folder's name, case included.
+    ``folder_aliases_reference`` is the page that says so. They match a
+    folder at the top level or directly under the inbox, case included.
     """
 
     name: str

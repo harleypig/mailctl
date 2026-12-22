@@ -4,11 +4,11 @@ exit: 0
 Folder 'Lists' resolves to 'INBOX.Lists' (delimiter '.')
 Criteria: From contains 'github.com'
 
-Searching 4 folder(s) for existing matches: 'INBOX', 'Sent Items', 'Archives', 'Spammy'
+Searching 5 folder(s) for existing matches: 'INBOX', 'Sent Items', 'Archives', 'Spammy', 'INBOX.Lists.Spam'
 Left out: 'INBOX.Lists' (the destination)
 Left out: 'INBOX.spam' (junk mail)
 Left out: 'Spam' (junk mail)
-6 message(s) match in 4 folder(s):
+7 message(s) match in 5 folder(s):
 
 'INBOX': 1 message(s)
   uid 1        2026-02-03 04:05:06  Someone <noreply@github.com>   PR opened
@@ -23,10 +23,14 @@ Left out: 'Spam' (junk mail)
 
 'Spammy': 1 message(s)
   uid 3        2026-02-03 04:05:06  Someone <noreply@github.com>   Read
+
+'INBOX.Lists.Spam': 1 message(s)
+  uid 4        2026-02-03 04:05:06  Someone <noreply@github.com>   Read too
 [dry-run] 'INBOX': would move 1 message(s) to 'INBOX.Lists'
 [dry-run] 'Sent Items': would move 2 message(s) to 'INBOX.Lists'
 [dry-run] 'Archives': would move 2 message(s) to 'INBOX.Lists'
 [dry-run] 'Spammy': would move 1 message(s) to 'INBOX.Lists'
+[dry-run] 'INBOX.Lists.Spam': would move 1 message(s) to 'INBOX.Lists'
 
 --- stderr
 
@@ -45,4 +49,7 @@ Left out: 'Spam' (junk mail)
 ('select_folder', 'Spammy', True)
 ('search', [['FROM', 'github.com']])
 ('fetch', (3,))
+('select_folder', 'INBOX.Lists.Spam', True)
+('search', [['FROM', 'github.com']])
+('fetch', (4,))
 ('logout',)

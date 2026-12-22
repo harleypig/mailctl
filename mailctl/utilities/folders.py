@@ -146,10 +146,18 @@ def folder_alias(
 ) -> FolderAlias | None:
     """The provider's alias ``folder`` is named as, or None.
 
-    Only the last part of the name counts, and its case does.
+    Only a folder at the top level or directly under the inbox is one: the
+    host does not say it reads a nested name, and a user's own
+    ``Work.Archive`` is an ordinary folder. The alias's case counts.
     """
     provider = session.provider
-    name = folder.rsplit(delimiter, 1)[-1] if delimiter else folder
+    parent, _, name = (
+        folder.rpartition(delimiter) if delimiter else ("", "", folder)
+    )
+
+    if parent and not same_folder(parent, "INBOX"):
+        return None
+
     role = provider.folder_aliases.get(name)
 
     if role is None:

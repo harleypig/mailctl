@@ -526,17 +526,20 @@ def test_a_new_folder_goes_under_the_servers_namespace_prefix(
 @pytest.mark.parametrize(
     ("name", "expected"),
     [
-        ("Lists/Spam", ("Spam", "junk")),
+        ("Sent Messages", ("Sent Messages", "sent")),
         ("Sent Items", ("Sent Items", "sent")),
         ("Archives", ("Archives", "archive")),
         ("Spammy", None),
         ("Archives/2026", None),
+        ("Lists/Spam", None),
+        ("Work/Archive", None),
     ],
 )
 def test_a_folder_created_under_an_alias_carries_the_finding(
     sessions, fake_imap, name, expected
 ):
-    """#616. Red if the finding is missing, or stops the creation."""
+    """#616. Red if the finding is missing, is made for a nested folder, or
+    stops the creation."""
     plan = utilities.folders.plan_folder_creation(sessions, name)
     alias = plan.alias
 

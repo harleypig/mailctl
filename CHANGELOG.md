@@ -31,20 +31,20 @@ FEATURES:
   `drafts`, `sent`, `archive`, `all`, or `flagged`, as the server marks
   it, or as `trash_folder`, `junk_folder`, or `drafts_folder` names it
   where the server marks none; `null` for every other folder, the inbox
-  included. On MXroute, the `INBOX.spam` the server provides is `junk`
+  included. On MXroute, an `INBOX.spam` the account has is `junk`
   too, with nothing to set, even where another folder is, and so
   `filter apply --all-folders` leaves it out; `--folder INBOX.spam` still
   reads it.
 * **mailctl knows the folder names MXroute documents as standing for its
   special folders** ([#616]): `spam` and `Spam` for Junk, `Sent Messages`
   and `Sent Items` for Sent, `Archive` and `Archives` for Archive. A folder
-  with one as its name, or as the last part of it, has that role in `folder
-  list --json` and the API's `folder.list`, unless the server or a setting
-  gives it another, so
-  `filter apply --all-folders` leaves out every folder named `spam` or
-  `Spam`, at any level; `--folder` still reads one. `folder create` and
-  `folder rename` warn when the new name is one of them, name MXroute's page,
-  and go on. The new setting `folder_alias_notice`
+  with one of these names, at the top level or directly under the inbox, has
+  that role in `folder list --json` and the API's `folder.list`, unless the
+  server or a setting gives it another, so `filter apply --all-folders`
+  leaves out `Spam` as well as `INBOX.spam`; `--folder` still reads one. A
+  folder nested anywhere else, such as `Work.Archive`, is an ordinary folder.
+  `folder create` and `folder rename` warn when the new folder is one of
+  them, name MXroute's page, and go on. The new setting `folder_alias_notice`
   (`MAILCTL_FOLDER_ALIAS_NOTICE`), set to `false`, stops the warning. Both
   commands' `--json` plans, and the API's, gain `alias`, which is there
   whatever the setting says.
@@ -83,10 +83,10 @@ FEATURES:
   folder but the destination and those holding deleted mail, junk mail,
   or drafts, as the server marks them; `trash_folder`, `junk_folder`, and
   `drafts_folder` name them where it does not. On MXroute, a folder
-  named `spam` or `Spam` at any level, such as `INBOX.spam`, counts as a
-  junk folder too, even where the server or `junk_folder` names another.
-  The preview counts each folder and the total, and says
-  which folders were left out.
+  named `spam` or `Spam`, at the top level or directly under the inbox
+  (`INBOX.spam`), counts as a junk folder too, even where the server or
+  `junk_folder` names another. The preview counts each folder and the total,
+  and says which folders were left out.
   `--max-messages` holds over the total, so thirty matches in each of two
   folders under a ceiling of 50 refuse the whole pass; the folders are
   then done one at a time, and one that fails stops the pass, naming

@@ -1,16 +1,16 @@
-$ mailctl folder create Lists/Spam --yes
+$ mailctl folder create Sent Items --yes
 exit: 0
 --- stdout
-Folder 'Lists/Spam' resolves to 'INBOX.Lists.Spam' (delimiter '.')
-Will create folder 'INBOX.Lists.Spam' and subscribe to it
-Created folder 'INBOX.Lists.Spam' and subscribed to it
+Folder 'Sent Items' resolves to 'INBOX.Sent Items' (delimiter '.')
+Will create folder 'INBOX.Sent Items' and subscribe to it
+Created folder 'INBOX.Sent Items' and subscribed to it
 
 --- stderr
-warning: 'Spam' is a name the mail server's documentation gives its junk folder, so the server may treat 'INBOX.Lists.Spam' as one. See https://docs.mxroute.com/docs/default-folders.html. Set folder_alias_notice to false to stop this warning.
+warning: 'Sent Items' is a name the mail server's documentation gives its sent folder, so the server may treat 'INBOX.Sent Items' as one. See https://docs.mxroute.com/docs/default-folders.html. Set folder_alias_notice to false to stop this warning.
 
 --- sieve calls
 --- imap calls
 ('login', 'user@example.com')
-('create_folder', 'INBOX.Lists.Spam')
-('subscribe_folder', 'INBOX.Lists.Spam')
+('create_folder', 'INBOX.Sent Items')
+('subscribe_folder', 'INBOX.Sent Items')
 ('logout',)

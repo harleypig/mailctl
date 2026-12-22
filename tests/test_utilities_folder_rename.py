@@ -118,12 +118,14 @@ def test_the_plan_names_every_folder_that_moves(live):
 
 # ----------------------------------------------------------------------------
 def test_the_plan_says_the_new_name_is_an_alias(live):
-    """#616. Red if the old name is looked at, or a resembling one taken."""
+    """#616. Red if the old name is looked at, or a resembling or nested one
+    taken."""
     alias = plan(live, new="Archive").alias
 
     assert alias is not None
     assert (alias.name, alias.role) == ("Archive", "archive")
     assert plan(live, new="Archived").alias is None
+    assert plan(live, new="Work/Archive").alias is None
 
 
 # ----------------------------------------------------------------------------

@@ -22,6 +22,11 @@ exit: 0
       "role": null
     },
     {
+      "name": "INBOX.Lists.Spam",
+      "subscribed": true,
+      "role": null
+    },
+    {
       "name": "INBOX.spam",
       "subscribed": false,
       "role": "junk"

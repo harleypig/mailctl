@@ -35,27 +35,27 @@ exit status. `server probe --json` prints its own versioned document (see
   and text outside printable ASCII is escaped as `\uXXXX`.
 * `received` is ISO 8601 in local time, with no offset, because the
   server's date reaches mailctl without one.
-* A folder's `role` is `trash`, `junk`, `drafts`, `sent`, `archive`, `all`,
-  or `flagged`, as the server marks it. Where the server marks no folder with
-  one of the roles `trash`, `junk`, or `drafts`, the folder named by that
-  role's setting (`trash_folder`, `junk_folder`, or `drafts_folder`) has it. A
-  folder with no role by then has a special folder's role where its name, or
-  the last part of it, is one the mail host documents as standing for that
-  folder: on MXroute `INBOX.spam` is `junk`, `Sent Items` is `sent`, and
-  `Archives` is `archive` (see [*MXroute specifics*][mxroute]). So more than
-  one folder can have the same role. Every other folder's `role` is `null`,
-  the inbox's included: know it by its name, `INBOX`.
+* A folder's `role` is `trash`, `junk`, `drafts`, `sent`, `archive`, `all`, or
+  `flagged`, as the server marks it. Where the server marks no folder with one
+  of the roles `trash`, `junk`, or `drafts`, the folder named by that role's
+  setting (`trash_folder`, `junk_folder`, or `drafts_folder`) has it. A folder
+  with no role by then has a special folder's role where it sits at the top
+  level or directly under the inbox and is named as the mail host documents
+  that folder may be: on MXroute `INBOX.spam` is `junk`, `Sent Items` is
+  `sent`, and `Archives` is `archive` (see [*MXroute specifics*][mxroute]). So
+  more than one folder can have the same role. Every other folder's `role` is
+  `null`, the inbox's included: know it by its name, `INBOX`.
 * A plan's `changes` is `false` where the command would do nothing; its
   `diff`, on a filter set change, is then `null`. A `folder rename` plan
   always changes something; its `diff` is `null` when no filter files into
   the folder, and the filter set is then left alone.
 * A `folder create` or `folder rename` plan's `alias` is `{"name", "role",
-  "reference", "notice"}` where the new name, or the last part of it, is one
-  the mail host documents as standing for a special folder. It is `null`
-  otherwise, and for a folder that already exists. `name` is that part, `role`
-  the role it stands for, `reference` the host's page saying so, and `notice`
-  the `folder_alias_notice` setting. The folder is created or renamed either
-  way.
+  "reference", "notice"}` where the new folder sits at the top level or
+  directly under the inbox and its name is one the mail host documents as
+  standing for a special folder. It is `null` otherwise, and for a folder that
+  already exists. `name` is that name, without the inbox's, `role` the role it
+  stands for, `reference` the host's page saying so, and `notice` the
+  `folder_alias_notice` setting. The folder is created or renamed either way.
 * A plan that uploads a filter set names it as `filterset`, beside `active`
   and `activate`, and a plan for one filter names it as `filter`. A
   `filterset activate` or `filterset deactivate` plan uploads nothing: it

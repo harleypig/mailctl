@@ -1051,7 +1051,7 @@ def test_another_role_on_the_hosts_own_spam_folder_is_kept(
         ),
     ],
 )
-def test_the_hosts_spam_folder_is_matched_by_the_last_part_of_its_name(
+def test_a_spam_folder_is_matched_with_the_accounts_own_delimiter(
     sessions, imap_config, delimiter, folders, expected
 ):
     """#584, #616. Red if a role is invented for a folder the account
@@ -1073,7 +1073,13 @@ def test_the_hosts_spam_folder_is_matched_by_the_last_part_of_its_name(
         ("Sent Items", "sent"),
         ("Archive", "archive"),
         ("Archives", "archive"),
-        ("INBOX.Lists.Archives", "archive"),
+        ("INBOX.Spam", "junk"),
+        ("INBOX.Sent Items", "sent"),
+        ("inbox.Archives", "archive"),
+        ("Lists.Spam", None),
+        ("Work.Archive", None),
+        ("INBOX.Lists.Spam", None),
+        ("INBOX.INBOX.Spam", None),
         ("SPAM", None),
         ("Spammy", None),
         ("spam2", None),
@@ -1085,7 +1091,8 @@ def test_the_hosts_spam_folder_is_matched_by_the_last_part_of_its_name(
 def test_a_folder_named_as_a_documented_alias_has_its_role(
     sessions, imap_config, folder, role
 ):
-    """#616. Red if an alias is missed, or a resembling name taken for one."""
+    """#616. Red if an alias is missed, or a resembling name, or a folder
+    nested anywhere but directly under the inbox, is taken for one."""
     roles = roles_of(sessions, imap_config, folders=[folder])
 
     assert roles.get(folder) == role

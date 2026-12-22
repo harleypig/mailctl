@@ -30,9 +30,10 @@ active script, and the folder delimiter from the server on every run.
   They are not made for you. mailctl gives a folder with one of these names
   that role, unless the server or a setting gives it another, and warns when
   you create a folder under one or rename a folder to one; see [*Folder and
-  provider*][folders]. It goes by the last part of the name, in the case
-  shown, so `INBOX.spam` counts, and `SPAM` and `Spammy` do not. MXroute
-  does not say how closely its server matches.
+  provider*][folders]. Only a folder at the top level or directly under the
+  inbox counts, in the case shown: `Spam` and `INBOX.spam` do, and
+  `Lists.Spam`, `Work.Archive`, `SPAM`, and `Spammy` do not. MXroute does not
+  say how closely its server matches.
 * The special folders sit **at the top level**, beside the inbox, and the IMAP
   path prefix is empty ([IMAP Path Prefix][path-prefix]).
 * The username is the **full email address**, on both IMAP and ManageSieve.
@@ -53,17 +54,17 @@ that day, not MXroute.
   mailctl's default; MXroute documents neither. `--sieve-port` and
   `--sieve-tls` exist because of that, and a connection failure says so
   rather than implying you mistyped.
-* **The folder delimiter was `.`** (Maildir++, so `INBOX.Lists.News`), and
-  an `INBOX.spam` folder existed — lowercase, not `INBOX.Junk`. mailctl
-  assumes neither. An `INBOX.spam` your account does have is taken as a junk
-  folder, since `spam` is one of the names above, even where the server marks
-  another or `junk_folder` names one. The delimiter is **detected at runtime**
-  from the server's folder list, and folder names are matched against that
-  list — type `Lists/News` or `INBOX.Lists.News` and the server's spelling is
-  used for both the Sieve rule and the move. `mailctl folder list` is the
-  authority for your account. The one exception is `--no-mail`, which has no
-  folder list to consult and falls back to `.` (or `--delimiter`), and warns
-  that it did.
+* **The folder delimiter was `.`** (Maildir++, so `INBOX.Lists.News`), and an
+  `INBOX.spam` folder existed — lowercase, not `INBOX.Junk`. mailctl assumes
+  neither. An `INBOX.spam` your account does have is taken as a junk folder,
+  since `spam` is one of the names above, even where the server marks another
+  or `junk_folder` names one; whether the server delivers spam to it is not
+  known. The delimiter is **detected at runtime** from the server's folder
+  list, and folder names are matched against that list — type `Lists/News` or
+  `INBOX.Lists.News` and the server's spelling is used for both the Sieve rule
+  and the move. `mailctl folder list` is the authority for your account. The
+  one exception is `--no-mail`, which has no folder list to consult and falls
+  back to `.` (or `--delimiter`), and warns that it did.
 * **`vacation` was advertised and `enotify` was not.** mailctl refuses both
   `vacation` and `notify` as **our own choice**, not as an MXroute
   limitation: the panel does autoresponders, and mailctl does not write
