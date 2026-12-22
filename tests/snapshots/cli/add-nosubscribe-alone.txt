@@ -5,7 +5,7 @@ exit: SystemExit(2)
 --- stderr
 usage: mailctl [-h] [--version] [--verbose] [--debug] [--provider PROVIDER]
                [--env-file [PATH]]
-               {mail,folder,filter,filterset,server,config,help} ...
+               {mail,folder,filter,filterset,server,config,version,help} ...
 mailctl: error: --no-subscribe only applies with --create-folder; to hide a folder that already exists, use 'mailctl folder unsubscribe FOLDER'
 
 --- sieve calls

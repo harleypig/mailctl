@@ -62,7 +62,7 @@ def test_the_groups_are_listed_in_the_decided_order(capsys):
     _code, out, _err = run(capsys, "--help")
 
     assert (
-        "{mail,folder,filter,filterset,server,config,help}"
+        "{mail,folder,filter,filterset,server,config,version,help}"
         in out.split("\n\n")[0]
     )
     assert "Read, sort, and filter the mail on your account." in out
@@ -278,6 +278,7 @@ def test_the_connecting_commands_and_their_options_are_found():
 
     assert {"folder list", "filter add", "config test"} <= set(commands)
     assert "config migrate" not in commands
+    assert "version" not in commands
     assert "help" not in commands
     assert {"--host", "--imap-host", "--sieve-tls", "--password-file"} <= (
         connection_flags()

@@ -30,6 +30,7 @@ from mailctl.providers.model import FILEINTO, OTHER, STOP, ActionStep
 from mailctl.providers.mxroute.sieve import _ACTION_KINDS
 from mailctl.rules import Rule
 from mailctl.utilities import events
+from mailctl.utilities.about import About, Library
 from mailctl.utilities.folder_rename import (
     FolderRenamePlan,
     FolderRenameResult,
@@ -105,6 +106,34 @@ def test_a_received_date_is_iso_or_passed_through(value, expected):
 # ############################################################################
 # main()
 # ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def test_the_version_document_keeps_the_whole_commit_and_the_line_its_start():
+    """#612: a person is shown seven characters of it, a program all."""
+    commit = "0123456789abcdef0123456789abcdef01234567"
+    record = About("1.2.3", commit, "3.12.0", (Library("sievelib", "1.5"),))
+
+    assert json_output.about(record) == {
+        "version": json_output.JSON_VERSION,
+        "mailctl": "1.2.3",
+        "commit": commit,
+        "python": "3.12.0",
+        "libraries": [{"name": "sievelib", "version": "1.5"}],
+        "protocol": json_output.PROTOCOL_VERSION,
+        "json_version": json_output.JSON_VERSION,
+    }
+    assert json_output.version_line(record) == "mailctl 1.2.3 (0123456)"
+
+
+# ----------------------------------------------------------------------------
+def test_an_installed_copys_version_names_no_commit():
+    """The line is then what a release has always printed, which the
+    publish workflow requires of the image word for word."""
+    record = About("1.2.3", None, "3.12.0", ())
+
+    assert json_output.about(record)["commit"] is None
+    assert json_output.version_line(record) == "mailctl 1.2.3"
 
 
 # ----------------------------------------------------------------------------

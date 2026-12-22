@@ -1,0 +1,12 @@
+$ mailctl version
+exit: 0
+--- stdout
+mailctl 1.2.3 (0123456)
+Python 3.12.0
+sievelib 1.5.0
+IMAPClient 4.1.0
+
+--- stderr
+
+--- sieve calls
+--- imap calls

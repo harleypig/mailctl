@@ -23,7 +23,7 @@ import traceback
 from collections.abc import Iterator, Mapping
 from typing import NoReturn
 
-from . import MailctlError, __version__, engine, json_output, utilities
+from . import MailctlError, engine, json_output, utilities
 from .config import (
     CONFIG_FILE,
     DEFAULT,
@@ -1834,6 +1834,23 @@ def render_migration_event(event) -> None:
 
     elif isinstance(event, utilities.migration.OldDirRemoved):
         print(f"Removed the now-empty {event.path}")
+
+
+# ----------------------------------------------------------------------------
+def cmd_version(args) -> int:
+    """Show which mailctl this is, and what it is built on."""
+    record = utilities.about.describe()
+
+    if args.json:
+        return emit_json(args, json_output.about(record))
+
+    print(json_output.version_line(record))
+    print(f"Python {record.python}")
+
+    for library in record.libraries:
+        print(f"{library.name} {library.version}")
+
+    return 0
 
 
 # ----------------------------------------------------------------------------
@@ -4684,7 +4701,9 @@ def build_parser(
     )
 
     parser.add_argument(
-        "--version", action="version", version=f"mailctl {__version__}"
+        "--version",
+        action="version",
+        version=json_output.version_line(utilities.about.describe()),
     )
     parser.add_argument(
         "--verbose", "-v", action="store_true", help="step-by-step progress"
@@ -5669,6 +5688,18 @@ def build_parser(
         "--yes", action="store_true", help="skip the confirmation prompt"
     )
     migrate.set_defaults(handler=cmd_migrate_config)
+
+    version = command(
+        "version",
+        parents=[common],
+        help="show mailctl's version and what it is built on",
+        description="Show mailctl's version, with the commit when it runs "
+        "from a source checkout, then the version of Python and of each "
+        "library mailctl is built on. 'mailctl --version' prints the first "
+        "line alone. No settings are read and no server is contacted.",
+    )
+    version.add_argument("--json", action="store_true", help=JSON_HELP)
+    version.set_defaults(handler=cmd_version)
 
     # Carried out in main(), which holds the parser this run built.
     helping = command(

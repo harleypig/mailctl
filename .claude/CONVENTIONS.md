@@ -274,6 +274,7 @@ mailctl filter    list · add · apply · remove · move · rename · enable · 
 mailctl filterset list · show · backup · restore
 mailctl server    test · probe · baseline save|show|check
 mailctl config    test · migrate
+mailctl version
 mailctl help [group [action]]
 ```
 

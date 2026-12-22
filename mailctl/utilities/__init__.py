@@ -20,6 +20,7 @@ they have. Building and checking are done here: a session's dialect
 supplies the host-specific parts, offline, and its transport reads and
 stores (ADR 0007). One module per subject:
 
+``about``      which mailctl this is, and what it is built on
 ``rules``      checking, reading, planning, and uploading rules
 ``scripts``    rule sets as stored: read, chosen, and uploaded
 ``senders``    who sends the mail in a folder, and how much is unread
@@ -42,6 +43,7 @@ stores (ADR 0007). One module per subject:
 """
 
 from . import (
+    about,
     backup,
     backup_files,
     baseline,
@@ -64,6 +66,7 @@ from . import (
 )
 
 __all__ = [
+    "about",
     "backup",
     "backup_files",
     "baseline",

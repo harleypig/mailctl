@@ -41,6 +41,7 @@ from typing import Any, NoReturn, TextIO, TypeGuard
 from .. import MailctlError, __version__, engine, json_output, utilities
 from ..config import SIEVE_TLS_MODES, Config, Secret, load_config
 from ..criteria import Criteria, dump_filter, load_filter
+from ..json_output import PROTOCOL_VERSION
 from ..utilities.events import ScriptBackedUp, ServerAlert
 from ..utilities.folders import FolderPlan
 from ..utilities.mail import (
@@ -77,11 +78,6 @@ from .protocol import (
 )
 
 __all__ = ["METHODS", "PROTOCOL_METHODS", "PROTOCOL_VERSION", "Server"]
-
-# The method set and the envelope. Adding a method or a parameter is
-# compatible; renaming or removing one, or changing what it means, raises
-# this. The documents inside are versioned by ``JSON_VERSION``.
-PROTOCOL_VERSION = 1
 
 # What a client cannot have asked for: an action the CLI refuses by name,
 # refused here the same way, by the provider.
@@ -678,6 +674,17 @@ def initialize(server: Server, params: Params, _ident: object) -> dict:
         ),
         "account": {"user": config.user, "host": config.host},
     }
+
+
+# ----------------------------------------------------------------------------
+def version(server: Server, params: Params, _ident: object) -> dict:
+    """``version``: which mailctl this is and what it is built on, as
+    ``--json`` prints it. Answered before ``initialize`` too, since it
+    reads no settings: a client whose settings are refused can still say
+    what it is running."""
+    params.done()
+
+    return json_output.about(utilities.about.describe())
 
 
 # ----------------------------------------------------------------------------
@@ -2055,6 +2062,7 @@ METHODS: dict[str, Callable[[Server, Params, object], Any]] = {
     "config.test": config_test,
     "config.migrate.plan": config_migrate_plan,
     "config.migrate.execute": config_migrate_execute,
+    "version": version,
     CANCEL_METHOD: cancel_request,
 }
 
@@ -2116,7 +2124,9 @@ def build_parser() -> argparse.ArgumentParser:
         "standard input and output, one message per line.",
     )
     parser.add_argument(
-        "--version", action="version", version=f"mailctl {__version__}"
+        "--version",
+        action="version",
+        version=json_output.version_line(utilities.about.describe()),
     )
     parser.add_argument(
         "--debug",
