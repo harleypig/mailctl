@@ -22,6 +22,7 @@ from mailctl.components.imap import client as imap_client
 from mailctl.components.imap.client import (
     CHANGE_ACCEPTED,
     MAY_HAVE_LANDED,
+    ONLY_READ,
     ImapSession,
 )
 from mailctl.config import Config, Secret
@@ -61,16 +62,18 @@ class SilentServer(socketserver.ThreadingTCPServer):
     ``silences`` holds, for each connection in turn, what it goes silent
     on: a command and which use of it, or ``GREETING``. ``received`` is
     every command read, with the number of the connection it came on.
-    ``pace`` is how long to wait before each untagged line of a SEARCH.
+    ``pace`` is how long to wait before each untagged line of a SEARCH,
+    and ``slow_move`` how long before a MOVE is answered at all.
     ``hung_up`` is released as each silent connection ends.
     """
 
     daemon_threads = True
 
     # ------------------------------------------------------------------------
-    def __init__(self, *silences, pace: float = 0.0):
+    def __init__(self, *silences, pace: float = 0.0, slow_move: float = 0.0):
         self.silences = silences
         self.pace = pace
+        self.slow_move = slow_move
         self.received: list[tuple[int, str]] = []
         self.connections = 0
         self.outwaited = False
@@ -126,6 +129,9 @@ class Conversation(socketserver.StreamRequestHandler):
             if command == b"SEARCH" and self.host.pace:
                 answers = [b"* OK still searching"] * 5 + answers
 
+            if command == b"MOVE":
+                time.sleep(self.host.slow_move)
+
             for answer in answers:
                 if command == b"SEARCH":
                     time.sleep(self.host.pace)
@@ -173,13 +179,14 @@ def serve(monkeypatch):
     # server speaks no TLS, so the upgrade is left out.
     monkeypatch.setattr(IMAPClient, "starttls", lambda self: None)
 
-    def start(*silences, pace=0.0, **timeouts):
-        server = SilentServer(*silences, pace=pace)
+    def start(*silences, pace=0.0, slow_move=0.0, **timeouts):
+        server = SilentServer(*silences, pace=pace, slow_move=slow_move)
         threading.Thread(target=server.serve_forever, daemon=True).start()
 
         waits = {
             "connect_timeout": STALL,
             "read_timeout": STALL,
+            "write_timeout": STALL,
             "probe_timeout": STALL,
             **timeouts,
         }
@@ -253,7 +260,7 @@ def test_a_read_never_answered_twice_is_a_coded_error(serve):
         live.transport.search("INBOX", criteria())
 
     assert caught.value.code == "search_failed"
-    assert MAY_HAVE_LANDED not in str(caught.value)
+    assert ONLY_READ in str(caught.value)
     assert server.connections == 2
     assert live.opened == ()
 
@@ -271,6 +278,45 @@ def test_a_write_the_server_never_answers_is_not_sent_again(serve):
     assert MAY_HAVE_LANDED in str(caught.value)
     assert server.count("MOVE") == 1
     assert server.connections == 1
+
+
+# ----------------------------------------------------------------------------
+def test_a_slow_write_outlasts_the_read_timeout(serve):
+    """Red if a write waits only as long as a read: a bulk move the server
+    is still working on would be reported as failed."""
+    server, live, _ = serve(slow_move=STALL * 3, write_timeout=HOLD)
+
+    assert live.transport.apply_mail(one_message()).moved == 1
+    assert server.count("MOVE") == 1
+    assert server.connections == 1
+
+
+# ----------------------------------------------------------------------------
+def test_a_write_past_its_own_allowance_fails_and_is_not_resent(serve):
+    """It waits the write allowance, longer than a read's, and no more."""
+    server, live, _ = serve(("MOVE", 1), write_timeout=STALL * 3)
+    live.transport.list_folders()
+    started = time.monotonic()
+
+    with pytest.raises(MailctlError) as caught:
+        live.transport.apply_mail(one_message())
+
+    assert STALL * 3 <= time.monotonic() - started < HOLD
+    assert caught.value.code == "move_failed"
+    assert MAY_HAVE_LANDED in str(caught.value)
+    assert server.count("MOVE") == 1
+    assert server.connections == 1
+
+
+# ----------------------------------------------------------------------------
+def test_a_read_after_a_write_waits_only_the_read_timeout(serve):
+    """Red if the write's allowance is left on the connection."""
+    server, live, _ = serve(("SEARCH", 1), write_timeout=HOLD * 2)
+
+    live.transport.apply_mail(one_message())
+
+    assert live.transport.search("INBOX", criteria()) == [7]
+    assert server.connections == 2
 
 
 # ----------------------------------------------------------------------------
@@ -353,6 +399,7 @@ def test_the_defaults_reach_the_connection(fake_imap, imap_session):
         < imap_client.PROBE_TIMEOUT
         < imap_client.CONNECT_TIMEOUT
         < imap_client.READ_TIMEOUT
+        < imap_client.WRITE_TIMEOUT
     )
 
 
@@ -427,3 +474,42 @@ def test_every_write_that_timed_out_says_it_may_have_landed(
         write(imap_session)
 
     assert (MAY_HAVE_LANDED in str(caught.value)) is unsure
+    assert fake_imap.socket_timeouts == [
+        imap_client.WRITE_TIMEOUT,
+        imap_client.READ_TIMEOUT,
+    ]
+
+
+READS = [
+    ("noop", lambda s: s.noop()),
+    ("folder_status", lambda s: s.message_count("INBOX")),
+    ("select_folder", lambda s: s.uidvalidity("INBOX")),
+    ("search", lambda s: s.search_uids(criteria(), "INBOX")),
+    ("search", lambda s: s.raw_search("INBOX", "UNSEEN")),
+    ("sort", lambda s: s.sort_uids("INBOX", ["SIZE"])),
+    ("fetch", lambda s: s.fetch_headers([7], "INBOX")),
+    ("fetch", lambda s: s.fetch_summaries([7], "INBOX")),
+    ("fetch", lambda s: s.fetch_openings([7], "INBOX")),
+    ("fetch", lambda s: s.fetch_message_source("INBOX", 7)),
+]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(("method", "read"), READS)
+@pytest.mark.parametrize(
+    ("error", "silent"),
+    [(TimeoutError("timed out"), True), (IMAPClientError("NO"), False)],
+    ids=["silent", "refused"],
+)
+def test_every_read_that_timed_out_says_it_is_safe_to_try_again(
+    fake_imap, imap_session, method, read, error, silent
+):
+    """And one the server refused does not: trying again would not help. A
+    raw search gives its syntax advice only where it was refused."""
+    fake_imap.failures[method] = error
+
+    with pytest.raises(MailctlError) as caught:
+        read(imap_session)
+
+    assert (ONLY_READ in str(caught.value)) is silent
+    assert not (silent and "IMAP syntax" in str(caught.value))

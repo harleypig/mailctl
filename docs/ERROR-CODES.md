@@ -246,15 +246,20 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `internal_error` | a guard on mailctl's own use of itself; only a bug reaches it |
 
 **A mail server that stops answering ends in one of these codes, not in a
-wait with no end.** mailctl gives up on a connection that sends nothing for
-15 seconds while connecting, or 60 seconds during a command. That is
-silence, not the time a command takes: a long answer that keeps arriving is
-never cut off. A read is sent once more on a fresh connection, and a second
-silence is refused with the read's own code, such as `search_failed`. A
-change is never sent again. It is refused with its own code, such as
-`move_failed`, and the message says the change may have reached the server:
-check before running it again. `folder_list_failed` after a folder change
-says so when the server had already accepted the change.
+wait with no end.** mailctl gives up when the server sends nothing for 15
+seconds while connecting, for 60 seconds during a read, or for 300 seconds
+during a change. That is silence, not the time a command takes: a long
+answer that keeps arriving is never cut off.
+
+* **A read** is sent once more on a fresh connection. If the server goes
+  silent again, the read fails with its own code, such as `search_failed`,
+  and the message says it is safe to try again.
+* **A change** is never sent again. It fails with its own code, such as
+  `move_failed`, and the message says the change may have reached the
+  server: check whether it was made before running it again.
+* **After a folder change**, `folder_list_failed` can mean that the server
+  accepted the change and only reading the folder list back failed; the
+  message then says so.
 
 `connection_failed` and the ManageSieve half's `tls_failed` and
 `starttls_not_offered` carry the provider's advice in `fields.advice`:

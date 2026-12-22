@@ -28,8 +28,8 @@ an idle client out, or a network forget it without a word. So before an
 operation on a half that has been idle, the session sends that half's
 probe -- a read, and so retried on a fresh connection -- and the operation
 goes out on a connection known to be live. A write needs that because it is
-never sent again, a read because the probe gives up on a silent server far
-sooner than a read may.
+never sent again; a read needs it because the probe gives up on a silent
+server far sooner than a read may.
 """
 
 import threading
@@ -60,8 +60,8 @@ from .providers.registry import provider_for
 # Seconds a half may go without an exchange before the next one on it is
 # preceded by its probe. Far under any logout the protocols allow -- IMAP's
 # autologout is at least 30 minutes (RFC 9051 section 5.4) -- and under a
-# typical NAT's idle timeout, yet longer than a command's own reads take to
-# reach its write, so a half in steady use costs no extra round trip.
+# typical NAT's idle timeout, yet longer than the gap between one command's
+# own exchanges, so a half in steady use costs no extra round trip.
 IDLE_PROBE_AFTER = 60.0
 
 # Each half's probe, by name, as the transport interface declares it.
@@ -242,9 +242,9 @@ class Session:
         """Send ``half``'s probe if it is connected and has been idle.
 
         A dropped connection then surfaces on the probe, which is a read
-        and is sent again on a fresh connection, rather than on the write,
-        which never is. A half not yet connected needs none: the operation
-        connects it first.
+        and is sent again on a fresh connection, rather than on the
+        operation, which may be a write and so never sent again. A half not
+        yet connected needs none: the operation connects it first.
         """
         if half not in self._opened:
             return

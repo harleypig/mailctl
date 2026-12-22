@@ -21,7 +21,7 @@ import contextlib
 import email
 import socket
 import ssl
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any, Protocol
 
 from imapclient import IMAPClient, SocketTimeout
@@ -84,16 +84,27 @@ CONNECT_TIMEOUT = 15.0
 # Long, because a server may say nothing while it searches a large folder.
 READ_TIMEOUT = 60.0
 
+# Longer still, because a server may be silent while it moves or expunges a
+# whole batch on slow storage, and a write given up on is never sent again.
+WRITE_TIMEOUT = 300.0
+
 # For NOOP and LOGOUT, which a live server answers at once.
 PROBE_TIMEOUT = 10.0
 
 # What a write that timed out adds to its error: no answer is not a refusal.
 MAY_HAVE_LANDED = (
     ". The server stopped answering, so the change may have reached it: "
-    "check before trying again"
+    "check whether it was made before trying again"
 )
 
-# What the folder list's error gains when it is read back after a change.
+# What a read that timed out adds. It speaks of the one step, since a
+# change may have been made by another.
+ONLY_READ = (
+    ". The server stopped answering; this step only read, so it is safe to "
+    "try again"
+)
+
+# What the error gains when the folder list is read back after a change.
 CHANGE_ACCEPTED = (
     ". The server had already accepted the change; only reading the folder "
     "list back failed"
@@ -157,18 +168,30 @@ def connection_lost(error: BaseException) -> bool:
 
 
 # ----------------------------------------------------------------------------
-def _write_outcome(error: BaseException) -> str:
-    """What a failed write's message adds: that it may have landed, where
-    ``error`` is the server going silent rather than answering.
+def _timed_out(error: BaseException) -> bool:
+    """Whether ``error`` is the server going silent rather than answering.
 
-    A read that times out raises ``TimeoutError`` itself; imaplib wraps one
-    met while sending in its ``abort``, keeping it as the context.
+    A timeout met while reading arrives as ``TimeoutError`` itself; imaplib
+    wraps one met while sending in its own ``abort`` error, keeping the
+    timeout as the context.
     """
-    timed_out = isinstance(error, TimeoutError) or isinstance(
+    return isinstance(error, TimeoutError) or isinstance(
         error.__context__, TimeoutError
     )
 
-    return MAY_HAVE_LANDED if timed_out else ""
+
+# ----------------------------------------------------------------------------
+def _write_outcome(error: BaseException) -> str:
+    """What a failed write's message adds: that it may have landed, where
+    the server went silent."""
+    return MAY_HAVE_LANDED if _timed_out(error) else ""
+
+
+# ----------------------------------------------------------------------------
+def _read_outcome(error: BaseException) -> str:
+    """What a failed read's message adds: that it may be tried again, where
+    the server went silent."""
+    return ONLY_READ if _timed_out(error) else ""
 
 
 class ImapSession:
@@ -185,6 +208,7 @@ class ImapSession:
         progress: Callable[[str | ServerAlert], None] | None = None,
         connect_timeout: float = CONNECT_TIMEOUT,
         read_timeout: float = READ_TIMEOUT,
+        write_timeout: float = WRITE_TIMEOUT,
         probe_timeout: float = PROBE_TIMEOUT,
     ):
         """Record the settings; no connection is made until ``open()``.
@@ -201,8 +225,9 @@ class ImapSession:
         caller does with the rest: RFC 9051 says an alert is shown.
 
         The timeouts are how long, in seconds, one wait on the server may
-        last: while connecting, for any command, and for the ``noop()``
-        and LOGOUT a live server answers at once.
+        last: while connecting, for a command that reads, for one that
+        changes something, and for the ``noop()`` and LOGOUT a live server
+        answers at once.
         """
         self.host = host
         self.port = port
@@ -212,6 +237,7 @@ class ImapSession:
         self.progress = progress
         self.connect_timeout = connect_timeout
         self.read_timeout = read_timeout
+        self.write_timeout = write_timeout
         self.probe_timeout = probe_timeout
         self.client: IMAPClient | None = None
         self._delimiter = "."
@@ -397,8 +423,8 @@ class ImapSession:
         """Log out, ignoring a connection that has already gone away.
 
         A server that has stopped answering is sent no LOGOUT: from Python
-        3.14 imaplib reads on after a timeout, so it would be waited for
-        all over again.
+        3.14 imaplib reads on after a timeout, so a LOGOUT would wait for
+        the silent server all over again.
         """
         if self.client is None:
             return
@@ -430,6 +456,23 @@ class ImapSession:
         return self.client
 
     # ------------------------------------------------------------------------
+    @contextlib.contextmanager
+    def _waiting(self, seconds: float) -> Iterator[None]:
+        """Let one wait on the server last ``seconds`` within the block,
+        and ``read_timeout`` again after it."""
+        client = self._require_client()
+        client.socket().settimeout(seconds)
+
+        try:
+            yield
+
+        finally:
+            # A refused command leaves the connection in use. A lost one
+            # may have no socket left to set.
+            with contextlib.suppress(OSError):
+                client.socket().settimeout(self.read_timeout)
+
+    # ------------------------------------------------------------------------
     def _read_folders(self, note: str = "") -> None:
         """Cache both folder views, plus the hierarchy delimiter.
 
@@ -452,7 +495,8 @@ class ImapSession:
 
         except (IMAPClientError, OSError) as exc:
             raise MailctlError(
-                f"LIST failed -- {exc}{note}", code="folder_list_failed"
+                f"LIST failed -- {exc}{note or _read_outcome(exc)}",
+                code="folder_list_failed",
             ) from exc
 
         try:
@@ -460,7 +504,8 @@ class ImapSession:
 
         except (IMAPClientError, OSError) as exc:
             raise MailctlError(
-                f"LSUB failed -- {exc}{note}", code="folder_list_failed"
+                f"LSUB failed -- {exc}{note or _read_outcome(exc)}",
+                code="folder_list_failed",
             ) from exc
 
         self._folders, delimiter, self._attributes = self._decode_listing(
@@ -494,7 +539,8 @@ class ImapSession:
             # Unlike a refusal, a socket error leaves no connection to go
             # on with; the cause is kept so it still reads as one lost.
             raise MailctlError(
-                f"NAMESPACE failed -- {exc}", code="folder_list_failed"
+                f"NAMESPACE failed -- {exc}{_read_outcome(exc)}",
+                code="folder_list_failed",
             ) from exc
 
         except IMAPClientError:
@@ -602,7 +648,8 @@ class ImapSession:
         except OSError as exc:
             # A refusal is advisory; a socket error leaves no connection.
             raise MailctlError(
-                f"ID failed -- {exc}", code="server_identity_failed"
+                f"ID failed -- {exc}{_read_outcome(exc)}",
+                code="server_identity_failed",
             ) from exc
 
         except IMAPClientError:
@@ -649,7 +696,8 @@ class ImapSession:
         except OSError as exc:
             # A refusal is advisory; a socket error leaves no connection.
             raise MailctlError(
-                f"NAMESPACE failed -- {exc}", code="folder_list_failed"
+                f"NAMESPACE failed -- {exc}{_read_outcome(exc)}",
+                code="folder_list_failed",
             ) from exc
 
         except IMAPClientError:
@@ -697,7 +745,8 @@ class ImapSession:
 
         except (IMAPClientError, OSError) as exc:
             raise MailctlError(
-                f"LIST-STATUS failed -- {exc}", code="folder_counts_failed"
+                f"LIST-STATUS failed -- {exc}{_read_outcome(exc)}",
+                code="folder_counts_failed",
             ) from exc
 
         finally:
@@ -756,7 +805,8 @@ class ImapSession:
         self._log(f"subscribing to folder {folder!r}")
 
         try:
-            client.subscribe_folder(folder)
+            with self._waiting(self.write_timeout):
+                client.subscribe_folder(folder)
 
         except (IMAPClientError, OSError) as exc:
             raise MailctlError(
@@ -782,7 +832,8 @@ class ImapSession:
         self._log(f"unsubscribing from folder {folder!r}")
 
         try:
-            client.unsubscribe_folder(folder)
+            with self._waiting(self.write_timeout):
+                client.unsubscribe_folder(folder)
 
         except (IMAPClientError, OSError) as exc:
             raise MailctlError(
@@ -800,7 +851,8 @@ class ImapSession:
         self._log(f"creating folder {folder!r}")
 
         try:
-            client.create_folder(folder)
+            with self._waiting(self.write_timeout):
+                client.create_folder(folder)
 
         except (IMAPClientError, OSError) as exc:
             raise MailctlError(
@@ -822,7 +874,8 @@ class ImapSession:
         self._log(f"renaming folder {old!r} to {new!r}")
 
         try:
-            client.rename_folder(old, new)
+            with self._waiting(self.write_timeout):
+                client.rename_folder(old, new)
 
         except (IMAPClientError, OSError) as exc:
             raise MailctlError(
@@ -846,7 +899,8 @@ class ImapSession:
 
         except (IMAPClientError, OSError) as exc:
             raise MailctlError(
-                f"could not read the message count of {folder!r} -- {exc}",
+                f"could not read the message count of {folder!r} -- {exc}"
+                f"{_read_outcome(exc)}",
                 code="message_count_failed",
             ) from exc
 
@@ -864,19 +918,13 @@ class ImapSession:
         client = self._require_client()
 
         try:
-            client.socket().settimeout(self.probe_timeout)
-            client.noop()
+            with self._waiting(self.probe_timeout):
+                client.noop()
 
         except (IMAPClientError, OSError) as exc:
             raise MailctlError(
-                f"NOOP failed -- {exc}", code="noop_failed"
+                f"NOOP failed -- {exc}{_read_outcome(exc)}", code="noop_failed"
             ) from exc
-
-        finally:
-            # A refused NOOP leaves the connection in use. A lost one may
-            # have no socket left to set.
-            with contextlib.suppress(OSError):
-                client.socket().settimeout(self.read_timeout)
 
     # ------------------------------------------------------------------------
     def search_uids(self, criteria: SearchCriteria, folder: str) -> list[int]:
@@ -914,7 +962,8 @@ class ImapSession:
 
         except (IMAPClientError, OSError) as exc:
             raise MailctlError(
-                f"search in {folder!r} failed -- {exc}", code="search_failed"
+                f"search in {folder!r} failed -- {exc}{_read_outcome(exc)}",
+                code="search_failed",
             ) from exc
 
     # ------------------------------------------------------------------------
@@ -944,7 +993,8 @@ class ImapSession:
 
         except (IMAPClientError, OSError) as exc:
             raise MailctlError(
-                f"fetch failed -- {exc}", code="fetch_failed"
+                f"fetch failed -- {exc}{_read_outcome(exc)}",
+                code="fetch_failed",
             ) from exc
 
         return [
@@ -970,7 +1020,8 @@ class ImapSession:
 
         except (IMAPClientError, OSError) as exc:
             raise MailctlError(
-                f"fetch failed -- {exc}", code="fetch_failed"
+                f"fetch failed -- {exc}{_read_outcome(exc)}",
+                code="fetch_failed",
             ) from exc
 
         return [
@@ -992,7 +1043,8 @@ class ImapSession:
 
         except (IMAPClientError, OSError) as exc:
             raise MailctlError(
-                f"fetch failed -- {exc}", code="fetch_failed"
+                f"fetch failed -- {exc}{_read_outcome(exc)}",
+                code="fetch_failed",
             ) from exc
 
         return {
@@ -1090,7 +1142,7 @@ class ImapSession:
         except OSError as exc:
             # Not a folder that cannot be opened: the connection went.
             raise MailctlError(
-                f"SELECT {folder!r} failed -- {exc}",
+                f"SELECT {folder!r} failed -- {exc}{_read_outcome(exc)}",
                 code="folder_select_failed",
             ) from exc
 
@@ -1143,7 +1195,8 @@ class ImapSession:
         self._log(f"flagging {len(uids)} message(s) with {flags}")
 
         try:
-            client.add_flags(uids, flags)
+            with self._waiting(self.write_timeout):
+                client.add_flags(uids, flags)
 
         except (IMAPClientError, OSError) as exc:
             raise MailctlError(
@@ -1187,8 +1240,9 @@ class ImapSession:
         encoded = [flag.encode() for flag in flags]
 
         try:
-            for chunk in chunked(uids):
-                store(chunk, encoded)
+            with self._waiting(self.write_timeout):
+                for chunk in chunked(uids):
+                    store(chunk, encoded)
 
         except (IMAPClientError, OSError) as exc:
             raise MailctlError(
@@ -1212,25 +1266,28 @@ class ImapSession:
             return 0
 
         try:
-            if client.has_capability("MOVE"):
-                self._log(f"MOVE {len(uids)} message(s) to {destination!r}")
-                client.move(uids, destination)
+            with self._waiting(self.write_timeout):
+                if client.has_capability("MOVE"):
+                    self._log(
+                        f"MOVE {len(uids)} message(s) to {destination!r}"
+                    )
+                    client.move(uids, destination)
 
-                return len(uids)
+                    return len(uids)
 
-            self._log(
-                f"server has no MOVE; COPY+EXPUNGE {len(uids)} message(s) "
-                f"to {destination!r}"
-            )
+                self._log(
+                    f"server has no MOVE; COPY+EXPUNGE {len(uids)} message(s) "
+                    f"to {destination!r}"
+                )
 
-            client.copy(uids, destination)
-            client.add_flags(uids, [b"\\Deleted"])
+                client.copy(uids, destination)
+                client.add_flags(uids, [b"\\Deleted"])
 
-            if client.has_capability("UIDPLUS"):
-                client.uid_expunge(uids)
+                if client.has_capability("UIDPLUS"):
+                    client.uid_expunge(uids)
 
-            else:
-                client.expunge()
+                else:
+                    client.expunge()
 
         except (IMAPClientError, OSError) as exc:
             raise MailctlError(
@@ -1264,9 +1321,10 @@ class ImapSession:
         copied = 0
 
         try:
-            for chunk in chunked(uids):
-                client.copy(chunk, destination)
-                copied += len(chunk)
+            with self._waiting(self.write_timeout):
+                for chunk in chunked(uids):
+                    client.copy(chunk, destination)
+                    copied += len(chunk)
 
         except (IMAPClientError, OSError) as exc:
             done = (
@@ -1295,13 +1353,14 @@ class ImapSession:
         self._log(f"deleting {len(uids)} message(s)")
 
         try:
-            client.add_flags(uids, [b"\\Deleted"])
+            with self._waiting(self.write_timeout):
+                client.add_flags(uids, [b"\\Deleted"])
 
-            if client.has_capability("UIDPLUS"):
-                client.uid_expunge(uids)
+                if client.has_capability("UIDPLUS"):
+                    client.uid_expunge(uids)
 
-            else:
-                client.expunge()
+                else:
+                    client.expunge()
 
         except (IMAPClientError, OSError) as exc:
             raise MailctlError(
@@ -1339,7 +1398,8 @@ class ImapSession:
 
         except (IMAPClientError, OSError) as exc:
             raise MailctlError(
-                f"fetch failed -- {exc}", code="fetch_failed"
+                f"fetch failed -- {exc}{_read_outcome(exc)}",
+                code="fetch_failed",
             ) from exc
 
         data = fetched.get(uid)
@@ -1365,9 +1425,12 @@ class ImapSession:
             return list(client.search(expression))
 
         except (IMAPClientError, OSError) as exc:
+            advice = _read_outcome(exc) or (
+                ". Use IMAP syntax, e.g. 'FROM boss@example.com' or 'UNSEEN'"
+            )
+
             raise MailctlError(
-                f"IMAP search {expression!r} failed -- {exc}. Use IMAP "
-                f"syntax, e.g. 'FROM boss@example.com' or 'UNSEEN'.",
+                f"IMAP search {expression!r} failed -- {exc}{advice}.",
                 code="raw_query_failed",
             ) from exc
 
@@ -1412,7 +1475,8 @@ class ImapSession:
 
         except (IMAPClientError, OSError) as exc:
             raise MailctlError(
-                f"sort in {folder!r} failed -- {exc}", code="search_failed"
+                f"sort in {folder!r} failed -- {exc}{_read_outcome(exc)}",
+                code="search_failed",
             ) from exc
 
 

@@ -68,14 +68,16 @@ classification** (`engine.Session`):
   write, which would then fail for nothing. The probe is a read, so a
   connection dropped while idle is found by a call that may be sent again,
   and the write goes out on a connection known to be live. A read is
-  probed for because the mail probe gives up on a silent server sooner
-  than a read does. A half not yet connected, or used within the minute,
-  sends none; a probe the server refuses stops the operation.
+  preceded by the probe too, because the mail probe gives up on a silent
+  server sooner than a read does. A half not yet connected, or used within
+  the minute, sends none; a probe the server refuses stops the operation.
 - **A mail server that goes silent is a lost connection** ([#609][i609]).
   `ImapSession` bounds each wait on the socket, not each command: 15
-  seconds to connect, 60 for a command, 10 for the probe and LOGOUT. So a
-  read that times out is sent once more, and a write that does is raised
-  saying it may have reached the server.
+  seconds to connect, 60 for a read, 300 for a write, 10 for the probe and
+  LOGOUT. A read that times out is sent once more; a write that times out
+  raises an error saying it may have reached the server. A write gets
+  longer because a server may be silent through a whole batch, and a write
+  is never resent.
 - **One call at a time per half**, under a lock, since IMAP and
   ManageSieve are both one command after another; and each mail call names
   its folder rather than trusting the one a previous call left selected.
