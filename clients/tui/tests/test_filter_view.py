@@ -1448,6 +1448,138 @@ async def test_state_reads_without_colour(scene, monkeypatch):
 
 
 # ############################################################################
+# Every finding can be read, however many (#503 - findings clipped)
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def shadowed(count: int) -> dict:
+    """One filter that keeps the ``count`` after it from ever running, and
+    a finding for each."""
+    names = [f"dead-{n}" for n in range(1, count + 1)]
+
+    return five(
+        filters=[
+            made(1, "all-lists", [("List-Id", ".")], [("file", "INBOX.L")]),
+            *[
+                made(
+                    n, name, [("List-Id", f"{name}.x")], [("file", "INBOX.X")]
+                )
+                for n, name in enumerate(names, 2)
+            ],
+        ],
+        findings=[
+            {
+                "certainty": "certain",
+                "broad": "all-lists",
+                "narrow": name,
+                "reason": f"'all-lists' carries stop and its conditions "
+                f"cover every case '{name}' tests for",
+            }
+            for name in names
+        ],
+    )
+
+
+# ----------------------------------------------------------------------------
+def in_sight(app) -> str:
+    """What the pane has on the screen now, its lines joined: never what is
+    scrolled out of it, which ``pane`` gives too."""
+    region = app.screen.query_one(FilterText).region
+    drawn = rows(app)[region.y : region.bottom]
+
+    return " ".join(" ".join(drawn).split())
+
+
+# ----------------------------------------------------------------------------
+async def test_twelve_findings_can_all_be_read_in_a_short_terminal(scene):
+    """Under the filter that causes them, by the keys and by the wheel, and
+    each with its reason under the filter it is about. Break: give
+    FilterText ``overflow-y: hidden`` and this goes red."""
+    scene.write(capabilities=CAPABILITIES, filters=shadowed(12))
+    app = scene.app()
+    wanted = [
+        f'It keeps filter {n + 1} "dead-{n}" from ever running.'
+        for n in range(1, 13)
+    ]
+
+    async with app.run_test(size=SMALL) as pilot:
+        screen = await on_filters(pilot, app)
+        scroll = screen.query_one(FilterText)
+
+        assert "(13 filters, 12 broken)" in rows(app)[1]
+        assert scroll.max_scroll_y > 0
+        assert scroll.show_vertical_scrollbar
+
+        async def by_key() -> None:
+            await pilot.press("j")
+
+        async def by_wheel() -> None:
+            scroll.post_message(
+                events.MouseScrollDown(
+                    scroll, 5, 5, 0, 1, 0, False, False, False
+                )
+            )
+
+        await pilot.press("enter")
+
+        for step in (by_key, by_wheel):
+            await pilot.press("home")
+            await settle(pilot, lambda: scroll.scroll_y == 0)
+            seen = in_sight(app)
+
+            assert wanted[-1] not in seen
+
+            for _ in range(int(scroll.max_scroll_y)):
+                await step()
+                await pilot.pause(0.1)
+                seen += in_sight(app)
+
+            assert [words for words in wanted if words not in seen] == []
+
+        await pilot.press("escape")
+
+        for n in range(1, 13):
+            await pilot.press("exclamation_mark")
+            await settle(pilot, lambda n=n: showing(app) == f"dead-{n}")
+            await pilot.press("enter", "end")
+            await pilot.pause(0.1)
+
+            assert f"cover every case 'dead-{n}' tests for" in in_sight(app)
+
+            await pilot.press("escape")
+
+
+# ----------------------------------------------------------------------------
+async def test_a_filter_named_by_many_findings_counts_once(scene):
+    """The heading counts filters, not findings. Break: count the findings
+    and it says 12 broken."""
+    document = five()
+    document["findings"] *= 12
+    scene.write(capabilities=CAPABILITIES, filters=document)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await on_filters(pilot, app)
+
+        assert "(5 filters, 1 broken)" in rows(app)[1]
+
+
+# ----------------------------------------------------------------------------
+async def test_two_findings_fit_without_a_scrollbar(scene):
+    scene.write(capabilities=CAPABILITIES, filters=shadowed(2))
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        screen = await on_filters(pilot, app)
+        scroll = screen.query_one(FilterText)
+
+        assert '3 "dead-2" from ever running.' in in_sight(app)
+        assert scroll.max_scroll_y == 0
+        assert not scroll.show_vertical_scrollbar
+
+
+# ############################################################################
 # The line between the list and the filter, and what counts as broken
 # ############################################################################
 
