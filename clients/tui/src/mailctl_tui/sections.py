@@ -12,6 +12,7 @@ from rich.text import Text
 from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import BindingType
+from textual.containers import VerticalScroll
 from textual.widgets import DataTable, RichLog, Static
 
 from .client import ApiError, ApiGone
@@ -47,10 +48,12 @@ class FiltersScreen(Framed):
         height: auto;
         max-height: 4;
     }
-    FiltersScreen #findings {
-        padding: 0 1;
+    FiltersScreen #findings-pane {
         height: auto;
         max-height: 8;
+    }
+    FiltersScreen #findings {
+        padding: 0 1;
         color: $warning;
     }
     FiltersScreen #alerts {
@@ -68,7 +71,8 @@ class FiltersScreen(Framed):
     def compose_body(self) -> ComposeResult:
         yield DataTable(id="filters", cursor_type="row", zebra_stripes=True)
         yield Static("", id="filter-detail", markup=False)
-        yield Static("", id="findings", markup=False)
+        with VerticalScroll(id="findings-pane"):
+            yield Static("", id="findings", markup=False)
         yield RichLog(id="alerts", markup=False, wrap=True)
 
     # ------------------------------------------------------------------------
@@ -128,14 +132,30 @@ class FiltersScreen(Framed):
                 "order they run."
             )
 
+        items = document.get("findings", [])
+        pane = self.query_one("#findings-pane", VerticalScroll)
+        pane.display = bool(items)
+        pane.can_focus = bool(items)
+        heading = "Filters that cannot fire where they are:"
+
+        # Count longer panels where the list may not fit in eight rows.
+        if len(items) > 7:
+            certain = {
+                item.get("narrow")
+                for item in items
+                if item.get("certainty") == "certain"
+            }
+
+            if len(certain) == len(items):
+                heading = f"{len(items)} filters can never fire:"
+
+            else:
+                heading = f"{len(items)} filter findings:"
+
         self.query_one("#findings", Static).update(
-            Text(
-                findings(
-                    document.get("findings", []),
-                    "Filters that cannot fire where they are:",
-                )
-            )
+            Text(findings(items, heading))
         )
+        pane.scroll_home(animate=False)
 
     # ------------------------------------------------------------------------
     def lay_out(self) -> None:
