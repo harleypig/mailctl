@@ -933,14 +933,15 @@ def mail_plan(record) -> dict:
 
 
 # ----------------------------------------------------------------------------
-def add_plan(record, spec, missing) -> dict:
+def add_plan(record, spec, missing, alias_notice: bool) -> dict:
     """``filter add``: the rule merged into the filter set, not yet
     uploaded. ``actions`` is ``spec``, the actions as asked for;
-    ``missing_extensions`` is what the rule needs that the server does
-    not list. ``stops`` is whether the filter stops later filters, as it
-    will be written, and ``usual_stop`` whether that is what the provider
-    usually does for what the filter does, null where it declares
-    nothing."""
+    ``alias`` is the host's alias a folder it creates is named as
+    (:func:`folder_alias`); ``missing_extensions`` is what the rule needs
+    that the server does not list. ``stops`` is whether the filter stops
+    later filters, as it will be written, and ``usual_stop`` whether that
+    is what the provider usually does for what the filter does, null where
+    it declares nothing."""
     return plan(
         "filter add",
         **change(record.before != record.after, record.diff),
@@ -948,6 +949,7 @@ def add_plan(record, spec, missing) -> dict:
         criteria=record.criteria.to_dict(),
         actions=actions(spec),
         folder=folder_plan(record.folder),
+        alias=folder_alias(record.folder.alias, alias_notice),
         missing_extensions=list(missing),
         placement=placement(record.placement),
         **activation(record),
@@ -957,17 +959,21 @@ def add_plan(record, spec, missing) -> dict:
 
 
 # ----------------------------------------------------------------------------
-def apply_plan(criteria, spec, folder, max_messages: int, mail) -> dict:
+def apply_plan(
+    criteria, spec, folder, max_messages: int, mail, alias_notice: bool
+) -> dict:
     """``filter apply``: what the existing-mail pass would do. ``mail`` is
     null, and ``changes`` false, where the actions leave matching mail as
     it is, so nothing was searched; ``over_limit`` is whether more match
-    than ``max_messages``, which refuses the whole pass."""
+    than ``max_messages``, which refuses the whole pass. ``alias`` is the
+    host's alias a folder it creates is named as (:func:`folder_alias`)."""
     return plan(
         "filter apply",
         changes=bool(mail and mail.changes),
         criteria=criteria.to_dict(),
         actions=actions(spec),
         folder=folder_plan(folder),
+        alias=folder_alias(folder.alias, alias_notice),
         max_messages=max_messages,
         over_limit=bool(mail and mail.count > max_messages),
         mail=None if mail is None else mail_plan(mail),
@@ -976,7 +982,7 @@ def apply_plan(criteria, spec, folder, max_messages: int, mail) -> dict:
 
 # ----------------------------------------------------------------------------
 def apply_folders_plan(
-    criteria, spec, folder, max_messages: int, mail
+    criteria, spec, folder, max_messages: int, mail, alias_notice: bool
 ) -> dict:
     """``filter apply`` over several folders: one ``mail`` plan per folder
     in ``sources``, ``count`` their total, which the ceiling holds over,
@@ -987,6 +993,7 @@ def apply_folders_plan(
         criteria=criteria.to_dict(),
         actions=actions(spec),
         folder=folder_plan(folder),
+        alias=folder_alias(folder.alias, alias_notice),
         max_messages=max_messages,
         over_limit=mail.count > max_messages,
         count=mail.count,

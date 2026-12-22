@@ -33,6 +33,7 @@ exit: 0
       "case_variants": [],
       "mailbox_disabled_by": null
     },
+    "alias": null,
     "max_messages": 500,
     "over_limit": false,
     "mail": {

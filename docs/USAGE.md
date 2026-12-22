@@ -432,7 +432,8 @@ Folder names are normalized against the server's own: `Lists/GitHub` and
 new name must not exist yet. A name that differs from an existing folder only
 in case is refused by `folder create` and `folder rename`. Both warn, and go
 on, when the new folder sits at the top level or directly under the inbox and
-its name is one the mail host gives a special folder, such as `Sent Items`;
+its name is one the mail host gives a special folder, such as `Sent Items`. So
+do `filter add` and `filter apply` when `--create-folder` makes such a folder.
 `folder_alias_notice = false` stops the warning (see [*Folder and
 provider*][folders]).
 

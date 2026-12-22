@@ -795,6 +795,10 @@ def prepare_folder(sessions, config, args) -> utilities.folders.FolderPlan:
     )
 
     show_folder_plan(plan)
+
+    if not args.json:
+        warn_about_folder_alias(config, plan.folder, plan.alias)
+
     settle_folder(sessions, plan, args)
 
     return plan
@@ -1011,7 +1015,9 @@ def apply_to_existing(
     source = utilities.mail.source_folder(sessions, config.source_folder)
 
     if args.json:
-        return emit_mail_plan(sessions, criteria, args, spec, folder, source)
+        return emit_mail_plan(
+            sessions, config, criteria, args, spec, folder, source
+        )
 
     if utilities.mail.mail_pass_is_noop(spec, source, folder.folder):
         print(
@@ -1126,7 +1132,12 @@ def apply_to_folders(
         return emit_json(
             args,
             json_output.apply_folders_plan(
-                criteria, spec, folder, args.max_messages, mail
+                criteria,
+                spec,
+                folder,
+                args.max_messages,
+                mail,
+                config.folder_alias_notice,
             ),
         )
 
@@ -1236,7 +1247,9 @@ def folders_prompt(mail, move_threshold: int) -> str:
 
 
 # ----------------------------------------------------------------------------
-def emit_mail_plan(sessions, criteria, args, spec, folder, source) -> int:
+def emit_mail_plan(
+    sessions, config, criteria, args, spec, folder, source
+) -> int:
     """``apply --dry-run --json``: the existing-mail plan as a document.
 
     A pass the actions make pointless plans nothing, and says so as
@@ -1254,7 +1267,12 @@ def emit_mail_plan(sessions, criteria, args, spec, folder, source) -> int:
     return emit_json(
         args,
         json_output.apply_plan(
-            criteria, spec, folder, args.max_messages, mail
+            criteria,
+            spec,
+            folder,
+            args.max_messages,
+            mail,
+            config.folder_alias_notice,
         ),
     )
 
@@ -3198,7 +3216,12 @@ def cmd_add(args) -> int:
         )
 
         if args.json:
-            return emit_json(args, json_output.add_plan(plan, spec, missing))
+            return emit_json(
+                args,
+                json_output.add_plan(
+                    plan, spec, missing, config.folder_alias_notice
+                ),
+            )
 
         print(f"\nFilter {plan.name!r} in filter set {plan.script!r}:")
         print(f"  when:  {criteria.describe()}")
@@ -3320,6 +3343,9 @@ def cmd_apply(args) -> int:
         show_folder_plan(folder)
         utilities.mail.require_mail_action(folder, spec)
         utilities.mail.require_target_folder(folder)
+
+        if not args.json:
+            warn_about_folder_alias(config, folder.folder, folder.alias)
 
         if folder.status == utilities.folders.FOLDER_IMAP_CREATE:
             announce_folder_creation(folder, args.dry_run)

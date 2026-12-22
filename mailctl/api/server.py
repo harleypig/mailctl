@@ -864,7 +864,9 @@ def filter_add_plan(server: Server, params: Params, _ident: object) -> dict:
 
     return {
         "plan_id": server._keep("filter add", plan),
-        "document": json_output.add_plan(plan, spec, missing),
+        "document": json_output.add_plan(
+            plan, spec, missing, config.folder_alias_notice
+        ),
     }
 
 
@@ -968,7 +970,12 @@ def filter_apply_plan(server: Server, params: Params, _ident: object) -> dict:
                 "filter apply", _MailPass(mail, folder, max_messages)
             ),
             "document": json_output.apply_folders_plan(
-                criteria, spec, folder, max_messages, mail
+                criteria,
+                spec,
+                folder,
+                max_messages,
+                mail,
+                config.folder_alias_notice,
             ),
         }
 
@@ -988,7 +995,12 @@ def filter_apply_plan(server: Server, params: Params, _ident: object) -> dict:
             "filter apply", _MailPass(mail, folder, max_messages)
         ),
         "document": json_output.apply_plan(
-            criteria, spec, folder, max_messages, mail
+            criteria,
+            spec,
+            folder,
+            max_messages,
+            mail,
+            config.folder_alias_notice,
         ),
     }
 

@@ -84,12 +84,14 @@ it has no other role, even where the server or `junk_folder` names another.
 
 `folder create` and `folder rename` warn when the new name is one the mail
 host documents as standing for a special folder, such as `Spam` or `Sent
-Items` ([the names on MXroute][mxroute]). Only a folder at the top level or
-directly under the inbox counts, so `Work/Archive` brings no warning. The
-folder is still created or renamed. Set `folder_alias_notice` to `false` to
-stop the warning. It resolves as `MAILCTL_FOLDER_ALIAS_NOTICE`, then
-`folder_alias_notice` in the config file, then `true`; any value but `true` or
-`false` is refused. A plan's `--json` names the alias either way.
+Items` ([the names on MXroute][mxroute]). So do `filter add` and `filter
+apply` when `--create-folder` makes a folder with one of these names. Only a
+folder at the top level or directly under the inbox counts, so `Work/Archive`
+brings no warning. The folder is still created or renamed. Set
+`folder_alias_notice` to `false` to stop the warning. It resolves as
+`MAILCTL_FOLDER_ALIAS_NOTICE`, then `folder_alias_notice` in the config file,
+then `true`; any value but `true` or `false` is refused. A plan's `--json`
+names the alias either way.
 
 `mail delete` moves mail to the trash folder: the one the server marks as
 holding deleted mail, or, where it marks none, the one `trash_folder`
