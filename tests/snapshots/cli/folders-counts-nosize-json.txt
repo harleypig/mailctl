@@ -25,7 +25,7 @@ exit: 0
     {
       "name": "INBOX.spam",
       "subscribed": false,
-      "role": null,
+      "role": "junk",
       "messages": 12,
       "unseen": 12,
       "size": null

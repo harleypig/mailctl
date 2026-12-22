@@ -12,6 +12,7 @@ conftest, so folder normalization and planning run for real.
 
 import email
 import email.message
+from dataclasses import replace
 
 import pytest
 from imapclient.exceptions import IMAPClientError
@@ -880,6 +881,7 @@ def test_every_folder_leaves_out_the_destination_and_the_marked_roles(
         sessions, imap_config, "INBOX.Lists"
     )
 
+    # The server marks a Junk, so the host's own spam folder has no role.
     assert sources == ["INBOX", "INBOX.spam", "Sent"]
     assert [(item.folder, item.reason) for item in left_out] == [
         ("INBOX.Lists", "destination"),
@@ -917,6 +919,129 @@ def test_a_role_the_server_marks_none_with_comes_from_its_setting(
         ("INBOX.spam", "junk"),
         ("Deleted", "trash"),
     ]
+
+
+# ----------------------------------------------------------------------------
+def roles_of(sessions, config, **changes):
+    """The roles of the account's folders, with its listing changed."""
+    listing = replace(sessions.transport.list_folders(), **changes)
+
+    return utilities.mail.folder_roles(sessions, config, listing)
+
+
+# ----------------------------------------------------------------------------
+def test_the_hosts_own_spam_folder_is_junk_where_nothing_else_is(
+    sessions, imap_config
+):
+    """#584. Red if the provider's junk_folder is not read."""
+    assert roles_of(sessions, imap_config) == {"INBOX.spam": "junk"}
+
+
+# ----------------------------------------------------------------------------
+def test_a_pass_over_every_folder_leaves_out_the_hosts_spam_folder(
+    sessions, imap_config
+):
+    """#584. Red if mail in the spam folder is read by --all-folders."""
+    sources, left_out = utilities.mail.every_folder(sessions, imap_config, "")
+
+    assert sources == ["INBOX", "INBOX.Lists"]
+    assert [(item.folder, item.reason) for item in left_out] == [
+        ("INBOX.spam", "junk")
+    ]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("setting", "marks", "expected"),
+    [
+        pytest.param(
+            {},
+            {"INBOX.Lists": "junk"},
+            {"INBOX.Lists": "junk"},
+            id="the-servers-junk-mark",
+        ),
+        pytest.param(
+            {},
+            {"INBOX.spam": "archive"},
+            {"INBOX.spam": "archive"},
+            id="the-servers-other-mark-on-it",
+        ),
+        pytest.param(
+            {"junk_folder": "Lists"},
+            {},
+            {"INBOX.Lists": "junk"},
+            id="junk_folder",
+        ),
+        pytest.param(
+            {"trash_folder": "spam"},
+            {},
+            {"INBOX.spam": "trash"},
+            id="trash_folder-naming-it",
+        ),
+        pytest.param(
+            {"drafts_folder": "spam"},
+            {},
+            {"INBOX.spam": "drafts"},
+            id="drafts_folder-naming-it",
+        ),
+    ],
+)
+def test_a_mark_or_a_setting_beats_the_hosts_own_spam_folder(
+    sessions, imap_config, setting, marks, expected
+):
+    """#584. Red if the provider's name is read before the server's marks
+    or any of the settings, or takes a folder that has a role."""
+    for name, value in setting.items():
+        setattr(imap_config, name, value)
+
+    assert roles_of(sessions, imap_config, roles=marks) == expected
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("delimiter", "folders", "expected"),
+    [
+        pytest.param(".", ["INBOX", "INBOX.Lists"], {}, id="no-such-folder"),
+        pytest.param(
+            "/",
+            ["INBOX", "INBOX/spam"],
+            {"INBOX/spam": "junk"},
+            id="the-servers-delimiter",
+        ),
+        pytest.param(
+            ".",
+            ["Inbox", "Inbox.spam", "INBOX.spam"],
+            {"INBOX.spam": "junk"},
+            id="exact-but-for-inbox",
+        ),
+        pytest.param(
+            ".", ["INBOX", "INBOX.Spam"], {}, id="another-case-is-another"
+        ),
+        pytest.param(
+            ".", ["INBOX", "spam"], {}, id="the-users-own-top-level-spam"
+        ),
+    ],
+)
+def test_the_hosts_spam_folder_is_matched_as_the_dialect_matches_names(
+    sessions, imap_config, delimiter, folders, expected
+):
+    """#584. A folder name is case-sensitive, so ``INBOX.Spam`` is another
+    folder. Red if a role is invented for a folder the account lacks."""
+    roles = roles_of(
+        sessions, imap_config, delimiter=delimiter, folders=folders
+    )
+
+    assert roles == expected
+
+
+# ----------------------------------------------------------------------------
+def test_a_provider_naming_no_spam_folder_gives_none_a_role(
+    sessions, imap_config
+):
+    """#584. Red if the utility names the folder itself."""
+    sessions.provider = replace(sessions.provider, junk_folder="")
+
+    assert roles_of(sessions, imap_config) == {}
 
 
 # ----------------------------------------------------------------------------

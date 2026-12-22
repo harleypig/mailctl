@@ -71,4 +71,7 @@ MXROUTE = Provider(
     ),
     dialect=MxrouteDialect,
     transport=MxrouteTransport,
+    # INBOX.spam (RECORD.md). Named under INBOX, since a top-level "spam"
+    # would be a folder of the user's own.
+    junk_folder="INBOX/spam",
 )
