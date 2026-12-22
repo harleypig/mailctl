@@ -47,6 +47,9 @@ docstring. Read the file before adding to it.
   status response and handed to `progress`, run again over IMAPClient and
   imaplib reading a scripted server's bytes, since the session wraps a
   private of imaplib. The CLI's half is the `folders-alert*` snapshots.
+- **A silent mail server** (`test_imap_timeouts.py`) — a real loopback
+  socket that stops answering: a read recovered on a fresh connection, a
+  second silence coded, a write never resent, the idle probe's short wait.
 - `config` — the settings ladder, `Secret` rendering `<redacted>`, and
   `MAILCTL_BACKUP_ROOT` taken from the environment only. The utilities'
   half of the backup root is `test_utilities_backup.py`.

@@ -27,8 +27,10 @@ import email.utils
 import os
 import re
 import socket
+from types import SimpleNamespace
 
 import pytest
+from imapclient import SocketTimeout
 from imapclient import exceptions as imapclient_exceptions
 from sievelib import parser
 from utilities_support import DEFAULT_UIDVALIDITY, FakeSieveSession, mxroute
@@ -245,6 +247,8 @@ class FakeIMAPClient:
         """
         self.calls: list[tuple] = []
         self.connected_to: tuple | None = None
+        self.timeout: SocketTimeout | None = None
+        self.socket_timeouts: list[float] = []
         self.starttls_called = False
         self.listing: list[tuple] = [
             ((), b".", b"INBOX"),
@@ -338,6 +342,11 @@ class FakeIMAPClient:
     # ------------------------------------------------------------------------
     def shutdown(self) -> None:
         self.calls.append(("shutdown",))
+
+    # ------------------------------------------------------------------------
+    def socket(self) -> SimpleNamespace:
+        """The connection's socket, for its timeout alone."""
+        return SimpleNamespace(settimeout=self.socket_timeouts.append)
 
     # ------------------------------------------------------------------------
     def list_folders(self):
@@ -600,8 +609,9 @@ def fake_imap(monkeypatch) -> FakeIMAPClient:
     """Patch ``IMAPClient`` at mailctl's boundary and hand back the double."""
     client = FakeIMAPClient()
 
-    def factory(host, port=None, ssl=True):
+    def factory(host, port=None, ssl=True, timeout=None):
         client.connected_to = (host, port, ssl)
+        client.timeout = timeout
 
         return client
 
