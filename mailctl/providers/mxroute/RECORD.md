@@ -21,8 +21,8 @@ can rely on, what it must still probe, and what it is leaving unused.
 
 | Tier | Last refreshed |
 |---|---|
-| Documented | 2026-09-27 (every public URL re-fetched; the panel page is behind a login) |
-| Observed | 2026-09-29 (one account, `heracles.mxrouting.net`) |
+| Documented | 2026-12-22 (every MXroute URL re-fetched; the panel itself is behind a login) |
+| Observed | 2026-12-22 (one account, `heracles.mxrouting.net`) |
 
 ## Documented
 
@@ -47,18 +47,64 @@ Both pages fetched 2026-12-22 ([#616][i616]).
   first page does not make it at login.
 - **Not documented:** how the server marks a folder with an alias's name, if
   it does; whether a folder below another, such as `INBOX.spam` or
-  `Work.Archive`, is matched; whether another case, such as `SPAM`, counts;
-  and anything about `INBOX.spam`. mailctl matches a folder at the top level
-  or directly under the inbox, in the case documented, which is its own
-  choice. A probe that records each folder's `LIST` attributes would settle
-  the first.
+  `Work.Archive`, is matched; and whether another case, such as `SPAM`,
+  counts. Neither page mentions `INBOX.spam`; the only MXroute page found that
+  does is the blog post under *The removed spam-folder option*. mailctl
+  matches a folder at the top level or directly under the inbox, in the case
+  documented, which is its own choice. A probe that records each folder's
+  `LIST` attributes would settle the first.
+
+### The removed spam-folder option
+
+Source: [*Why we removed the "deliver spam to spam folder" option for
+panel.mxroute.com*][blog-spam] (2026-02-18), fetched 2026-12-22
+([#616][i616]).
+
+- **panel.mxroute.com no longer offers to deliver spam to the recipient's
+  spam folder. DirectAdmin still does**: *"For now, the function has been
+  removed from panel.mxroute.com. If you still access DirectAdmin, you will
+  see the option there."*
+- **The folder it delivered to is `INBOX.spam`**, written in its on-disk form:
+  `/home/linuxuser/imap/mxroute.com/jarland/Maildir/.INBOX.spam`. The post
+  does not mention `Junk`.
+- **Two reasons are given.** *"In order to meaningfully populate a spam
+  folder, the scoring threshold has to be lowered"*, and mail that reaches
+  SpamAssassin *"often shares scoring ranges with legitimate mail"*, since
+  MXroute rejects *"a significant amount of mail at the SMTP layer"*. And for
+  a forwarder with no mailbox of its own, the spam *"defaults to the spam
+  folder of the Linux user account that owns the domain"*, not the
+  destination mailbox's. The logic is *"rooted in legacy Perl code that we
+  did not write"*.
+- **It may return**: *"Maybe it comes back one day after we fully rewrite and
+  redesign the logic behind it."* The 4.1 changelog lists a
+  *User-Configurable Spam Folder* (*Announced changes*).
+- **Not stated:** what happens now to a message scored as spam, whether spam
+  folders that already existed were left or removed, and whether SpamAssassin
+  scoring is on by default.
+
+### Spam filtering settings
+
+All three pages fetched 2026-12-22.
+
+- **[Expert Spam Filtering][docs-expert]** is *"enabled by default for all
+  domains on MXroute"* and can be turned off per domain. What it blocks *"is
+  rejected at the SMTP level"*, so it never reaches a folder.
+- **Spam filtering cannot be turned off entirely** ([*Can I disable all spam
+  filters*][docs-nospamfilter]). *"The current panel recommends a score of
+  15; the saved delivery policy determines how scoring is applied."*
+- **The panel's *Spam Filters* page sets a SpamAssassin threshold and sender
+  lists** ([Spam Filters and Sender Lists][docs-spamfilters]), *"for the
+  hosting account and selected domain, not per-mailbox controls"*. The page
+  calls it a rejection threshold, but *"changing the threshold alone does not
+  select a universal reject, delete, or Junk-folder action"*. It describes no
+  setting that picks a spam folder.
 
 ### `redirect` is disabled
 
 - **Sieve `redirect` is disabled.** MXroute's own blog says so — *"Why we
   disabled redirect sieve filters on MXroute"* (2024-03-22) — and gives the
   reason: real forwarders "are designed to properly handle SRS".
-  - Source: [the blog post][blog-redirect], fetched 2026-09-27. It reads
+  - Source: [the blog post][blog-redirect], fetched 2026-12-22. It reads
     *"We've decided to disable the ability for users to create redirect
     sieve filters"* and *"Email forwarders on MXroute are designed to
     properly handle SRS"*.
@@ -69,17 +115,21 @@ Both pages fetched 2026-12-22 ([#616][i616]).
 
 ### Connecting to IMAP
 
-- **IMAP 993 / 143, full-email-address username, per-account hostname** (the
-  panel's *Email Clients* page).
-  - Source: the panel's *Email Clients* page, which is behind a login. Its
-    fetch date was not recorded, and it could not be re-fetched on
-    2026-09-27. The panel gives the hostname as "the same as your primary MX
-    record".
-  - Corroborated in part by the public [iOS Mail guide][docs-ios], fetched
-    2026-09-27: the incoming server is *"`[your-server-name].mxrouting.net`"*,
-    port *"993"*, *"Use SSL"* on, and the username is *"Your full email
-    address"*. That page does not mention port 143 or STARTTLS, so 143 rests
-    on the panel page alone.
+- **IMAP 993 (SSL/TLS) or 143 (STARTTLS), full-email-address username,
+  per-account hostname.**
+  - Source: the public [Email Clients and Webmail][docs-clients] guide,
+    fetched 2026-12-22: *"Set incoming IMAP to port 993 with SSL/TLS"*, 143
+    with STARTTLS among the *"Other encrypted options"*, *"the full mailbox
+    address as the username"*, and *"Copy Server Hostname"* from the panel.
+    The [Quick Setup Guide][docs-quick], fetched the same day, gives the same
+    two ports.
+  - That the hostname is "the same as your primary MX record" rests on the
+    panel's own *Email Clients* page, which is behind a login. Its fetch date
+    was not recorded, and it has not been re-read.
+  - The [iOS Mail guide][docs-ios], fetched 2026-12-22, agrees: the incoming
+    server is *"`[your-server-name].mxrouting.net`"*, port *"993"*, *"Use
+    SSL"* on, and the username is *"Your full email address"*. It offers 143
+    only as a port that *"might work if 993 is blocked"*.
 
 ### The REST API has no filter surface
 
@@ -94,7 +144,7 @@ Both pages fetched 2026-12-22 ([#616][i616]).
     not Sieve rules. Do not read it as filter support and re-open the
     question.
   - Sources: [the OpenAPI document][api-openapi] (`info.version` 1.0.0) and
-    [the 4.0.1 changelog][cl-401], both re-fetched 2026-09-27. There were
+    [the 4.0.1 changelog][cl-401], both re-fetched 2026-12-22. There were
     still 26 paths, and none mentions Sieve or a mail filter. The only
     "filter" text is the spam-settings description, which is about spam
     scoring.
@@ -105,50 +155,71 @@ MXroute is changing the software under the account. These are what it has
 said, most recent first. They are the standing trigger for a refresh
 (CONVENTIONS.md › *Providers are probed and read*).
 
-- **MXroute 4.1, in progress** ([changelog][cl-41], fetched 2026-09-27):
-  - an in-house webmail *"is now live at webmail.mxroute.com"*;
+- **MXroute 4.1, in progress** ([changelog][cl-41], fetched 2026-12-22,
+  undated, *"a living preview"*). The items this record already listed have
+  not changed status since 2026-09-27:
+  - an in-house webmail is **deployed**: *"It's now live at
+    webmail.mxroute.com"*;
   - *"Replace Roundcube with In-House Webmail"* and *"Replace Crossbox with
     In-House Webmail"* are **in development**;
   - *"Replace DirectAdmin with the New Panel"* is **in development**, for
-    *"customers still using DirectAdmin"*;
+    *"customers still using DirectAdmin"*. *"Newer customers have been using
+    the new panel exclusively since late 2025"*;
   - *"Self-Service Spam Filter Settings"* and a *"User-Configurable Spam
-    Folder"*, with a score threshold that triggers the move, are **in
-    development**.
-- **MXroute 4.0.1** ([changelog][cl-401], fetched 2026-09-27):
+    Folder"* are **in development**. For the second, *"You'll be able to pick
+    the destination folder for filtered mail and set the score threshold that
+    triggers the move"*;
+  - *"Simplified Default Folders"* is **in development**: new accounts will
+    start with fewer folders, which the page does not name. *"This affects
+    newly created accounts only, so existing mailboxes won't be touched."*
+    When it ships, re-read *Default folders and their aliases*;
+  - *"AI Spam Filtering"*, on an in-house model, is **in development**;
+  - a limit on the REST API's adding and removing of domains, *"one every 10
+    seconds per user"*, is **deployed**. mailctl does not use that API.
+
+  The page says nothing about IMAP, Dovecot, or Sieve.
+- **Changes may come unannounced.** The [changelog index][cl-index], fetched
+  2026-12-22, says backend changes *"are implemented continuously without
+  specific version announcements"*. Its newest dated release is still 4.0.1,
+  2026-05-07.
+- **MXroute 4.0.1** ([changelog][cl-401], fetched 2026-12-22):
   *"chocobo.mxrouting.net"* is the first server without DirectAdmin access,
   and Dovecot 2.4 servers *"have seen improved IMAP performance"*.
 - **Dovecot 2.3 → 2.4** ([blog, 2026-03-04][blog-dovecot24], fetched
-  2026-09-27): six servers run 2.4, namely *"blizzard.mxrouting.net,
+  2026-12-22): six servers run 2.4, namely *"blizzard.mxrouting.net,
   chocobo.mxrouting.net, fusion.mxrouting.net, sunfire.mxrouting.net,
   taylor.mxrouting.net, and wednesday.mxrouting.net"*, and *"The rest of
   the fleet will be there eventually."* The post describes a quota-reporting
   change and nothing about Sieve, ManageSieve, or IMAP behaviour.
 - **The migration plan** ([blog, *Ripping off bandages*,
-  2026-07-19][blog-bandages], fetched 2026-09-27): MXroute plans to
+  2026-07-19][blog-bandages], fetched 2026-12-22): MXroute plans to
   *"migrate away from DirectAdmin, Crossbox, and Roundcube"* this year. The
   post says nothing about filters, Sieve, or Dovecot. It links
   [*The Next Chapter*][blog-next] (2025-12-05, the new control panel) and
   the Dovecot 2.4 post above. The statement was first recorded here without
   a URL, and CONVENTIONS.md › *Discover, don't hardcode* cites it. This
   post and the 4.1 changelog are now its sources.
-- **Custom webmail branding** ([custom hostnames][docs-hostnames], fetched
-  2026-09-27): the in-house webmail has its own *Custom Webmail Branding*
-  guide, which uses the CNAME target `webmail-connect.mxroute.com`. It
-  warns that mixing that guide with the custom-hostnames one *"will break
-  the in-house webmail"*. The branding guide's own page was not found.
+- **Custom webmail branding** ([the guide][docs-branding], fetched
+  2026-12-22): the in-house webmail on a hostname of the customer's own, by a
+  CNAME to `webmail-connect.mxroute.com`. The separate [custom
+  hostnames][docs-hostnames] guide, fetched the same day, is for IMAP, SMTP,
+  and *"the legacy Roundcube webmail"*, as the branding guide calls it.
+- **The webmail links differ.** *"Do not assume the server-specific webmail,
+  one-click Roundcube, and central webmail links all open the same
+  application or share all features"* ([Email Clients and
+  Webmail][docs-clients], fetched 2026-12-22).
 - **Not this webmail:** [*Introducing the New MXroute Webmail
-  Upgrade*][blog-2023] (2023-05-11) predates the in-house client and is
-  most likely an earlier webmail change. Its body did not load when
-  fetched, so that reading is **assumed**.
+  Upgrade*][blog-2023] (2023-05-11, fetched 2026-12-22) calls itself
+  in-house, but describes *"a unified Roundcube instance"*.
 
 **Known condition, not news: the in-house webmail exists and Roundcube is
-still in place.** As of 2026-09-27, no MXroute source documents the
-in-house webmail beyond the lines above. There is no user guide, nothing on
-filters, Sieve, or folders, and no date for retiring Roundcube. The
-replacement is *in development*, not done. A small team announcing a
-multi-phase migration and delivering it over time is the expected state of
-this host, and MXroute has been reliable for years. So the webmail being
-live is **not** a reason to re-raise the migration as if it had moved.
+still in place.** As of 2026-12-22, no MXroute source found documents the
+in-house webmail beyond the lines above. There is a branding guide but no user
+guide, nothing on its filters, Sieve, or folders, and no date for retiring
+Roundcube. The replacement is *in development*, not done. A small team
+announcing a multi-phase migration and delivering it over time is the expected
+state of this host, and MXroute has been reliable for years. So the webmail
+being live is **not** a reason to re-raise the migration as if it had moved.
 Re-check only when a new changelog entry or post says a phase finished, or
 when mailctl starts relying on webmail behaviour. Operator, 2026-09-27:
 *"this is a known condition--storing these details will help prevent this
@@ -189,9 +260,16 @@ cannot see*][stage] is the user-facing account of it.
   Email Level gives a mailbox user password change and a vacation message,
   and nothing else. DirectAdmin's JSON API has no filter endpoints: #30
   checked the live demo `swagger.json`.
-- **MXroute documents none of this, and never documents Sieve.**
-  [Expert Spam Filtering][docs-expert] exists, but it describes a
+- **MXroute documents neither this filter nor Sieve.** On 2026-12-22 the text
+  of every page in the [documentation][cl-index]'s sidebar was searched, and
+  none mentions Sieve. The one MXroute page found that does is the `redirect`
+  post (*`redirect` is disabled*). [Expert Spam Filtering][docs-expert] is a
   different mechanism, SMTP-level rejection.
+- **MXroute's own account of the spam-folder option may describe this stage.**
+  It says DirectAdmin still offers delivery to the recipient's spam folder
+  (*The removed spam-folder option*), and `userspamfolder` above reads like
+  the same thing. That is an inference: the post names neither Exim nor the
+  filter.
 - #30 recorded neither the DirectAdmin URLs nor their fetch dates. That
   gap is recorded rather than filled.
 
@@ -371,7 +449,8 @@ one server.
 **The account's owner reports `INBOX.spam` as provided by the server** on
 their own account. What makes it, and whether anything is delivered there, is
 not known (*Unknown*, below). **The server appears to mark the folder with no
-role**: a client reading mailctl's folder list showed it with no role. No
+role**: a client reading mailctl's folder list showed it with no role, and the
+2026-12-22 listing agrees (*Probe and folder roles, 2026-12-22*). No
 probe has recorded the folder's `LIST` attributes. `SPECIAL-USE` is advertised
 (*Identity and the IMAP capability list, 2026-09-28*), so a server may mark a
 junk folder. `INBOX.spam` sits directly under the inbox, and `spam` is one of
@@ -380,6 +459,42 @@ mailctl gives it the junk role beside any folder the server marks `\Junk` or
 the `junk_folder` setting names. A role the server or a setting gives
 `INBOX.spam` itself is kept, and an account without the folder gets no junk
 folder this way ([#584][i584], [#616][i616]).
+
+### Probe and folder roles, 2026-12-22
+
+`mailctl server probe --json`, run by the account's owner at 10:02 UTC on
+**`heracles.mxrouting.net`**, the same server as on 2026-09-28 and 2026-09-29
+([#616][i616]). **Nothing it reports has changed since then.**
+
+| Observed | Value | Against the last reading |
+|---|---|---|
+| ManageSieve `IMPLEMENTATION` | **`Dovecot Pigeonhole`**, no version | no change from 2026-09-29 |
+| ManageSieve capabilities, before login | `IMPLEMENTATION`, `SASL` (`PLAIN`), `SIEVE`, `VERSION` (`1.0`) | no change from 2026-09-29 |
+| Sieve extensions | **24** | the same 24 as on 2026-09-29 |
+| Active script | `managesieve` | no change from 2026-09-29 |
+| IMAP `ID` | **`name: Dovecot`**, no version | no change from 2026-09-28 |
+| IMAP `CAPABILITY`, after login | **43 entries** | the same 43 as on 2026-09-28 |
+| Folder delimiter | **`.`** | no change from 2026-09-29 |
+| IMAP `NAMESPACE`, personal | an empty prefix, delimiter `.` | no change from 2026-09-28 |
+
+ManageSieve was reached on port 4190 with STARTTLS, and IMAP on 993.
+
+**Folder roles**, from `mailctl folder list --json` earlier the same day, run
+before mailctl gave roles to the documented aliases:
+
+| Folder | Role |
+|---|---|
+| `Archive` | `archive` |
+| `Drafts` | `drafts` |
+| `Junk` | `junk` |
+| `Sent` | `sent` |
+| `Trash` | `trash` |
+| `INBOX`, `INBOX.spam`, and the account's own folders | none |
+
+So the server appears to mark `Junk` and not `INBOX.spam`. The listing gives
+each folder's role, not the raw `LIST` attributes behind it, which are still
+unrecorded. Every folder was subscribed, `Junk` included; on 2026-08-14 `Junk`
+was not (*Folder subscription*, below). What subscribed it is not known.
 
 ### Folder subscription, 2026-08-14
 
@@ -436,9 +551,11 @@ Say so plainly rather than filling the gap:
 - **Whether the panel's *Spam Filters* menu is DirectAdmin's
   `CMD_EMAIL_FILTER`,** and whether the customer panel is DirectAdmin's.
   These are marked UNCONFIRMED on [#30][i30], and both sit badly against
-  the phase-out.
-- **Port 143 with STARTTLS**, beyond the panel page (see *Connecting to
-  IMAP*).
+  the phase-out. MXroute's page on the menu describes a SpamAssassin
+  threshold and sender lists (*Spam filtering settings*), and does not say
+  what applies them.
+- **Whether port 143 with STARTTLS works.** It is documented (*Connecting to
+  IMAP*), and no probe has used it: the 2026-12-22 one used 993.
 - **Whether MXroute's Roundcube writes a disabled rule the way upstream
   does** (*Roundcube's disabled rule*). Settle it by switching one rule
   off in the webmail and reading the script with `mailctl show`.
@@ -465,6 +582,10 @@ Say so plainly rather than filling the gap:
 
 - **What makes `INBOX.spam`, and where mail judged spam is delivered**
   (2026-12-22, [#616][i616]): to `INBOX.spam`, to `Junk`, or to neither. The
+  likely explanation for the folder is the option MXroute removed from its
+  panel, which delivered to `INBOX.spam` (*The removed spam-folder option*).
+  Nothing shows that this account ever had it on, and the post does not say
+  what became of existing folders, or what happens to scored spam now. The
   account's owner reports the folder as the server's, but copied the two
   messages in it there by hand, and believes SpamAssassin is not working or
   not set up on the account. So nothing read so far shows the server
@@ -663,7 +784,9 @@ serve mailctl. Each line says what it might do, not what will be built:
 - **Self-service spam settings and a user-set spam-folder threshold**,
   once MXroute 4.1 ships them. They are settings on the account, so under
   the scoping rule they are in scope if they are reachable with a mailbox
-  credential. Where they will be reachable is unknown.
+  credential. Where they will be reachable is unknown. Both were still in
+  development on 2026-12-22. The threshold the panel has today is set for the
+  hosting account and domain, not the mailbox (*Spam filtering settings*).
 - **The REST API's spam settings, spam lists, and forwarders** exist, but
   the sibling [terraform-provider-mxroute][provider] owns them
   (CONVENTIONS.md › *The sibling repository*). They are listed here so that
@@ -691,16 +814,15 @@ serve mailctl. Each line says what it might do, not what will be built:
 | 2026-12-21 | *Observed*: `INBOX.spam` exists, reported as provided by the server, and appears to have no role | The account owner's report (#584); no probe run |
 | 2026-12-22 | *Documented*: the default folders, their aliases, and the empty IMAP path prefix | The two pages fetched (#616); no probe run |
 | 2026-12-22 | *Unknown*: what makes `INBOX.spam`, and where spam is delivered | The account owner's report that its messages were copied there by hand (#616); no probe run |
+| 2026-12-22 | *Documented*: every public MXroute source re-fetched; the removed spam-folder option, the spam settings, port 143, and the 4.1 items added; the branding guide found and the 2023 webmail post read. *Unknown*: the likely origin of `INBOX.spam` | Each URL fetched and its quotes checked; OpenAPI paths counted (still 26); the text of all 77 pages in the documentation's sidebar searched for Sieve (#616). The IANA, RFC, and Roundcube sources were not re-read |
+| 2026-12-22 | *Observed*: identity, capability lists, Sieve extensions, active script, delimiter, and namespace, all unchanged; which folders have a role | `mailctl server probe --json` and `mailctl folder list --json`, read-only, run by the account's owner; server `heracles.mxrouting.net` (#616) |
 
-**Due next:** a probe, by 2026-12-29 on the quarterly cadence. The in-house
-webmail does not bring it forward; see *Known condition* above. The
-2026-09-28 probe recorded the server name and the full IMAP `CAPABILITY`
-list that the 2026-08-14 entry left out; its command was a throwaway
-script, which [#101][i101] replaces; `mailctl probe` also says whether each
-list was read before or after login. Separately, what the in-house webmail
-does with filters and folders is an *Unknown*. The only way to
-settle it is to use it: create one filter there and read the script back
-with `mailctl show`.
+**Due next:** a probe, by 2027-03-22 on the quarterly cadence. It should also
+record each folder's `LIST` attributes, which no probe has. The in-house
+webmail does not bring it forward; see *Known condition* above. Separately,
+what the in-house webmail does with filters and folders is an *Unknown*. The
+only way to settle it is to use it: create one filter there and read the
+script back with `mailctl filterset show`.
 
 [adr1]: ../../../adr/0001-standalone-cli-over-provider-resource.md
 [adr2]: ../../../adr/0002-non-destructive-script-merge.md
@@ -732,14 +854,21 @@ with `mailctl show`.
 [iana-sieve]: https://www.iana.org/assignments/sieve-extensions
 [rc-script]: https://github.com/roundcube/roundcubemail/blob/cbf2500dd8db31ada3fccf71e247c8d8c852c3d7/plugins/managesieve/lib/Roundcube/rcube_sieve_script.php
 [blog-redirect]: https://blog.mxroute.com/why-we-disabled-redirect-sieve-filters-on-mxroute
+[blog-spam]: https://blog.mxroute.com/why-we-removed-the-deliver-spam-to-spam-folder-option-in-panel-mxroute-com
 [blog-dovecot24]: https://blog.mxroute.com/we-fixed-quota-reporting-then-dovecot-2-4-happened
 [blog-bandages]: https://blog.mxroute.com/ripping-off-bandages
 [blog-next]: https://blog.mxroute.com/the-next-chapter
 [blog-2023]: https://blog.mxroute.com/introducing-the-new-mxroute-webmail-upgrade-all-your-email-needs-in-one-place
 [docs-hostnames]: https://docs.mxroute.com/docs/branding/customhostnames.html
+[docs-branding]: https://docs.mxroute.com/docs/branding/custom-webmail-branding.html
+[docs-clients]: https://docs.mxroute.com/docs/panel/email-clients.html
+[docs-quick]: https://docs.mxroute.com/docs/quick-setup.html
+[docs-nospamfilter]: https://docs.mxroute.com/docs/presales/nospamfilter.html
+[docs-spamfilters]: https://docs.mxroute.com/docs/panel/spam-filters.html
 [docs-ios]: https://docs.mxroute.com/docs/general/ios-mail.html
 [docs-expert]: https://docs.mxroute.com/docs/expert-spam-filtering.html
 [api-openapi]: https://api.mxroute.com/openapi.yaml
+[cl-index]: https://docs.mxroute.com/docs/changelog/
 [cl-401]: https://docs.mxroute.com/docs/changelog/mxroute-4.0.1.html
 [cl-41]: https://docs.mxroute.com/docs/changelog/mxroute-4.1.html
 [stage]: ../../../docs/MXROUTE.md#a-filtering-stage-mailctl-cannot-see

@@ -58,13 +58,14 @@ that day, not MXroute.
   `INBOX.spam` folder existed — lowercase, not `INBOX.Junk`. mailctl assumes
   neither. An `INBOX.spam` your account does have is taken as a junk folder,
   since `spam` is one of the names above, even where the server marks another
-  or `junk_folder` names one; whether the server delivers spam to it is not
-  known. The delimiter is **detected at runtime** from the server's folder
-  list, and folder names are matched against that list — type `Lists/News` or
-  `INBOX.Lists.News` and the server's spelling is used for both the Sieve rule
-  and the move. `mailctl folder list` is the authority for your account. The
-  one exception is `--no-mail`, which has no folder list to consult and falls
-  back to `.` (or `--delimiter`), and warns that it did.
+  or `junk_folder` names one; where it probably came from is
+  [below](#inboxspam-and-the-option-mxroute-removed). The delimiter is
+  **detected at runtime** from the server's folder list, and folder names are
+  matched against that list — type `Lists/News` or `INBOX.Lists.News` and the
+  server's spelling is used for both the Sieve rule and the move. `mailctl
+  folder list` is the authority for your account. The one exception is
+  `--no-mail`, which has no folder list to consult and falls back to `.` (or
+  `--delimiter`), and warns that it did.
 * **`vacation` was advertised and `enotify` was not.** mailctl refuses both
   `vacation` and `notify` as **our own choice**, not as an MXroute
   limitation: the panel does autoresponders, and mailctl does not write
@@ -84,8 +85,41 @@ created beside it.
 * **ManageSieve script-size, script-count, and rate limits.** There is no
   documented ceiling to design against.
 * **Whether your account has a filter before Sieve** (below).
+* **Where a message scored as spam goes**: to `Junk`, to `INBOX.spam`, to the
+  inbox, or nowhere (next section).
 
 The record lists the rest.
+
+## `INBOX.spam`, and the option MXroute removed
+
+MXroute's control panel, panel.mxroute.com, used to have an option to deliver
+spam to the recipient's spam folder. MXroute took it out and [explained why
+on 2026-02-18][blog-spam]:
+
+* **It did not work well.** MXroute refuses much of its spam before accepting
+  it. What does get through is given a spam score, and that score is often the
+  same as real mail's. A cutoff low enough to fill a spam folder catches real
+  mail too.
+* **It could hide mail.** Some addresses only forward and have no mailbox of
+  their own. Spam sent to one went to a spam folder on the hosting account,
+  not to the mailbox it forwards to, so the person it was meant for never saw
+  it.
+
+The option is still in DirectAdmin, the older control panel MXroute is phasing
+out, for accounts that use it. MXroute says it may come back once the old code
+behind it is rewritten, and lists a spam folder you choose yourself as [in
+development][cl-41].
+
+**What this means for your account.** `INBOX.spam` is the folder that post
+names, and it is not one of the five MXroute makes at every login. So if your
+account has one, it is probably left over from that option. MXroute does not
+say what happened to the folders people already had, or where a message scored
+as spam goes now, so an empty `Junk` or `INBOX.spam` does not show whether
+any spam was caught.
+
+mailctl treats an `INBOX.spam` your account has as a junk folder alongside
+`Junk`, unless the server or a setting gives it another role. `mailctl filter
+apply --all-folders` leaves it out, and `--folder INBOX.spam` still reads it.
 
 ## Which script mailctl edits
 
@@ -134,6 +168,8 @@ filters need domain-owner credentials, and mailctl logs in as a mailbox. So:
   the mail may never have reached Sieve: check the panel's filters, if your
   account has them.
 
+[blog-spam]: https://blog.mxroute.com/why-we-removed-the-deliver-spam-to-spam-folder-option-in-panel-mxroute-com
+[cl-41]: https://docs.mxroute.com/docs/changelog/mxroute-4.1.html
 [default-folders]: https://docs.mxroute.com/docs/default-folders.html
 [path-prefix]: https://docs.mxroute.com/docs/general/imap-path-prefix.html
 [folders]: CONFIGURATION.md#folder-and-provider
