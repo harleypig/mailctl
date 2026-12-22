@@ -3,10 +3,11 @@ exit: 0
 --- stdout
 Criteria: From contains 'noreply@github.com'
 
-Searching 3 folder(s) for existing matches: 'INBOX', 'INBOX.Lists', 'INBOX.spam'
+Searching 2 folder(s) for existing matches: 'INBOX', 'INBOX.Lists'
+Left out: 'INBOX.spam' (junk mail)
 Left out: 'Trash' (deleted mail)
 Left out: 'Junk' (junk mail)
-5 message(s) match in 3 folder(s):
+3 message(s) match in 2 folder(s):
 
 'INBOX': 2 message(s)
   uid 1        2026-02-03 04:05:06  Someone <noreply@github.com>   PR opened
@@ -14,13 +15,8 @@ Left out: 'Junk' (junk mail)
 
 'INBOX.Lists': 1 message(s)
   uid 7        2026-02-03 04:05:06  Someone <noreply@github.com>   Release published
-
-'INBOX.spam': 2 message(s)
-  uid 1        2026-02-03 04:05:06  Someone <noreply@github.com>   PR opened
-  uid 2        2026-02-03 04:05:06  Someone <noreply@github.com>   Issue closed
 [dry-run] 'INBOX': would flag 2 message(s): \Flagged
 [dry-run] 'INBOX.Lists': would flag 1 message(s): \Flagged
-[dry-run] 'INBOX.spam': would flag 2 message(s): \Flagged
 
 --- stderr
 
@@ -33,7 +29,4 @@ Left out: 'Junk' (junk mail)
 ('select_folder', 'INBOX.Lists', True)
 ('search', [['FROM', 'noreply@github.com']])
 ('fetch', (7,))
-('select_folder', 'INBOX.spam', True)
-('search', [['FROM', 'noreply@github.com']])
-('fetch', (1, 2, 3))
 ('logout',)

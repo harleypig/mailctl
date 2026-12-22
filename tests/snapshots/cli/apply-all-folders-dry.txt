@@ -4,22 +4,18 @@ exit: 0
 Folder 'Lists' resolves to 'INBOX.Lists' (delimiter '.')
 Criteria: From contains 'noreply@github.com'
 
-Searching 2 folder(s) for existing matches: 'INBOX', 'INBOX.spam'
+Searching 1 folder(s) for existing matches: 'INBOX'
 Left out: 'INBOX.Lists' (the destination)
+Left out: 'INBOX.spam' (junk mail)
 Left out: 'Trash' (deleted mail)
 Left out: 'Junk' (junk mail)
 Left out: 'Drafts' (drafts)
-4 message(s) match in 2 folder(s):
+2 message(s) match in 1 folder(s):
 
 'INBOX': 2 message(s)
   uid 1        2026-02-03 04:05:06  Someone <noreply@github.com>   PR opened
   uid 2        2026-02-03 04:05:06  Someone <noreply@github.com>   Issue closed
-
-'INBOX.spam': 2 message(s)
-  uid 1        2026-02-03 04:05:06  Someone <noreply@github.com>   PR opened
-  uid 2        2026-02-03 04:05:06  Someone <noreply@github.com>   Issue closed
 [dry-run] 'INBOX': would move 2 message(s) to 'INBOX.Lists'
-[dry-run] 'INBOX.spam': would move 2 message(s) to 'INBOX.Lists'
 
 --- stderr
 
@@ -29,7 +25,4 @@ Left out: 'Drafts' (drafts)
 ('select_folder', 'INBOX', True)
 ('search', [['FROM', 'noreply@github.com']])
 ('fetch', (1, 2))
-('select_folder', 'INBOX.spam', True)
-('search', [['FROM', 'noreply@github.com']])
-('fetch', (1, 2, 3))
 ('logout',)

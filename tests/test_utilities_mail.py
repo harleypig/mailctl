@@ -881,10 +881,12 @@ def test_every_folder_leaves_out_the_destination_and_the_marked_roles(
         sessions, imap_config, "INBOX.Lists"
     )
 
-    # The server marks a Junk, so the host's own spam folder has no role.
-    assert sources == ["INBOX", "INBOX.spam", "Sent"]
+    # INBOX.spam is the host's own spam folder, left out beside the Junk
+    # the server marks (#584).
+    assert sources == ["INBOX", "Sent"]
     assert [(item.folder, item.reason) for item in left_out] == [
         ("INBOX.Lists", "destination"),
+        ("INBOX.spam", "junk"),
         ("Trash", "trash"),
         ("Junk", "junk"),
         ("Drafts", "drafts"),
@@ -910,14 +912,15 @@ def test_a_role_the_server_marks_none_with_comes_from_its_setting(
     folder with it: here the server marks a Trash, so trash_folder is not
     read, and marks no Junk, so junk_folder is."""
     imap_config.trash_folder = "Trash"
-    imap_config.junk_folder = "spam"
+    imap_config.junk_folder = "Junk"
 
     sources, left_out = utilities.mail.every_folder(sessions, imap_config, "")
 
-    assert sources == ["INBOX", "INBOX.Lists", "Trash", "Junk"]
+    assert sources == ["INBOX", "INBOX.Lists", "Trash"]
     assert [(item.folder, item.reason) for item in left_out] == [
         ("INBOX.spam", "junk"),
         ("Deleted", "trash"),
+        ("Junk", "junk"),
     ]
 
 
@@ -930,11 +933,49 @@ def roles_of(sessions, config, **changes):
 
 
 # ----------------------------------------------------------------------------
-def test_the_hosts_own_spam_folder_is_junk_where_nothing_else_is(
-    sessions, imap_config
-):
+def test_the_hosts_own_spam_folder_is_junk(sessions, imap_config):
     """#584. Red if the provider's junk_folder is not read."""
     assert roles_of(sessions, imap_config) == {"INBOX.spam": "junk"}
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("setting", "marks", "expected"),
+    [
+        pytest.param(
+            "",
+            {"INBOX.Lists": "junk"},
+            {"INBOX.Lists": "junk", "INBOX.spam": "junk"},
+            id="the-servers-junk-mark",
+        ),
+        pytest.param(
+            "Lists",
+            {},
+            {"INBOX.Lists": "junk", "INBOX.spam": "junk"},
+            id="junk_folder",
+        ),
+        pytest.param(
+            "Missing",
+            {},
+            {"INBOX.Missing": "junk", "INBOX.spam": "junk"},
+            id="junk_folder-naming-no-folder",
+        ),
+        pytest.param(
+            "Missing",
+            {"INBOX.Lists": "junk"},
+            {"INBOX.Lists": "junk", "INBOX.spam": "junk"},
+            id="junk_folder-not-read-for-a-marked-role",
+        ),
+    ],
+)
+def test_the_hosts_own_spam_folder_is_junk_beside_another(
+    sessions, imap_config, setting, marks, expected
+):
+    """#584. Red if another folder's junk role, marked or set, takes it from
+    the host's own, or the host's own takes it from that folder."""
+    imap_config.junk_folder = setting
+
+    assert roles_of(sessions, imap_config, roles=marks) == expected
 
 
 # ----------------------------------------------------------------------------
@@ -956,21 +997,9 @@ def test_a_pass_over_every_folder_leaves_out_the_hosts_spam_folder(
     [
         pytest.param(
             {},
-            {"INBOX.Lists": "junk"},
-            {"INBOX.Lists": "junk"},
-            id="the-servers-junk-mark",
-        ),
-        pytest.param(
-            {},
             {"INBOX.spam": "archive"},
             {"INBOX.spam": "archive"},
             id="the-servers-other-mark-on-it",
-        ),
-        pytest.param(
-            {"junk_folder": "Lists"},
-            {},
-            {"INBOX.Lists": "junk"},
-            id="junk_folder",
         ),
         pytest.param(
             {"trash_folder": "spam"},
@@ -986,11 +1015,11 @@ def test_a_pass_over_every_folder_leaves_out_the_hosts_spam_folder(
         ),
     ],
 )
-def test_a_mark_or_a_setting_beats_the_hosts_own_spam_folder(
+def test_another_role_on_the_hosts_own_spam_folder_is_kept(
     sessions, imap_config, setting, marks, expected
 ):
-    """#584. Red if the provider's name is read before the server's marks
-    or any of the settings, or takes a folder that has a role."""
+    """#584. Red if the provider's name replaces a role the server or a
+    setting gives the folder."""
     for name, value in setting.items():
         setattr(imap_config, name, value)
 

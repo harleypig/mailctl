@@ -2307,8 +2307,8 @@ def test_folder_list_says_each_folders_role(start, monkeypatch, counts):
     """#584: red if a marked folder's role is dropped, with counts or
     without, if a setting's folder has none, or if a setting is read for a
     role the server marks."""
-    monkeypatch.setenv("MAILCTL_JUNK_FOLDER", "spam")
-    monkeypatch.setenv("MAILCTL_TRASH_FOLDER", "Lists")
+    monkeypatch.setenv("MAILCTL_JUNK_FOLDER", "Lists")
+    monkeypatch.setenv("MAILCTL_TRASH_FOLDER", "spam")
     client = initialized(
         start,
         marked={"Bin": "\\Trash", "Outbox": "\\Sent"},
@@ -2319,7 +2319,7 @@ def test_folder_list_says_each_folders_role(start, monkeypatch, counts):
     assert {item["name"]: item["role"] for item in listed["folders"]} == {
         "Bin": "trash",
         "INBOX": None,
-        "INBOX.Lists": None,
+        "INBOX.Lists": "junk",
         "INBOX.spam": "junk",
         "Outbox": "sent",
     }

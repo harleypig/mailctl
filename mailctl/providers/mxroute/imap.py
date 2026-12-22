@@ -11,8 +11,7 @@ The spam folder is the same naming trap on this host: on MXroute it is
 create a second folder next to the real one. Folder names are matched
 against the server's own list rather than taken on trust (the dialect's
 ``normalize``), which is what catches it. ``provider.py`` names the
-folder, but only as the junk folder to use where it exists and neither the
-server nor the ``junk_folder`` setting names one.
+folder, but only to give it the junk role where it exists and has no other.
 
 It is the transport's side of the provider. What the server's advertised
 capabilities mean for mailctl is the dialect's (``dialect.py``).

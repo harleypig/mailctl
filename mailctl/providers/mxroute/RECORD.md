@@ -347,8 +347,9 @@ reading mailctl's folder list showed it with no role. No probe has recorded
 the folder's `LIST` attributes. `SPECIAL-USE` is advertised (*Identity and
 the IMAP capability list, 2026-09-28*), so a server may mark a junk folder.
 The provider therefore names the folder (`junk_folder` in `provider.py`),
-and it is read last: a folder the server marks `\Junk` wins, then the
-`junk_folder` setting, and an account without the folder gets no junk
+and it has the junk role beside any folder the server marks `\Junk` or the
+`junk_folder` setting names. A role the server or a setting gives
+`INBOX.spam` itself is kept, and an account without the folder gets no junk
 folder this way ([#584][i584]).
 
 ### Folder subscription, 2026-08-14
