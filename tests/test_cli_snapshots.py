@@ -2156,7 +2156,7 @@ SCENARIOS = {
     "help-folder-list": (["folder", "list", "--help"], {}),
     "help-connection": (["help", "connection"], {}),
     # #612: which mailctl this is, by the command, as a document, and as
-    # --version; it reads no settings, so it refuses one given.
+    # --version; it reads no settings, so it ignores one given.
     "version": (["version"], {}),
     "version-json": (["version", "--json"], {}),
     "version-flag": (["--version"], {}),

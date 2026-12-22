@@ -97,7 +97,8 @@ FEATURES:
   to name. `--json` prints the same as a document, with the whole hash,
   and the API's new `version` method returns it, before `initialize` as
   well as after. `mailctl --version` and `mailctl-api --version` stay,
-  and gain the commit.
+  and gain the commit. `--provider` and `--env-file` before `version` are
+  ignored, and the env file is not opened.
 
 ENHANCEMENTS:
 

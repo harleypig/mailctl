@@ -1,12 +1,12 @@
 $ mailctl --provider mxroute version
-exit: SystemExit(2)
+exit: 0
 --- stdout
+mailctl 1.2.3 (0123456)
+Python 3.12.0
+sievelib 1.5.0
+IMAPClient 4.1.0
 
 --- stderr
-usage: mailctl [-h] [--version] [--verbose] [--debug] [--provider PROVIDER]
-               [--env-file [PATH]]
-               {mail,folder,filter,filterset,server,config,version,help} ...
-mailctl: error: 'version' reads no settings, so it takes neither --provider nor --env-file
 
 --- sieve calls
 --- imap calls
