@@ -22,7 +22,7 @@ can rely on, what it must still probe, and what it is leaving unused.
 | Tier | Last refreshed |
 |---|---|
 | Documented | 2026-12-22 (every MXroute URL re-fetched; the panel itself is behind a login) |
-| Observed | 2026-09-29 (one account, `heracles.mxrouting.net`) |
+| Observed | 2026-12-22 (one account, `heracles.mxrouting.net`) |
 
 ## Documented
 
@@ -449,10 +449,8 @@ one server.
 **The account's owner reports `INBOX.spam` as provided by the server** on
 their own account. What makes it, and whether anything is delivered there, is
 not known (*Unknown*, below). **The server appears to mark the folder with no
-role**: a client reading mailctl's folder list showed it with no role, and so
-did `mailctl folder list --json` on 2026-12-22, run before mailctl gave roles
-to the aliases, where `Archive`, `Drafts`, `Junk`, `Sent`, and `Trash` had
-theirs. No
+role**: a client reading mailctl's folder list showed it with no role, and the
+2026-12-22 listing agrees (*Probe and folder roles, 2026-12-22*). No
 probe has recorded the folder's `LIST` attributes. `SPECIAL-USE` is advertised
 (*Identity and the IMAP capability list, 2026-09-28*), so a server may mark a
 junk folder. `INBOX.spam` sits directly under the inbox, and `spam` is one of
@@ -461,6 +459,42 @@ mailctl gives it the junk role beside any folder the server marks `\Junk` or
 the `junk_folder` setting names. A role the server or a setting gives
 `INBOX.spam` itself is kept, and an account without the folder gets no junk
 folder this way ([#584][i584], [#616][i616]).
+
+### Probe and folder roles, 2026-12-22
+
+`mailctl server probe --json`, run by the account's owner at 10:02 UTC on
+**`heracles.mxrouting.net`**, the same account and server as on 2026-09-28
+and 2026-09-29 ([#616][i616]). **Nothing it reports has changed since then.**
+
+| Observed | Value | Against the last reading |
+|---|---|---|
+| ManageSieve `IMPLEMENTATION` | **`Dovecot Pigeonhole`**, no version | no change from 2026-09-29 |
+| ManageSieve capabilities, before login | `IMPLEMENTATION`, `SASL` (`PLAIN`), `SIEVE`, `VERSION` (`1.0`) | no change from 2026-09-29 |
+| Sieve extensions | **24** | the same 24 as on 2026-09-29 |
+| Active script | `managesieve` | no change from 2026-09-29 |
+| IMAP `ID` | **`name: Dovecot`**, no version | no change from 2026-09-28 |
+| IMAP `CAPABILITY`, after login | **43 entries** | the same 43 as on 2026-09-28 |
+| Folder delimiter | **`.`** | no change from 2026-09-29 |
+| IMAP `NAMESPACE`, personal | an empty prefix, delimiter `.` | no change from 2026-09-28 |
+
+ManageSieve was reached on port 4190 with STARTTLS, and IMAP on 993.
+
+**Folder roles**, from `mailctl folder list --json` earlier the same day, run
+before mailctl gave roles to the documented aliases:
+
+| Folder | Role |
+|---|---|
+| `Archive` | `archive` |
+| `Drafts` | `drafts` |
+| `Junk` | `junk` |
+| `Sent` | `sent` |
+| `Trash` | `trash` |
+| `INBOX`, `INBOX.spam`, and the account's own folders | none |
+
+So the server marks `Junk` and not `INBOX.spam`. The listing gives each
+folder's role, not the raw `LIST` attributes behind it, which are still
+unrecorded. Every folder was subscribed, `Junk` included; on 2026-08-14 `Junk`
+was not (*Folder subscription*, below), and what subscribed it is not recorded.
 
 ### Folder subscription, 2026-08-14
 
@@ -521,7 +555,8 @@ Say so plainly rather than filling the gap:
   threshold and sender lists (*Spam filtering settings*), and does not say
   what applies them.
 - **Whether port 143 with STARTTLS works.** It is documented (*Connecting to
-  IMAP*), and no probe has used it.
+  IMAP*), and no probe has used it:
+  the 2026-12-22 one used 993.
 - **Whether MXroute's Roundcube writes a disabled rule the way upstream
   does** (*Roundcube's disabled rule*). Settle it by switching one rule
   off in the webmail and reading the script with `mailctl show`.
@@ -780,18 +815,15 @@ serve mailctl. Each line says what it might do, not what will be built:
 | 2026-12-21 | *Observed*: `INBOX.spam` exists, reported as provided by the server, and appears to have no role | The account owner's report (#584); no probe run |
 | 2026-12-22 | *Documented*: the default folders, their aliases, and the empty IMAP path prefix | The two pages fetched (#616); no probe run |
 | 2026-12-22 | *Unknown*: what makes `INBOX.spam`, and where spam is delivered | The account owner's report that its messages were copied there by hand (#616); no probe run |
-| 2026-12-22 | *Documented*: every MXroute source re-fetched; the removed spam-folder option, the spam settings, port 143, and the 4.1 items added; the branding guide found and the 2023 webmail post read. *Unknown*: the likely origin of `INBOX.spam` | Each URL fetched and its quotes checked; OpenAPI paths counted (still 26); the text of all 77 pages in the documentation's sidebar searched for Sieve (#616). The IANA, RFC, and Roundcube sources were not re-read. **No probe run** |
+| 2026-12-22 | *Documented*: every MXroute source re-fetched; the removed spam-folder option, the spam settings, port 143, and the 4.1 items added; the branding guide found and the 2023 webmail post read. *Unknown*: the likely origin of `INBOX.spam` | Each URL fetched and its quotes checked; OpenAPI paths counted (still 26); the text of all 77 pages in the documentation's sidebar searched for Sieve (#616). The IANA, RFC, and Roundcube sources were not re-read |
+| 2026-12-22 | *Observed*: identity, capability lists, Sieve extensions, active script, delimiter, and namespace, all unchanged; which folders have a role | `mailctl server probe --json` and `mailctl folder list --json`, read-only, run by the account's owner; server `heracles.mxrouting.net` (#616) |
 
-**Due next:** a probe, by 2026-12-29 on the quarterly cadence. It should also
+**Due next:** a probe, by 2027-03-22 on the quarterly cadence. It should also
 record each folder's `LIST` attributes, which no probe has. The in-house
-webmail does not bring it forward; see *Known condition* above. The
-2026-09-28 probe recorded the server name and the full IMAP `CAPABILITY`
-list that the 2026-08-14 entry left out; its command was a throwaway
-script, which [#101][i101] replaces; `mailctl probe` also says whether each
-list was read before or after login. Separately, what the in-house webmail
-does with filters and folders is an *Unknown*. The only way to
-settle it is to use it: create one filter there and read the script back
-with `mailctl show`.
+webmail does not bring it forward; see *Known condition* above.
+Separately, what the in-house webmail does with filters and folders is an
+*Unknown*. The only way to settle it is to use it: create one filter there and
+read the script back with `mailctl filterset show`.
 
 [adr1]: ../../../adr/0001-standalone-cli-over-provider-resource.md
 [adr2]: ../../../adr/0002-non-destructive-script-merge.md
