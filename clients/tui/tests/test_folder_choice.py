@@ -12,6 +12,7 @@ from mailctl_tui.matches import (
     HeaderSelect,
     MatchRow,
     MatchValue,
+    folder_choices,
     grouped,
 )
 from mailctl_tui.popup import ResetScreen
@@ -95,8 +96,8 @@ async def saved_actions(pilot, app, scene) -> dict:
 async def test_the_server_s_folders_come_first_then_the_user_s(scene):
     """The operator: "grouped by server provided first, then user created
     in alphabetic order", with "a divider line between". No folder is
-    first of all, and New folder... last. Break: list the folders as
-    sent, or in one group, and this goes red."""
+    first of all, and New folder... ends the server's. Break: list the
+    folders as sent, or in one group, and this goes red."""
     scene.flow(folders=FOLDERS)
     app = scene.app()
 
@@ -107,9 +108,9 @@ async def test_the_server_s_folders_come_first_then_the_user_s(scene):
         assert [words for _key, words, _ in select.entries] == [
             "Don't move it",
             *SERVER,
+            "New folder...",
             "─" * 52,
             *USER,
-            "New folder...",
         ]
         assert select.value is FolderSelect.NULL
         # The closed field, nothing chosen.
@@ -201,14 +202,15 @@ async def test_a_folder_is_chosen_by_the_mouse(scene):
 
         overlay = select.query_one(SelectOverlay)
         # The entries in order, one a row, inside the overlay's border:
-        # Don't move it, INBOX, drafts, Trash, the divider, bills.
-        await pilot.click(overlay, offset=(3, 5))
+        # Don't move it, INBOX, drafts, Trash, New folder..., the divider,
+        # bills.
+        await pilot.click(overlay, offset=(3, 6))
         await pilot.pause(0.1)
 
         assert select.value is FolderSelect.NULL
         assert select.expanded
 
-        await pilot.click(overlay, offset=(3, 6))
+        await pilot.click(overlay, offset=(3, 7))
         await pilot.pause(0.1)
 
         assert select.value == "bills"
@@ -228,6 +230,10 @@ async def test_no_key_lands_on_the_divider(scene):
         await pilot.press("enter")
         await pilot.pause(0.1)
         overlay = select.query_one(SelectOverlay)
+
+        # One row an entry, the scroll bar there too.
+        assert overlay.virtual_size.height == len(select.entries)
+
         keys = [key for key, _, _ in select.entries]
         seen = []
 
@@ -284,6 +290,31 @@ def test_folders_kept_inside_the_inbox_are_grouped_by_role():
         ["INBOX", "INBOX.Archive", "INBOX.Trash"],
         ["INBOX.work"],
     )
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("groups", "keys"),
+    [
+        (
+            (["INBOX", "Trash"], ["bills", "Zeta"]),
+            [
+                NO_FOLDER,
+                "INBOX",
+                "Trash",
+                NEW_FOLDER,
+                DIVIDER,
+                "bills",
+                "Zeta",
+            ],
+        ),
+        ((["INBOX", "Trash"], []), [NO_FOLDER, "INBOX", "Trash", NEW_FOLDER]),
+    ],
+)
+def test_new_folder_ends_the_server_s_group(groups, keys):
+    """The operator: "at the bottom of the server folders list, not at the
+    bottom of the complete list". Break: put it after the user's."""
+    assert [key for key, _, _ in folder_choices(groups)] == keys
 
 
 # ----------------------------------------------------------------------------

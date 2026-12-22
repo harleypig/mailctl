@@ -90,6 +90,9 @@ NO_FOLDER_WORDS = "Don't move it"
 NEW_FOLDER_WORDS = "New folder..."
 OTHER_FOLDER_WORDS = "Other folder..."
 
+# Beside either: short enough for one row beside a scroll bar.
+TYPE_IT = "you type it"
+
 # The overlay's width, and the column its values start in, inside its
 # border and padding.
 OVERLAY_WIDTH = 60
@@ -153,12 +156,16 @@ def choices(headers: Iterable[dict] | None) -> list[Choice]:
 
 
 # ----------------------------------------------------------------------------
-def grouped(folders: FolderGroups) -> list[Choice]:
-    """Every folder by its full name: the server's own, a divider, then
-    the user's; no divider where either has none (#584)."""
+def grouped(
+    folders: FolderGroups, after_server: tuple[Choice, ...] = ()
+) -> list[Choice]:
+    """Every folder by its full name: the server's own, with
+    ``after_server`` below them, a divider, then the user's; no divider
+    with nothing on either side of it (#584)."""
     server, user = (
         [(name, one_line(name), "") for name in group] for group in folders
     )
+    server += after_server
 
     return [*server, *([LINE] if server and user else []), *user]
 
@@ -166,11 +173,11 @@ def grouped(folders: FolderGroups) -> list[Choice]:
 # ----------------------------------------------------------------------------
 def folder_choices(folders: FolderGroups) -> list[Choice]:
     """The folder drop-down's entries: no folder, every folder, and a
-    folder that does not exist yet, typed (#523)."""
+    folder that does not exist yet, typed (#523), which comes before the
+    user's, so it is reached without passing them all (#584)."""
     return [
         (NO_FOLDER, NO_FOLDER_WORDS, ""),
-        *grouped(folders),
-        (NEW_FOLDER, NEW_FOLDER_WORDS, "a name you type"),
+        *grouped(folders, ((NEW_FOLDER, NEW_FOLDER_WORDS, TYPE_IT),)),
     ]
 
 
@@ -180,7 +187,7 @@ def search_folders(folders: FolderGroups) -> list[Choice]:
     listed, typed."""
     return [
         *grouped(folders),
-        (OTHER_FOLDER, OTHER_FOLDER_WORDS, "a name you type"),
+        (OTHER_FOLDER, OTHER_FOLDER_WORDS, TYPE_IT),
     ]
 
 
@@ -291,7 +298,7 @@ class SearchFolder(ListSelect):
 
 class FolderCell(Horizontal):
     """A form's folder: the list of the account's folders, or, once its
-    last-named entry ``TYPING`` is chosen, a field to type a name in with a
+    entry ``TYPING`` is chosen, a field to type a name in with a
     button back to the list (#584).
 
     What was last chosen and what was last typed are both kept while the
