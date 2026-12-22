@@ -1245,6 +1245,39 @@ def test_apply_moves_from_two_folders(account):
 
 
 # ----------------------------------------------------------------------------
+def test_apply_over_all_folders_leaves_out_an_unmarked_spam_folder(account):
+    """#584. This server marks INBOX.spam with no role. Red
+    if ``folder list`` gives it none, or if its mail is moved."""
+    create_folders(account, "INBOX.spam", "Lists")
+    account.append("INBOX", message(GITHUB, "from INBOX"))
+    account.append("INBOX.spam", message(GITHUB, "from spam"))
+
+    listed = account.run("folder", "list", "--json")
+
+    assert listed.code == 0, listed.err
+    assert {
+        item["name"]: item["role"]
+        for item in json.loads(listed.out)["folders"]
+    } == {"INBOX": None, "INBOX.spam": "junk", "Lists": None}
+
+    result = account.run(
+        "filter",
+        "apply",
+        "--from",
+        GITHUB,
+        "--all-folders",
+        "--move-to",
+        "Lists",
+        "--yes",
+    )
+
+    assert result.code == 0, result.err
+    assert "Left out: 'INBOX.spam' (junk mail)" in result.out
+    assert len(mail_in(account, "INBOX.spam")) == 1
+    assert len(mail_in(account, "Lists")) == 1
+
+
+# ----------------------------------------------------------------------------
 def test_apply_over_all_folders_leaves_out_trash_junk_and_drafts(account):
     """#511. The server marks Trash, Junk, and Drafts by their role. Red if
     mail moves out of any of them or out of the destination, or if a folder

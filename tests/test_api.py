@@ -2306,7 +2306,7 @@ def test_folder_list_lists_every_folder_and_opens_no_filter_set(start):
     assert listed["folders"] == [
         {"name": "INBOX", "subscribed": True, "role": None},
         {"name": "INBOX.Lists", "subscribed": True, "role": None},
-        {"name": "INBOX.spam", "subscribed": False, "role": None},
+        {"name": "INBOX.spam", "subscribed": False, "role": "junk"},
     ]
     assert "sieve_connects" not in client.read_state()
 
@@ -2344,7 +2344,7 @@ def test_folder_list_counts_each_folder_from_one_request(start):
     assert spam == {
         "name": "INBOX.spam",
         "subscribed": False,
-        "role": None,
+        "role": "junk",
         "messages": 12,
         "unseen": 12,
         "size": 30822,
@@ -4807,16 +4807,15 @@ def test_filter_apply_plans_several_folders_and_moves_from_each(start):
 
 
 # ----------------------------------------------------------------------------
-def test_filter_apply_over_all_folders_names_the_destination_left_out(start):
+def test_filter_apply_over_all_folders_names_the_folders_left_out(start):
+    """The destination, and the host's own spam folder (#584)."""
     client = initialized(start)
     plan = apply_plan(client, all_folders=True)["result"]["document"]["plan"]
 
-    assert [item["source"] for item in plan["sources"]] == [
-        "INBOX",
-        "INBOX.spam",
-    ]
+    assert [item["source"] for item in plan["sources"]] == ["INBOX"]
     assert plan["left_out"] == [
-        {"folder": "INBOX.Lists", "reason": "destination"}
+        {"folder": "INBOX.Lists", "reason": "destination"},
+        {"folder": "INBOX.spam", "reason": "junk"},
     ]
 
 
