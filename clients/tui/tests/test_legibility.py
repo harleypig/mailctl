@@ -349,12 +349,15 @@ async def test_a_toggle_reads_as_text(scene, monkeypatch):
 
     async with app.run_test(size=SMALL) as pilot:
         await open_form(pilot, app)
+        toggle = app.screen.query_one("#mark_read", Toggle)
+        toggle.scroll_visible(animate=False)
+        await pilot.pause(0.1)
         drawn = text(app)
 
         assert "[x] Show a folder it creates in webmail" in drawn
         assert "[ ] Mark it read" in drawn
 
-        app.screen.query_one("#mark_read", Toggle).value = True
+        toggle.value = True
         await pilot.pause(0.1)
 
         assert "[x] Mark it read" in text(app)

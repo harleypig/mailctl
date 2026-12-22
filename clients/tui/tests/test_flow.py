@@ -27,7 +27,7 @@ from conftest import (
     settle,
 )
 from mailctl_tui import render
-from mailctl_tui.matches import MatchRow
+from mailctl_tui.matches import MatchRow, RadioChoice
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.screens import (
     AddScreen,
@@ -393,7 +393,7 @@ async def test_the_form_is_filled_in_from_what_the_api_derived(scene):
             ("List-Id", "repo.github.com"),
             ("X-GitHub-Reason", "subscribed"),
         ]
-        assert form.query_one("#match", Select).value == "any"
+        assert form.query_one("#match", RadioChoice).value == "any"
         assert shown(app, "#carried") == "unread: 'True'"
 
     assert scene.params("mail.search")[-1] == {

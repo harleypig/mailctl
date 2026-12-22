@@ -11,18 +11,20 @@ states are drawn by reverse, bold and underline, which survive the loss of
 colour, where the app's themes draw the cursor by its colours alone.
 
 State is never told by colour alone in any of them: a focused field's
-sides are doubled, and a toggle reads ``[x]`` or ``[ ]`` (:class:`Toggle`).
+sides are doubled, a toggle reads ``[x]`` or ``[ ]`` (:class:`Toggle`), and
+one of a set of choices ``(•)`` or ``( )`` (:class:`Radio`).
 """
 
 from textual.content import Content
 from textual.theme import Theme
-from textual.widgets import Checkbox
+from textual.widgets import Checkbox, RadioButton
 
 __all__ = [
     "CSS",
     "DEFAULT",
     "NAMES",
     "THEMES",
+    "Radio",
     "Toggle",
     "theme_name",
 ]
@@ -264,6 +266,21 @@ Toggle:focus > .toggle--label {
     background: transparent;
     text-style: bold;
 }
+RadioChoice {
+    border: none;
+    border-left: solid $border-blurred;
+    border-right: solid $border-blurred;
+    background: transparent;
+}
+RadioChoice:focus {
+    border: none;
+    border-left: double $border;
+    border-right: double $border;
+    background-tint: transparent;
+}
+RadioChoice:blur > Radio.-selected > .toggle--label {
+    background: transparent;
+}
 CommandPalette #--input {
     border: hkey $border-blurred;
 }
@@ -293,3 +310,12 @@ class Toggle(Checkbox):
     @property
     def _button(self) -> Content:
         return Content("[x]" if self.value else "[ ]")
+
+
+class Radio(RadioButton):
+    """One of a set of choices, its state its text as a toggle's is."""
+
+    # ------------------------------------------------------------------------
+    @property
+    def _button(self) -> Content:
+        return Content("(•)" if self.value else "( )")

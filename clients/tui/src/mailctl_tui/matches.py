@@ -19,13 +19,14 @@ from textual.containers import Horizontal, Vertical
 from textual.dom import DOMNode
 from textual.message import Message
 from textual.widget import Widget
-from textual.widgets import Button, Input, Label, Select, Static
+from textual.widgets import Button, Input, Label, RadioSet, Select, Static
 from textual.widgets._select import SelectOverlay
 from textual.widgets.option_list import Option
 
 from . import render
 from .offer import ADD, enter_binding, key_words
 from .text import one_line
+from .themes import Radio
 
 __all__ = [
     "BODY",
@@ -45,6 +46,7 @@ __all__ = [
     "ListSelect",
     "MatchRow",
     "MatchValue",
+    "RadioChoice",
     "SearchFolder",
     "When",
     "choices",
@@ -438,6 +440,53 @@ class FolderCell(Horizontal):
         self.call_after_refresh(select.action_show_overlay)
 
 
+class RadioChoice(RadioSet):
+    """One of a few values, each a radio button: ``options`` its words and
+    its value, ``value`` the one on (#584). On one line where they all
+    fit, else one under the other.
+
+    Textual's keys: the arrows move, Space or Enter chooses."""
+
+    GAP = 2
+
+    DEFAULT_CSS = f"""
+    RadioChoice > Radio {{
+        width: auto;
+        margin-right: {GAP};
+    }}
+    RadioChoice.-line {{
+        layout: horizontal;
+    }}
+    """
+
+    # ------------------------------------------------------------------------
+    def __init__(self, options: list[tuple[str, str]], value: str, **kwargs):
+        self.options = {
+            key: Radio(words, value=key == value) for words, key in options
+        }
+        super().__init__(*self.options.values(), **kwargs)
+
+    # ------------------------------------------------------------------------
+    @property
+    def value(self) -> str:
+        """The value of the button that is on; one always is."""
+        return next(key for key, each in self.options.items() if each.value)
+
+    # ------------------------------------------------------------------------
+    def on_focus(self) -> None:
+        # Textual starts on the first button, whichever is on.
+        self._selected = self.pressed_index
+
+    # ------------------------------------------------------------------------
+    def on_resize(self) -> None:
+        size = self.content_size
+        needed = sum(
+            each.get_content_width(size, size) + self.GAP
+            for each in self.options.values()
+        )
+        self.set_class(needed <= size.width, "-line")
+
+
 class HeaderName(Input):
     """The header cell once ``Other header...`` is chosen: a name typed;
     its Enter saves, as every field's does."""
@@ -732,19 +781,18 @@ class When(Vertical):
     def compose(self) -> ComposeResult:
         yield from row(
             "Mail matches",
-            Select(
+            RadioChoice(
                 [
                     ("when any row below matches", "any"),
                     ("when every row below matches", "all"),
                 ],
-                value=self.match if self.match in ("any", "all") else "any",
-                allow_blank=False,
+                self.match if self.match in ("any", "all") else "any",
                 id="match",
             ),
         )
         yield from row(
             "In every row",
-            Select(
+            RadioChoice(
                 [
                     ("the value appears anywhere in it", "contains"),
                     ("the value is the whole of it", "is"),
@@ -753,10 +801,9 @@ class When(Vertical):
                         "matches",
                     ),
                 ],
-                value=self.compare
+                self.compare
                 if self.compare in ("contains", "is", "matches")
                 else "contains",
-                allow_blank=False,
                 id="compare",
             ),
         )

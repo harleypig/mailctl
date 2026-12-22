@@ -15,7 +15,7 @@ from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.containers import VerticalScroll
 from textual.widget import Widget
-from textual.widgets import Input, Select, Static
+from textual.widgets import Input, RadioSet, Select, Static
 
 from .matches import (
     FILTER_VERSION,
@@ -250,6 +250,10 @@ class FindScreen(Popup):
 
     # ------------------------------------------------------------------------
     def on_select_changed(self, event: Select.Changed) -> None:
+        self.changed()
+
+    # ------------------------------------------------------------------------
+    def on_radio_set_changed(self, event: RadioSet.Changed) -> None:
         self.changed()
 
     # ------------------------------------------------------------------------

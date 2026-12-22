@@ -8,8 +8,14 @@ Driven against the stub at 80x24, as the design's checks are written.
 import copy
 
 import pytest
-from conftest import FILTERS, LIKE, MESSAGE, PLAN, reach, settle
-from mailctl_tui.matches import BODY, DIVIDER, HeaderName, MatchRow
+from conftest import FILTERS, LIKE, MESSAGE, PLAN, pick, reach, settle
+from mailctl_tui.matches import (
+    BODY,
+    DIVIDER,
+    HeaderName,
+    MatchRow,
+    RadioChoice,
+)
 from mailctl_tui.popup import ErrorScreen, ResetScreen, SetChangedScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from mailctl_tui.sections import CantEditScreen, FiltersScreen
@@ -443,7 +449,7 @@ async def test_two_rows_on_one_header_send_both_in_order(scene):
         await named(pilot, app)
         await pilot.press("ctrl+n")
         await pilot.pause(0.2)
-        app.screen.query_one("#match", Select).value = "all"
+        pick(app.screen, "#match", "all")
 
         for row, value in zip(matches(app), "ab", strict=True):
             await choose_header(pilot, row, "From")
@@ -644,13 +650,13 @@ async def test_a_body_row_is_sent_as_body_and_needs_contains(scene, start):
         row = matches(app)[-1]
         await choose_header(pilot, row, BODY)
         row.query_one(".value", Input).value = "invoice"
-        app.screen.query_one("#compare", Select).value = "is"
+        pick(app.screen, "#compare", "is")
         await pilot.pause()
 
         assert status(app) == "A body row needs 'appears anywhere in it'."
         assert app.screen.query_one("#add-save", Button).disabled
 
-        app.screen.query_one("#compare", Select).value = "contains"
+        pick(app.screen, "#compare", "contains")
         await pilot.pause()
         await pilot.press("ctrl+s")
         await reach(pilot, app, PlanScreen)
@@ -739,16 +745,14 @@ async def test_the_match_settings_offer_every_value(scene):
 
     async with app.run_test(size=SMALL) as pilot:
         await open_form(pilot, app)
-        match = app.screen.query_one("#match", Select)
-        compare = app.screen.query_one("#compare", Select)
+        match = app.screen.query_one("#match", RadioChoice)
+        compare = app.screen.query_one("#compare", RadioChoice)
 
-        assert [value for _, value in match._options] == ["any", "all"]
-        assert [value for _, value in compare._options] == [
-            "contains",
-            "is",
-            "matches",
-        ]
-        assert str(compare._options[2][0]).startswith("the value is a pattern")
+        assert list(match.options) == ["any", "all"]
+        assert list(compare.options) == ["contains", "is", "matches"]
+        assert str(compare.options["matches"].label).startswith(
+            "the value is a pattern"
+        )
 
 
 # ----------------------------------------------------------------------------

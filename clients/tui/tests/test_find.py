@@ -3,7 +3,7 @@ but it should be the same basic kind of form as the filter form, but
 geared towards searching"), against the stub."""
 
 import pytest
-from conftest import SIZE, open_find, opened, reach, settle
+from conftest import SIZE, open_find, opened, pick, reach, settle
 from mailctl_tui.find import ALL, FindField, FindRow, FindScreen
 from mailctl_tui.matches import (
     BODY,
@@ -13,6 +13,7 @@ from mailctl_tui.matches import (
     HeaderSelect,
     MatchRow,
     MatchValue,
+    RadioChoice,
     SearchFolder,
 )
 from mailctl_tui.popup import ErrorScreen
@@ -47,7 +48,7 @@ async def started(pilot, app) -> MailScreen:
 def held(form) -> tuple:
     """What the form holds: any or all, and each row."""
     return (
-        form.query_one("#match", Select).value,
+        form.query_one("#match", RadioChoice).value,
         [
             (match.chosen()[1], match.text())
             for match in form.query(MatchRow).results(MatchRow)
@@ -65,7 +66,7 @@ async def searched(pilot, scene, count: int) -> dict:
 
 # ----------------------------------------------------------------------------
 async def two_match_any(pilot, form) -> None:
-    form.query_one("#match", Select).value = "any"
+    pick(form, "#match", "any")
     first, second = form.query(MatchRow).results(MatchRow)
     first.query_one(MatchValue).value = "github"
     second.query_one(HeaderSelect).value = "List-Id"

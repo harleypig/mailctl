@@ -30,6 +30,7 @@ from textual.widgets import (
     Button,
     DataTable,
     Input,
+    RadioSet,
     Rule,
     Select,
     Static,
@@ -2325,6 +2326,10 @@ class AddScreen(Framed):
             for toggle in self.query("#create_folder").results(Toggle):
                 toggle.value = True
 
+        self.changed()
+
+    # ------------------------------------------------------------------------
+    def on_radio_set_changed(self, event: RadioSet.Changed) -> None:
         self.changed()
 
     # ------------------------------------------------------------------------

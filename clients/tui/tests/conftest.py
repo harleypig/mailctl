@@ -422,6 +422,14 @@ async def name_it(pilot, app, name: str = "github") -> None:
 
 
 # ----------------------------------------------------------------------------
+def pick(form, selector: str, value: str) -> None:
+    """Turn on the radio button for ``value`` in the set ``selector``."""
+    from mailctl_tui.matches import RadioChoice
+
+    form.query_one(selector, RadioChoice).options[value].value = True
+
+
+# ----------------------------------------------------------------------------
 async def put_folder(pilot, app, folder: str) -> None:
     """Give the form's Move it to ``folder``: chosen where the list has
     it, else typed as a new one (#523)."""
