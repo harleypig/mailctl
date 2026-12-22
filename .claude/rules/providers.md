@@ -62,14 +62,22 @@ classification** (`engine.Session`):
 - **A write is never sent again.** It may have landed before the
   connection went; a retry could land it twice, and would hide the failure
   the user needs to see. A failed write is final for that command.
-- **A write on a half idle for a minute is preceded by its probe**
+- **A read or write on a half idle for a minute is preceded by its probe**
   (`engine.IDLE_PROBE_AFTER`, 60 seconds). A server may log an idle client
   out, and a long-lived front-end's first call after a while may be a
   write, which would then fail for nothing. The probe is a read, so a
   connection dropped while idle is found by a call that may be sent again,
-  and the write goes out on a connection known to be live. A half not yet
-  connected, or used within the minute, sends none; a probe the server
-  refuses stops the write.
+  and the write goes out on a connection known to be live. A read is
+  preceded by the probe too, because the mail probe gives up on a silent
+  server sooner than a read does. A half not yet connected, or used within
+  the minute, sends none; a probe the server refuses stops the operation.
+- **A mail server that goes silent is a lost connection** ([#609][i609]).
+  `ImapSession` bounds each wait on the socket, not each command: 15
+  seconds to connect, 60 for a read, 300 for a write, 10 for the probe and
+  LOGOUT. A read that times out is sent once more; a write that times out
+  raises an error saying it may have reached the server. A write gets
+  longer because a server may be silent through a whole batch, and a write
+  is never resent.
 - **One call at a time per half**, under a lock, since IMAP and
   ManageSieve are both one command after another; and each mail call names
   its folder rather than trusting the one a previous call left selected.
@@ -395,3 +403,4 @@ refreshing the baseline is an explicit command that shows the diff and asks.
 [i18]: https://github.com/harleypig/mailctl/issues/18
 [i19]: https://github.com/harleypig/mailctl/issues/19
 [i584]: https://github.com/harleypig/mailctl/issues/584
+[i609]: https://github.com/harleypig/mailctl/issues/609

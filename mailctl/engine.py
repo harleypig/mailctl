@@ -24,9 +24,12 @@ that can be told to stop a request in hand stops it between exchanges,
 never during one.
 
 A session that lives long has halves that sit idle, and a server may log
-an idle client out. So before a write on a half that has been idle, the
-session sends that half's probe -- a read, and so retried on a fresh
-connection -- and the write goes out on a connection known to be live.
+an idle client out, or a network forget it without a word. So before an
+operation on a half that has been idle, the session sends that half's
+probe -- a read, and so retried on a fresh connection -- and the operation
+goes out on a connection known to be live. A write needs that because it is
+never sent again; a read needs it because the probe gives up on a silent
+server far sooner than a read may.
 """
 
 import threading
@@ -54,11 +57,11 @@ from .providers.base import (
 )
 from .providers.registry import provider_for
 
-# Seconds a half may go without an exchange before a write on it is
+# Seconds a half may go without an exchange before the next one on it is
 # preceded by its probe. Far under any logout the protocols allow -- IMAP's
 # autologout is at least 30 minutes (RFC 9051 section 5.4) -- and under a
-# typical NAT's idle timeout, yet longer than a command's own reads take to
-# reach its write, so a write made at once costs no extra round trip.
+# typical NAT's idle timeout, yet longer than the gap between one command's
+# own exchanges, so a half in steady use costs no extra round trip.
 IDLE_PROBE_AFTER = 60.0
 
 # Each half's probe, by name, as the transport interface declares it.
@@ -86,7 +89,7 @@ class Session:
     ``rules`` and ``mail`` say which halves this session may connect; a
     half it may not behaves as one that is not there. ``idle_after`` is
     how many seconds of ``clock`` a connected half may go without an
-    exchange before a write on it is preceded by the half's probe.
+    exchange before the next is preceded by the half's probe.
 
     ``checkpoint``, where given, is called before every operation, with
     True for a write, and before the half is connected or waited on; what
@@ -198,8 +201,8 @@ class Session:
         requests at once shares one connection per half, and IMAP and
         ManageSieve are both one command after another. A read the server
         cut off is re-sent once on a fresh connection; a second failure,
-        like any write's, is raised. A write on a half left idle waits for
-        the half's probe first (:meth:`_probe_if_idle`).
+        like any write's, is raised. An operation on a half left idle waits
+        for the half's probe first (:meth:`_probe_if_idle`).
         """
         half = cast(str, operation.half)
 
@@ -207,7 +210,7 @@ class Session:
             self._checkpoint(operation.kind == WRITE)
 
         with self._locks[half]:
-            if operation.kind == WRITE:
+            if not operation.probe:
                 self._probe_if_idle(half)
 
             for attempt in (1, 2):
@@ -239,9 +242,9 @@ class Session:
         """Send ``half``'s probe if it is connected and has been idle.
 
         A dropped connection then surfaces on the probe, which is a read
-        and is sent again on a fresh connection, rather than on the write,
-        which never is. A half not yet connected needs none: its write
-        connects it first.
+        and is sent again on a fresh connection, rather than on the
+        operation, which may be a write and so never sent again. A half not
+        yet connected needs none: the operation connects it first.
         """
         if half not in self._opened:
             return
