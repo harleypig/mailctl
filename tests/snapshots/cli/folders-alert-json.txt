@@ -19,7 +19,7 @@ exit: 0
     {
       "name": "INBOX.spam",
       "subscribed": false,
-      "role": null
+      "role": "junk"
     }
   ]
 }

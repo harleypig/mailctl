@@ -1030,12 +1030,17 @@ class Provider:
     ``name`` is what the ``provider`` setting selects it by, and both
     halves carry the same name, for their refusals. ``dialect`` needs no
     connection; ``transport`` is opened by the session.
+
+    ``junk_folder`` is the junk-mail folder the host itself provides but
+    marks with no role; empty where there is none. It is written
+    as a user would write it, with ``/``, and an account may lack it.
     """
 
     name: str
     capabilities: ProviderCapabilities
     dialect: type[Dialect]
     transport: type[Transport]
+    junk_folder: str = ""
 
     # ------------------------------------------------------------------------
     @property

@@ -339,6 +339,18 @@ unchanged. The earlier list is from a server whose name was not recorded,
 so this is a difference between two readings, not established drift on
 one server.
 
+### The spam folder's role, 2026-12-21
+
+**The server provides `INBOX.spam`**, as the account's owner reports it for
+their own account. **It appears to mark the folder with no role**: a client
+reading mailctl's folder list showed it with no role. No probe has recorded
+the folder's `LIST` attributes. `SPECIAL-USE` is advertised (*Identity and
+the IMAP capability list, 2026-09-28*), so a server may mark a junk folder.
+The provider therefore names the folder (`junk_folder` in `provider.py`),
+and it is read last: a folder the server marks `\Junk` wins, then the
+`junk_folder` setting, and an account without the folder gets no junk
+folder this way ([#584][i584]).
+
 ### Folder subscription, 2026-08-14
 
 Recorded on [#38][i38]. A read-only comparison on the same account found
@@ -638,6 +650,7 @@ serve mailctl. Each line says what it might do, not what will be built:
 | 2026-09-28 | *Documented*: Roundcube's disabled-rule form | Upstream `rcube_sieve_script.php` read at `cbf2500dd8db` (#158); not probed on MXroute |
 | 2026-09-29 | *Observed*: Sieve extensions (24, `editheader` new), ManageSieve capabilities before login, active script; IMAP unchanged | `mailctl probe --json`, read-only, server `heracles.mxrouting.net` (#101) |
 | 2026-09-29 | *Not yet used › Sieve*: each of the 24 advertised extensions against its defining document, sievelib's parser, and the adoption tests | IANA registry, the RFCs, and the `regex` draft fetched; minimal scripts parsed with `sievelib` 1.5.0 offline (#16); no probe |
+| 2026-12-21 | *Observed*: `INBOX.spam` is provided by the server, and appears to have no role | The account owner's report (#584); no probe run |
 
 **Due next:** a probe, by 2026-12-29 on the quarterly cadence. The in-house
 webmail does not bring it forward; see *Known condition* above. The
@@ -672,6 +685,7 @@ with `mailctl show`.
 [i159]: https://github.com/harleypig/mailctl/issues/159
 [i204]: https://github.com/harleypig/mailctl/issues/204
 [i82]: https://github.com/harleypig/mailctl/issues/82
+[i584]: https://github.com/harleypig/mailctl/issues/584
 [iana-sieve]: https://www.iana.org/assignments/sieve-extensions
 [rc-script]: https://github.com/roundcube/roundcubemail/blob/cbf2500dd8db31ada3fccf71e247c8d8c852c3d7/plugins/managesieve/lib/Roundcube/rcube_sieve_script.php
 [blog-redirect]: https://blog.mxroute.com/why-we-disabled-redirect-sieve-filters-on-mxroute

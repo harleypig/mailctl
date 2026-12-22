@@ -38,7 +38,9 @@ exit status. `server probe --json` prints its own versioned document (see
   `all`, or `flagged`, as the server marks it. Where the server marks no
   folder with one of the roles `trash`, `junk`, or `drafts`, the folder
   named by that role's setting (`trash_folder`, `junk_folder`, or
-  `drafts_folder`) has it. Every other folder's `role` is `null`, the
+  `drafts_folder`) has it. Where neither gives a `junk` folder, the mail
+  host's own spam folder has that role if the account has one: on MXroute,
+  `INBOX.spam`. Every other folder's `role` is `null`, the
   inbox's included: know it by its name, `INBOX`.
 * A plan's `changes` is `false` where the command would do nothing; its
   `diff`, on a filter set change, is then `null`. A `folder rename` plan
