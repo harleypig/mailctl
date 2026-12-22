@@ -5,7 +5,7 @@ else there: whatever the command says on the way — progress, a server's alert,
 the message `--like` read — goes to stderr. It is offered where the output is
 data — `mail search`, `mail view`, `mail senders`, `folder list`, `filter
 list`, `filterset list`, `filterset backups`, `server baseline check`,
-`server baseline show` — and
+`server baseline show`, `version` — and
 on every write command's plan, where it needs `--dry-run`, since a document
 on stdout leaves no room for a prompt. `filterset backup`, `server baseline
 save`, and `config migrate`, which write only local files, have none.
@@ -26,6 +26,7 @@ exit status. `server probe --json` prints its own versioned document (see
 | a write, `--dry-run` | `{"version", "plan": {"command", "changes", ...}}` — `command` is the command's path, such as `"filter add"`; what else a plan holds depends on the command |
 | `server baseline check` | `{"version", "host", "baseline", "baseline_taken", "taken", "account_recorded", "requires_known", "serious", "informational", "drift": [{"severity", "kind", "half", "name", "before", "after"}]}` |
 | `server baseline show` | the saved file as stored (see [*Watch the servers for change*][watch]) |
+| `version` | `{"version", "mailctl", "commit", "python", "libraries": [{"name", "version"}], "protocol", "json_version"}`; `version` is the document's, as in every other, and `mailctl` is mailctl's own; `commit` is the whole hash a source checkout is at, `null` for an installed release; `protocol` is the [API][api]'s |
 | any, failing | `{"version", "error": {"message", "code", "fields"}}`, one line, the last on stderr; `code` names the refusal, and is absent only for an interrupted run or an unexpected failure; `fields` holds the values the refusal carries, such as the `setting` a `setting_invalid` names, and is absent where it carries none |
 
 * `version` is `2`. A key may be added without changing it; one renamed,

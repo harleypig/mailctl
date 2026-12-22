@@ -25,7 +25,7 @@ from cli_support import command_parsers
 from mailctl import cli, engine, json_output
 from mailctl.api import server
 from mailctl.config import Config
-from mailctl.utilities import reports
+from mailctl.utilities import about, reports
 
 CHILD = Path(__file__).with_name("api_child.py")
 
@@ -535,6 +535,28 @@ def test_a_method_before_initialize_is_refused(start):
     client = start()
 
     assert refusal(client.request("filter.list"))["code"] == "not_initialized"
+
+
+# ----------------------------------------------------------------------------
+def test_version_answers_whatever_state_the_session_is_in(start):
+    """#612: before ``initialize``, after it, and where it was refused,
+    since a client says what it runs most usefully when setup failed. Red
+    if it needs a session, or drifts from ``version --json``."""
+    expected = json_output.about(about.describe())
+    client = start()
+
+    assert client.request("version")["result"] == expected
+
+    client.request("initialize")
+
+    assert client.request("version")["result"] == expected
+    assert client.request("version", {"log": True})["error"]["code"] == -32602
+    assert client.read_state().get("logins", 0) == 0
+
+    refused = start("--provider", "nosuch")
+
+    assert refusal(refused.request("initialize"))["code"] == "unknown_provider"
+    assert refused.request("version")["result"] == expected
 
 
 # ----------------------------------------------------------------------------

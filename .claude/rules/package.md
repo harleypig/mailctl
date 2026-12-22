@@ -54,6 +54,9 @@ layer may call.
 - `mailctl/utilities/` — **utilities**: every piece of work the tool does,
   host-independent, for any front-end and against any provider, one module
   per subject. The safety policy lives here.
+  - `about.py` — which mailctl this is: its version, the commit where it
+    runs from a source checkout, read from git's files beside the package,
+    and the libraries it is built on.
   - `rules.py` — checking a rule against what the provider declares
     (`check_rule`, `resolve_stop`), reading the rules in a script, planning
     a rule into it or a change to one (removed, moved, switched, renamed),

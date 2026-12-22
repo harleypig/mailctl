@@ -28,10 +28,11 @@ import pytest
 from imapclient.exceptions import IMAPClientError
 from utilities_support import DEFAULT_UIDVALIDITY
 
-from mailctl import __version__, cli, criteria, json_output
+from mailctl import __version__, cli, criteria, json_output, utilities
 from mailctl.components.managesieve import client as sieve_client
 from mailctl.components.managesieve.responses import ServerWarning
 from mailctl.utilities import baseline, reports
+from mailctl.utilities.about import About, Library
 
 SNAPSHOTS = Path(__file__).parent / "snapshots" / "cli"
 
@@ -56,6 +57,13 @@ def update_requested(environ) -> bool:
 
     return True
 
+
+ABOUT = About(
+    version="1.2.3",
+    commit="0123456789abcdef0123456789abcdef01234567",
+    python="3.12.0",
+    libraries=(Library("sievelib", "1.5.0"), Library("IMAPClient", "4.1.0")),
+)
 
 FULL = ["fileinto", "imap4flags", "mailbox", "regex"]
 NO_MAILBOX = ["fileinto", "imap4flags"]
@@ -2147,6 +2155,12 @@ SCENARIOS = {
     # the page that lists them.
     "help-folder-list": (["folder", "list", "--help"], {}),
     "help-connection": (["help", "connection"], {}),
+    # #612: which mailctl this is, by the command, as a document, and as
+    # --version; it reads no settings, so it refuses one given.
+    "version": (["version"], {}),
+    "version-json": (["version", "--json"], {}),
+    "version-flag": (["--version"], {}),
+    "version-provider": (["--provider", "mxroute", "version"], {}),
     "group-without-action": (["filter"], {}),
     "add-noimap": (
         [
@@ -3373,6 +3387,10 @@ def run_scenario(argv, options, imap, script, monkeypatch, tmp_path) -> str:
         monkeypatch.setattr(cli, "terminal_available", lambda: False)
 
     monkeypatch.setattr(sys, "stdin", io.StringIO(options.get("stdin", "")))
+
+    # What is really installed and checked out differs by machine and by
+    # commit; tests/test_utilities_about.py is what reads it.
+    monkeypatch.setattr(utilities.about, "describe", lambda: ABOUT)
 
     if options.get("presave"):
         save_baseline(options.get("baseline_edit"), sieve, imap)

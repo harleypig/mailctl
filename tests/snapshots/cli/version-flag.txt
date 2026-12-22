@@ -1,0 +1,9 @@
+$ mailctl --version
+exit: SystemExit(0)
+--- stdout
+mailctl 1.2.3 (0123456)
+
+--- stderr
+
+--- sieve calls
+--- imap calls

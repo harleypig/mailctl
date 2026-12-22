@@ -10,6 +10,7 @@ mailctl filter    list · add · apply · remove · move · rename · enable · 
 mailctl filterset list · show · backup · backups · restore · activate · deactivate
 mailctl server    test · probe · baseline save|show|check
 mailctl config    test · migrate
+mailctl version
 mailctl help [group [action]]
 ```
 
@@ -20,7 +21,10 @@ the command it is now (see the changelog for the table).
 
 Every group and command has `--help`, and `mailctl help filter add` prints
 the same as `mailctl filter add --help` for the provider configured, without
-contacting a server. Every command that changes something shows what it
+contacting a server. `mailctl version` prints which mailctl this is — with
+its commit when it runs from a source checkout — then the versions of Python
+and of the libraries it is built on; `mailctl --version` prints the first of
+those lines alone. Every command that changes something shows what it
 would change first, and `--dry-run` stops there (see [*Safety*][safety]).
 
 A message the mail server marks as an **alert** — a mailbox nearly full,

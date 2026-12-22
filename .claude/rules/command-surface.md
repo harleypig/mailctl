@@ -39,8 +39,8 @@ to a connection flag ([#352][i352], [#364][i364]).
 group and its action, or after it** ([#243][i243], [#265][i265]); given
 more than once, the later wins. Before the command or its action,
 `--env-file` needs its PATH: a bare one would take the next word of the
-command as its file, so that is refused, naming it. `config migrate` reads
-no settings, and refuses either given anywhere before `migrate`.
+command as its file, so that is refused, naming it. `config migrate` and
+`version` read no settings, and refuse either given anywhere before them.
 
 **`filter add` saves a filter; `filter apply` acts on mail already
 delivered.** `filter add` writes the rule into the active script and touches

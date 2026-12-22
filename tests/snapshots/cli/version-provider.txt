@@ -1,0 +1,12 @@
+$ mailctl --provider mxroute version
+exit: SystemExit(2)
+--- stdout
+
+--- stderr
+usage: mailctl [-h] [--version] [--verbose] [--debug] [--provider PROVIDER]
+               [--env-file [PATH]]
+               {mail,folder,filter,filterset,server,config,version,help} ...
+mailctl: error: 'version' reads no settings, so it takes neither --provider nor --env-file
+
+--- sieve calls
+--- imap calls
