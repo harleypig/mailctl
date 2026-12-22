@@ -268,6 +268,14 @@ async def test_the_body_the_folder_and_how_many(scene):
 
         assert isinstance(folder, SearchFolder)
         assert folder.value == "INBOX.Lists"
+        # The filter form's order: the server's own, then the user's.
+        assert [words for _, words, _ in folder.entries] == [
+            "INBOX",
+            "─" * 52,
+            "Archive",
+            "INBOX.Lists",
+            "Other folder...",
+        ]
 
         folder.value = OTHER_FOLDER
         await settle(pilot, lambda: isinstance(app.focused, FindField))

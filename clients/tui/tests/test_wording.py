@@ -131,7 +131,7 @@ def popups() -> dict:
         "reset an edit": ResetScreen("github"),
         "reset a new filter": ResetScreen(None),
         "refused": ErrorScreen("Read the folders", *error_words(refused)),
-        "find": FindScreen({}, ["INBOX", "Lists"]),
+        "find": FindScreen({}, (["INBOX"], ["Lists"])),
         "no connection": ErrorScreen(
             "Read the folders", *error_words(lost, "Ctrl+R")
         ),

@@ -20,6 +20,7 @@ from textual.widgets import Input, Select, Static
 from .matches import (
     FILTER_VERSION,
     OTHER_FOLDER,
+    FolderGroups,
     HeaderName,
     MatchRow,
     MatchValue,
@@ -126,7 +127,7 @@ class FindScreen(Popup):
     )
 
     # ------------------------------------------------------------------------
-    def __init__(self, asked: dict, folders: list[str] | None):
+    def __init__(self, asked: dict, folders: FolderGroups | None):
         super().__init__(
             "Find mail",
             [],
@@ -180,7 +181,9 @@ class FindScreen(Popup):
     def folder_cell(self, folder: str) -> Widget:
         """The folders to choose from; a field to type in where they are
         not known, or ``folder`` is not among them."""
-        if self.folders is not None and (not folder or folder in self.folders):
+        if self.folders is not None and (
+            not folder or any(folder in group for group in self.folders)
+        ):
             return SearchFolder(
                 search_folders(self.folders), folder or None, id="find-folder"
             )

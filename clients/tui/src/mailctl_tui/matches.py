@@ -37,6 +37,7 @@ __all__ = [
     "OTHER",
     "OTHER_FOLDER",
     "Choice",
+    "FolderGroups",
     "FolderSelect",
     "HeaderName",
     "HeaderSelect",
@@ -48,6 +49,7 @@ __all__ = [
     "choices",
     "folder_choices",
     "go_to",
+    "grouped",
     "row",
     "row_css",
     "search_folders",
@@ -69,7 +71,10 @@ COMMON = ("From", "To", "Cc", "Subject", "List-Id")
 # header's name can, so none is ever taken for one.
 BODY = " body"
 OTHER = " other"
-DIVIDER = " divider"
+
+# The line between two groups of a drop-down, of headers or of folders: a
+# value neither can have, for the space and for the NUL.
+DIVIDER = "\x00 divider"
 
 BODY_WORDS = "Message body"
 OTHER_WORDS = "Other header..."
@@ -93,6 +98,14 @@ TEXT_WIDTH = OVERLAY_WIDTH - 4
 # A choice: its value, the words in the cell, and the dim words beside it
 # in the list.
 Choice = tuple[str, str, str]
+
+
+# The divider's entry, one row even beside a scroll bar.
+LINE: Choice = (DIVIDER, "─" * (TEXT_WIDTH - 4), "")
+
+# The account's folders, the server's own and the user's
+# (``tree.folder_groups``).
+FolderGroups = tuple[list[str], list[str]]
 
 
 # ----------------------------------------------------------------------------
@@ -132,30 +145,40 @@ def choices(headers: Iterable[dict] | None) -> list[Choice]:
     rest.sort(key=lambda item: item[0].lower())
 
     if headers is not None and rest:
-        found.append((DIVIDER, "─" * (TEXT_WIDTH - 2), ""))
+        found.append(LINE)
         found += [(name, name, words) for name, words in rest]
 
     return found
 
 
 # ----------------------------------------------------------------------------
-def folder_choices(folders: list[str]) -> list[Choice]:
-    """The folder drop-down's entries: no folder, every folder by its full
-    name in the order given, and a folder that does not exist yet, typed
-    (#523)."""
+def grouped(folders: FolderGroups) -> list[Choice]:
+    """Every folder by its full name: the server's own, a divider, then
+    the user's; no divider where either has none (#584)."""
+    server, user = (
+        [(name, one_line(name), "") for name in group] for group in folders
+    )
+
+    return [*server, *([LINE] if server and user else []), *user]
+
+
+# ----------------------------------------------------------------------------
+def folder_choices(folders: FolderGroups) -> list[Choice]:
+    """The folder drop-down's entries: no folder, every folder, and a
+    folder that does not exist yet, typed (#523)."""
     return [
         (NO_FOLDER, NO_FOLDER_WORDS, ""),
-        *((name, one_line(name), "") for name in folders),
+        *grouped(folders),
         (NEW_FOLDER, NEW_FOLDER_WORDS, "a name you type"),
     ]
 
 
 # ----------------------------------------------------------------------------
-def search_folders(folders: list[str]) -> list[Choice]:
-    """The search's folder drop-down's entries: every folder by its full
-    name in the order given, and one not listed, typed."""
+def search_folders(folders: FolderGroups) -> list[Choice]:
+    """The search's folder drop-down's entries: every folder, and one not
+    listed, typed."""
     return [
-        *((name, one_line(name), "") for name in folders),
+        *grouped(folders),
         (OTHER_FOLDER, OTHER_FOLDER_WORDS, "a name you type"),
     ]
 

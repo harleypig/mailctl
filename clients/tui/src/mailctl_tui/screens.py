@@ -47,6 +47,7 @@ from .matches import (
     FILTER_VERSION,
     NEW_FOLDER,
     NO_FOLDER,
+    FolderGroups,
     FolderSelect,
     MatchValue,
     When,
@@ -77,7 +78,7 @@ from .tree import (
     NARROWEST,
     Divider,
     FolderTree,
-    folder_names,
+    folder_groups,
     widest,
 )
 from .wait import Stopped, Wait
@@ -690,7 +691,7 @@ class MailScreen(Framed):
         document = self.mailctl.folders
         form = FindScreen(
             {"folder": self.listing.get("folder"), **searched},
-            folder_names(document) if isinstance(document, dict) else None,
+            folder_groups(document) if isinstance(document, dict) else None,
         )
         self.app.push_screen(form, lambda answer: self.found(form, answer))
 
@@ -1802,12 +1803,12 @@ class AddScreen(Framed):
                 )
 
     # ------------------------------------------------------------------------
-    def folders(self) -> list[str] | None:
-        """Every folder the account has, by its full name; None until
-        ``folder.list`` has been read."""
+    def folders(self) -> FolderGroups | None:
+        """Every folder the account has, the server's own and the user's;
+        None until ``folder.list`` has been read."""
         document = self.mailctl.folders
 
-        return folder_names(document) if isinstance(document, dict) else None
+        return folder_groups(document) if isinstance(document, dict) else None
 
     # ------------------------------------------------------------------------
     def folder_cell(self, folder: str) -> Widget:
@@ -1816,7 +1817,9 @@ class AddScreen(Framed):
         the name shows as it is rather than as a blank (#523)."""
         folders = self.folders()
 
-        if folders is not None and (not folder or folder in folders):
+        if folders is not None and (
+            not folder or any(folder in group for group in folders)
+        ):
             return FolderSelect(
                 folder_choices(folders), folder or None, id="move_to"
             )
@@ -1847,7 +1850,8 @@ class AddScreen(Framed):
             return
 
         if field.has_focus or (
-            field.value and field.value not in (self.folders() or [])
+            field.value
+            and not any(field.value in group for group in self.folders() or ())
         ):
             return
 

@@ -2,16 +2,20 @@
 operator: "the field where a folder is needed should be a dropdown with
 all the folders listed and choosable"), against the stub at 80x24."""
 
+import pytest
 from conftest import name_it, reach, settle
 from mailctl_tui.matches import (
+    DIVIDER,
     NEW_FOLDER,
     NO_FOLDER,
     FolderSelect,
     HeaderSelect,
     MatchRow,
     MatchValue,
+    grouped,
 )
 from mailctl_tui.screens import FormField, PlanScreen
+from mailctl_tui.tree import folder_groups
 from test_form import EDIT_PLAN, EDITABLE, open_edit, open_scratch
 from textual.widgets._select import SelectOverlay
 
@@ -22,25 +26,32 @@ FOLDERS = {
     "delimiter": ".",
     "prefix": "",
     "folders": [
-        {"name": name, "subscribed": True}
-        for name in (
-            "Lists",
-            "INBOX",
-            "archive",
-            "INBOX.Lists",
-            "Lists.GitHub",
-            "Zeta",
+        {"name": name, "subscribed": True, "role": role}
+        for name, role in (
+            ("Lists-old", None),
+            ("Lists", None),
+            ("Trash", "trash"),
+            ("INBOX", None),
+            ("bills", None),
+            ("INBOX.Lists", None),
+            ("Lists.GitHub", None),
+            ("Trash.old", None),
+            ("drafts", "drafts"),
+            ("Zeta", None),
         )
     ],
 }
 
-# In the tree's order with every folder open: the inbox first.
-ORDER = [
-    "INBOX",
+# The server's own, the inbox first; then the user's, by name in any case,
+# a folder's folders right after it.
+SERVER = ["INBOX", "drafts", "Trash"]
+USER = [
+    "bills",
     "INBOX.Lists",
-    "archive",
     "Lists",
     "Lists.GitHub",
+    "Lists-old",
+    "Trash.old",
     "Zeta",
 ]
 
@@ -79,10 +90,11 @@ async def saved_actions(pilot, app, scene) -> dict:
 
 
 # ----------------------------------------------------------------------------
-async def test_every_folder_is_listed_inbox_first_then_new(scene):
-    """The list: no folder, every folder by its full name in the tree's
-    order, and New folder... last. Break: list the folders as sent, and
-    this goes red."""
+async def test_the_server_s_folders_come_first_then_the_user_s(scene):
+    """The operator: "grouped by server provided first, then user created
+    in alphabetic order", with "a divider line between". No folder is
+    first of all, and New folder... last. Break: list the folders as
+    sent, or in one group, and this goes red."""
     scene.flow(folders=FOLDERS)
     app = scene.app()
 
@@ -92,7 +104,9 @@ async def test_every_folder_is_listed_inbox_first_then_new(scene):
 
         assert [words for _key, words, _ in select.entries] == [
             "Don't move it",
-            *ORDER,
+            *SERVER,
+            "─" * 52,
+            *USER,
             "New folder...",
         ]
         assert select.value is FolderSelect.NULL
@@ -185,11 +199,89 @@ async def test_a_folder_is_chosen_by_the_mouse(scene):
 
         overlay = select.query_one(SelectOverlay)
         # The entries in order, one a row, inside the overlay's border:
-        # Don't move it, INBOX, INBOX.Lists.
-        await pilot.click(overlay, offset=(3, 3))
+        # Don't move it, INBOX, drafts, Trash, the divider, bills.
+        await pilot.click(overlay, offset=(3, 5))
         await pilot.pause(0.1)
 
-        assert select.value == "INBOX.Lists"
+        assert select.value is FolderSelect.NULL
+        assert select.expanded
+
+        await pilot.click(overlay, offset=(3, 6))
+        await pilot.pause(0.1)
+
+        assert select.value == "bills"
+
+
+# ----------------------------------------------------------------------------
+async def test_no_key_lands_on_the_divider(scene):
+    """Down and Up step over it, and typing finds a folder on either side.
+    Break: leave the divider enabled, and this goes red."""
+    scene.flow(folders=FOLDERS)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await open_scratch(pilot, app)
+        select = await chooser(pilot, app)
+        select.focus()
+        await pilot.press("enter")
+        await pilot.pause(0.1)
+        overlay = select.query_one(SelectOverlay)
+        keys = [key for key, _, _ in select.entries]
+        seen = []
+
+        for key in ["down"] * len(keys) + ["up"] * len(keys):
+            await pilot.press(key)
+            seen.append(keys[overlay.highlighted or 0])
+
+        assert set(seen) == set(keys) - {DIVIDER}
+
+        await pilot.press("t", "r")
+
+        assert keys[overlay.highlighted or 0] == "Trash"
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("names", "groups"),
+    [
+        (["INBOX", "Trash"], (["INBOX", "Trash"], [])),
+        (["b", "A"], ([], ["A", "b"])),
+        ([], ([], [])),
+    ],
+)
+def test_no_divider_with_one_group_empty(names, groups):
+    """Break: always draw the divider, and this goes red."""
+    document = {
+        "delimiter": ".",
+        "folders": [
+            {"name": name, "role": "trash" if name == "Trash" else None}
+            for name in names
+        ],
+    }
+
+    assert folder_groups(document) == groups
+    assert [key for key, _, _ in grouped(groups)] == [*groups[0], *groups[1]]
+
+
+# ----------------------------------------------------------------------------
+def test_folders_kept_inside_the_inbox_are_grouped_by_role():
+    """A server that keeps every folder under the inbox: its own are told
+    by their role, not by where they are."""
+    document = {
+        "delimiter": ".",
+        "prefix": "INBOX.",
+        "folders": [
+            {"name": "INBOX.work", "role": None},
+            {"name": "INBOX.Trash", "role": "trash"},
+            {"name": "INBOX.Archive", "role": "archive"},
+            {"name": "INBOX", "role": None},
+        ],
+    }
+
+    assert folder_groups(document) == (
+        ["INBOX", "INBOX.Archive", "INBOX.Trash"],
+        ["INBOX.work"],
+    )
 
 
 # ----------------------------------------------------------------------------

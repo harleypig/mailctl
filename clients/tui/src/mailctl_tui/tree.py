@@ -45,7 +45,7 @@ __all__ = [
     "Divider",
     "Folder",
     "FolderTree",
-    "folder_names",
+    "folder_groups",
     "folders_of",
     "widest",
 ]
@@ -166,23 +166,36 @@ def folders_of(document: dict) -> tuple[dict[str, Folder], list[str]]:
 
 
 # ----------------------------------------------------------------------------
-def folder_names(document: dict) -> list[str]:
-    """Every folder ``folder.list`` lists, by its full name, in the tree's
-    order with every folder open: the inbox first, the rest by name in any
-    case. A name that only holds folders is not one."""
-    found, top = folders_of(document)
-    names: list[str] = []
+def folder_groups(document: dict) -> tuple[list[str], list[str]]:
+    """Every folder ``folder.list`` lists, by its full name, in the two
+    groups a drop-down shows: the server's own, which are the inbox and
+    each folder with a ``role``, then the user's (#584).
 
-    def add(each: list[str]) -> None:
-        for name in each:
-            if found[name].listed:
-                names.append(name)
+    Each group is by name in any case, a folder's folders after it, the
+    inbox first of all. A folder inside one of the server's is the user's,
+    since the server gave it no role."""
+    delimiter = str(document.get("delimiter") or "")
+    server: list[str] = []
+    user: list[str] = []
 
-            add(found[name].children)
+    for item in document.get("folders", []):
+        if not isinstance(item, dict) or not item.get("name"):
+            continue
 
-    add(top)
+        name = str(item["name"])
+        own = item.get("role") or name.casefold() == "inbox"
+        (server if own else user).append(name)
 
-    return names
+    def place(name: str) -> tuple:
+        parts = name.split(delimiter) if delimiter else [name]
+
+        return (
+            name.casefold() != "inbox",
+            [part.casefold() for part in parts],
+            name,
+        )
+
+    return sorted(server, key=place), sorted(user, key=place)
 
 
 class FolderTree(Tree[str]):

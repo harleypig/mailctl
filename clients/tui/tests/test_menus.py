@@ -582,7 +582,7 @@ OVERLAYS = {
     ),
     "SetChangedScreen": lambda app: SetChangedScreen("Can't save 'github'"),
     "ResetScreen": lambda app: ResetScreen("github"),
-    "FindScreen": lambda app: FindScreen({}, ["INBOX"]),
+    "FindScreen": lambda app: FindScreen({}, (["INBOX"], [])),
     "ErrorScreen": lambda app: ErrorScreen(
         "Read the folders", "mailctl refused: no", "Ctrl+R tries again."
     ),
