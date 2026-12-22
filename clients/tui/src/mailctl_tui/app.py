@@ -30,7 +30,7 @@ from textual.screen import ModalScreen, Screen
 from textual.timer import Timer
 from textual.widgets import Footer, Input, Label, Static
 
-from . import prefs, retry, tips
+from . import configtest, prefs, retry, tips
 from .client import ApiClient, ApiError, ApiGone, Declined
 from .frame import (
     Framed,
@@ -1084,6 +1084,9 @@ def build_parser() -> argparse.ArgumentParser:
         description="A terminal UI for mailctl. Arguments it does not "
         "know are passed to mailctl-api, which takes mailctl's connection "
         "settings.",
+        epilog="'mailctl-tui config test' runs the configuration check, "
+        "prints what it found and exits, without opening the interface. It "
+        "takes the same arguments.",
     )
     parser.add_argument(
         "--api",
@@ -1098,7 +1101,13 @@ def build_parser() -> argparse.ArgumentParser:
 # ----------------------------------------------------------------------------
 def main(argv: list[str] | None = None) -> int:
     args, passed = build_parser().parse_known_args(argv)
-    MailctlApp([*shlex.split(args.api), *passed]).run()
+    api = shlex.split(args.api)
+    check = configtest.without_words(passed)
+
+    if check is not None:
+        return configtest.run([*api, *check])
+
+    MailctlApp([*api, *passed]).run()
 
     return 0
 

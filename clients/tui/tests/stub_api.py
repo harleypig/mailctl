@@ -27,6 +27,7 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   ``role``, null where the scene gives none; its ``messages``,
   ``unseen`` and ``size`` are sent only to a request asking ``counts``,
   as the API sends them;
+- ``config_test``: the ``config.test`` document;
 - ``plan``: the ``filter.add.plan`` document, kept under the id ``p-1``;
 - ``events`` and ``result``: the ``event`` documents
   ``filter.add.execute`` sends, in order, and its result;
@@ -568,6 +569,9 @@ def main() -> int:
 
         elif method == "folder.list" and "folders" in scene:
             result = counted(scene["folders"], bool(params.get("counts")))
+
+        elif method == "config.test" and "config_test" in scene:
+            result = scene["config_test"]
 
         elif method == "filter.add.plan":
             plans.add("p-1")
