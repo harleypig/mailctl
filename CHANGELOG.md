@@ -71,8 +71,8 @@ FEATURES:
   or drafts, as the server marks them; `trash_folder`, `junk_folder`, and
   `drafts_folder` name them where it does not. On MXroute, `INBOX.spam`
   counts as a junk folder too, even where the server or `junk_folder`
-  names another. The preview counts each folder and the total, and says which
-  folders were left out.
+  names another. The preview counts each folder and the total, and says
+  which folders were left out.
   `--max-messages` holds over the total, so thirty matches in each of two
   folders under a ceiling of 50 refuse the whole pass; the folders are
   then done one at a time, and one that fails stops the pass, naming
@@ -97,7 +97,8 @@ FEATURES:
   to name. `--json` prints the same as a document, with the whole hash,
   and the API's new `version` method returns it, before `initialize` as
   well as after. `mailctl --version` and `mailctl-api --version` stay,
-  and gain the commit.
+  and gain the commit. `--provider` and `--env-file` before `version` are
+  ignored, and the env file is not opened.
 
 ENHANCEMENTS:
 
