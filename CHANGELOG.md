@@ -114,9 +114,75 @@ FEATURES:
   well as after. `mailctl --version` and `mailctl-api --version` stay,
   and gain the commit. `--provider` and `--env-file` before `version` are
   ignored, and the env file is not opened.
+* **The TUI has a new frame: a menu bar across the top and two lines
+  across the bottom** ([#584]). Every command is in a menu, with its key
+  beside it. `F10`, `Alt` and a letter, or a click opens one, and a menu
+  shows only where the screen can use it. `?` still lists the screen's
+  keys and `Ctrl+P` still finds a command by name. At the bottom, the
+  upper line says what needs your attention, or else shows a tip, and the
+  line under it says what the TUI and the mail server are doing. A
+  request that fails and needs you opens a popup with mailctl's own words
+  and what to do next.
+* **The TUI's Mail shows the folders, the message list and the message
+  together** ([#584]). The folder tree opens and closes, and shows how
+  many messages each folder holds where the server gives the count; its
+  column can be dragged wider, or hidden with `t`. The message under the
+  list is the one highlighted, and follows as you move; `v` puts it
+  beside the list instead. `u` switches between the readable message and
+  its raw source. The readable one shows Cc, and a List line for mail
+  from a mailing list. Nothing is marked read.
+* **Search in the TUI is a popup form** ([#584]), opened with `/`. It
+  finds mail by any header or by the message's text, with as many rows as
+  you want, in the folder you choose. `n` runs the same search again.
+* **The TUI moves and deletes messages** ([#548]). `m` moves the
+  highlighted message to a folder you choose. `Delete` does what
+  `mailctl mail delete` does: it moves the message to the trash folder
+  at once, or asks first where the message would be gone for good. `D`
+  deletes for good and `X` deletes every message listed; both always ask.
+* **The TUI's Filters shows each filter whole, and adds and edits them**
+  ([#584], [#521], [#523]). The list says whether each filter is on, what
+  it looks for, what it does, and whether it stops the ones after it; the
+  highlighted filter is shown in full below, readable or as the server
+  stores it (`u`). `a` adds a filter and `e` edits one, which keeps its
+  place in the order; a filter mailctl cannot edit says why. In the form,
+  how matches combine and how each value is compared are radio buttons,
+  and the folder is chosen from a list, which you can swap for a typed
+  name and back again. `Ctrl+O` puts the form back as it was last saved.
+  A filter that would create a folder under a name the mail server treats
+  as one of its own, such as `Spam`, asks first ([#616]), unless
+  `folder_alias_notice` is `false`.
+* **The TUI says when a filter is saved on the mail server, and applies
+  it to mail already there** ([#584], [#524]). After a save, or with `x`
+  on Filters, choose the open folder, the default one, or every folder.
+  It shows how many messages match and what would happen to them, and
+  changes nothing until you confirm.
+* **The TUI has a settings file of your own, and remembers the rest**
+  ([#584]). It reads `~/.config/mailctl/tui.toml` and changes it only
+  when you choose View, Save settings to file, which shows the change
+  first and keeps your comments. The settings cover the theme, the
+  layout, the headers a message shows, and what a double click does. What
+  it remembers between runs, such as the layout and the open folders, is
+  in `~/.local/state/mailctl/tui-state.toml`.
+* **The TUI says which version it is** ([#612]). Help, About shows the
+  TUI's version and the mailctl it talks to, each with its libraries, and
+  the licence and project address. `mailctl-tui version` prints the
+  versions in the terminal, and `mailctl-tui --version` the TUI's alone.
+* **`mailctl-tui config test` checks the configuration without opening
+  the interface** ([#608]). It prints the settings, where each came from,
+  and whether the mail server and the filter server connected, and exits
+  as `mailctl config test` does.
 
 ENHANCEMENTS:
 
+* **`mail view` shows HTML-only mail as text that is easier to read**
+  ([#584]). A table row stays on one line, list items are marked, an
+  image shows its description, and each link is numbered, with the
+  addresses listed at the end. Text the sender hid is left out. A script
+  that reads this text sees the change; no `--json` field is added or
+  removed.
+* **Each filter in `filter list --json` and the API's `filter.list`
+  carries `source`** ([#584]), its own text exactly as the server stores
+  it, comments included. A filter with no `document` has one too.
 * **Each filter in `filter list --json` and the API's `filter.list`
   carries its own filter document** ([#506]). `document` holds the
   filter's criteria and actions in the shape `filter.add.plan` takes, so
@@ -161,51 +227,46 @@ ENHANCEMENTS:
   A release published after a higher one, such as a fix to an older minor
   line, gets its `X.Y.Z` and `X.Y` tags and leaves `latest` on the higher
   release. Before this, every release moved `latest`.
-* **The TUI has four sections, a key map and a command list** ([#513]).
-  `1` Mail, `2` Filters, `3` Folders and `4` Account are named on every
-  screen, and each keeps its place when you go to another. It opens on
-  Mail, where the search is; the filter list is under Filters. Folders
-  and Account are not built yet, and say which `mailctl` commands do
-  their work meanwhile. `?` lists the keys of the screen you are on,
-  `Ctrl+P` lists what you can do there, by name or by the `mailctl`
-  command that does the same, and a key you cannot use yet is shown
-  dimmed and says why when pressed. The header names the provider until
-  the API names the account; a server's alert, or a setting still under
-  the old name, shows on a line under the sections on every screen.
-  Reload is now `Ctrl+R`, Escape is Back everywhere and leaves a text
-  field, and `q` quits from any screen outside a text field. `Ctrl+C`
-  now quits from a text field too, where it used to copy.
-* **The TUI fits an 80x24 terminal, reads without colour, and has a
-  theme it keeps** ([#515]). Its lists no longer scroll sideways: each
-  column gets a share of the width and a cut cell ends in `…`, with the
-  filter under the cursor shown whole below the Filters list. Fields are
-  boxed, the focused one with doubled sides; toggles read `[x]` and
-  `[ ]`; the search fields keep their labels; the add form opens on its
-  title, with its labels above the fields under 70 columns; and a save's
-  outcome is scrolled into view. The theme follows the terminal by
-  default; `Ctrl+P` offers the TUI's own dark and light themes, each with
-  text at 4.5:1 or better. The choice is kept in
-  `~/.config/mailctl/tui.toml`, which only the TUI reads; under
-  `NO_COLOR` no colour is drawn and every state still reads.
-* **The TUI shows every wait, and Escape stops any of them** ([#514]).
-  Past a quarter of a second a request shows on the status line what it
-  is doing, a moving indicator and the seconds so far; the footer names
-  Escape "Stop" while it lasts. Stopping asks mailctl to stop the request
-  and gives the screen back at once, then says what came of it: "Stopped;
-  nothing was changed", or, for a save that had already started writing,
-  that it finished, with what it did. Going to another section stops the
-  screen's reads. Quitting no longer waits out a request that never
-  answers: it took about seven seconds, and now takes about one. A
-  refused login asks for the password again, saying the server refused
-  it; a declined prompt says which key asks again, and a later login
-  reads again whatever the refusal left unread. The prompt fits a
-  terminal 40 columns wide. A burst of server alerts raises one toast,
-  the line under the sections counts the rest, and Account lists every
-  alert this session. With no settings to connect with, the TUI opens on
-  Account naming the missing ones and where to give them. If mailctl
-  ends, one screen says so, with what it last wrote, and `Ctrl+R` starts
-  it again. An empty folder, a search matching nothing and an empty
-  filter set each say what to do next.
+* **The TUI has four sections, a key map and a command list** ([#513]). `1`
+  Mail, `2` Filters, `3` Folders and `4` Account are in the Go menu, and
+  each keeps its place when you go to another. It opens on Mail; the filter
+  list is under Filters. Folders and Account are not built yet, and say
+  which `mailctl` commands do their work meanwhile. `?` lists the keys of
+  the screen you are on, `Ctrl+P` lists what you can do there, by name or by
+  the `mailctl` command that does the same, and a key you cannot use yet is
+  shown dimmed and says why when pressed. The menu bar names the account; a
+  server's alert, or a setting still under the old name, shows on the status
+  line on every screen. Reload is now `Ctrl+R`, Escape is Back everywhere
+  and leaves a text field, and `q` quits from any screen outside a text
+  field. `Ctrl+C` now quits from a text field too, where it used to copy.
+* **The TUI fits an 80x24 terminal, reads without colour, and has a theme it
+  keeps** ([#515]). Its lists no longer scroll sideways: each column gets a
+  share of the width and a cut cell ends in `…`, with the filter under the
+  cursor shown whole below the Filters list. Fields are boxed, the focused
+  one with doubled sides; toggles read `[x]` and `[ ]`; the search fields
+  keep their labels; the add form opens on its title, with its labels above
+  the fields under 70 columns; and a save's outcome is scrolled into view.
+  The theme follows the terminal by default; the View menu and `Ctrl+P`
+  offer the TUI's own dark and light themes, each with text at 4.5:1 or
+  better. The choice is kept from one run to the next; under `NO_COLOR` no
+  colour is drawn and every state still reads.
+* **The TUI shows every wait, and Escape stops any of them** ([#514]). Past
+  a quarter of a second a request shows on the status line what it is doing,
+  a moving indicator and the seconds so far, and that Escape stops it.
+  Stopping asks mailctl to stop the request and gives the screen back at
+  once, then says what came of it: "Stopped; nothing was changed", or, for a
+  save that had already started writing, that it finished, with what it did.
+  Going to another section stops the screen's reads. Quitting no longer
+  waits out a request that never answers: it took about seven seconds, and
+  now takes about one. A refused login asks for the password again, saying
+  the server refused it; a declined prompt says which key asks again, and a
+  later login reads again whatever the refusal left unread. The prompt fits
+  a terminal 40 columns wide. A burst of server alerts raises one toast, the
+  status line counts the rest, and Account lists every alert this session.
+  With no settings to connect with, the TUI opens on Account naming the
+  missing ones and where to give them. If mailctl ends, one screen says so,
+  with what it last wrote, and `Ctrl+R` starts it again. An empty folder, a
+  search matching nothing and an empty filter set each say what to do next.
 
 BUG FIXES:
 
@@ -2446,3 +2507,7 @@ NOTES:
 [#515]: https://github.com/harleypig/mailctl/issues/515
 [#530]: https://github.com/harleypig/mailctl/issues/530
 [#579]: https://github.com/harleypig/mailctl/issues/579
+[#521]: https://github.com/harleypig/mailctl/issues/521
+[#523]: https://github.com/harleypig/mailctl/issues/523
+[#524]: https://github.com/harleypig/mailctl/issues/524
+[#608]: https://github.com/harleypig/mailctl/issues/608
