@@ -387,8 +387,9 @@ In practice:
 
 A default is fine where the protocol supplies one (port 4190); an **assumption
 about MXroute's configuration** is not. The one host folder a provider names
-is its `junk_folder`: read last, after the server's mark and the setting, and
-only where the account's own listing has it ([#584][i584]).
+is its `junk_folder`: junk beside any folder the server's mark or the setting
+makes junk, and only where the account's own listing has it and it has no
+other role ([#584][i584]).
 
 **Drift from a stored baseline is warned about, never refused**
 ([#19][i19]): the live server wins, the difference is reported, and
