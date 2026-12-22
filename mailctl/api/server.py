@@ -1611,16 +1611,26 @@ def mail_move_execute(server: Server, params: Params, _ident: object) -> dict:
 
 # ----------------------------------------------------------------------------
 def mail_delete_plan(server: Server, params: Params, _ident: object) -> dict:
-    """Plan ``mail delete``: message ``uid`` in ``folder`` deleted for
-    good, not moved to a trash folder; the message's listing read and
-    nothing marked read. ``uidvalidity`` as for ``mail.move.plan``."""
+    """Plan ``mail delete``: messages ``uids`` in ``folder`` moved to the
+    folder holding deleted mail, or deleted for good; their listings read
+    and nothing marked read. ``discard`` is true for good, false to move
+    them, and absent for what ``delete_mode`` says. ``max_messages`` is
+    the ceiling, checked again at execute; ``uidvalidity`` as for
+    ``mail.move.plan``."""
     session, config = server._open()
-    uid = params.take("uid", int)
+    uids = params.take("uids", list, items=int)
     folder = params.take("folder", str, config.source_folder)
     uidvalidity = params.take("uidvalidity", int, None)
+    discard = params.take("discard", bool, None)
+    max_messages = params.take("max_messages", int, DEFAULT_MAX_MESSAGES)
     params.done()
 
-    plan = utilities.move_delete.plan_delete(session, folder, uid, uidvalidity)
+    if max_messages < 0:
+        raise RpcError(INVALID_PARAMS, "'max_messages' cannot be negative")
+
+    plan = utilities.move_delete.plan_delete(
+        session, config, folder, uids, uidvalidity, discard, max_messages
+    )
 
     return {
         "plan_id": server._keep("mail delete", plan),
@@ -1639,7 +1649,7 @@ def mail_delete_execute(
     params.done()
     record = server._take_plan(plan_id, "mail delete").record
 
-    result = utilities.move_delete.execute_message(session, record)
+    result = utilities.move_delete.execute_delete(session, record)
 
     return json_output.message_delete_result(record, result)
 

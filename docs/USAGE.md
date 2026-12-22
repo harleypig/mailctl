@@ -369,7 +369,7 @@ before may then name other mail. A bare UID works unchecked. Within one
 run, `mark` and `apply` check the value again just before writing, so a
 folder renumbered while the confirmation was open is refused too.
 
-## Move or delete one message
+## Move or delete messages
 
 ```bash
 # Move one message into another folder, which must exist. The message is
@@ -377,21 +377,32 @@ folder renumbered while the confirmation was open is refused too.
 mailctl mail move 4127 Lists/News
 mailctl mail move 4127 INBOX --folder Lists/News --dry-run
 
-# Delete one message. It is removed from the server, not moved to a trash
-# folder, and cannot be undone; the question says so.
+# Delete messages, one or several: they are moved to the trash folder.
 mailctl mail delete 4127
-mailctl mail delete 4127 --folder Lists/Noisy --yes
+mailctl mail delete 4127 4128 4131 --folder Lists/Noisy --yes
+
+# Delete for good instead. They are removed from the server, which cannot
+# be undone; the question says so.
+mailctl mail delete 4127 --discard
 
 # Either takes the UIDVALIDITY 'search' showed, as 'mark' does.
 mailctl mail move 4127 Archive --uidvalidity 1727000000
 ```
 
-Each takes one UID, from `--folder` (the source folder by default). A UID
-the folder does not hold, a folder that is not there, and a move into the
-folder the message is already in are each refused before anything is
-sent. A moved message has a new UID in the folder it moved to: list that
-folder again before using it. To keep a deleted message for a while, move
-it to the trash folder instead.
+`mail move` takes one UID and `mail delete` one or more, from `--folder`
+(the source folder by default). A UID the folder does not hold, a folder
+that is not there, and a move into the folder the message is already in
+are each refused before anything is sent, and one missing UID among
+several refuses them all. A moved message has a new UID in the folder it
+moved to: list that folder again before using it.
+
+The trash folder is the one the server marks as holding deleted mail, or
+the one `trash_folder` names where it marks none; with neither, `mail
+delete` is refused, and only `--discard` works. Deleting from the trash
+folder itself is for good. To make every plain `mail delete` for good, set
+`delete_mode = "discard"` (see [*Folder and provider*][folders]);
+`--trash` then moves to the trash folder for one run. More than 500
+messages at once are refused unless `--max-messages` allows it.
 
 ## Manage folders
 
@@ -560,3 +571,4 @@ another version — is refused by name and never overwritten; move it aside
 and save again.
 
 [safety]: SAFETY.md
+[folders]: CONFIGURATION.md#folder-and-provider

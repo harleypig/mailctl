@@ -6,16 +6,25 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 
 FEATURES:
 
-* **`mailctl mail move UID FOLDER` and `mailctl mail delete UID` act on
-  one message** ([#547]). `move` puts the message in another folder,
-  which must exist; `delete` removes it from the server for good, as a
-  filter's discard does, and its question says so. Each shows the message
-  first, then `--dry-run`, `--yes` and `--json` work as on every change.
-  Both take `--folder` and `--uidvalidity`, and check the folder's
-  UIDVALIDITY again just before the write, so a stale UID is refused and
-  nothing moves. A missing UID is refused as `no_such_message`, a missing
-  folder as `no_such_folder`, and a move into the folder the message is
-  in as `move_same_folder` (new). The API gains the pairs `mail.move` and
+* **`mailctl mail move UID FOLDER` moves one message, and `mailctl mail
+  delete UID [UID ...]` deletes one or several** ([#547], [#548]). `move`
+  puts the message in another folder, which must exist. `delete` moves
+  the messages to the trash folder: the one the server marks as holding
+  deleted mail, or the one `trash_folder` names where it marks none.
+  `--discard` removes them from the server for good instead, as a
+  filter's discard does, and so does deleting from the trash folder
+  itself; the question then says `PERMANENTLY DELETE`. The new setting
+  `delete_mode` (`trash`, the default, or `discard`) chooses what a plain
+  `mail delete` does, and `--trash` overrides it for one run. With no
+  trash folder the delete is refused as `no_trash_folder` (new), and
+  none is created. More UIDs than `--max-messages` (500 unless given)
+  refuse the whole command. Both commands show the messages first, then
+  `--dry-run`, `--yes` and `--json` work as on every change. Both take
+  `--folder` and `--uidvalidity`, and check the folder's UIDVALIDITY
+  again just before the write, so a stale UID is refused and nothing
+  moves. A missing UID is refused as `no_such_message`, a missing folder
+  as `no_such_folder`, and a move into the folder the message is in as
+  `move_same_folder` (new). The API gains the pairs `mail.move` and
   `mail.delete`.
 * **`mailctl filterset backups` lists the backups, newest first**
   ([#507]). Each line says when the backup was taken, the filter set it
@@ -2372,6 +2381,7 @@ NOTES:
 [#497]: https://github.com/harleypig/mailctl/issues/497
 [#509]: https://github.com/harleypig/mailctl/issues/509
 [#547]: https://github.com/harleypig/mailctl/issues/547
+[#548]: https://github.com/harleypig/mailctl/issues/548
 [#551]: https://github.com/harleypig/mailctl/issues/551
 [#507]: https://github.com/harleypig/mailctl/issues/507
 [#508]: https://github.com/harleypig/mailctl/issues/508

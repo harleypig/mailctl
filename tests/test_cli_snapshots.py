@@ -269,6 +269,14 @@ MARKED_FOLDERS = {
     ],
 }
 
+# #548: a folder the server marks as holding deleted mail, one of its own
+# in it.
+WITH_TRASH = {"folders": [("Bin", True, b"\\Trash")]}
+IN_TRASH = {
+    **WITH_TRASH,
+    "folder_mail": {"Bin": {5: message("noreply@github.com", "Old news")}},
+}
+
 # Thirty matching messages in each of two folders.
 THIRTY_EACH = {
     "folder_mail": {
@@ -766,7 +774,7 @@ JSON_SCENARIOS = {
     ),
     "mail-delete-dry-json": (
         ["mail", "delete", "2", "--dry-run", "--json"],
-        {},
+        WITH_TRASH,
     ),
     "mail-delete-json-nodry": (["mail", "delete", "2", "--yes", "--json"], {}),
     "list-json": (
@@ -1404,12 +1412,55 @@ SCENARIOS = {
         ["mail", "move", "2", "Lists", "--uidvalidity", CURRENT, "--yes"],
         {},
     ),
-    "mail-delete-dry": (["mail", "delete", "2", "--dry-run"], {}),
-    "mail-delete-yes": (["mail", "delete", "2", "--yes"], {}),
-    "mail-delete-notty": (["mail", "delete", "2"], {}),
-    "mail-delete-missing": (["mail", "delete", "99", "--yes"], {}),
+    # #548: a delete moves to the marked trash folder; --discard, and a
+    # delete from that folder, are for good. A refusal writes nothing.
+    "mail-delete-dry": (["mail", "delete", "2", "--dry-run"], WITH_TRASH),
+    "mail-delete-yes": (["mail", "delete", "2", "--yes"], WITH_TRASH),
+    "mail-delete-notty": (["mail", "delete", "2"], WITH_TRASH),
+    "mail-delete-several-yes": (
+        ["mail", "delete", "3", "1", "--yes"],
+        WITH_TRASH,
+    ),
+    "mail-delete-missing": (
+        ["mail", "delete", "2", "99", "--yes"],
+        WITH_TRASH,
+    ),
     "mail-delete-stale-uidvalidity": (
         ["mail", "delete", "2", "--uidvalidity", STALE, "--yes"],
+        WITH_TRASH,
+    ),
+    "mail-delete-overcap": (
+        ["mail", "delete", "1", "2", "--max-messages", "1", "--yes"],
+        WITH_TRASH,
+    ),
+    "mail-delete-no-trash": (["mail", "delete", "2", "--yes"], {}),
+    "mail-delete-discard-dry": (
+        ["mail", "delete", "1", "2", "--discard", "--dry-run"],
+        {},
+    ),
+    "mail-delete-discard-yes": (
+        ["mail", "delete", "2", "--discard", "--yes"],
+        {},
+    ),
+    "mail-delete-discard-notty": (["mail", "delete", "2", "--discard"], {}),
+    "mail-delete-in-trash-yes": (
+        ["mail", "delete", "5", "--folder", "Bin", "--yes"],
+        IN_TRASH,
+    ),
+    "mail-delete-in-trash-refused": (
+        ["mail", "delete", "5", "--folder", "Bin", "--trash", "--yes"],
+        IN_TRASH,
+    ),
+    "mail-delete-setting-notty": (
+        ["mail", "delete", "2"],
+        {**WITH_TRASH, "config": 'delete_mode = "discard"\n'},
+    ),
+    "mail-delete-setting-overridden": (
+        ["mail", "delete", "2", "--trash", "--yes"],
+        {**WITH_TRASH, "config": 'delete_mode = "discard"\n'},
+    ),
+    "mail-delete-both-refused": (
+        ["mail", "delete", "2", "--trash", "--discard"],
         {},
     ),
     "view-stale-uidvalidity": (

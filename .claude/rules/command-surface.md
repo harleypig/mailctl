@@ -97,12 +97,21 @@ UID...` takes `--read`, `--unread`, `--flag`, `--unflag`, `--keyword K`, and
 `--no-keyword K`, several at once, over separate add-flag and remove-flag
 transport operations ([#150][i150]).
 
+**`mail delete UID...` moves to the trash folder unless told otherwise**
+([#548][i548]). The folder is the one the server marks, else
+`trash_folder`; with neither it is refused, `no_trash_folder`, and never
+falls back to an expunge. `--discard`, `delete_mode = "discard"`, and
+deleting from the trash folder itself are for good, and the prompt says so.
+`--trash` overrides the setting and never deletes for good. A missing UID
+or more than `--max-messages` refuses the whole command. `mail move` takes
+one UID ([#547][i547]).
+
 **A UID from an earlier run can carry its folder's UIDVALIDITY**
 ([#204][i204]). `mail search` shows the value, and `mail view`, `mail mark`,
-and `--like` take it as `--uidvalidity N`, one per command since every UID a
-command takes is in its one folder. A mismatch refuses the command, coded
-`uidvalidity_changed`, before any UID is used; a bare UID is still taken
-unchecked.
+`mail move`, `mail delete`, and `--like` take it as `--uidvalidity N`, one
+per command since every UID a command takes is in its one folder. A
+mismatch refuses the command, coded `uidvalidity_changed`, before any UID
+is used; a bare UID is still taken unchecked.
 
 **`config test` checks that a configuration works, and changes nothing**
 ([#440][i440]): `server test`'s settings block and mail section, printed
@@ -142,6 +151,8 @@ stands, exit 2's usage block and error line end with a coded JSON line
 [i148]: https://github.com/harleypig/mailctl/issues/148
 [i216]: https://github.com/harleypig/mailctl/issues/216
 [i150]: https://github.com/harleypig/mailctl/issues/150
+[i547]: https://github.com/harleypig/mailctl/issues/547
+[i548]: https://github.com/harleypig/mailctl/issues/548
 [i204]: https://github.com/harleypig/mailctl/issues/204
 [i440]: https://github.com/harleypig/mailctl/issues/440
 [i160]: https://github.com/harleypig/mailctl/issues/160

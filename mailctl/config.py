@@ -58,6 +58,12 @@ DEFAULT_PROVIDER = "mxroute"
 
 SIEVE_TLS_MODES = ("starttls", "ssl", "none")
 
+# What deleting a message does when a run does not say: move it to the
+# folder holding deleted mail, or remove it from the server for good.
+DELETE_TO_TRASH = "trash"
+DELETE_FOR_GOOD = "discard"
+DELETE_MODES = (DELETE_TO_TRASH, DELETE_FOR_GOOD)
+
 # The settings that say where and how a provider connects. Which of them a
 # provider reads is its own declaration (ProviderCapabilities.settings);
 # the rest -- the account, the password, where backups go -- every
@@ -275,6 +281,8 @@ class Config:
     trash_folder: str = ""
     junk_folder: str = ""
     drafts_folder: str = ""
+
+    delete_mode: str = DELETE_TO_TRASH
 
     backup_dir: Path = field(default_factory=lambda: default_backup_dir())
 
@@ -1216,6 +1224,22 @@ def load_config(args, environ: Mapping[str, str] | None = None) -> Config:
         for role in ("trash", "junk", "drafts")
     )
 
+    delete_mode = resolve(
+        "delete_mode",
+        var="MAILCTL_DELETE_MODE",
+        key="delete_mode",
+        default=(DELETE_TO_TRASH, Source(DEFAULT)),
+    )
+
+    if delete_mode not in DELETE_MODES:
+        raise MailctlError(
+            f"delete_mode: {delete_mode!r} is not one of "
+            f"{', '.join(DELETE_MODES)} "
+            f"(from {sources['delete_mode'].describe()})",
+            code="setting_invalid",
+            fields={"setting": "delete_mode"},
+        )
+
     consulted = [Source(ENVIRONMENT)]
 
     if env_file is not None:
@@ -1237,6 +1261,7 @@ def load_config(args, environ: Mapping[str, str] | None = None) -> Config:
         trash_folder=trash_folder,
         junk_folder=junk_folder,
         drafts_folder=drafts_folder,
+        delete_mode=delete_mode,
         disabled_extensions=disabled_extensions,
         # Four fields rather than two: which source a credential came from
         # is what decides the order, so collapsing a flag and a config-file

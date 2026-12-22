@@ -108,8 +108,9 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 |------|-------|
 | `uid_below_one` | a UID is below 1 |
 | `no_such_message` | the folder holds no message with that UID; `fields` name the folder and the UIDs |
-| `no_uids` | `mail mark` was given no UID |
-| `move_same_folder` | `mail move` was asked to move a message into the folder it is in |
+| `no_uids` | `mail mark` or `mail delete` was given no UID |
+| `move_same_folder` | `mail move` was asked to move a message into the folder it is in, or `mail delete --trash` to move messages in the trash folder there |
+| `no_trash_folder` | `mail delete` has no trash folder to move messages to: the server marks none, and `trash_folder` names none that is there and can hold mail; nothing was deleted |
 | `uidvalidity_out_of_range` | a UIDVALIDITY is not a number the server could give |
 | `uidvalidity_changed` | the folder has been renumbered since the UIDs were read |
 | `no_uidvalidity` | the server reports no UIDVALIDITY, so a pinned UID cannot be checked |
@@ -118,7 +119,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `keyword_invalid` | a keyword is not one word of printable ASCII |
 | `keyword_system_flag` | a system flag was given as a keyword |
 | `no_mail_action` | the actions leave delivered mail as it is, so there is nothing to apply |
-| `max_messages` | more messages match than the `--max-messages` ceiling; nothing was changed |
+| `max_messages` | more messages match, or were named, than the `--max-messages` ceiling; nothing was changed |
 | `apply_stopped` | a pass over several folders stopped at one that failed; `fields` name the folders `done`, the one `failed`, the ones `left`, and the failure's own code as `cause` |
 | `senders_ceiling` | `mail senders` found more messages than its ceiling; no header was read |
 | `at_least_one` | `mail senders`' `--top`, `--min`, or `--max-messages` is below 1 |

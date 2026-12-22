@@ -103,7 +103,7 @@ Marks: `[built]` built, `[partial]` partly built, `[—]` not built;
 
 * SHOULD — **Read and unread**: mark messages read or unread. [RFC 9051 §2.3.2][9051-2.3.2] `[built]`
 * SHOULD — **Flag**: flag and unflag messages. [RFC 9051 §2.3.2][9051-2.3.2] `[built]`
-* SHOULD — **Delete**: delete messages, to Trash or permanently. Common practice; [RFC 1820 §3.5][1820] `[partial]`
+* SHOULD — **Delete**: delete messages, to Trash or permanently. Common practice; [RFC 1820 §3.5][1820] `[built]`
 * SHOULD — **Move and copy**: move or copy messages to another folder. Common practice; [RFC 6851][6851] `[partial]`
 * MAY — **Keywords**: set and clear tags on messages. [RFC 9051 §2.3.2][9051-2.3.2] `[built]`
 * MAY — **Undo**: undo the last change. `[—]`
