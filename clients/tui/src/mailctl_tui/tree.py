@@ -173,8 +173,9 @@ def folder_groups(document: dict) -> tuple[list[str], list[str]]:
     each folder with a ``role``, then the user's (#584).
 
     Each group is by name in any case, a folder's folders after it, the
-    inbox first of all. A folder inside one of the server's is the user's,
-    since the server gave it no role."""
+    inbox first of all, and the server's own folders inside it right after
+    it, before the rest of the server's. A folder with no role inside one
+    of the server's is the user's."""
     delimiter = str(document.get("delimiter") or "")
     server: list[str] = []
     user: list[str] = []
@@ -190,13 +191,14 @@ def folder_groups(document: dict) -> tuple[list[str], list[str]]:
     def place(name: str) -> tuple:
         parts = name.split(delimiter) if delimiter else [name]
 
-        return (
-            name.casefold() != "inbox",
-            [part.casefold() for part in parts],
-            name,
-        )
+        return [part.casefold() for part in parts], name
 
-    return sorted(server, key=place), sorted(user, key=place)
+    def server_place(name: str) -> tuple:
+        parts, _ = place(name)
+
+        return parts[0] != "inbox", parts, name
+
+    return sorted(server, key=server_place), sorted(user, key=place)
 
 
 # ----------------------------------------------------------------------------

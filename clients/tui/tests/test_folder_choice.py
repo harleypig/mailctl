@@ -287,6 +287,47 @@ def test_folders_kept_inside_the_inbox_are_grouped_by_role():
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("delimiter", [".", "/"])
+@pytest.mark.parametrize("spam", [True, False])
+def test_the_inbox_s_own_folders_come_right_after_it(delimiter, spam):
+    """The operator: "INBOX and INBOX.spam should show next to each other".
+    Only the server's group is so ordered; the user's stays by name. Break:
+    sort the server's by name alone."""
+    under = f"INBOX{delimiter}spam"
+    roles = {
+        "Archive": "archive",
+        "Drafts": "drafts",
+        "Junk": "junk",
+        "Sent": "sent",
+        "Trash": "trash",
+        "INBOX": None,
+        "Accounts": None,
+        "Lists": None,
+        f"INBOX{delimiter}work": None,
+        **({under: "junk"} if spam else {}),
+    }
+    document = {
+        "delimiter": delimiter,
+        "folders": [
+            {"name": name, "role": role} for name, role in roles.items()
+        ],
+    }
+
+    assert folder_groups(document) == (
+        [
+            "INBOX",
+            *([under] if spam else []),
+            "Archive",
+            "Drafts",
+            "Junk",
+            "Sent",
+            "Trash",
+        ],
+        ["Accounts", f"INBOX{delimiter}work", "Lists"],
+    )
+
+
+# ----------------------------------------------------------------------------
 async def test_new_folder_is_typed_and_sent(scene):
     """New folder... becomes a field, focused, whose name is sent, beside
     the option to create it. Break: leave the list in place, and this
