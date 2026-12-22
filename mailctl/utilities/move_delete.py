@@ -135,8 +135,8 @@ def plan_delete(
 
     if in_trash and discard is False:
         raise MailctlError(
-            f"{folder!r} is the folder holding deleted mail, so its messages "
-            f"cannot be moved there; nothing was deleted",
+            f"{folder!r} is the trash folder, so its messages cannot be "
+            f"moved there; nothing was deleted",
             code="move_same_folder",
             fields={"folder": folder, "uids": wanted},
         )
@@ -178,6 +178,18 @@ def _no_trash_folder(
     session: Session, config: Config, listing: FolderListing
 ) -> MailctlError:
     """The refusal of a delete that has no folder to move mail to."""
+    marked = [name for name, role in listing.roles.items() if role == "trash"]
+
+    # A setting is not read for a role the server marks, so there is no
+    # setting to point at here.
+    if marked:
+        return MailctlError(
+            f"{marked[0]!r}, the folder the server marks as holding deleted "
+            f"mail, cannot hold messages itself. Nothing was deleted.",
+            code="no_trash_folder",
+            fields={"folder": marked[0], "operation": "folder list"},
+        )
+
     why = "the server marks no folder as the one holding deleted mail, and "
 
     if config.trash_folder:
@@ -243,8 +255,10 @@ def _plan(
     missing = [uid for uid in uids if uid not in held]
 
     if missing:
+        noun = "uid" if len(missing) == 1 else "uids"
+
         raise MailctlError(
-            f"no message with uid {', '.join(map(str, missing))} in "
+            f"no message with {noun} {', '.join(map(str, missing))} in "
             f"{folder!r}; nothing was changed",
             code="no_such_message",
             fields={"folder": folder, "uids": missing},

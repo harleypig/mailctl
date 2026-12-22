@@ -4,7 +4,7 @@ exit: 0
 Deleting from 'INBOX', for good:
   uid 1        2026-02-03 04:05:06  Someone <noreply@github.com>   PR opened
   uid 2        2026-02-03 04:05:06  Someone <noreply@github.com>   Issue closed
-[dry-run] would PERMANENTLY DELETE 2 messages from 'INBOX'; nothing was deleted.
+[dry-run] would PERMANENTLY DELETE 2 messages from 'INBOX'; nothing was changed.
 
 --- stderr
 

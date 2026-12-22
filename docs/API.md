@@ -279,9 +279,9 @@ was shown is what runs.
   refused the same way, before the folder is touched.
   Make a new plan.
 * `filter.apply.execute` and `mail.delete.execute` hold the plan to its
-  own ceiling again, and they, `mail.mark.execute`, and
-  `mail.move.execute` check the folder's UIDVALIDITY again, refusing with
-  `max_messages` or `uidvalidity_changed` and touching nothing.
+  own ceiling again. Those two, `mail.mark.execute`, and
+  `mail.move.execute` also check the folder's UIDVALIDITY again. A refusal
+  is `max_messages` or `uidvalidity_changed`, and touches nothing.
 * **`filter.add.plan`** takes `filter`, a filter document, and `actions`,
   both required; then `name?`, `filterset?`, `replace?`, `activate?`,
   `create_folder?`, and `subscribe?` (true unless given, and false only
@@ -361,16 +361,18 @@ was shown is what runs.
   `move_same_folder`, each before anything is sent.
 * **`mail.delete.plan`** takes `uids`, a list. `discard` is `true` to
   delete for good, `false` to move to the trash folder, and absent for
-  what `delete_mode` says; absent, messages already in the trash folder
-  are deleted for good, and the plan's `in_trash` is then `true`. The
-  plan's `discard` says which it is, and `destination` names the trash
-  folder, or is `""`; a client asks before executing one that is for
-  good. The plan is refused whole with `no_such_message`, its `fields`
-  naming the missing `uids`; with `no_uids` for an empty list; with
-  `max_messages` for more than `max_messages`, 500 unless given; with
-  `no_trash_folder` where there is no folder to move to; and with
-  `move_same_folder` where `discard` is `false` in the trash folder
-  itself. The result counts the messages `moved` or `deleted`.
+  what `delete_mode` says. When `discard` is absent, messages already in
+  the trash folder are deleted for good. The plan's `in_trash` says
+  whether `folder` is the trash folder, and its `discard` whether the
+  delete is for good; `destination` names the trash folder, or is `""`
+  when it is for good. A client should ask before executing a plan that is
+  for good. The plan is refused whole with `no_such_message`, its `fields`
+  naming the missing `uids`; with `no_uids` for an empty list; with the
+  code `max_messages` for more `uids` than the `max_messages` parameter
+  allows, 500 unless given; with `no_trash_folder` where there is no
+  folder to move to; and with `move_same_folder` where `discard` is
+  `false` in the trash folder itself. The result counts the messages
+  `moved` or `deleted`.
 * **`server.baseline.save.execute`** writes the configured host's file
   under the config directory, never a path the client gave. It is refused
   with `baseline_changed`, writing nothing, where the file changed after

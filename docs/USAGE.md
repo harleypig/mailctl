@@ -401,8 +401,8 @@ the one `trash_folder` names where it marks none; with neither, `mail
 delete` is refused, and only `--discard` works. Deleting from the trash
 folder itself is for good. To make every plain `mail delete` for good, set
 `delete_mode = "discard"` (see [*Folder and provider*][folders]);
-`--trash` then moves to the trash folder for one run. More than 500
-messages at once are refused unless `--max-messages` allows it.
+`--trash` then moves the messages to the trash folder for that run. More
+than 500 messages at once are refused unless `--max-messages` allows them.
 
 ## Manage folders
 

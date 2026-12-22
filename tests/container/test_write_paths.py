@@ -1327,7 +1327,7 @@ def test_one_ceiling_holds_over_two_folders(account):
     )
 
     assert result.code == 1
-    assert "60 message(s) match but --max-messages is 50" in result.err
+    assert "60 message(s) selected but --max-messages is 50" in result.err
     assert len(mail_in(account, "INBOX")) == 30
     assert len(mail_in(account, "Old")) == 30
     assert "Lists.GitHub" not in folder_state(account)[0]

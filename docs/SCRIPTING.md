@@ -35,11 +35,11 @@ exit status. `server probe --json` prints its own versioned document (see
 * `received` is ISO 8601 in local time, with no offset, because the
   server's date reaches mailctl without one.
 * A folder's `role` is `trash`, `junk`, `drafts`, `sent`, `archive`,
-  `all`, or `flagged`, as the server marks it, else `null`. Where the
-  server marks no folder as `trash`, `junk`, or `drafts`, the one
-  `trash_folder`, `junk_folder`, or `drafts_folder` names has that role.
-  The inbox has no mark, so its `role` is `null`: know it by its name,
-  `INBOX`.
+  `all`, or `flagged`, as the server marks it. Where the server marks no
+  folder with one of the roles `trash`, `junk`, or `drafts`, the folder
+  named by that role's setting (`trash_folder`, `junk_folder`, or
+  `drafts_folder`) has it. Every other folder's `role` is `null`, the
+  inbox's included: know it by its name, `INBOX`.
 * A plan's `changes` is `false` where the command would do nothing; its
   `diff`, on a filter set change, is then `null`. A `folder rename` plan
   always changes something; its `diff` is `null` when no filter files into
@@ -62,8 +62,8 @@ exit status. `server probe --json` prints its own versioned document (see
   `folder`, `uidvalidity`, `count`, and `messages`, each as in `search`;
   `discard`, whether they are deleted for good; `destination`, the trash
   folder they are moved to, `""` where `discard` is `true`; and
-  `in_trash`, whether `folder` is the trash folder, which makes a plain
-  delete for good. Each always changes something.
+  `in_trash`, whether `folder` is the trash folder, where a plain delete
+  is for good. Both plans always change something.
 * A `filter optimize` plan lists `removals` (`{"filter", "covered_by"}`),
   `reorders` (`{"filter", "before"}`), `merges` (`{"into", "absorbed",
   "header", "match_type", "keys"}`), and `uncertain` (`{"kind", "filters",

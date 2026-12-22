@@ -60,10 +60,10 @@
   stay until you or the server empties it. It is for good only with
   `--discard`, with `delete_mode` set to `discard`, or when the messages
   are in the trash folder already, and then its question says so
-  (`PERMANENTLY DELETE`). Only the UIDs named are expunged, never other
-  mail another client marked deleted. `--trash` never deletes for good: in
-  the trash folder it is refused. With no trash folder to be found, the
-  delete is refused rather than made permanent. More UIDs than
+  (`PERMANENTLY DELETE`). A delete for good expunges only the UIDs named,
+  never other mail another client marked deleted. `--trash` never deletes
+  for good: in the trash folder it is refused. With no trash folder to be
+  found, the delete is refused rather than made permanent. More UIDs than
   `--max-messages`, 500 unless given, refuse the whole command.
 * **Mail content is treated as hostile on the way to your terminal.** A sender
   controls every header, the body, and the attachment names, and escape

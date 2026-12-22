@@ -11,9 +11,9 @@ FEATURES:
   puts the message in another folder, which must exist. `delete` moves
   the messages to the trash folder: the one the server marks as holding
   deleted mail, or the one `trash_folder` names where it marks none.
-  `--discard` removes them from the server for good instead, as a
-  filter's discard does, and so does deleting from the trash folder
-  itself; the question then says `PERMANENTLY DELETE`. The new setting
+  `--discard`, or deleting from the trash folder itself, removes them from
+  the server for good instead, as a filter's discard does; the question
+  then says `PERMANENTLY DELETE`. The new setting
   `delete_mode` (`trash`, the default, or `discard`) chooses what a plain
   `mail delete` does, and `--trash` overrides it for one run. With no
   trash folder the delete is refused as `no_trash_folder` (new), and

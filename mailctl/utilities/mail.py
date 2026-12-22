@@ -306,9 +306,9 @@ def check_message_count(count: int, max_messages: int) -> None:
         f"reporting success would read as having handled them all."
     )
     raise MailctlError(
-        f"{count} message(s) match but the ceiling is {max_messages}. "
-        f"{why} A ceiling of {count} (or higher) processes every "
-        f"match; confirming does not lift it, since the ceiling is set "
+        f"{count} message(s) selected but the ceiling is {max_messages}. "
+        f"{why} A ceiling of {count} (or higher) processes them all; "
+        f"confirming does not lift it, since the ceiling is set "
         f"deliberately.",
         code="max_messages",
         fields={

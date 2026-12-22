@@ -270,10 +270,14 @@ def test_no_trash_folder_refuses_the_delete_creating_nothing(
 # ----------------------------------------------------------------------------
 @pytest.mark.usefixtures("unselectable")
 def test_a_trash_folder_that_can_hold_no_mail_is_not_used(sessions):
+    """Red if the refusal blames trash_folder, which is not read where the
+    server marks a folder."""
     with pytest.raises(MailctlError) as caught:
         delete(sessions, [2])
 
     assert caught.value.code == "no_trash_folder"
+    assert caught.value.fields["folder"] == "Bin"
+    assert "trash_folder" not in str(caught.value)
 
 
 # ----------------------------------------------------------------------------
@@ -286,7 +290,7 @@ def test_a_discard_needs_no_trash_folder(sessions):
 def test_one_missing_uid_among_several_refuses_them_all(sessions, mailbox):
     """Red if the ones that are there are deleted, or the missing one is
     not named."""
-    with pytest.raises(MailctlError, match="uid 98, 99") as caught:
+    with pytest.raises(MailctlError, match="uids 98, 99 in") as caught:
         delete(sessions, [1, 98, 2, 99])
 
     assert caught.value.code == "no_such_message"

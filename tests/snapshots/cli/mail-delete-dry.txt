@@ -3,7 +3,7 @@ exit: 0
 --- stdout
 Moving from 'INBOX' to the trash folder 'Bin':
   uid 2        2026-02-03 04:05:06  Someone <noreply@github.com>   Issue closed
-[dry-run] would move message 2 to 'Bin'; nothing was deleted.
+[dry-run] would move message 2 to 'Bin'; nothing was changed.
 
 --- stderr
 

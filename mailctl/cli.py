@@ -4126,7 +4126,7 @@ def cmd_delete(args) -> int:
                 if mail.discard
                 else f"move {what} to {trash!r}"
             )
-            print(f"[dry-run] would {action}; nothing was deleted.")
+            print(f"[dry-run] would {action}; nothing was changed.")
 
             return 0
 
@@ -4137,7 +4137,7 @@ def cmd_delete(args) -> int:
         )
 
         if not confirm(question, args.yes):
-            print("Aborted; nothing was deleted.")
+            print("Aborted; nothing was changed.")
 
             return 0
 
@@ -4949,9 +4949,9 @@ def build_parser(
         description="Delete messages, by UID ('mail search' lists them), "
         "from --folder. They are moved to the trash folder: the one the "
         "server marks as holding deleted mail, else the one trash_folder "
-        "names. --discard removes them from the server instead, which "
-        "cannot be undone, and so does deleting from the trash folder "
-        "itself. The messages are shown first, then --dry-run stops, or "
+        "names. --discard, or deleting from the trash folder itself, "
+        "removes them from the server instead, which cannot be undone. "
+        "The messages are shown first, then --dry-run stops, or "
         "you are asked to confirm (--yes skips the question). A UID the "
         "folder does not hold refuses the whole command, naming it; "
         "nothing is deleted.",
@@ -6550,9 +6550,9 @@ ERROR_TEXT = {
         f"{fields['folder']!r} cannot be created"
     ),
     "max_messages": lambda _, fields: (
-        f"{fields['count']} message(s) match but --max-messages is "
+        f"{fields['count']} message(s) selected but --max-messages is "
         f"{fields['limit']}. {fields['why']} Re-run with --max-messages "
-        f"{fields['count']} (or higher) to process every match. Note that "
+        f"{fields['count']} (or higher) to process them all. Note that "
         f"--yes does NOT lift this cap: it skips the confirmation prompt, "
         f"whereas the cap is a ceiling you set deliberately."
     ),

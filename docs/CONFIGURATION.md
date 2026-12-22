@@ -79,11 +79,13 @@ Where the server marks no folder with one of those roles, `trash_folder`,
 two siblings, then the config file, then none. A setting is not read for
 a role the server marks.
 
-`mail delete` moves mail to that same trash folder. `delete_mode` chooses
-what it does when given neither `--trash` nor `--discard`: `trash`, the
-default, moves the messages there, and `discard` removes them from the
-server for good. It resolves as `MAILCTL_DELETE_MODE`, then `delete_mode`
-in the config file; any other value is refused.
+`mail delete` moves mail to the trash folder: the one the server marks as
+holding deleted mail, or, where it marks none, the one `trash_folder`
+names. `delete_mode` chooses what it does when given neither `--trash` nor
+`--discard`: `trash`, the default, moves the messages there, and `discard`
+removes them from the server for good. It resolves as
+`MAILCTL_DELETE_MODE`, then `delete_mode` in the config file; any other
+value is refused.
 
 `--provider` names the mail host mailctl talks to, and resolves the same
 way: `MAILCTL_PROVIDER`, then `provider` in the config file, then `mxroute`.

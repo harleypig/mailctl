@@ -3,7 +3,7 @@ exit: 1
 --- stdout
 
 --- stderr
-mailctl: 'Bin' is the folder holding deleted mail, so its messages cannot be moved there; nothing was deleted
+mailctl: 'Bin' is the trash folder, so its messages cannot be moved there; nothing was deleted
 
 --- sieve calls
 --- imap calls
