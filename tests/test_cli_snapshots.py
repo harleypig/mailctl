@@ -267,6 +267,26 @@ TWO_FOLDERS = {
         },
     },
 }
+
+# #616: folders named as the host's documented aliases, one of them holding
+# mail, one whose name only resembles an alias, and one nested under a folder
+# of the user's own.
+ALIAS_FOLDERS = {
+    "folders": [
+        ("Spam", True),
+        ("Sent Items", True),
+        ("Archives", True),
+        ("Spammy", True),
+        ("INBOX.Lists.Spam", True),
+    ],
+    "folder_mail": {
+        "INBOX": {1: message("noreply@github.com", "PR opened")},
+        "Spam": {2: message("noreply@github.com", "Not read")},
+        "Spammy": {3: message("noreply@github.com", "Read")},
+        "INBOX.Lists.Spam": {4: message("noreply@github.com", "Read too")},
+    },
+}
+ALIAS_SILENCED = {"config": "folder_alias_notice = false\n"}
 MARKED_FOLDERS = {
     **TWO_FOLDERS,
     "folders": [
@@ -798,6 +818,17 @@ JSON_SCENARIOS = {
     "folders-roles-json": (
         ["folder", "list", "--json"],
         {**MARKED_FOLDERS, "config": 'junk_folder = "Lists"\n'},
+    ),
+    # #616: a folder named as an alias has its role; a resembling or nested
+    # one none.
+    "folders-aliases-json": (["folder", "list", "--json"], ALIAS_FOLDERS),
+    "create-folder-alias-dry-json": (
+        ["folder", "create", "Sent Items", "--dry-run", "--json"],
+        {},
+    ),
+    "create-folder-alias-silenced-json": (
+        ["folder", "create", "Sent Items", "--dry-run", "--json"],
+        ALIAS_SILENCED,
     ),
     # #157: one LIST-STATUS; size only where STATUS=SIZE is advertised.
     "folders-counts-json": (["folder", "list", "--counts", "--json"], COUNTED),
@@ -1714,6 +1745,36 @@ SCENARIOS = {
     "create-folder-nosub": (
         ["folder", "create", "New", "--no-subscribe", "--yes"],
         {},
+    ),
+    # #616: a name the host documents as an alias is warned about and made.
+    "create-folder-alias-yes": (
+        ["folder", "create", "Sent Items", "--yes"],
+        {},
+    ),
+    "create-folder-alias-silenced": (
+        ["folder", "create", "Sent Items", "--yes"],
+        ALIAS_SILENCED,
+    ),
+    "create-folder-alias-nested": (
+        ["folder", "create", "Lists/Spam", "--yes"],
+        {},
+    ),
+    "rename-folder-alias-silenced": (
+        ["folder", "rename", "Lists", "Archive", "--dry-run"],
+        ALIAS_SILENCED,
+    ),
+    "apply-all-folders-aliases-dry": (
+        [
+            "filter",
+            "apply",
+            "--from",
+            "github.com",
+            "--move-to",
+            "Lists",
+            "--all-folders",
+            "--dry-run",
+        ],
+        ALIAS_FOLDERS,
     ),
     "create-folder-notty": (["folder", "create", "New"], {}),
     "create-folder-parents": (

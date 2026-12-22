@@ -1406,7 +1406,7 @@ def folder_list(server: Server, params: Params, _ident: object) -> dict:
 def folder_create_plan(server: Server, params: Params, _ident: object) -> dict:
     """Plan ``folder create``: the folder ``folder``, subscribed unless
     ``subscribe`` is false. One already there is planned as no change."""
-    session, _config = server._open()
+    session, config = server._open()
     folder = params.take("folder", str)
     subscribe = params.take("subscribe", bool, True)
     params.done()
@@ -1415,7 +1415,9 @@ def folder_create_plan(server: Server, params: Params, _ident: object) -> dict:
 
     return {
         "plan_id": server._keep("folder create", plan),
-        "document": json_output.folder_creation_plan(plan),
+        "document": json_output.folder_creation_plan(
+            plan, config.folder_alias_notice
+        ),
     }
 
 
@@ -1496,7 +1498,7 @@ def folder_rename_plan(server: Server, params: Params, _ident: object) -> dict:
     """Plan ``folder rename``: the folder ``old``, and every folder under
     it, called ``new``; their subscriptions carried; and every filter in
     the active filter set that files into one of them repointed."""
-    session, _config = server._open()
+    session, config = server._open()
     old = params.take("old", str)
     new = params.take("new", str)
     params.done()
@@ -1505,7 +1507,9 @@ def folder_rename_plan(server: Server, params: Params, _ident: object) -> dict:
 
     return {
         "plan_id": server._keep("folder rename", plan),
-        "document": json_output.folder_rename_plan(plan),
+        "document": json_output.folder_rename_plan(
+            plan, config.folder_alias_notice
+        ),
     }
 
 

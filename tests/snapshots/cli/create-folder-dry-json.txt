@@ -19,7 +19,8 @@ exit: 0
     "subscribed_now": false,
     "missing_parents": [
       "INBOX.Lists.GitHub"
-    ]
+    ],
+    "alias": null
   }
 }
 

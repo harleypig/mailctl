@@ -2425,6 +2425,35 @@ def test_folder_create_plans_then_creates_and_subscribes_once(start):
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("notice", [True, False])
+def test_a_plan_naming_a_folder_as_an_alias_says_so(
+    start, monkeypatch, notice
+):
+    """#616. Red if the setting drops the finding rather than marking it, or
+    a client cannot tell that the user silenced the notice."""
+    monkeypatch.setenv("MAILCTL_FOLDER_ALIAS_NOTICE", str(notice).lower())
+    client = initialized(start)
+
+    for method, params, name, role in (
+        ("folder.create", {"folder": "Archives"}, "Archives", "archive"),
+        (
+            "folder.rename",
+            {"old": "INBOX.Lists", "new": "Archive"},
+            "Archive",
+            "archive",
+        ),
+    ):
+        plan = client.request(f"{method}.plan", params)["result"]["document"]
+
+        assert plan["plan"]["alias"] == {
+            "name": name,
+            "role": role,
+            "reference": "https://docs.mxroute.com/docs/default-folders.html",
+            "notice": notice,
+        }
+
+
+# ----------------------------------------------------------------------------
 def test_folder_create_unsubscribed_creates_and_subscribes_nothing(start):
     client = initialized(start)
     result = client.request(

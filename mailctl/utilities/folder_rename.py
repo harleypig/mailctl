@@ -28,7 +28,7 @@ from .events import (
     ScriptBackedUp,
     SubscriptionChanged,
 )
-from .folders import case_variant_hint
+from .folders import FolderAlias, case_variant_hint, folder_alias
 from .scripts import (
     activates,
     fetch_active,
@@ -76,6 +76,9 @@ class FolderRenamePlan:
     ``by_subscription`` false means the host does not show folders by
     subscription, so no subscription is carried to the new names, none is
     dropped from the old, and none is checked afterwards.
+
+    ``alias`` is set where the new name is one of the host's aliases. It is
+    a finding, never a refusal.
     """
 
     requested_old: str
@@ -92,6 +95,7 @@ class FolderRenamePlan:
     active: str | None
     activate: bool
     by_subscription: bool = True
+    alias: FolderAlias | None = None
 
     # ------------------------------------------------------------------------
     @property
@@ -272,6 +276,7 @@ def plan_folder_rename(
         active=active,
         activate=activates(name, active, False),
         by_subscription=session.capabilities.folder_visibility,
+        alias=folder_alias(session, new, delimiter),
     )
 
 

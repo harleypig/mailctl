@@ -1039,16 +1039,18 @@ class Provider:
     halves carry the same name, for their refusals. ``dialect`` needs no
     connection; ``transport`` is opened by the session.
 
-    ``junk_folder`` is the junk-mail folder the host itself provides but
-    marks with no role; empty where there is none. It is written
-    as a user would write it, with ``/``, and an account may lack it.
+    ``folder_aliases`` are the folder names the host documents as standing
+    for one of its special folders, each with the role it stands for, and
+    ``folder_aliases_reference`` is the page that says so. They match a
+    folder at the top level or directly under the inbox, case included.
     """
 
     name: str
     capabilities: ProviderCapabilities
     dialect: type[Dialect]
     transport: type[Transport]
-    junk_folder: str = ""
+    folder_aliases: Mapping[str, str] = field(default_factory=dict)
+    folder_aliases_reference: str = ""
 
     # ------------------------------------------------------------------------
     @property

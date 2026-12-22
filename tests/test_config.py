@@ -1606,6 +1606,41 @@ def test_a_delete_mode_it_does_not_know_is_refused():
 
 
 # ----------------------------------------------------------------------------
+def test_the_folder_alias_notice_is_on_unless_a_setting_turns_it_off(
+    tmp_path, monkeypatch
+):
+    """#616. Red if ``false`` is taken for unset, or as text that is true."""
+    assert load_config(argparse.Namespace()).folder_alias_notice is True
+
+    write_config_file("folder_alias_notice = false\n")
+
+    assert load_config(argparse.Namespace()).folder_alias_notice is False
+
+    monkeypatch.setenv("MAILCTL_FOLDER_ALIAS_NOTICE", "True")
+
+    assert load_config(argparse.Namespace()).folder_alias_notice is True
+
+    path = write_env_file(
+        tmp_path / ".env", "MAILCTL_FOLDER_ALIAS_NOTICE=false\n"
+    )
+    args = argparse.Namespace(env_file=str(path))
+
+    assert load_config(args).folder_alias_notice is False
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("value", ['"no"', "0"])
+def test_a_folder_alias_notice_neither_true_nor_false_is_refused(value):
+    write_config_file(f"folder_alias_notice = {value}\n")
+
+    with pytest.raises(MailctlError, match="not true or false") as caught:
+        load_config(argparse.Namespace())
+
+    assert caught.value.code == "setting_invalid"
+    assert caught.value.fields == {"setting": "folder_alias_notice"}
+
+
+# ----------------------------------------------------------------------------
 def test_a_bad_sieve_tls_mode_names_where_it_came_from(tmp_path):
     path = write_env_file(tmp_path / ".env", "MAILCTL_SIEVE_TLS=maybe\n")
 
@@ -1674,6 +1709,7 @@ def test_every_setting_records_a_source():
         "junk_folder",
         "drafts_folder",
         "delete_mode",
+        "folder_alias_notice",
         "disabled_extensions",
     }
 

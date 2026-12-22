@@ -71,7 +71,17 @@ MXROUTE = Provider(
     ),
     dialect=MxrouteDialect,
     transport=MxrouteTransport,
-    # INBOX.spam (RECORD.md). Named under INBOX, since a top-level "spam"
-    # would be a folder of the user's own.
-    junk_folder="INBOX/spam",
+    # "Recognized Folder Aliases" on the page below, read 2026-12-22. How the
+    # server marks such a folder is not documented (RECORD.md).
+    folder_aliases={
+        "spam": "junk",
+        "Spam": "junk",
+        "Sent Messages": "sent",
+        "Sent Items": "sent",
+        "Archive": "archive",
+        "Archives": "archive",
+    },
+    folder_aliases_reference=(
+        "https://docs.mxroute.com/docs/default-folders.html"
+    ),
 )

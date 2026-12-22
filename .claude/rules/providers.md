@@ -386,10 +386,14 @@ In practice:
   present.
 
 A default is fine where the protocol supplies one (port 4190); an **assumption
-about MXroute's configuration** is not. The one host folder a provider names
-is its `junk_folder`: junk beside any folder the server's mark or the setting
-makes junk, and only where the account's own listing has it and it has no
-other role ([#584][i584]).
+about MXroute's configuration** is not. The folder names a provider does hold
+are its `folder_aliases`: names the host documents for its special folders,
+with the page that says so. A folder in the account's own listing with such a
+name, at the top level or directly under the inbox and nowhere deeper, has
+that role, beside any other folder with it, only where the server's mark and
+the settings give the folder none ([#584][i584], [#616][i616]). Creating a
+folder with such a name there, or renaming one to it, is a finding in the
+plan, never a refusal.
 
 **Drift from a stored baseline is warned about, never refused**
 ([#19][i19]): the live server wins, the difference is reported, and
@@ -401,6 +405,7 @@ refreshing the baseline is an explicit command that shows the diff and asks.
 [i219]: https://github.com/harleypig/mailctl/issues/219
 [i26]: https://github.com/harleypig/mailctl/issues/26
 [rec-mxroute]: ../../mailctl/providers/mxroute/RECORD.md
+[i616]: https://github.com/harleypig/mailctl/issues/616
 [i18]: https://github.com/harleypig/mailctl/issues/18
 [i19]: https://github.com/harleypig/mailctl/issues/19
 [i584]: https://github.com/harleypig/mailctl/issues/584

@@ -1,0 +1,55 @@
+$ mailctl filter apply --from github.com --move-to Lists --all-folders --dry-run
+exit: 0
+--- stdout
+Folder 'Lists' resolves to 'INBOX.Lists' (delimiter '.')
+Criteria: From contains 'github.com'
+
+Searching 5 folder(s) for existing matches: 'INBOX', 'Sent Items', 'Archives', 'Spammy', 'INBOX.Lists.Spam'
+Left out: 'INBOX.Lists' (the destination)
+Left out: 'INBOX.spam' (junk mail)
+Left out: 'Spam' (junk mail)
+7 message(s) match in 5 folder(s):
+
+'INBOX': 1 message(s)
+  uid 1        2026-02-03 04:05:06  Someone <noreply@github.com>   PR opened
+
+'Sent Items': 2 message(s)
+  uid 1        2026-02-03 04:05:06  Someone <noreply@github.com>   PR opened
+  uid 2        2026-02-03 04:05:06  Someone <noreply@github.com>   Issue closed
+
+'Archives': 2 message(s)
+  uid 1        2026-02-03 04:05:06  Someone <noreply@github.com>   PR opened
+  uid 2        2026-02-03 04:05:06  Someone <noreply@github.com>   Issue closed
+
+'Spammy': 1 message(s)
+  uid 3        2026-02-03 04:05:06  Someone <noreply@github.com>   Read
+
+'INBOX.Lists.Spam': 1 message(s)
+  uid 4        2026-02-03 04:05:06  Someone <noreply@github.com>   Read too
+[dry-run] 'INBOX': would move 1 message(s) to 'INBOX.Lists'
+[dry-run] 'Sent Items': would move 2 message(s) to 'INBOX.Lists'
+[dry-run] 'Archives': would move 2 message(s) to 'INBOX.Lists'
+[dry-run] 'Spammy': would move 1 message(s) to 'INBOX.Lists'
+[dry-run] 'INBOX.Lists.Spam': would move 1 message(s) to 'INBOX.Lists'
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('search', [['FROM', 'github.com']])
+('fetch', (1,))
+('select_folder', 'Sent Items', True)
+('search', [['FROM', 'github.com']])
+('fetch', (1, 2, 3))
+('select_folder', 'Archives', True)
+('search', [['FROM', 'github.com']])
+('fetch', (1, 2, 3))
+('select_folder', 'Spammy', True)
+('search', [['FROM', 'github.com']])
+('fetch', (3,))
+('select_folder', 'INBOX.Lists.Spam', True)
+('search', [['FROM', 'github.com']])
+('fetch', (4,))
+('logout',)

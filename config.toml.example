@@ -131,9 +131,10 @@ password_cmd = "pass show email/you@yourdomain.com"
 # trash folder. Each is read only where the server marks no folder with
 # that role (RFC 6154 special-use); most do, and then nothing here is
 # needed. MAILCTL_TRASH_FOLDER, MAILCTL_JUNK_FOLDER and
-# MAILCTL_DRAFTS_FOLDER override them. Default: none. On MXroute,
-# INBOX.spam is a junk folder too where it exists, whatever is set here,
-# unless it has another of these roles.
+# MAILCTL_DRAFTS_FOLDER override them. Default: none. On MXroute, a folder
+# named spam or Spam, at the top level or directly under the inbox
+# (INBOX.spam), is a junk folder too, whatever is set here, unless it has
+# another of these roles.
 #trash_folder = "Trash"
 #junk_folder = "Junk"
 #drafts_folder = "Drafts"
@@ -143,3 +144,10 @@ password_cmd = "pass show email/you@yourdomain.com"
 # server for good. MAILCTL_DELETE_MODE, --trash, and --discard override it.
 # Default: "trash".
 #delete_mode = "trash"
+
+# Whether `folder create` and `folder rename` warn when the new name is one
+# the mail host documents as standing for a special folder, such as "Spam"
+# or "Sent Items" on MXroute. Only a folder at the top level or directly
+# under the inbox counts. The folder is created or renamed either way.
+# MAILCTL_FOLDER_ALIAS_NOTICE overrides it. Default: true.
+#folder_alias_notice = false
