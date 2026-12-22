@@ -1,9 +1,11 @@
 """The TUI's own words name no provider's terms (CONVENTIONS *What the
 user sees is the same for every provider*).
 
-Every screen of the first scope is visited, and every word on it that the
-TUI wrote is collected: labels, statuses, table cells, form options, the
-footer's keys, and notices. What the server wrote is left out because it
+Every screen of the first scope and of the frame is visited (the four
+sections, the key map and the command list), and every word on it that
+the TUI wrote is collected: labels, statuses, table cells, form options,
+the header, the section bar, the footer's keys, notices, and what the key
+map and the command list name. What the server wrote is left out because it
 is shown as it is: the filter set's own text in the diff, and a message's
 headers and body. The test data is chosen so that nothing else from the
 server holds one of the words, so a hit is the TUI's own.
@@ -12,9 +14,13 @@ server holds one of the words, so a hit is the TUI's own.
 import re
 
 import pytest
-from conftest import SIZE, settle
+from conftest import FILTERS, SIZE, digest, reach, settle
 from mailctl_tui import render
-from test_flow import open_plan, shown
+from mailctl_tui.app import PasswordScreen, StoppedScreen
+from mailctl_tui.frame import KeyMapScreen
+from mailctl_tui.sections import AccountScreen
+from test_flow import held_message, open_plan, ready, shown
+from test_guards import listed
 from textual.widgets import (
     Checkbox,
     DataTable,
@@ -35,8 +41,13 @@ PROVIDER_WORDS = re.compile(
     r"|DirectAdmin|\bscripts?\b|(?<![.\w])(?:sieve|imap)\b|\b[Rr]ules?\b"
 )
 
-# Shown as the server wrote them.
-SERVERS_OWN = {"diff", "headers", "body"}
+# Shown as the server wrote them, or as the API's process wrote them.
+SERVERS_OWN = {"diff", "headers", "body", "stderr"}
+
+ALERT = {
+    "version": 2,
+    "alert": {"channel": "mail", "kind": "alert", "text": "Quota at 95%"},
+}
 
 
 # ----------------------------------------------------------------------------
@@ -71,12 +82,9 @@ def words_on(screen) -> list[str]:
         elif isinstance(widget, RichLog):
             found += [line.text for line in widget.lines]
 
-    bindings = (
-        screen.app.BINDINGS if screen is screen.app.screen_stack[0] else []
-    )
-
     return found + [
-        binding.description for binding in [*screen.BINDINGS, *bindings]
+        binding.description
+        for binding in [*screen.BINDINGS, *screen.app.BINDINGS]
     ]
 
 
@@ -94,7 +102,7 @@ async def collect(scene) -> dict[str, list[str]]:
 
     async with app.run_test(size=SIZE) as pilot:
         await open_plan(pilot, app)
-        names = ("filters", "search", "message", "add", "plan")
+        names = ("search", "message", "add", "plan")
         seen = {
             name: words_on(screen)
             for name, screen in zip(names, app.screen_stack, strict=True)
@@ -106,6 +114,79 @@ async def collect(scene) -> dict[str, list[str]]:
         seen["notices"] = [
             str(notice.message) for notice in app._notifications
         ]
+
+        for key, name in (
+            ("2", "filters"),
+            ("3", "folders"),
+            ("4", "account"),
+        ):
+            await pilot.press(key)
+            await settle(pilot, lambda name=name: app.current_mode == name)
+            await pilot.pause(0.2)
+            seen[name] = words_on(app.screen)
+
+        await pilot.press("2", "?")
+        await reach(pilot, app, KeyMapScreen)
+        seen["keys"] = words_on(app.screen)
+        await pilot.press("escape")
+        await pilot.pause(0.2)
+        seen["commands"] = await listed(pilot, app)
+
+    return seen
+
+
+# ----------------------------------------------------------------------------
+async def collect_waits(scene) -> dict[str, list[str]]:
+    """The words of section 3.10's screens (#514): a wait and its stop, an
+    alert on the notice line and Account, the password asked again after a
+    refusal, a first run, and "mailctl stopped"."""
+    seen: dict[str, list[str]] = {}
+    scene.flow(hold="mail.view", alerts=[ALERT], alerts_on="mail.search")
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await held_message(pilot, app, scene)
+        await settle(pilot, lambda: "Esc stops it" in shown(app, "#status"))
+        seen["waiting"] = words_on(app.screen)
+        await pilot.press("escape")
+        await settle(pilot, lambda: "Stopped;" in shown(app, "#status"))
+        seen["stopped"] = words_on(app.screen)
+        await pilot.press("4")
+        await reach(pilot, app, AccountScreen)
+        await pilot.pause(0.2)
+        seen["alerts"] = words_on(app.screen)
+
+    scene.write(
+        capabilities={}, filters=FILTERS, password_sha256=digest("right")
+    )
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await reach(pilot, app, PasswordScreen)
+        await pilot.press(*"wrong", "enter")
+        await settle(pilot, lambda: bool(app.screen.query("#refused")))
+        seen["password"] = words_on(app.screen)
+
+    scene.flow(
+        refuse="filter.list",
+        refusal_code="missing_settings",
+        refusal_message="missing required setting(s): host",
+        refusal_fields={"settings": ["host"], "config": "/c/config.toml"},
+    )
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await reach(pilot, app, AccountScreen)
+        seen["first run"] = words_on(app.screen)
+
+    scene.flow(die_on="mail.search", die_said="it broke")
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await ready(pilot, app)
+        app.screen.search({})
+        await reach(pilot, app, StoppedScreen)
+        seen["mailctl stopped"] = words_on(app.screen)
 
     return seen
 
@@ -120,6 +201,34 @@ async def test_no_screen_uses_a_providers_words(scene):
 
 
 # ----------------------------------------------------------------------------
+async def test_no_wait_alert_or_stop_uses_a_providers_words(scene):
+    """R22 on section 3.10's screens (#514)."""
+    seen = await collect_waits(scene)
+
+    assert {name: provider_words(texts) for name, texts in seen.items()} == {
+        name: [] for name in seen
+    }
+
+
+# ----------------------------------------------------------------------------
+async def test_the_walk_reaches_the_words_of_section_3_10(scene):
+    """Each of those screens' walks finds its own words, so a clean result
+    means they were read."""
+    seen = await collect_waits(scene)
+    joined = {name: "\n".join(texts) for name, texts in seen.items()}
+
+    assert "Esc stops it" in joined["waiting"]
+    assert "Stop" in seen["waiting"]
+    assert "Stopped; nothing was changed." in joined["stopped"]
+    assert "Server alerts this session:" in joined["alerts"]
+    assert "Quota at 95%" in joined["alerts"]
+    assert "The server refused that password." in joined["password"]
+    assert "needs settings before it can connect" in joined["first run"]
+    assert "mailctl stopped" in joined["mailctl stopped"]
+    assert "Start it again" in joined["mailctl stopped"]
+
+
+# ----------------------------------------------------------------------------
 async def test_the_walk_reaches_every_kind_of_text(scene):
     """Each screen's walk finds words of every kind it holds, so a clean
     result means the words were read: a status, a table's headings, a
@@ -128,12 +237,22 @@ async def test_the_walk_reaches_every_kind_of_text(scene):
     joined = {name: "\n".join(texts) for name, texts in seen.items()}
 
     assert "Filter set 'managesieve'" in joined["filters"]
-    assert "Search mail" in joined["filters"]
+    assert "Go to Mail" in joined["filters"]
+    assert "1 Mail" in joined["filters"]
+    assert "? Keys  Ctrl+P Commands" in joined["filters"]
+    assert "mailctl  stub" in joined["filters"]
+    assert "not in the TUI yet" in joined["folders"]
+    assert "mailctl server test" in joined["account"]
+    assert "This screen" in joined["keys"]
+    assert "Reload" in joined["commands"]
+    assert "Theme: dark" in joined["commands"]
     assert "Subject" in joined["search"]
-    assert "Folder (the default one if empty)" in joined["search"]
+    assert "Folder" in joined["search"]
+    assert "the default one" in joined["search"]
     assert "Add a filter like this" in joined["message"]
     assert "Mark it read" in joined["add"]
-    assert "Move it to the folder" in joined["add"]
+    assert "Move it to" in joined["add"]
+    assert "Add a filter" in joined["add"]
     assert "before the filter" in joined["add"]
     assert "Before this filter is reached:" in joined["plan"]
     assert "Save it" in joined["plan"]

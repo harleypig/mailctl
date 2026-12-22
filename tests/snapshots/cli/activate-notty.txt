@@ -1,0 +1,13 @@
+$ mailctl filterset activate spare
+exit: 1
+--- stdout
+Filter set 'spare' will become the active one, in place of 'managesieve', which is kept as it is but no longer runs.
+
+--- stderr
+mailctl: Make filter set 'spare' the active one? The current one is backed up first -- refusing to continue without a terminal to ask. Re-run with --yes to confirm, or --dry-run to preview.
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('logout',)
+--- imap calls

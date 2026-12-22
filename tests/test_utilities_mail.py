@@ -14,6 +14,7 @@ import email
 import email.message
 
 import pytest
+from imapclient.exceptions import IMAPClientError
 from utilities_support import Checkpoint, Stopped, checked, criteria
 
 from mailctl import MailctlError, utilities
@@ -700,3 +701,268 @@ def test_an_execute_stopped_before_its_first_write_moves_nothing(
     assert checkpoint.asked[-1] is True
     assert False in checkpoint.asked
     assert "move" not in mailbox.names()
+
+
+# ############################################################################
+# The existing-mail pass over several folders (#511)
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture
+def three_folders(fake_imap):
+    """Matching mail in INBOX, INBOX.Lists, and INBOX.Old."""
+    fake_imap.listing.append(((), b".", b"INBOX.Old"))
+    fake_imap.folder_messages = {
+        "INBOX": {1: raw_message("noreply@github.com", "One")},
+        "INBOX.Lists": {
+            4: raw_message("noreply@github.com", "Two"),
+            5: raw_message("noreply@github.com", "Three"),
+        },
+        "INBOX.Old": {9: raw_message("noreply@github.com", "Four")},
+        "INBOX.spam": {},
+    }
+
+    return fake_imap
+
+
+# ----------------------------------------------------------------------------
+def plan_three(sessions, spec=None):
+    sources = utilities.mail.source_folders(
+        sessions, ["INBOX", "Lists", "Old"]
+    )
+
+    return utilities.mail.plan_mail_folders(
+        sessions, criteria(), spec or ActionSpec(), sources, "INBOX.spam"
+    )
+
+
+# ----------------------------------------------------------------------------
+def test_a_pass_over_several_folders_plans_each_and_totals_them(
+    sessions, three_folders
+):
+    three_folders.uidvalidity = {"INBOX.Lists": 77}
+
+    plan = plan_three(sessions)
+
+    assert [each.source for each in plan.plans] == [
+        "INBOX",
+        "INBOX.Lists",
+        "INBOX.Old",
+    ]
+    assert [each.uids for each in plan.plans] == [[1], [4, 5], [9]]
+    assert plan.plans[1].uidvalidity == 77
+    assert plan.count == 4
+    assert plan.changes
+    assert "move" not in three_folders.names()
+
+
+# ----------------------------------------------------------------------------
+def test_a_folder_named_twice_is_read_once(sessions, three_folders):
+    assert utilities.mail.source_folders(
+        sessions, ["Lists", "INBOX.Lists", "inbox"]
+    ) == ["INBOX.Lists", "INBOX"]
+
+
+# ----------------------------------------------------------------------------
+def test_a_source_that_is_the_destination_is_left_out(sessions, three_folders):
+    plan = utilities.mail.plan_mail_folders(
+        sessions, criteria(), ActionSpec(), ["INBOX", "INBOX.Lists"], "INBOX"
+    )
+
+    assert [each.source for each in plan.plans] == ["INBOX.Lists"]
+    assert plan.left_out == (utilities.mail.LeftOut("INBOX", "destination"),)
+
+
+# ----------------------------------------------------------------------------
+def test_the_ceiling_holds_over_the_total_and_refuses_the_whole_pass(
+    sessions, three_folders
+):
+    """Each folder is under the ceiling; together they are over it, and
+    nothing is moved (D29: a ceiling per folder lets a large total slip
+    through in small parts)."""
+    plan = plan_three(sessions)
+
+    with pytest.raises(MailctlError) as caught:
+        utilities.mail.execute_mail_folders(sessions, plan, max_messages=3)
+
+    assert caught.value.code == "max_messages"
+    assert caught.value.fields["count"] == 4
+    assert "move" not in three_folders.names()
+
+
+# ----------------------------------------------------------------------------
+def test_the_pass_is_carried_out_folder_by_folder(sessions, three_folders):
+    result = utilities.mail.execute_mail_folders(
+        sessions, plan_three(sessions)
+    )
+
+    assert [(source, done.moved) for source, done in result.results] == [
+        ("INBOX", 1),
+        ("INBOX.Lists", 2),
+        ("INBOX.Old", 1),
+    ]
+    assert result.total("moved") == 4
+    assert [call for call in three_folders.calls if call[0] == "move"] == [
+        ("move", (1,), "INBOX.spam"),
+        ("move", (4, 5), "INBOX.spam"),
+        ("move", (9,), "INBOX.spam"),
+    ]
+
+
+# ----------------------------------------------------------------------------
+def test_a_failure_stops_the_pass_and_says_what_was_done_and_left(
+    sessions, three_folders, monkeypatch
+):
+    """R9: the second of three folders failing leaves the first done, the
+    second failed with its own message, and the third not started."""
+    plan = plan_three(sessions)
+    move = three_folders.move
+
+    def failing(uids, destination):
+        if three_folders.selected == "INBOX.Lists":
+            raise IMAPClientError("NO [SERVERBUG] the move failed")
+
+        move(uids, destination)
+
+    monkeypatch.setattr(three_folders, "move", failing)
+
+    with pytest.raises(MailctlError) as caught:
+        utilities.mail.execute_mail_folders(sessions, plan)
+
+    error = caught.value
+
+    assert error.code == "apply_stopped"
+    assert error.fields["done"] == ["INBOX"]
+    assert error.fields["failed"] == "INBOX.Lists"
+    assert error.fields["left"] == ["INBOX.Old"]
+    assert error.fields["cause"] is not None
+    assert "the move failed" in str(error)
+    assert ("move", (9,), "INBOX.spam") not in three_folders.calls
+
+
+# ----------------------------------------------------------------------------
+def test_a_renumbered_folder_refuses_the_pass_before_anything_moves(
+    sessions, three_folders
+):
+    """Every folder's UIDVALIDITY is checked before the first write, so a
+    renumbered third folder leaves the first two as they were."""
+    plan = plan_three(sessions)
+    three_folders.uidvalidity = {"INBOX.Old": 999}
+
+    with pytest.raises(MailctlError) as caught:
+        utilities.mail.execute_mail_folders(sessions, plan)
+
+    assert caught.value.code == "uidvalidity_changed"
+    assert "move" not in three_folders.names()
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture
+def marked(fake_imap):
+    """Folders the server marks with their roles, set before the session
+    opens and reads LIST; one holds no mail."""
+    fake_imap.listing += [
+        ((b"\\Trash",), b".", b"Trash"),
+        ((b"\\HasNoChildren", b"\\junk"), b".", b"Junk"),
+        ((b"\\Drafts",), b".", b"Drafts"),
+        ((b"\\Sent",), b".", b"Sent"),
+        ((b"\\Noselect",), b".", b"Archive"),
+    ]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.usefixtures("marked")
+def test_every_folder_leaves_out_the_destination_and_the_marked_roles(
+    sessions, imap_config
+):
+    sources, left_out = utilities.mail.every_folder(
+        sessions, imap_config, "INBOX.Lists"
+    )
+
+    assert sources == ["INBOX", "INBOX.spam", "Sent"]
+    assert [(item.folder, item.reason) for item in left_out] == [
+        ("INBOX.Lists", "destination"),
+        ("Trash", "trash"),
+        ("Junk", "junk"),
+        ("Drafts", "drafts"),
+    ]
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture
+def partly_marked(fake_imap):
+    fake_imap.listing += [
+        ((b"\\Trash",), b".", b"Deleted"),
+        ((), b".", b"Trash"),
+        ((), b".", b"Junk"),
+    ]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.usefixtures("partly_marked")
+def test_a_role_the_server_marks_none_with_comes_from_its_setting(
+    sessions, imap_config
+):
+    """The setting names a role's folder only where the server marks no
+    folder with it: here the server marks a Trash, so trash_folder is not
+    read, and marks no Junk, so junk_folder is."""
+    imap_config.trash_folder = "Trash"
+    imap_config.junk_folder = "spam"
+
+    sources, left_out = utilities.mail.every_folder(sessions, imap_config, "")
+
+    assert sources == ["INBOX", "INBOX.Lists", "Trash", "Junk"]
+    assert [(item.folder, item.reason) for item in left_out] == [
+        ("INBOX.spam", "junk"),
+        ("Deleted", "trash"),
+    ]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("spec", "destination", "expected"),
+    [
+        pytest.param(ActionSpec(), "INBOX.Lists", False, id="move"),
+        pytest.param(ActionSpec(keep=True), "", True, id="keep-only"),
+        pytest.param(ActionSpec(flags=("\\Seen",)), "", False, id="flag"),
+        pytest.param(ActionSpec(discard=True), "", False, id="discard"),
+        pytest.param(
+            ActionSpec(discard=True, keep=True), "", True, id="discard-keep"
+        ),
+    ],
+)
+def test_a_pass_that_changes_nothing_anywhere_is_recognised(
+    spec, destination, expected
+):
+    assert utilities.mail.mail_pass_does_nothing(spec, destination) is expected
+
+
+# ############################################################################
+# A saved filter, applied by its name (#512)
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def test_a_saved_filter_gives_the_criteria_and_actions_its_flags_would(
+    sessions,
+):
+    """``keep-boss`` in the fixture script is ``--from boss@example.com
+    --move-to INBOX.Boss --flag \\Flagged``. Red if it reads otherwise."""
+    found, spec = utilities.mail.saved_filter(sessions, "keep-boss")
+    flags = Criteria()
+    flags.add("From", "boss@example.com")
+
+    assert found == flags
+    assert spec == ActionSpec(fileinto="INBOX.Boss", flags=("\\Flagged",))
+
+
+# ----------------------------------------------------------------------------
+def test_a_saved_filter_is_read_from_the_active_set_as_it_is_now(
+    sessions, fake_sieve
+):
+    fake_sieve.script = fake_sieve.script.replace("boss@", "chief@")
+
+    found, _ = utilities.mail.saved_filter(sessions, "keep-boss")
+
+    assert found.terms[0].value == "chief@example.com"

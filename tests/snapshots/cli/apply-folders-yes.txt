@@ -1,0 +1,38 @@
+$ mailctl filter apply --from noreply@github.com --folder INBOX --folder Lists --move-to spam --yes
+exit: 0
+--- stdout
+Folder 'spam' resolves to 'INBOX.spam' (delimiter '.')
+Criteria: From contains 'noreply@github.com'
+
+Searching 2 folder(s) for existing matches: 'INBOX', 'INBOX.Lists'
+3 message(s) match in 2 folder(s):
+
+'INBOX': 2 message(s)
+  uid 1        2026-02-03 04:05:06  Someone <noreply@github.com>   PR opened
+  uid 2        2026-02-03 04:05:06  Someone <noreply@github.com>   Issue closed
+
+'INBOX.Lists': 1 message(s)
+  uid 7        2026-02-03 04:05:06  Someone <noreply@github.com>   Release published
+Moved 2 message(s) from 'INBOX' to 'INBOX.spam'
+Moved 1 message(s) from 'INBOX.Lists' to 'INBOX.spam'
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('search', [['FROM', 'noreply@github.com']])
+('fetch', (1, 2))
+('select_folder', 'INBOX.Lists', True)
+('search', [['FROM', 'noreply@github.com']])
+('fetch', (7,))
+('select_folder', 'INBOX', True)
+('select_folder', 'INBOX.Lists', True)
+('select_folder', 'INBOX', True)
+('select_folder', 'INBOX', False)
+('move', (1, 2), 'INBOX.spam')
+('select_folder', 'INBOX.Lists', True)
+('select_folder', 'INBOX.Lists', False)
+('move', (7,), 'INBOX.spam')
+('logout',)

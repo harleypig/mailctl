@@ -70,6 +70,11 @@ SUMMARY_ITEMS = [
 ]
 SOURCE_ITEMS = ["BODY.PEEK[]", "FLAGS"]
 
+# How much of a message's text a preview reads: enough for its opening
+# line past a MIME preamble and a part's own headers, not the message.
+OPENING_BYTES = 2048
+OPENING_ITEMS = ["BODY.PEEK[HEADER]", f"BODY.PEEK[TEXT]<0.{OPENING_BYTES}>"]
+
 
 class Revealable(Protocol):
     """A credential that hands its value over only when asked directly."""
@@ -163,6 +168,7 @@ class ImapSession:
         self._delimiter = "."
         self._folders: list[str] = []
         self._subscribed: list[str] = []
+        self._attributes: dict[str, tuple[str, ...]] = {}
         self._prefix: str | None = None
         self._server: ServerProfile | None = None
         # The folder the server has selected on this connection, if any,
@@ -378,8 +384,10 @@ class ImapSession:
                 f"LSUB failed -- {exc}", code="folder_list_failed"
             ) from exc
 
-        self._folders, delimiter = self._decode_listing(listing)
-        self._subscribed, _ = self._decode_listing(subscribed)
+        self._folders, delimiter, self._attributes = self._decode_listing(
+            listing
+        )
+        self._subscribed, _, _ = self._decode_listing(subscribed)
 
         if delimiter:
             self._delimiter = delimiter
@@ -424,12 +432,16 @@ class ImapSession:
 
     # ------------------------------------------------------------------------
     @staticmethod
-    def _decode_listing(listing) -> tuple[list[str], str]:
-        """Turn a LIST/LSUB response into names and the delimiter it used."""
+    def _decode_listing(
+        listing,
+    ) -> tuple[list[str], str, dict[str, tuple[str, ...]]]:
+        """Turn a LIST/LSUB response into names, the delimiter it used, and
+        each name's attributes."""
         folders = []
         delimiter = ""
+        attributes = {}
 
-        for _flags, separator, name in listing:
+        for flags, separator, name in listing:
             if separator:
                 delimiter = (
                     separator.decode()
@@ -437,11 +449,15 @@ class ImapSession:
                     else str(separator)
                 )
 
-            folders.append(
-                name.decode() if isinstance(name, bytes) else str(name)
+            text = name.decode() if isinstance(name, bytes) else str(name)
+
+            folders.append(text)
+            attributes[text] = tuple(
+                flag.decode() if isinstance(flag, bytes) else str(flag)
+                for flag in flags or ()
             )
 
-        return folders, delimiter
+        return folders, delimiter, attributes
 
     # ------------------------------------------------------------------------
     @property
@@ -470,6 +486,13 @@ class ImapSession:
     def subscribed_folders(self) -> list[str]:
         """Every folder the account is subscribed to (LSUB)."""
         return list(self._subscribed)
+
+    # ------------------------------------------------------------------------
+    @property
+    def folder_attributes(self) -> dict[str, tuple[str, ...]]:
+        """Each folder's attributes as LIST reported them, such as
+        ``\\Noselect`` or a special-use role (RFC 6154)."""
+        return dict(self._attributes)
 
     # ------------------------------------------------------------------------
     def capabilities(self) -> list[str]:
@@ -864,6 +887,28 @@ class ImapSession:
             for uid in uids
             if fetched.get(uid)
         ]
+
+    # ------------------------------------------------------------------------
+    def fetch_openings(self, uids: list[int], folder: str) -> dict[int, bytes]:
+        """The start of each of ``uids`` in ``folder``, by UID: its header
+        and the first ``OPENING_BYTES`` of its text, for a preview. One
+        FETCH; a message the server no longer has is left out."""
+        client = self._require_client()
+        self._ensure_selected(folder)
+
+        try:
+            fetched = client.fetch(uids, OPENING_ITEMS)
+
+        except (IMAPClientError, OSError) as exc:
+            raise MailctlError(
+                f"fetch failed -- {exc}", code="fetch_failed"
+            ) from exc
+
+        return {
+            uid: _bytes(data.get(b"BODY[HEADER]")) + _partial_text(data)
+            for uid, data in fetched.items()
+            if data
+        }
 
     # ------------------------------------------------------------------------
     def execute(self, plan: MailActionPlan) -> MailActionResult:
@@ -1311,6 +1356,26 @@ def _validity(response) -> int | None:
     value = (response or {}).get(b"UIDVALIDITY")
 
     return None if value is None else int(value)
+
+
+# ----------------------------------------------------------------------------
+def _partial_text(data: dict) -> bytes:
+    """The text a partial ``BODY.PEEK[TEXT]<0.N>`` returned, which the
+    server names by its origin alone, ``BODY[TEXT]<0>``."""
+    return next(
+        (
+            _bytes(value)
+            for key, value in data.items()
+            if isinstance(key, bytes) and key.startswith(b"BODY[TEXT]")
+        ),
+        b"",
+    )
+
+
+# ----------------------------------------------------------------------------
+def _bytes(value) -> bytes:
+    """A fetched section's bytes; nothing, where the server sent NIL."""
+    return value if isinstance(value, bytes) else b""
 
 
 # ----------------------------------------------------------------------------

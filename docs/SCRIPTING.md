@@ -4,7 +4,8 @@
 else there: whatever the command says on the way — progress, a server's alert,
 the message `--like` read — goes to stderr. It is offered where the output is
 data — `mail search`, `mail view`, `mail senders`, `folder list`, `filter
-list`, `filterset list`, `server baseline check`, `server baseline show` — and
+list`, `filterset list`, `filterset backups`, `server baseline check`,
+`server baseline show` — and
 on every write command's plan, where it needs `--dry-run`, since a document
 on stdout leaves no room for a prompt. `filterset backup`, `server baseline
 save`, and `config migrate`, which write only local files, have none.
@@ -16,11 +17,12 @@ exit status. `server probe --json` prints its own versioned document (see
 | Command | Document |
 |---------|----------|
 | `filterset list` | `{"version", "filtersets": [{"name", "active"}]}` |
+| `filterset backups` | `{"version", "backups": [{"path", "taken", "filterset", "filters"}]}` — newest first; `taken` is UTC, as `2026-12-17T09:40:00.250Z`; `filters` is `null` where the file will not parse |
 | `folder list` | `{"version", "delimiter", "prefix", "folders": [{"name", "subscribed"}]}`; with `--counts`, each folder also has `"messages", "unseen", "size"` (`null` where the server gave none) |
-| `mail search` | `{"version", "folder", "uidvalidity", "more", "sort", "messages": [{"uid", "received", "size", "flags", "has_attachments", "from", "subject", "folder"}]}` |
+| `mail search` | `{"version", "folder", "uidvalidity", "more", "sort", "messages": [{"uid", "received", "size", "flags", "has_attachments", "from", "subject", "folder", "preview"}]}`; `preview` is the message's opening line of text, `""` where it has none |
 | `mail senders` | `{"version", "folder", "by", "messages", "unread", "groups", "senders": [{"key", "name", "total", "unread", "unread_percent"}]}` — busiest first; `messages`, `unread`, and `groups` count everything matched, rows `--top` and `--min` left out included; `key` is `null` for mail with no address or no List-Id |
 | `mail view` | `{"version", "message": {"uid", "folder", "uidvalidity", "size", "flags", "headers": [{"name", "value"}], "body", "body_from_html", "attachments": [{"name", "content_type", "size"}]}}` |
-| `filter list` | `{"version", "filterset", "filters": [{"position", "name", "disabled", "stops", "combinator", "tests", "actions", "steps": [{"kind", "argument", "creates"}], "unmodelled"}], "findings": [{"certainty", "broad", "narrow", "reason"}]}` |
+| `filter list` | `{"version", "filterset", "filters": [{"position", "name", "disabled", "stops", "combinator", "tests", "actions", "steps": [{"kind", "argument", "creates"}], "unmodelled", "document", "document_error"}], "findings": [{"certainty", "broad", "narrow", "reason"}]}`; `document` is the filter as `filter add` takes it, `{"filter", "actions"}` (see [*API*][api]'s `filter.list`), or `null` with `document_error` saying why |
 | a write, `--dry-run` | `{"version", "plan": {"command", "changes", ...}}` — `command` is the command's path, such as `"filter add"`; what else a plan holds depends on the command |
 | `server baseline check` | `{"version", "host", "baseline", "baseline_taken", "taken", "account_recorded", "requires_known", "serious", "informational", "drift": [{"severity", "kind", "half", "name", "before", "after"}]}` |
 | `server baseline show` | the saved file as stored (see [*Watch the servers for change*][watch]) |
@@ -38,6 +40,10 @@ exit status. `server probe --json` prints its own versioned document (see
   the folder, and the filter set is then left alone.
 * A plan that uploads a filter set names it as `filterset`, beside `active`
   and `activate`, and a plan for one filter names it as `filter`. A
+  `filterset activate` or `filterset deactivate` plan uploads nothing: it
+  holds `active`, the filter set that runs now, and `filterset`, the one
+  that runs once the change is made, each `null` where none does, so a
+  deactivate's `filterset` is `null` and no filter runs on new mail. A
   `filterset restore` plan counts `filters_before` and `filters_after`; a
   `folder rename` plan lists the filters it repoints as `filters`
   (`{"filter", "old", "new"}`). A plan's folder `status` is `none`, `exists`, `missing`,
@@ -45,6 +51,9 @@ exit status. `server probe --json` prints its own versioned document (see
   it as mail arrives), `create-and-on-delivery` (both), or
   `uncreatable`. `diff.label` names the language the diff's text is in
   (`sieve` on MXroute).
+* A `mail move` plan holds `folder`, `uidvalidity`, `destination`, and
+  `message`, the one message, as in `search`; a `mail delete` plan holds
+  the same without `destination`. Each always changes something.
 * A `filter optimize` plan lists `removals` (`{"filter", "covered_by"}`),
   `reorders` (`{"filter", "before"}`), `merges` (`{"into", "absorbed",
   "header", "match_type", "keys"}`), and `uncertain` (`{"kind", "filters",
@@ -57,13 +66,20 @@ exit status. `server probe --json` prints its own versioned document (see
   folder; `held` is the UIDs the folder already has by Message-ID, which
   are not copied again, and `unidentified` the UIDs with no Message-ID,
   which are copied regardless.
+* An `apply` plan over several folders (`--folder` given more than once,
+  or `--all-folders`) holds `sources` in place of `mail`: one plan per
+  folder, in `mail`'s shape, in the order they are done. `count` is their
+  total, which `over_limit` and `--max-messages` hold over, and
+  `left_out` lists the folders not read (`{"folder", "reason"}`), `reason`
+  being `destination`, `trash`, `junk`, or `drafts`. A run naming one
+  folder prints the document above, unchanged.
 * A `search` listing's `sort` is `null` for newest first, else
   `{"key", "reverse"}` as `--sort` and `--reverse` gave them, and
   `messages` are in that order. `more` is `true` when there may be
   matches past `--limit`.
 * `uidvalidity` is what the UIDs are valid under in that folder, `null`
-  where the server reports none; `search`, `view`, and the `mark` and
-  `apply` plans carry it. Pass it back as `--uidvalidity` to have a UID
+  where the server reports none; `search`, `view`, and the `mark`,
+  `move`, `delete`, and `apply` plans carry it. Pass it back as `--uidvalidity` to have a UID
   checked before it is used.
 * `search --build-filter --json` prints a filter document instead (see
   [*Filter documents*][filterdoc]).
@@ -72,17 +88,33 @@ exit status. `server probe --json` prints its own versioned document (see
   words that are the same for every provider, one step per action, in
   order. `kind` is `file`, `discard`, `flag`, `unflag`, `keep`, `stop`, or
   `other`, an action with no such word, whose `argument` is then its name
-  as the filter set writes it. `creates` is whether a `file` step also
-  creates its folder. In a listing `argument` is otherwise `null` and
-  `creates` is `false`, since a filter is read back by its action names
-  alone: the same limit as the text listing's *files the message into a
-  folder*.
+  as the filter set writes it. Otherwise `argument` is the folder a
+  `file` step files into, or the flag a `flag` or `unflag` step adds or
+  removes, several flags separated by spaces, and `null` for a step that
+  acts with neither. `creates` is whether a `file` step also creates its
+  folder.
 
 **An error's `code`** is a short name for the condition, so a script can
 tell one refusal from another without reading the message. Every refusal
 carries one, the command line's own included; an interrupted run and an
 unexpected failure do not. [docs/ERROR-CODES.md][codes] lists every code,
 what it means, and the `fields` that come with it.
+
+**A saved filter can be applied by its name.** `filter apply --name
+FILTER` reads the filter from the active filter set as it stands when it
+runs, so a scheduled run applies the filter you have today, not a copy of
+its criteria taken when the schedule was written. This crontab line
+applies it to the mail already in every folder at 06:00 each day, with
+the password read from a file:
+
+```crontab
+0 6 * * * mailctl --env-file ~/.config/mailctl/cron.env filter apply --name newsletters --all-folders --yes
+```
+
+A filter the existing-mail pass cannot act as is refused, coded
+`filter_not_modelled`, with `fields.why` saying why: one that is switched
+off, or that uses a test or an action besides header and body tests,
+moving, copying, flagging, deleting and keeping.
 
 **With no terminal, mailctl never asks for the password.** Under cron, a
 systemd timer, or a plain `docker run`, a run with no password setting is
@@ -114,3 +146,4 @@ release; what is kept, and what may still change, is in
 [filterdoc]: USAGE.md#filter-documents
 [password]: CONFIGURATION.md#the-password
 [watch]: USAGE.md#watch-the-servers-for-change
+[api]: API.md

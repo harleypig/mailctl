@@ -1,26 +1,22 @@
-"""The screens past the filter list: searching a folder, reading a
-message, and adding a filter like it, through plan, decide, execute.
+"""Mail, for now: searching a folder, reading a message, and adding a
+filter like it, through plan, decide, execute.
 
-Each screen's keys come from :data:`.offer.COMMANDS` and pass the same
-capability test as the filter list's (:class:`Gated`). Every request goes
-to the API through the app's one client, and every answer is laid out by
-:mod:`.render`.
+Each screen sits in the frame (:class:`.frame.Framed`), and its keys come
+from :data:`.offer.COMMANDS` and pass the capability test (:class:`Gated`).
+Every request goes to the API through the app's one client, and every
+answer is laid out by :mod:`.render`.
 """
 
 import contextlib
-from typing import TYPE_CHECKING, ClassVar, cast
+from typing import ClassVar
 
 from rich.text import Text
-from textual import work
+from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.containers import Horizontal, VerticalScroll
-from textual.screen import Screen
 from textual.widgets import (
-    Checkbox,
     DataTable,
-    Footer,
-    Header,
     Input,
     Label,
     Select,
@@ -29,20 +25,20 @@ from textual.widgets import (
 
 from . import render
 from .client import ApiError, ApiGone
+from .fit import fill
+from .frame import Framed, Gated
 from .offer import (
     ADD,
-    COMMANDS,
     MESSAGE,
     PLAN,
     SEARCH,
     bindings,
     command,
-    offered,
+    enter_binding,
 )
 from .text import block, one_line
-
-if TYPE_CHECKING:
-    from .app import MailctlApp
+from .themes import Toggle
+from .wait import Stopped, Wait
 
 __all__ = [
     "FILTER_VERSION",
@@ -73,55 +69,6 @@ UNKNOWN_PARAMETERS = "unknown parameter(s) "
 LIKE_PARAMETERS = ("like", "build_filter")
 
 
-# ############################################################################
-# Gating
-# ############################################################################
-
-
-class Gated(Screen):
-    """A screen whose keys are its commands in ``offer.COMMANDS``, each
-    hidden unless the provider's capabilities allow it and the screen's
-    own state has a use for it."""
-
-    SCREEN: ClassVar[str]
-
-    # ------------------------------------------------------------------------
-    @property
-    def mailctl(self) -> "MailctlApp":
-        return cast("MailctlApp", self.app)
-
-    # ------------------------------------------------------------------------
-    def check_action(
-        self, action: str, parameters: tuple[object, ...]
-    ) -> bool | None:
-        for item in COMMANDS:
-            if item.screen == self.SCREEN and item.action == action:
-                return offered(item, self.mailctl.capabilities) and (
-                    self.wanted(action)
-                )
-
-        return True
-
-    # ------------------------------------------------------------------------
-    def wanted(self, action: str) -> bool:
-        """Whether the screen, as it stands, has a use for ``action``."""
-        return True
-
-    # ------------------------------------------------------------------------
-    def offers(self, action: str) -> bool:
-        """Whether this screen's command or form option ``action`` is
-        offered under the provider's capabilities."""
-        return any(
-            offered(item, self.mailctl.capabilities)
-            for item in COMMANDS
-            if item.screen == self.SCREEN and item.action == action
-        )
-
-    # ------------------------------------------------------------------------
-    def action_back(self) -> None:
-        self.dismiss()
-
-
 # ----------------------------------------------------------------------------
 def criteria_document(terms: list[dict], match: str, compare: str) -> dict:
     return {
@@ -135,23 +82,58 @@ def criteria_document(terms: list[dict], match: str, compare: str) -> dict:
 # ############################################################################
 
 
-class SearchScreen(Gated):
-    """A folder's newest messages, or those whose From or Subject holds
-    what is typed; Enter on one reads it."""
+class SearchField(Input):
+    """A search field, whose Enter, which searches, the footer shows."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [*enter_binding(SEARCH, "submit")]
+
+
+class MessageList(DataTable):
+    """The messages listed, whose Enter, which opens one, the footer
+    shows."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        *enter_binding(SEARCH, "select_cursor")
+    ]
+
+    # ------------------------------------------------------------------------
+    def check_action(
+        self, action: str, parameters: tuple[object, ...]
+    ) -> bool | None:
+        # Dimmed while the list waits on an answer: a message about to
+        # open, or a listing about to replace it (#401, #514).
+        if action == "select_cursor" and getattr(self.screen, "wait", None):
+            return None
+
+        return True
+
+
+class SearchScreen(Framed):
+    """Mail, for now: a folder's newest messages, or those whose From or
+    Subject holds what is typed; Enter on one reads it."""
 
     SCREEN = SEARCH
+    SECTION = "mail"
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(SEARCH)]
+
+    # The list's columns: the state keeps its width, up to a cap, so it is
+    # on screen for every message; From and Subject share the rest (R19).
+    HEADINGS = ("UID", "Received", "From", "Subject", "State")
+    WEIGHTS = (0, 0, 2, 3, 0)
+    CAPS = (None, None, None, None, 20)
 
     DEFAULT_CSS = """
     SearchScreen Horizontal {
         height: auto;
+        padding: 0 1;
+    }
+    SearchScreen Horizontal > Label {
+        width: auto;
+        padding: 0 1 0 0;
     }
     SearchScreen Input {
         width: 1fr;
-    }
-    SearchScreen #search-status {
-        padding: 0 1;
-        color: $text-muted;
+        margin-right: 1;
     }
     SearchScreen #messages {
         height: 1fr;
@@ -162,50 +144,131 @@ class SearchScreen(Gated):
     def __init__(self) -> None:
         super().__init__()
         self.listing: dict = {}
-        self.opening = False
+        self.searched: dict | None = None
+        self.opening_uid: int | None = None
+        self.status_words = (
+            "s goes to the search fields; Enter there lists the messages."
+        )
 
     # ------------------------------------------------------------------------
-    def compose(self) -> ComposeResult:
-        yield Header()
+    @property
+    def opening(self) -> bool:
+        """Whether a message is on its way to be opened."""
+        return self.wait is not None and self.wait.call.method == "mail.view"
 
+    # ------------------------------------------------------------------------
+    def compose_body(self) -> ComposeResult:
+        # Each field's label stays beside it once it has a value (R20).
         with Horizontal():
-            yield Input(
-                placeholder="Folder (the default one if empty)", id="folder"
-            )
+            yield Label("Folder")
+            yield SearchField(placeholder="the default one", id="folder")
 
             for header in SEARCH_HEADERS:
-                yield Input(
-                    placeholder=f"{header} contains",
-                    id=f"search-{header.lower()}",
-                )
+                yield Label(f"{header} has")
+                yield SearchField(id=f"search-{header.lower()}")
 
-        yield Static(
-            "Enter searches. Enter on a message reads it.",
-            id="search-status",
-            markup=False,
-        )
-        yield DataTable(id="messages", cursor_type="row", zebra_stripes=True)
-        yield Footer()
+        yield MessageList(id="messages", cursor_type="row", zebra_stripes=True)
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
-        self.query_one("#messages", DataTable).add_columns(
-            "UID", "Received", "From", "Subject", "State"
+        self.lay_out()
+        self.query_one("#messages", DataTable).focus()
+
+    # ------------------------------------------------------------------------
+    def on_resize(self, event: events.Resize) -> None:
+        self.call_after_refresh(self.lay_out)
+
+    # ------------------------------------------------------------------------
+    def lay_out(self) -> None:
+        """The listing at the width there is, each cell cut to its column;
+        Enter on a row shows the message whole."""
+        fill(
+            self.query_one("#messages", DataTable),
+            self.HEADINGS,
+            [
+                (
+                    str(item.get("uid")),
+                    (
+                        one_line(str(item.get("uid", ""))),
+                        render.received(item.get("received")),
+                        one_line(str(item.get("from") or "")),
+                        one_line(str(item.get("subject") or "")),
+                        render.message_marks(item),
+                    ),
+                )
+                for item in self.listing.get("messages", [])
+            ],
+            self.WEIGHTS,
+            self.CAPS,
         )
-        self.query_one("#folder", Input).focus()
 
     # ------------------------------------------------------------------------
     def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()
 
         if not self.opening:
-            self.search()
+            self.search(self.params())
+
+    # ------------------------------------------------------------------------
+    def in_field(self) -> bool:
+        return isinstance(self.focused, Input)
 
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
         # While ``mail.view`` is on its way, a key would leave the screen
-        # the message is about to be pushed over (#401).
-        return not self.opening
+        # the message is about to be pushed over (#401); Escape stops the
+        # wait instead (#502).
+        if self.opening:
+            return False
+
+        if action == "back":
+            return self.in_field()
+
+        if action == "reload":
+            return self.searched is not None
+
+        return True
+
+    # ------------------------------------------------------------------------
+    def why(self, action: str) -> str | None:
+        if self.opening:
+            return f"waiting for message {self.opening_uid}; Esc stops it."
+
+        if action == "reload":
+            return "nothing has been searched yet; s goes to the fields."
+
+        if action == "back":
+            return "this is the first screen of Mail; 1 to 4 go to a section."
+
+        return None
+
+    # ------------------------------------------------------------------------
+    def action_find(self) -> None:
+        self.query_one("#folder", Input).focus()
+
+    # ------------------------------------------------------------------------
+    def action_reload(self) -> None:
+        if self.searched is not None:
+            self.search(self.searched)
+
+    # ------------------------------------------------------------------------
+    def action_back(self) -> None:
+        """Leave the search field."""
+        if self.in_field():
+            self.query_one("#messages", DataTable).focus()
+            self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def read_again(self) -> object:
+        self.action_reload()
+
+        return None
+
+    # ------------------------------------------------------------------------
+    def on_descendant_focus(self) -> None:
+        # Escape's use follows the focus: it leaves a field, and nothing
+        # else on this screen.
+        self.refresh_bindings()
 
     # ------------------------------------------------------------------------
     def params(self) -> dict:
@@ -231,13 +294,21 @@ class SearchScreen(Gated):
 
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="search")
-    async def search(self) -> None:
-        self.show_status("Searching ...")
+    async def search(self, params: dict) -> None:
+        self.searched = params
+        self.refresh_bindings()
+        folder = params.get("folder")
+        doing = (
+            f"Searching {render.quoted(folder)}"
+            if folder
+            else "Searching the default folder"
+        )
 
         try:
-            listing = await self.mailctl.client.request(
-                "mail.search", self.params()
-            )
+            listing = await self.ask("mail.search", params, doing=doing)
+
+        except Stopped:
+            return
 
         except (ApiError, ApiGone) as exc:
             self.show_status(render.failure(exc))
@@ -247,52 +318,50 @@ class SearchScreen(Gated):
         self.show_listing(listing)
 
     # ------------------------------------------------------------------------
-    def show_status(self, words: str) -> None:
-        self.query_one("#search-status", Static).update(Text(words))
-
-    # ------------------------------------------------------------------------
     def show_listing(self, listing: dict) -> None:
         """Lay out ``mail.search``'s document; the folder named is the one
         the API searched, which may be spelt otherwise than typed."""
         self.listing = listing
         messages = listing.get("messages", [])
-        folder = render.quoted(listing.get("folder", ""))
         table = self.query_one("#messages", DataTable)
-        table.clear()
-
-        for item in messages:
-            table.add_row(
-                Text(str(item.get("uid", ""))),
-                Text(render.received(item.get("received"))),
-                Text(one_line(str(item.get("from") or ""))),
-                Text(one_line(str(item.get("subject") or ""))),
-                Text(render.message_marks(item)),
-                key=str(item.get("uid")),
-            )
-
-        if not messages:
-            self.show_status(f"No messages found in {folder}.")
-
-        elif listing.get("more"):
-            self.show_status(
-                f"The {len(messages)} newest message(s) in {folder}; there "
-                "may be more."
-            )
-
-        else:
-            self.show_status(f"{len(messages)} message(s) in {folder}.")
+        table.move_cursor(row=0)
+        self.lay_out()
+        self.show_status(self.listing_words())
 
         if messages:
             table.focus()
 
     # ------------------------------------------------------------------------
+    def listing_words(self) -> str:
+        """The status line for the listing shown; an empty one names the
+        next step (section 3.10)."""
+        messages = self.listing.get("messages", [])
+        folder = render.quoted(self.listing.get("folder", ""))
+
+        if not messages and (self.searched or {}).get("filter"):
+            return (
+                f"Nothing in {folder} matches. Change the criteria, or s for "
+                "another folder."
+            )
+
+        if not messages:
+            return f"{folder} is empty. s opens another folder."
+
+        if self.listing.get("more"):
+            return (
+                f"The {len(messages)} newest message(s) in {folder}; there "
+                "may be more."
+            )
+
+        return f"{len(messages)} message(s) in {folder}."
+
+    # ------------------------------------------------------------------------
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         event.stop()
 
-        if event.row_key.value is not None and not self.opening:
-            self.opening = True
-            self.refresh_bindings()
-            self.view(int(event.row_key.value))
+        if event.row_key.value is not None and self.wait is None:
+            self.opening_uid = int(event.row_key.value)
+            self.view(self.opening_uid)
 
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="view")
@@ -300,23 +369,28 @@ class SearchScreen(Gated):
         """Read one message from the folder the listing came from, pinned
         to the UIDVALIDITY the listing reported, so the API refuses it
         should the folder have been renumbered since."""
-        params: dict = {"uid": uid, "folder": self.listing.get("folder")}
+        folder = self.listing.get("folder")
+        params: dict = {"uid": uid, "folder": folder}
 
         if self.listing.get("uidvalidity") is not None:
             params["uidvalidity"] = self.listing["uidvalidity"]
 
         try:
-            document = await self.mailctl.client.request("mail.view", params)
+            document = await self.ask(
+                "mail.view",
+                params,
+                doing=f"Opening message {uid} in {render.quoted(folder)}",
+            )
+
+        except Stopped:
+            return
 
         except (ApiError, ApiGone) as exc:
             self.show_status(render.failure(exc))
 
             return
 
-        finally:
-            self.opening = False
-            self.refresh_bindings()
-
+        self.show_status(self.listing_words())
         self.app.push_screen(MessageScreen(document))
 
 
@@ -325,11 +399,12 @@ class SearchScreen(Gated):
 # ############################################################################
 
 
-class MessageScreen(Gated):
+class MessageScreen(Framed):
     """One message's headers, attachments, and text, as ``mail.view``'s
     document has them; ``a`` adds a filter for mail like it."""
 
     SCREEN = MESSAGE
+    SECTION = "mail"
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(MESSAGE)]
 
     DEFAULT_CSS = """
@@ -350,18 +425,20 @@ class MessageScreen(Gated):
     def __init__(self, document: dict):
         super().__init__()
         self.message: dict = document.get("message", {})
-        self.asking = False
 
     # ------------------------------------------------------------------------
-    def compose(self) -> ComposeResult:
-        yield Header()
+    @property
+    def asking(self) -> bool:
+        """Whether the filter like this message is on its way."""
+        return self.wait is not None
+
+    # ------------------------------------------------------------------------
+    def compose_body(self) -> ComposeResult:
         yield Static(self.heading(), id="message-status", markup=False)
 
         with VerticalScroll():
             yield Static(Text(self.headers()), id="headers", markup=False)
             yield Static(Text(self.body()), id="body", markup=False)
-
-        yield Footer()
 
     # ------------------------------------------------------------------------
     def heading(self) -> Text:
@@ -413,38 +490,39 @@ class MessageScreen(Gated):
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
         # While ``like`` is on its way, a key would ask again or leave the
-        # screen the form is about to be pushed over (#381).
+        # screen the form is about to be pushed over (#381); Escape stops
+        # the wait instead (#502).
         return not self.asking
 
     # ------------------------------------------------------------------------
+    def why(self, action: str) -> str | None:
+        if self.asking:
+            return "waiting for mailctl; Esc stops it."
+
+        return None
+
+    # ------------------------------------------------------------------------
     def action_add_like(self) -> None:
-        self.asking = True
-        self.refresh_bindings()
         self.add_like()
 
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="like")
     async def add_like(self) -> None:
-        status = self.query_one("#message-status", Static)
-        status.update(Text("Reading what makes mail like this one ..."))
-
         try:
-            document, note = await like_filter(self.mailctl, self.message)
+            document, note = await like_filter(self, self.message)
 
-        finally:
-            self.asking = False
-            self.refresh_bindings()
+        except Stopped:
+            return
 
-        status.update(self.heading())
+        self.show_status("")
         self.app.push_screen(AddScreen(document=document, note=note))
 
 
 # ----------------------------------------------------------------------------
-async def like_filter(
-    app: "MailctlApp", message: dict
-) -> tuple[dict | None, str]:
+async def like_filter(screen: Gated, message: dict) -> tuple[dict | None, str]:
     """The filter document for mail like ``message``, as the API derives
-    it, and a line saying where the form's criteria came from.
+    it, and a line saying where the form's criteria came from; the wait
+    shows on ``screen``, and stopping it raises ``Stopped``.
 
     The seam for ``--like``: which headers identify a message, and what
     of each one a filter matches, is the core's decision, never this
@@ -462,7 +540,11 @@ async def like_filter(
         params["like"]["uidvalidity"] = message["uidvalidity"]
 
     try:
-        document = await app.client.request("mail.search", params)
+        document = await screen.ask(
+            "mail.search",
+            params,
+            doing="Reading what makes mail like this one",
+        )
 
     except ApiError as exc:
         if predates_like(exc):
@@ -471,7 +553,7 @@ async def like_filter(
                 "so the criteria are empty."
             )
 
-        return None, render.failure(exc)
+        return None, render.failure(exc, again="a")
 
     except ApiGone as exc:
         return None, render.failure(exc)
@@ -503,7 +585,14 @@ def predates_like(exc: ApiError) -> bool:
 # ############################################################################
 
 
-class AddScreen(Gated):
+class FormField(Input):
+    """A field of the add form, whose Enter, which shows what would
+    change, the footer shows."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [*enter_binding(ADD, "submit")]
+
+
+class AddScreen(Framed):
     """The filter to add: its criteria, filled in from a message, and what
     it does, offering only the options the provider declares.
 
@@ -512,33 +601,47 @@ class AddScreen(Gated):
     """
 
     SCREEN = ADD
+    SECTION = "mail"
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(ADD)]
+
+    # Below this width a label goes above its field, so nothing scrolls
+    # sideways (R19).
+    NARROW = 70
 
     DEFAULT_CSS = """
     AddScreen VerticalScroll {
         padding: 0 1;
     }
+    AddScreen #add-title {
+        text-style: bold;
+    }
     AddScreen .row {
         height: auto;
-        margin-bottom: 1;
     }
     AddScreen .row > Label {
-        width: 28;
+        width: 14;
         padding: 0 1 0 0;
     }
-    AddScreen .row > Input, AddScreen .row > Select {
+    AddScreen .row > Input, AddScreen .row > Select, AddScreen #carried {
         width: 1fr;
+    }
+    AddScreen.-narrow .row {
+        layout: vertical;
+    }
+    AddScreen.-narrow .row > Label {
+        width: 100%;
     }
     AddScreen .note {
         color: $text-muted;
-        margin-bottom: 1;
     }
     AddScreen .part {
         text-style: bold;
-        margin-bottom: 1;
     }
-    AddScreen Checkbox {
-        margin-left: 28;
+    AddScreen Toggle {
+        margin-left: 13;
+    }
+    AddScreen.-narrow Toggle {
+        margin-left: 0;
     }
     AddScreen #add-status {
         color: $warning;
@@ -559,18 +662,13 @@ class AddScreen(Gated):
         self.carried_rest = given
 
     # ------------------------------------------------------------------------
-    def compose(self) -> ComposeResult:
-        yield Header()
-
+    def compose_body(self) -> ComposeResult:
         with VerticalScroll():
+            yield Static("Add a filter", id="add-title", markup=False)
             yield Static(Text(self.note), classes="note", markup=False)
             yield from row(
                 "Name",
-                Input(
-                    placeholder="made from the criteria",
-                    compact=True,
-                    id="name",
-                ),
+                FormField(placeholder="made from the criteria", id="name"),
             )
             yield Static("When", classes="part", markup=False)
             yield from row(
@@ -581,7 +679,6 @@ class AddScreen(Gated):
                     if self.match in ("any", "all")
                     else "any",
                     allow_blank=False,
-                    compact=True,
                     id="match",
                 ),
             )
@@ -597,7 +694,6 @@ class AddScreen(Gated):
                     if self.compare in ("contains", "is", "matches")
                     else "contains",
                     allow_blank=False,
-                    compact=True,
                     id="compare",
                 ),
             )
@@ -605,16 +701,15 @@ class AddScreen(Gated):
             for header in FORM_HEADERS:
                 yield from row(
                     header,
-                    Input(
+                    FormField(
                         value=self.fields.get(header, ""),
-                        compact=True,
                         id=f"term-{header.lower()}",
                     ),
                 )
 
             if self.carried or self.carried_rest:
                 yield from row(
-                    "Also, as mailctl sent it",
+                    "Also, as sent",
                     Static(
                         Text(self.carried_words()), id="carried", markup=False
                     ),
@@ -624,7 +719,6 @@ class AddScreen(Gated):
             yield from self.compose_actions()
 
         yield Static("", id="add-status", markup=False)
-        yield Footer()
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
@@ -632,30 +726,35 @@ class AddScreen(Gated):
         of an empty form, or what to do with mail like the message."""
         target = "#term-from" if not self.fields else "#move_to"
         found = self.query(target) or self.query("#name")
-        found.first().focus()
+        found.first().focus(scroll_visible=False)
+        self.narrow(self.size.width)
+
+    # ------------------------------------------------------------------------
+    def on_resize(self, event: events.Resize) -> None:
+        self.narrow(event.size.width)
+
+    # ------------------------------------------------------------------------
+    def narrow(self, width: int) -> None:
+        """Labels above their fields below ``NARROW`` columns."""
+        self.set_class(width < self.NARROW, "-narrow")
 
     # ------------------------------------------------------------------------
     def compose_actions(self) -> ComposeResult:
         """The options the provider declares, and no others."""
         if self.offers("move_to"):
-            yield from row(
-                "Move it to the folder", Input(compact=True, id="move_to")
-            )
+            yield from row("Move it to", FormField(id="move_to"))
 
         for action in ("create_folder", "subscribe"):
             if self.offers(action):
-                yield Checkbox(
+                yield Toggle(
                     command(ADD, action).description,
                     value=action == "subscribe",
-                    compact=True,
                     id=action,
                 )
 
         for action in ("mark_read", "keep", "discard", "no_stop"):
             if self.offers(action):
-                yield Checkbox(
-                    command(ADD, action).description, compact=True, id=action
-                )
+                yield Toggle(command(ADD, action).description, id=action)
 
         if self.offers("placement"):
             yield from row(
@@ -668,7 +767,6 @@ class AddScreen(Gated):
                         ("after the filter", "after"),
                     ],
                     prompt="where mailctl puts it",
-                    compact=True,
                     id="where",
                 ),
             )
@@ -680,7 +778,6 @@ class AddScreen(Gated):
                         for name in self.mailctl.filter_names
                     ],
                     prompt="for before or after",
-                    compact=True,
                     id="anchor",
                 ),
             )
@@ -700,6 +797,25 @@ class AddScreen(Gated):
     def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()
         self.action_plan()
+
+    # ------------------------------------------------------------------------
+    def on_input_changed(self, event: Input.Changed) -> None:
+        self.clear_refusal()
+
+    # ------------------------------------------------------------------------
+    def on_select_changed(self, event: Select.Changed) -> None:
+        self.clear_refusal()
+
+    # ------------------------------------------------------------------------
+    def on_checkbox_changed(self, event: Toggle.Changed) -> None:
+        self.clear_refusal()
+
+    # ------------------------------------------------------------------------
+    def clear_refusal(self) -> None:
+        """A refusal shown on the form goes as soon as any field changes,
+        since it was about what the form held then (R16)."""
+        for widget in self.query("#add-status").results(Static):
+            widget.update(Text(""))
 
     # ------------------------------------------------------------------------
     def action_plan(self) -> None:
@@ -783,19 +899,25 @@ class AddScreen(Gated):
     @work(exclusive=True, group="plan")
     async def plan(self) -> None:
         status = self.query_one("#add-status", Static)
-        status.update(Text("Working out what would change ..."))
+        status.update(Text(""))
 
         try:
-            reply = await self.mailctl.client.request(
-                "filter.add.plan", self.params()
+            reply = await self.ask(
+                "filter.add.plan",
+                self.params(),
+                doing="Working out what would change",
             )
 
+        except Stopped:
+            return
+
         except (ApiError, ApiGone) as exc:
-            status.update(Text(render.failure(exc)))
+            status.update(Text(render.failure(exc, again="Ctrl+S")))
+            self.show_status("")
 
             return
 
-        status.update(Text(""))
+        self.show_status("")
         self.app.push_screen(
             PlanScreen(
                 str(reply.get("plan_id", "")), reply.get("document", {})
@@ -853,7 +975,7 @@ def section(ident: str, words: str) -> Static:
 # ############################################################################
 
 
-class PlanScreen(Gated):
+class PlanScreen(Framed):
     """What ``filter.add.plan`` says would change, and the decision.
 
     ``y`` carries the plan out with ``filter.add.execute`` and shows each
@@ -862,6 +984,7 @@ class PlanScreen(Gated):
     """
 
     SCREEN = PLAN
+    SECTION = "mail"
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(PLAN)]
 
     DEFAULT_CSS = """
@@ -909,10 +1032,8 @@ class PlanScreen(Gated):
         self.steps: list[str] = []
 
     # ------------------------------------------------------------------------
-    def compose(self) -> ComposeResult:
+    def compose_body(self) -> ComposeResult:
         plan = self.plan
-
-        yield Header()
 
         with VerticalScroll():
             yield Static(Text(self.summary()), id="summary", markup=False)
@@ -930,7 +1051,6 @@ class PlanScreen(Gated):
             yield Static("", id="steps", markup=False)
 
         yield Static(Text(self.prompt()), id="plan-status", markup=False)
-        yield Footer()
 
     # ------------------------------------------------------------------------
     def summary(self) -> str:
@@ -971,7 +1091,7 @@ class PlanScreen(Gated):
     # ------------------------------------------------------------------------
     def prompt(self) -> str:
         if self.plan.get("changes"):
-            return "Save it? y saves, Escape cancels."
+            return "Save it? y saves, Escape goes back and saves nothing."
 
         return "Escape goes back."
 
@@ -982,8 +1102,8 @@ class PlanScreen(Gated):
                 self.plan.get("changes")
             )
 
-        if action == "cancel":
-            return self.state == self.WAITING
+        if action == "back":
+            return self.state != self.SAVING
 
         if action == "done":
             return self.state in (self.SAVED, self.FAILED)
@@ -998,7 +1118,7 @@ class PlanScreen(Gated):
 
     # ------------------------------------------------------------------------
     def action_save(self) -> None:
-        self.set_state(self.SAVING, "Saving ...")
+        self.set_state(self.SAVING, "Saving ... Esc stops it.")
         self.save()
 
     # ------------------------------------------------------------------------
@@ -1007,24 +1127,72 @@ class PlanScreen(Gated):
         self.mailctl.event_sink = self.show_event
 
         try:
-            result = await self.mailctl.client.request(
-                "filter.add.execute", {"plan_id": self.plan_id}
+            result = await self.ask(
+                "filter.add.execute",
+                {"plan_id": self.plan_id},
+                doing="Saving",
+                write=True,
             )
+
+        except Stopped:
+            self.set_state(self.FAILED, "Stopping ...")
+
+            return
 
         except (ApiError, ApiGone) as exc:
             self.set_state(
-                self.FAILED, f"{render.failure(exc)}  Enter goes back."
+                self.FAILED,
+                f"{render.failure(exc, again='y')}  Enter goes back.",
             )
+            self.show_status("")
 
             return
 
         finally:
             self.mailctl.event_sink = None
 
-        for line in render.result_lines(result):
+        self.show_status("")
+        self.finished(result)
+
+    # ------------------------------------------------------------------------
+    def finished(self, result: object) -> None:
+        """What saving did, under the plan, and the way on."""
+        for line in render.result_lines(
+            result if isinstance(result, dict) else {}
+        ):
             self.add_step(line)
 
         self.set_state(self.SAVED, "Saved. Enter goes back to the filters.")
+
+    # ------------------------------------------------------------------------
+    def stopped_answer(self, words: str) -> None:
+        """A stopped save's answer, where the decision was asked for."""
+        self.show_status(words)
+        self.set_state(self.FAILED, f"{words}  Enter goes back.")
+
+    # ------------------------------------------------------------------------
+    def ran_anyway(self, wait: Wait, result: object) -> None:
+        """Stopped too late: it saved, so say what it did, as a save that
+        was not stopped does, after the words that say it ran."""
+        for line in render.result_lines(
+            result if isinstance(result, dict) else {}
+        ):
+            self.add_step(line)
+
+        self.set_state(
+            self.SAVED,
+            "It had already started writing, so it finished. Saved. Enter "
+            "goes back to the filters.",
+        )
+
+    # ------------------------------------------------------------------------
+    def on_resize(self, event: events.Resize) -> None:
+        """What a change did stays in view at the new size."""
+        if self.steps:
+            widget = self.query_one("#steps", Static)
+            self.call_after_refresh(
+                widget.scroll_visible, animate=False, top=True
+            )
 
     # ------------------------------------------------------------------------
     def show_event(self, document: dict) -> None:
@@ -1038,6 +1206,9 @@ class PlanScreen(Gated):
         widget = self.query_one("#steps", Static)
         widget.add_class("shown")
         widget.update(Text("\n".join(self.steps)))
+        # What it did, the backup included, is shown without scrolling
+        # (R19), however long the change above it.
+        self.call_after_refresh(widget.scroll_visible, animate=False, top=True)
 
     # ------------------------------------------------------------------------
     def action_cancel(self) -> None:
@@ -1057,13 +1228,32 @@ class PlanScreen(Gated):
         self.dismiss()
 
     # ------------------------------------------------------------------------
+    def why(self, action: str) -> str | None:
+        if self.state == self.SAVING:
+            return "the change is being saved."
+
+        if action == "save" and self.state == self.WAITING:
+            return "nothing would change, so there is nothing to save."
+
+        if action == "done":
+            return "nothing is saved yet; y saves, Escape goes back."
+
+        return None
+
+    # ------------------------------------------------------------------------
     def action_back(self) -> None:
-        self.action_cancel()
+        """Before a save, discard the plan; after one, or a refused one,
+        leave as Enter does (R4)."""
+        if self.state == self.WAITING:
+            self.action_cancel()
+
+        else:
+            self.action_done()
 
     # ------------------------------------------------------------------------
     def action_done(self) -> None:
         if self.state == self.SAVED:
-            self.mailctl.back_to_filters()
+            self.app.call_later(self.mailctl.saved)
 
         else:
             self.dismiss()

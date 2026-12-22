@@ -202,6 +202,10 @@ class MxrouteTransport(Transport):
         self._sieve().set_active(name)
 
     # ------------------------------------------------------------------------
+    def deactivate_rule_sets(self) -> None:
+        self._sieve().clear_active()
+
+    # ------------------------------------------------------------------------
     def describe_rules_server(self) -> ServerDescription:
         return records.rules_server(self._sieve().server_capabilities())
 
@@ -225,12 +229,24 @@ class MxrouteTransport(Transport):
     # ------------------------------------------------------------------------
     def list_folders(self) -> FolderListing:
         imap = self._imap()
+        attributes = imap.folder_attributes
+        roles = {
+            name: role
+            for name, marks in attributes.items()
+            if (role := imap_component.special_use(marks)) is not None
+        }
 
         return FolderListing(
             imap.delimiter,
             imap.folders,
             imap.subscribed_folders,
             imap.namespace_prefix,
+            roles=roles,
+            unselectable=[
+                name
+                for name, marks in attributes.items()
+                if not imap_component.selectable(marks)
+            ],
         )
 
     # ------------------------------------------------------------------------
@@ -323,6 +339,10 @@ class MxrouteTransport(Transport):
 
         except imap_component.NoSuchMessage:
             return None
+
+    # ------------------------------------------------------------------------
+    def fetch_openings(self, uids: list[int], folder: str) -> dict[int, bytes]:
+        return self._imap().fetch_openings(uids, folder)
 
     # ------------------------------------------------------------------------
     def message_source(

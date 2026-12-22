@@ -19,7 +19,8 @@ exit: 0
       "has_attachments": false,
       "from": "Boss <boss@example.com>",
       "subject": "Q3 report \u2014 draft",
-      "folder": "INBOX"
+      "folder": "INBOX",
+      "preview": "Numbers attached."
     },
     {
       "uid": 3,
@@ -29,7 +30,8 @@ exit: 0
       "has_attachments": false,
       "from": "Someone <list@lists.example.com>",
       "subject": "Digest",
-      "folder": "INBOX"
+      "folder": "INBOX",
+      "preview": ""
     }
   ]
 }
@@ -41,5 +43,6 @@ exit: 0
 ('login', 'user@example.com')
 ('select_folder', 'INBOX', True)
 ('sort', ('REVERSE', 'SIZE'), 'ALL', 'UTF-8')
+('fetch', (4, 3))
 ('fetch', (4, 3))
 ('logout',)

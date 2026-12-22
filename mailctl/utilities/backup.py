@@ -6,12 +6,14 @@ replaces first.
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from .. import MailctlError
 from ..config import Config, check_backup_location, expand_path
 from ..engine import Session
 from ..providers.base import DisplayDiff, Provider
+from ..providers.registry import provider_for
 from .backup_files import check_free, write_backup
 from .events import EventSink
 from .scripts import (
@@ -98,6 +100,76 @@ def count_rules(provider: Provider | Session, source: str) -> int | None:
 
     except MailctlError:
         return None
+
+
+@dataclass(frozen=True)
+class BackupEntry:
+    """One backup in the backup directory: the file, when it was taken,
+    the filter set it was taken of, and how many filters it holds (None
+    where it cannot be read or will not parse)."""
+
+    path: Path
+    taken: datetime
+    filterset: str
+    filters: int | None
+
+
+# ----------------------------------------------------------------------------
+def list_backups(config: Config) -> list[BackupEntry]:
+    """Every backup in the backup directory, newest first. Offline: the
+    provider ``config`` selects says which files are backups, and nothing
+    connects.
+
+    A backup is a file named as the provider names one it takes; any
+    other file there is left out, and so is a directory that does not
+    exist yet, which holds none. Each path is one
+    :func:`read_backup_file` takes as given.
+    """
+    directory = config.backup_dir.absolute()
+
+    try:
+        files = [path for path in directory.iterdir() if path.is_file()]
+
+    except FileNotFoundError:
+        return []
+
+    except OSError as exc:
+        raise MailctlError(
+            f"could not read the backup directory {directory} -- "
+            f"{exc.strerror or type(exc).__name__}",
+            code="backup_dir_unreadable",
+            fields={"path": str(directory)},
+        ) from exc
+
+    provider = provider_for(config)
+    entries = []
+
+    for path in files:
+        named = provider.dialect.backup_taken(path)
+
+        if named is None:
+            continue
+
+        filterset, taken = named
+
+        try:
+            filters = count_rules(
+                provider, path.read_text(encoding="utf-8", errors="strict")
+            )
+
+        except (OSError, UnicodeDecodeError):
+            filters = None
+
+        entries.append(BackupEntry(path, taken, filterset, filters))
+
+    # A name taken twice in one millisecond is numbered, "-2" and on, so
+    # the longer name is the later one.
+    entries.sort(
+        key=lambda entry: (entry.taken, len(entry.path.name), entry.path.name),
+        reverse=True,
+    )
+
+    return entries
 
 
 # ############################################################################

@@ -20,7 +20,9 @@ from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
+from . import MailctlError
 from .config import CONNECTION_SETTINGS, Secret
+from .criteria import dump_filter
 from .utilities import events, migration, rules
 from .utilities.reports import TIME_FORMAT
 
@@ -345,7 +347,10 @@ def capabilities(offer) -> dict:
     under, so a front-end offers only what the provider can do.
 
     ``settings`` names the connection settings it reads; ``specifics``
-    gives each provider-only parameter's type name and description.
+    gives each provider-only parameter's type name and description;
+    ``usual_stop`` says, by what a filter does with the message (``move``,
+    ``copy``, ``leave``, ``delete``), whether one usually stops later
+    filters here, empty where the provider cannot stop.
     """
     return {
         "ordering": offer.ordering,
@@ -366,6 +371,7 @@ def capabilities(offer) -> dict:
         },
         "settings": sorted(offer.settings),
         "declined": sorted(offer.declined),
+        "usual_stop": dict(sorted(offer.usual_stop.items())),
     }
 
 
@@ -454,7 +460,9 @@ def folder_listing(listing, statuses=None) -> dict:
 def message_listing(listing) -> dict:
     """``search``: the matched messages, newest first, or in the order
     ``sort`` names; ``sort`` is null for newest first. ``uidvalidity`` is
-    what the UIDs are valid under, null where the host reports none."""
+    what the UIDs are valid under, null where the host reports none.
+    Each message's ``preview`` is its opening line, where the listing
+    read one, and otherwise empty."""
     order = listing.order
 
     return _document(
@@ -464,7 +472,29 @@ def message_listing(listing) -> dict:
         sort=None
         if order is None
         else {"key": order.key, "reverse": order.reverse},
-        messages=[_summary(item) for item in listing.messages],
+        messages=[
+            {**_summary(item), "preview": item.preview}
+            for item in listing.messages
+        ],
+    )
+
+
+# ----------------------------------------------------------------------------
+def message_source(raw) -> dict:
+    """``view --raw``: a message's source as text, cut at a limit.
+
+    ``size`` is the whole source in bytes and ``omitted`` how many were
+    left out past the limit; a byte that is not UTF-8 is its escape."""
+    return _document(
+        source={
+            "uid": raw.uid,
+            "folder": raw.folder,
+            "uidvalidity": raw.uidvalidity,
+            "size": raw.size,
+            "truncated": raw.truncated,
+            "omitted": raw.omitted,
+            "text": raw.text,
+        }
     )
 
 
@@ -698,18 +728,61 @@ def message(content) -> dict:
 
 
 # ----------------------------------------------------------------------------
-def rules_report(report, steps) -> dict:
+def rules_report(report, steps, documents) -> dict:
     """``rules``: the rules in evaluation order, and which cannot fire.
-    ``steps`` is what each rule does, one entry per rule in the same
-    order, as ``utilities.rules.describe_rules`` returns it."""
+    ``steps`` is what each rule does, and ``documents`` each rule's
+    filter document or why it has none, one entry per rule in the same
+    order, as ``utilities.rules`` returns them."""
     return _document(
         filterset=report.script,
         filters=[
-            _rule(rule, steps)
-            for rule, steps in zip(report.rules, steps, strict=True)
+            {**_rule(rule, steps), **_rule_document(document)}
+            for rule, steps, document in zip(
+                report.rules, steps, documents, strict=True
+            )
         ],
         findings=[_shadow(finding) for finding in report.findings],
     )
+
+
+# ----------------------------------------------------------------------------
+def _rule_document(document) -> dict:
+    """``document``: the filter as ``filter.add.plan`` takes it, its
+    ``filter`` and ``actions``, which with ``replace`` write it again;
+    null with ``document_error`` saying why where mailctl cannot."""
+    if isinstance(document, MailctlError):
+        return {
+            "document": None,
+            "document_error": {
+                "code": document.code,
+                "message": str(document),
+            },
+        }
+
+    spec = document.actions
+    actions: dict = {}
+
+    if spec.fileinto:
+        actions["move_to"] = spec.fileinto
+
+    if spec.discard:
+        actions["discard"] = True
+
+    if spec.flags:
+        actions["flags"] = list(spec.flags)
+
+    if spec.keep:
+        actions["keep"] = True
+
+    actions["stop"] = bool(spec.stop)
+
+    return {
+        "document": {
+            "filter": json.loads(dump_filter(document.criteria)),
+            "actions": actions,
+        },
+        "document_error": None,
+    }
 
 
 # ############################################################################
@@ -818,7 +891,10 @@ def add_plan(record, spec, missing) -> dict:
     """``filter add``: the rule merged into the filter set, not yet
     uploaded. ``actions`` is ``spec``, the actions as asked for;
     ``missing_extensions`` is what the rule needs that the server does
-    not list."""
+    not list. ``stops`` is whether the filter stops later filters, as it
+    will be written, and ``usual_stop`` whether that is what the provider
+    usually does for what the filter does, null where it declares
+    nothing."""
     return plan(
         "filter add",
         **change(record.before != record.after, record.diff),
@@ -829,6 +905,8 @@ def add_plan(record, spec, missing) -> dict:
         missing_extensions=list(missing),
         placement=placement(record.placement),
         **activation(record),
+        stops=record.stop,
+        usual_stop=record.usual_stop,
     )
 
 
@@ -847,6 +925,30 @@ def apply_plan(criteria, spec, folder, max_messages: int, mail) -> dict:
         max_messages=max_messages,
         over_limit=bool(mail and mail.count > max_messages),
         mail=None if mail is None else mail_plan(mail),
+    )
+
+
+# ----------------------------------------------------------------------------
+def apply_folders_plan(
+    criteria, spec, folder, max_messages: int, mail
+) -> dict:
+    """``filter apply`` over several folders: one ``mail`` plan per folder
+    in ``sources``, ``count`` their total, which the ceiling holds over,
+    and ``left_out`` the folders not read, each with its ``reason``."""
+    return plan(
+        "filter apply",
+        changes=mail.changes,
+        criteria=criteria.to_dict(),
+        actions=actions(spec),
+        folder=folder_plan(folder),
+        max_messages=max_messages,
+        over_limit=mail.count > max_messages,
+        count=mail.count,
+        sources=[mail_plan(each) for each in mail.plans],
+        left_out=[
+            {"folder": item.folder, "reason": item.reason}
+            for item in mail.left_out
+        ],
     )
 
 
@@ -923,6 +1025,32 @@ def mark_plan(record) -> dict:
             }
             for item in record.messages
         ],
+    )
+
+
+# ----------------------------------------------------------------------------
+def message_move_plan(record) -> dict:
+    """``mail move``: the one message, and the folders it leaves and goes
+    to; ``uidvalidity`` is what its UID is valid under in ``folder``."""
+    return plan(
+        "mail move",
+        changes=True,
+        folder=record.source,
+        uidvalidity=record.uidvalidity,
+        destination=record.destination,
+        message=_summary(record.messages[0]),
+    )
+
+
+# ----------------------------------------------------------------------------
+def message_delete_plan(record) -> dict:
+    """``mail delete``: the one message, deleted from ``folder`` for good."""
+    return plan(
+        "mail delete",
+        changes=True,
+        folder=record.source,
+        uidvalidity=record.uidvalidity,
+        message=_summary(record.messages[0]),
     )
 
 
@@ -1027,6 +1155,34 @@ def restore_plan(
         filters_before=filters_before,
         filters_after=filters_after,
         **activation(record),
+    )
+
+
+# ----------------------------------------------------------------------------
+def activation_plan(record) -> dict:
+    """``filterset activate`` or ``filterset deactivate``: the filter set
+    that runs now, and the one that runs once the change is made. Either
+    is null where none does, and after a deactivate no filter runs on new
+    mail."""
+    return plan(
+        record.command,
+        changes=record.changes,
+        active=record.active,
+        filterset=record.script,
+    )
+
+
+# ----------------------------------------------------------------------------
+def activation_result(record, backup: Path | None) -> dict:
+    """What ``filterset activate`` or ``filterset deactivate`` did: the
+    filter set that runs now, null where none does, and where the copy of
+    the one stood down was written, null where none ran."""
+    return _document(
+        result={
+            "command": record.command,
+            "filterset": record.script,
+            "backup": None if backup is None else str(backup),
+        }
     )
 
 
@@ -1143,6 +1299,28 @@ def mail_result(record, mail) -> dict:
 
 
 # ----------------------------------------------------------------------------
+def mail_folders_result(record, mail) -> dict:
+    """What ``filter apply`` over several folders did: the totals, and
+    each folder's counts in ``sources``, in the order carried out."""
+    counts = ("flagged", "moved", "deleted", "copied")
+
+    return _document(
+        result={
+            "command": "filter apply",
+            "destination": mail.plans[0].destination if mail.plans else "",
+            **{name: record.total(name) for name in counts},
+            "sources": [
+                {
+                    "source": source,
+                    **{name: getattr(result, name) for name in counts},
+                }
+                for source, result in record.results
+            ],
+        }
+    )
+
+
+# ----------------------------------------------------------------------------
 def mark_result(record, result) -> dict:
     """What ``mail mark`` did once carried out: how many messages gained
     a flag and how many lost one, in ``folder``."""
@@ -1152,6 +1330,35 @@ def mark_result(record, result) -> dict:
             "folder": record.folder,
             "added": result.added,
             "removed": result.removed,
+        }
+    )
+
+
+# ----------------------------------------------------------------------------
+def message_move_result(record, result) -> dict:
+    """What ``mail move`` did: ``moved`` is 1 once the message is in
+    ``destination``."""
+    return _document(
+        result={
+            "command": "mail move",
+            "folder": record.source,
+            "destination": record.destination,
+            "uid": record.uids[0],
+            "moved": result.moved,
+        }
+    )
+
+
+# ----------------------------------------------------------------------------
+def message_delete_result(record, result) -> dict:
+    """What ``mail delete`` did: ``deleted`` is 1 once the message is
+    gone from ``folder``."""
+    return _document(
+        result={
+            "command": "mail delete",
+            "folder": record.source,
+            "uid": record.uids[0],
+            "deleted": result.deleted,
         }
     )
 
@@ -1199,6 +1406,25 @@ def backup_result(
             "filters": filters,
             "written": written,
         }
+    )
+
+
+# ----------------------------------------------------------------------------
+def backups(entries) -> dict:
+    """``filterset backups``: every backup in the backup directory, newest
+    first; ``taken`` is UTC, and ``filters`` null where the file will not
+    parse."""
+    return _document(
+        backups=[
+            {
+                "path": str(entry.path),
+                "taken": entry.taken.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3]
+                + "Z",
+                "filterset": entry.filterset,
+                "filters": entry.filters,
+            }
+            for entry in entries
+        ]
     )
 
 
@@ -1282,6 +1508,9 @@ def event(record) -> dict:
             "filterset": record.script,
             "activated": record.activated,
         }
+
+    elif isinstance(record, events.ScriptActivated):
+        body = {"kind": "filterset_activated", "filterset": record.script}
 
     elif isinstance(record, events.FolderCreated):
         result = record.result
@@ -1422,10 +1651,10 @@ def _rule(rule, steps) -> dict:
 # ----------------------------------------------------------------------------
 def step(record) -> dict:
     """One thing a filter does: ``kind`` is a ``STEP_KINDS`` value.
-    ``argument`` is the folder filed into or the flag added or removed,
-    null where the host's listing does not carry it; for ``other`` it is
-    the action's name as the host writes it, the filter's own text, since
-    no neutral word exists for it. ``creates`` is whether a ``file`` step
+    ``argument`` is the folder filed into or the flags added or removed,
+    space-separated, null for a step that acts with neither; for ``other``
+    it is the action's name as the host writes it, the filter's own text,
+    since no neutral word exists for it. ``creates`` is whether a ``file`` step
     also creates its folder as mail arrives."""
     return {
         "kind": STEP_KINDS[record.kind],

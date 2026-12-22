@@ -29,17 +29,25 @@ def _load():
 gate = _load()
 
 
+# The check suite of the Tests workflow's run on the commit, and one of
+# another workflow's.
+TESTS_SUITE = 101
+OTHER_SUITE = 202
+
+
 def _run(
     name,
     conclusion: str | None = "success",
     status="completed",
     app="github-actions",
+    suite=TESTS_SUITE,
 ):
     return {
         "name": name,
         "status": status,
         "conclusion": conclusion,
         "app": {"slug": app},
+        "check_suite": {"id": suite},
     }
 
 
@@ -48,7 +56,12 @@ GREEN = {"Lint": [_run("Lint")], "Test": [_run("Test")]}
 
 def _refusals(tag="v1.1.0", version="1.1.0", on_default=True, runs=None):
     return gate.refusals(
-        tag, version, on_default, GREEN if runs is None else runs, "master"
+        tag,
+        version,
+        on_default,
+        GREEN if runs is None else runs,
+        "master",
+        {TESTS_SUITE},
     )
 
 
@@ -92,8 +105,9 @@ def test_a_test_check_that_did_not_succeed_is_refused(run):
 # check is the likeliest first refusal. It must read as "not finished,
 # re-run", never as "never ran": goes red if the message loses either half.
 MISSING_TEST = (
-    "checks: no Test check on this commit yet, so it may not have "
-    "finished; when it has passed on this commit, re-run this workflow"
+    "checks: no Test check from the Tests workflow on this commit yet, so "
+    "it may not have finished; when it has passed on this commit, re-run "
+    "this workflow"
 )
 
 
@@ -106,6 +120,29 @@ def test_a_check_from_another_app_does_not_count():
     runs = {"Lint": [_run("Lint")], "Test": [_run("Test", app="other")]}
     [message] = _refusals(runs=runs)
     assert message == MISSING_TEST
+
+
+# Red if the gate stops reading which workflow a check came from: a Test
+# check posted by another workflow on the same commit, through the same
+# app, would then pass the gate (#497).
+def test_a_check_from_another_workflow_does_not_count():
+    runs = {"Lint": [_run("Lint")], "Test": [_run("Test", suite=OTHER_SUITE)]}
+    [message] = _refusals(runs=runs)
+    assert message == MISSING_TEST
+
+
+# Red if a failing Test from the Tests workflow could hide behind a passing
+# one from another workflow.
+def test_a_passing_check_from_another_workflow_does_not_mask_a_failure():
+    runs = {
+        "Lint": [_run("Lint")],
+        "Test": [
+            _run("Test", conclusion="failure"),
+            _run("Test", suite=OTHER_SUITE),
+        ],
+    }
+    [message] = _refusals(runs=runs)
+    assert message.startswith("checks: Test is failure")
 
 
 def test_every_failing_condition_is_named():
@@ -175,11 +212,18 @@ def _green(monkeypatch):
     monkeypatch.setattr(
         gate, "check_runs", lambda _repo, _sha, name: GREEN[name]
     )
+    monkeypatch.setattr(
+        gate, "workflow_suites", lambda _repo, _sha: {TESTS_SUITE}
+    )
+
+
+def _argv(sha, tag="v1.0.1"):
+    argv = ["--tag", tag, "--sha", sha, "--repo", "o/r"]
+    return [*argv, "--branch-ref", "master"]
 
 
 def _main(sha, tag="v1.0.1", advisory=False):
-    argv = ["--tag", tag, "--sha", sha, "--repo", "o/r"]
-    argv += ["--branch-ref", "master"]
+    argv = _argv(sha, tag)
     return gate.main([*argv, "--advisory"] if advisory else argv)
 
 
@@ -256,6 +300,9 @@ def test_main_peels_an_annotated_tag_to_its_commit(repo, monkeypatch):
         return GREEN[name]
 
     monkeypatch.setattr(gate, "check_runs", runs)
+    monkeypatch.setattr(
+        gate, "workflow_suites", lambda _repo, _sha: {TESTS_SUITE}
+    )
     assert _main(tag_object) == 0
     assert set(asked) == {repo["on"]}
 
@@ -281,3 +328,90 @@ def test_check_runs_asks_for_the_latest_run_of_the_named_check(
     query = path.split("?", 1)[1].split("&")
     assert "check_name=Test" in query
     assert "filter=latest" in query
+
+
+# Red if the gate asks for another workflow's runs, or for runs on another
+# commit: the suites it keeps would then not be the Tests workflow's on the
+# tagged commit.
+def test_workflow_suites_asks_for_the_tests_workflow_on_the_commit(
+    monkeypatch,
+):
+    called = []
+
+    def fake_run(args):
+        called.append(args)
+        return '{"workflow_runs": [{"check_suite_id": 7}]}'
+
+    monkeypatch.setattr(gate, "run", fake_run)
+    assert gate.workflow_suites("o/r", "abc123") == {7}
+
+    [[gh, api, path]] = called
+    assert (gh, api) == ("gh", "api")
+    assert path.startswith("repos/o/r/actions/workflows/test.yml/runs?")
+    assert "head_sha=abc123" in path.split("?", 1)[1].split("&")
+
+
+# ----------------------------------------------------------------------------
+# latest moves only to the highest release (#497). Each case names the break
+# it goes red on.
+@pytest.mark.parametrize(
+    ("tag", "tags", "highest"),
+    [
+        # The newest release on the newest line moves it.
+        ("v1.2.0", ["v1.0.0", "v1.1.0", "v1.2.0"], True),
+        # A later patch to an older line does not: the reason for the rule.
+        ("v1.0.5", ["v1.0.4", "v1.1.0", "v1.0.5"], False),
+        # Red if versions are compared as strings: "1.9.0" > "1.10.0".
+        ("v1.10.0", ["v1.9.0", "v1.10.0"], True),
+        ("v1.9.1", ["v1.9.0", "v1.10.0"], False),
+        # Red if a pre-release or another tag is read as a release.
+        ("v1.1.0", ["v1.1.0", "v1.2.0-rc1", "v2", "latest"], True),
+        # The tag need not be listed yet, and the first release is highest.
+        ("v1.1.0", [], True),
+        ("v2.0.0", ["v1.9.9"], True),
+        # Red if a tag that is not vX.Y.Z could ever move latest.
+        ("v1.2.0-rc1", ["v1.1.0"], False),
+    ],
+)
+def test_is_highest(tag, tags, highest):
+    assert gate.is_highest(tag, tags) is highest
+
+
+def _tag(name, sha):
+    subprocess.run(["git", "tag", name, sha], check=True, capture_output=True)
+
+
+# Red if a pass stops writing its decision for Promote, or writes it in
+# another form than latest=true / latest=false.
+def test_main_writes_latest_true_for_the_highest_release(
+    repo, monkeypatch, capsys, tmp_path
+):
+    _green(monkeypatch)
+    _tag("v1.0.0", repo["on"])
+    outputs = tmp_path / "outputs"
+    assert gate.main([*_argv(repo["on"]), "--outputs", str(outputs)]) == 0
+    assert outputs.read_text() == "latest=true\n"
+    assert "latest: moves to v1.0.1" in capsys.readouterr().out
+
+
+# Red if latest moves for a patch to an older line, the case the rule
+# exists for: v1.0.1 released after v1.1.0 was tagged.
+def test_main_writes_latest_false_under_a_higher_release(
+    repo, monkeypatch, capsys, tmp_path
+):
+    _green(monkeypatch)
+    _tag("v1.1.0", repo["off"])
+    outputs = tmp_path / "outputs"
+    assert gate.main([*_argv(repo["on"]), "--outputs", str(outputs)]) == 0
+    assert outputs.read_text() == "latest=false\n"
+    assert "latest: stays" in capsys.readouterr().out
+
+
+# Red if a refusal still writes a decision: Promote must have nothing to
+# read from a gate that did not pass.
+def test_main_writes_nothing_on_a_refusal(repo, monkeypatch, tmp_path):
+    _green(monkeypatch)
+    outputs = tmp_path / "outputs"
+    argv = _argv(repo["off"], tag="v1.1.0")
+    assert gate.main([*argv, "--outputs", str(outputs)]) == 1
+    assert not outputs.exists()

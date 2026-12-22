@@ -13,6 +13,7 @@ Every test names, in its docstring, the break that turns it red.
 """
 
 import datetime
+import json
 import re
 import uuid
 
@@ -209,6 +210,59 @@ def test_listing_commands_show_the_added_rule(account):
     assert "invoices" in rules.out
     assert "# rule:[invoices]" in shown.out
     assert "# rule:[keep-boss]" in shown.out
+
+
+# ----------------------------------------------------------------------------
+def test_a_filter_read_back_names_its_folder_and_flag(account):
+    """``filter list`` names the folder each filter files into and the flag
+    it sets, for the filter another client wrote and for one mailctl
+    added, read back from what the server stored (#504).
+
+    Red if an action's argument is lost between the stored script and the
+    listing: the text saying only "a folder" or "a flag", or ``--json``'s
+    ``argument`` null.
+    """
+    account.seed_script(ROUNDCUBE_NAME, ROUNDCUBE)
+
+    added = account.run(
+        "filter",
+        "add",
+        "--from",
+        GITHUB,
+        "--name",
+        "github",
+        "--move-to",
+        "Lists/GitHub",
+        "--flag",
+        "\\Seen",
+        "--create-folder",
+    )
+
+    assert added.code == 0, added.err
+
+    text = account.run("filter", "list")
+    listed = account.run("filter", "list", "--json")
+
+    assert text.code == listed.code == 0, text.err + listed.err
+    assert "files the message into 'INBOX.Boss'" in text.out
+    assert "adds the flag \\Flagged" in text.out
+    assert "files the message into 'Lists.GitHub'" in text.out
+    assert "adds the flag \\Seen" in text.out
+
+    steps = {
+        item["name"]: [
+            (step["kind"], step["argument"]) for step in item["steps"]
+        ]
+        for item in json.loads(listed.out)["filters"]
+    }
+
+    assert steps["keep-boss"] == [
+        ("file", "INBOX.Boss"),
+        ("flag", "\\Flagged"),
+        ("stop", None),
+    ]
+    assert ("file", "Lists.GitHub") in steps["github"]
+    assert ("flag", "\\Seen") in steps["github"]
 
 
 # ----------------------------------------------------------------------------
@@ -1145,3 +1199,165 @@ def test_a_header_named_notes_files_only_mail_that_carries_it(account):
 
     assert filed == ["with notes"]
     assert inbox == ["without"]
+
+
+# ----------------------------------------------------------------------------
+def create_folders(account, *names: str) -> None:
+    with account.imap() as client:
+        for name in names:
+            client.create_folder(name)
+
+
+# ----------------------------------------------------------------------------
+def test_apply_moves_from_two_folders(account):
+    """#511. Red if either folder's match is left behind, or mail that
+    does not match moves."""
+    create_folders(account, "Old")
+    account.append("INBOX", message(GITHUB, "pr 1"))
+    account.append("INBOX", message("friend@example.org", "lunch?"))
+    account.append("Old", message(GITHUB, "pr 2"))
+
+    result = account.run(
+        "filter",
+        "apply",
+        "--from",
+        GITHUB,
+        "--folder",
+        "INBOX",
+        "--folder",
+        "Old",
+        "--move-to",
+        "Lists/GitHub",
+        "--create-folder",
+        "--yes",
+    )
+
+    assert result.code == 0, result.err
+    assert "2 message(s) match in 2 folder(s)" in result.out
+
+    moved = mail_in(account, "Lists.GitHub")
+
+    assert sorted(subject for subject, _ in moved.values()) == ["pr 1", "pr 2"]
+    assert [subject for subject, _ in mail_in(account, "INBOX").values()] == [
+        "lunch?"
+    ]
+    assert mail_in(account, "Old") == {}
+
+
+# ----------------------------------------------------------------------------
+def test_apply_over_all_folders_leaves_out_trash_junk_and_drafts(account):
+    """#511. The server marks Trash, Junk, and Drafts by their role. Red if
+    mail moves out of any of them or out of the destination, or if a folder
+    that is not one of them is left behind."""
+    create_folders(account, "Old", "Trash", "Junk", "Drafts", "Lists")
+
+    for folder in ("INBOX", "Old", "Trash", "Junk", "Drafts", "Lists"):
+        account.append(folder, message(GITHUB, f"from {folder}"))
+
+    planned = account.run(
+        "filter",
+        "apply",
+        "--from",
+        GITHUB,
+        "--all-folders",
+        "--move-to",
+        "Lists",
+        "--dry-run",
+    )
+
+    assert planned.code == 0, planned.err
+
+    for line in (
+        "Left out: 'Lists' (the destination)",
+        "Left out: 'Trash' (deleted mail)",
+        "Left out: 'Junk' (junk mail)",
+        "Left out: 'Drafts' (drafts)",
+        "2 message(s) match in 2 folder(s)",
+    ):
+        assert line in planned.out
+
+    result = account.run(
+        "filter",
+        "apply",
+        "--from",
+        GITHUB,
+        "--all-folders",
+        "--move-to",
+        "Lists",
+        "--yes",
+    )
+
+    assert result.code == 0, result.err
+    assert sorted(s for s, _ in mail_in(account, "Lists").values()) == [
+        "from INBOX",
+        "from Lists",
+        "from Old",
+    ]
+
+    for folder in ("Trash", "Junk", "Drafts"):
+        assert len(mail_in(account, folder)) == 1
+
+
+# ----------------------------------------------------------------------------
+def test_one_ceiling_holds_over_two_folders(account):
+    """#511: thirty matches in each of two folders, --max-messages 50.
+    Red if either folder's thirty move, as a ceiling per folder would let
+    them."""
+    create_folders(account, "Old")
+
+    for folder in ("INBOX", "Old"):
+        for number in range(30):
+            account.append(folder, message(GITHUB, f"note {number}"))
+
+    result = account.run(
+        "filter",
+        "apply",
+        "--from",
+        GITHUB,
+        "--folder",
+        "INBOX",
+        "--folder",
+        "Old",
+        "--move-to",
+        "Lists/GitHub",
+        "--create-folder",
+        "--max-messages",
+        "50",
+        "--yes",
+    )
+
+    assert result.code == 1
+    assert "60 message(s) match but --max-messages is 50" in result.err
+    assert len(mail_in(account, "INBOX")) == 30
+    assert len(mail_in(account, "Old")) == 30
+    assert "Lists.GitHub" not in folder_state(account)[0]
+
+
+# ----------------------------------------------------------------------------
+def test_apply_by_name_uses_the_filter_as_saved(account):
+    """#512. Red if ``--name`` reads a filter other than the saved one, or
+    moves mail the saved filter's criteria do not match."""
+    added = account.run(
+        "filter",
+        "add",
+        "--name",
+        "gh",
+        "--from",
+        GITHUB,
+        "--move-to",
+        "Lists/GitHub",
+        "--create-folder",
+    )
+
+    assert added.code == 0, added.err
+
+    account.append("INBOX", message(GITHUB, "pr 1"))
+    account.append("INBOX", message("friend@example.org", "lunch?"))
+
+    result = account.run("filter", "apply", "--name", "gh", "--yes")
+
+    assert result.code == 0, result.err
+    assert [s for s, _ in mail_in(account, "Lists.GitHub").values()] == [
+        "pr 1"
+    ]
+    assert [s for s, _ in mail_in(account, "INBOX").values()] == ["lunch?"]

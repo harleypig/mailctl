@@ -23,6 +23,9 @@ API_CHILD = REPO_TESTS / "api_child.py"
 # A terminal tall and wide enough that no row or footer key is cut off.
 SIZE = (120, 40)
 
+# The tries ``settle`` still waits once the API has ended: one second.
+GRACE = 20
+
 FILTERS = {
     "version": 2,
     "filterset": "managesieve",
@@ -307,6 +310,18 @@ class Scene:
 
 
 # ----------------------------------------------------------------------------
+@pytest.fixture(autouse=True)
+def own_config(tmp_path, monkeypatch) -> Path:
+    """Every test keeps the TUI's preferences in a directory of its own,
+    never the user's, and starts with colour as a terminal has it."""
+    config = tmp_path / "config"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config))
+    monkeypatch.delenv("NO_COLOR", raising=False)
+
+    return config
+
+
+# ----------------------------------------------------------------------------
 @pytest.fixture
 def scene(tmp_path) -> Scene:
     return Scene(tmp_path / "scene.json")
@@ -318,16 +333,47 @@ def digest(password: str) -> str:
 
 
 # ----------------------------------------------------------------------------
+def api_ended(app) -> str:
+    """How the app's API process ended, worded as the app words it, its
+    exit status and its stderr; empty while it runs or before it starts."""
+    if not isinstance(app, MailctlApp):
+        return ""
+
+    # The client keeps the process and its stderr to itself; a test may
+    # look, since the wording is the one the app shows the user.
+    process = app.client._process
+
+    if process is None or process.returncode is None:
+        return ""
+
+    return app.client._ended()
+
+
+# ----------------------------------------------------------------------------
 async def settle(pilot, until: Callable[[], bool], tries: int = 200) -> None:
     """Let the app work until ``until`` holds; the API is another process,
-    so its answers arrive when they arrive. Fails rather than hangs."""
+    so its answers arrive when they arrive. Fails rather than hangs, and
+    fails at once, saying why, once the API has ended (#497): ``GRACE``
+    tries are left for the app to show what an ended API leaves, as a test
+    of that waits to see."""
+    grace = GRACE
+
     for _ in range(tries):
         if until():
             return
 
+        if api_ended(pilot.app):
+            grace -= 1
+
+            if grace < 0:
+                break
+
         await pilot.pause(0.05)
 
-    raise AssertionError("the app never reached the expected state")
+    ended = api_ended(pilot.app)
+    said = f"; {ended}" if ended else ""
+
+    raise AssertionError(f"the app never reached the expected state{said}")
 
 
 # ----------------------------------------------------------------------------

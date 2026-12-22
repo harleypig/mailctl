@@ -109,6 +109,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `uid_below_one` | a UID is below 1 |
 | `no_such_message` | the folder holds no message with that UID; `fields` name the folder and the UIDs |
 | `no_uids` | `mail mark` was given no UID |
+| `move_same_folder` | `mail move` was asked to move a message into the folder it is in |
 | `uidvalidity_out_of_range` | a UIDVALIDITY is not a number the server could give |
 | `uidvalidity_changed` | the folder has been renumbered since the UIDs were read |
 | `no_uidvalidity` | the server reports no UIDVALIDITY, so a pinned UID cannot be checked |
@@ -118,6 +119,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `keyword_system_flag` | a system flag was given as a keyword |
 | `no_mail_action` | the actions leave delivered mail as it is, so there is nothing to apply |
 | `max_messages` | more messages match than the `--max-messages` ceiling; nothing was changed |
+| `apply_stopped` | a pass over several folders stopped at one that failed; `fields` name the folders `done`, the one `failed`, the ones `left`, and the failure's own code as `cause` |
 | `senders_ceiling` | `mail senders` found more messages than its ceiling; no header was read |
 | `at_least_one` | `mail senders`' `--top`, `--min`, or `--max-messages` is below 1 |
 | `unknown_grouping` | `mail senders` cannot group by that |
@@ -154,6 +156,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `rule_name_taken` | a rename's new name is already a filter's |
 | `filter_name_empty` | a filter's new name is empty |
 | `filter_name_invalid` | a name that cannot be written as a filter name and read back the same |
+| `filter_not_modelled` | `filter apply --name` cannot act as the saved filter does: it is switched off, or uses a test or action mailctl's criteria and actions cannot say; `fields.why` says which; and `filter list --json` gives such a filter, or one with no name of its own or that mailctl would write another way, no `document`, carrying this code in `document_error` rather than refusing |
 | `filter_unnamed` | the filter has no name written in the filter set to change |
 | `filter_cannot_disable` | the filter's shape does not let it be switched off |
 | `filter_cannot_enable` | the filter's shape does not let it be switched back on |
@@ -169,6 +172,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `filterset_unnamed` | no filter set is active, and none was named |
 | `filterset_empty` | the filter set is empty |
 | `no_active_script` | no filter set is active on the server |
+| `no_such_filterset` | no filter set by that name on the server, so it cannot be activated; `fields.filterset` names it |
 | `restore_needs_script` | no filter set is active to restore over, and none was named |
 | `filterset_changed` | the filter set changed, or another was made active, since the plan |
 | `nothing_to_change` | the plan changes nothing, so there is nothing to carry out |
@@ -184,6 +188,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | Code | Means |
 |------|-------|
 | `backup_exists` | the backup file named already exists, and a backup never replaces a file |
+| `backup_dir_unreadable` | the backup directory cannot be listed; `fields.path` names it |
 | `backup_unreadable` | the backup to restore cannot be read, or is not UTF-8 |
 | `empty_backup` | the backup to restore is empty |
 | `credential_file` | the file to restore is one this run reads the password from |
@@ -236,7 +241,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `filterset_rejected` | the server's check refused the filter set; nothing was uploaded |
 | `filterset_check_failed` | the connection was lost while the server checked the filter set; nothing was uploaded |
 | `filterset_upload_failed` | storing a filter set failed |
-| `filterset_activate_failed` | activating a filter set failed |
+| `filterset_activate_failed` | activating a filter set, or leaving none active, failed |
 | `internal_error` | a guard on mailctl's own use of itself; only a bug reaches it |
 
 `connection_failed` and the ManageSieve half's `tls_failed` and

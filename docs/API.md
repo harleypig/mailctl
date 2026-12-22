@@ -68,7 +68,7 @@ anything connects, as the command line refuses the option it hides.
 
 | Method | Parameters | Result |
 |--------|------------|--------|
-| `initialize` | `log?` | `{"protocol", "json_version", "mailctl", "provider", "capabilities", "old_name"}` |
+| `initialize` | `log?` | `{"protocol", "json_version", "mailctl", "provider", "capabilities", "old_name", "account"}` |
 | `shutdown` | | `null` |
 | `plan.discard` | `plan_id` | `null` |
 | `$/cancelRequest` | `id` | none: a notification (see *Cancelling a request*) |
@@ -76,9 +76,10 @@ anything connects, as the command line refuses the option it hides.
 | `filterset.list` | | the `filterset list --json` document |
 | `filterset.show` | `name?` | `{"version", "filterset": {"name", "source", "filters"}}` |
 | `filterset.backup` | `output?`, `dry_run?` | `{"version", "result": {"command", "filterset", "path", "filters", "written"}}` |
+| `filterset.backups` | | the `filterset backups --json` document |
 | `folder.list` | `counts?` | the `folder list --json` document, with `counts` as `--counts` gives it |
-| `mail.search` | `folder?`, `filter?`, `raw?`, `limit?`, `sort?`, `like?`, `build_filter?` | the `mail search --json` document, or with `build_filter` a filter document |
-| `mail.view` | `uid`, `folder?`, `uidvalidity?` | the `mail view --json` document |
+| `mail.search` | `folder?`, `filter?`, `raw?`, `limit?`, `sort?`, `like?`, `build_filter?` | the `mail search --json` document, each message with its `preview`, or with `build_filter` a filter document |
+| `mail.view` | `uid`, `folder?`, `uidvalidity?`, `raw?`, `max_bytes?` | the `mail view --json` document, or with `raw` `{"version", "source"}` (below) |
 | `mail.senders` | `folder?`, `filter?`, `by?`, `top?`, `minimum?`, `max_messages?` | the `mail senders --json` document |
 | `server.test` | | `{"version", "test": {…}}` (below) |
 | `config.test` | | `{"version", "test": {…}}`, `server.test`'s cut short (below) |
@@ -92,17 +93,21 @@ The pairs. Every `.plan` returns `{"plan_id", "document"}`, and every
 | Command | `.plan` takes | `.execute` returns, inside `{"version", "result": …}` |
 |---------|---------------|--------------------------------------------------------|
 | `filter.add` | `filter`, `actions`, `name?`, `filterset?`, `replace?`, `placement?`, `activate?`, `create_folder?`, `subscribe?` | a filter set change |
-| `filter.apply` | `filter`, `actions`, `folder?`, `max_messages?`, `create_folder?`, `subscribe?` | `{"command", "source", "destination", "flagged", "moved", "deleted", "copied"}` |
+| `filter.apply` | `filter` and `actions`, or `name`; `folder?`, `folders?`, `all_folders?`, `max_messages?`, `create_folder?`, `subscribe?` | `{"command", "source", "destination", "flagged", "moved", "deleted", "copied"}`; over several folders `source` gives way to `sources` |
 | `filter.remove` | `name`, `filterset?`, `activate?` | a filter set change |
 | `filter.move` | `name`, `placement`, `filterset?`, `activate?` | a filter set change |
 | `filter.rename` | `name`, `new_name`, `filterset?`, `activate?` | a filter set change; `filter` is the new name |
 | `filter.enable`, `filter.disable` | `name`, `filterset?`, `activate?` | a filter set change |
 | `filter.optimize` | `filterset?`, `activate?`, `skip?` | a filter set change; `filter` is `null` |
 | `filterset.restore` | `file`, `filterset?`, `activate?`, `allow_empty?` | a filter set change; `filter` is `null` |
+| `filterset.activate` | `name` | `{"command", "filterset", "backup"}`: the filter set that runs now, and the copy of the one it stood down, `null` where none ran |
+| `filterset.deactivate` | | the same, `filterset` `null`: none runs, so no filter runs on new mail |
 | `folder.create` | `folder`, `subscribe?` | `{"command", "folder", "subscribed", "subscribe_error", "by_subscription"}` |
 | `folder.rename` | `old`, `new` | `{"command", "old", "new", "filterset", "backup", "subscribed", "unsubscribed", "subscription_errors", "ok", "checks"}` |
 | `folder.subscribe`, `folder.unsubscribe` | `folder` | `{"command", "folder", "subscribed"}` |
 | `mail.mark` | `uids`, `folder?`, `uidvalidity?`, `read?`, `flagged?`, `keywords?`, `no_keywords?` | `{"command", "folder", "added", "removed"}` |
+| `mail.move` | `uid`, `destination`, `folder?`, `uidvalidity?` | `{"command", "folder", "destination", "uid", "moved"}` |
+| `mail.delete` | `uid`, `folder?`, `uidvalidity?` | `{"command", "folder", "uid", "deleted"}` |
 | `server.baseline.save` | | `{"command", "host", "path", "taken"}` |
 | `config.migrate` | | `{"command", "old", "new", "restart"}` |
 
@@ -130,8 +135,16 @@ line, so theirs are the API's own:
 * **`initialize`.** `protocol` versions the methods and the envelope;
   `json_version` versions the documents inside, as in [*Output for
   scripts*][scripting]. `capabilities` is what the provider declares, so a
-  client offers only what it lists, as the command line does. `log: true` asks
-  for `log` notifications.
+  client offers only what it lists, as the command line does. Its
+  `usual_stop` says, by what a filter does with the message (`move`,
+  `copy`, `leave` when it only marks or flags it, `delete`), whether a
+  filter usually stops later filters on this server, and is `{}` where the
+  provider cannot stop one. `filter.add.plan` sends `stop` as given, and
+  its result's `stops` and `usual_stop` say what will be written and
+  whether that is the usual. `log: true` asks for `log` notifications.
+* **`initialize`'s `account`** is `{"user", "host"}`: the login and the
+  server mailctl was started with, as the settings give them. It holds no
+  password or other credential.
 * **`initialize`'s `old_name`** is what the rename from `mxfilter` left
   behind, which the command line warns about on stderr (see [*Coming from
   mxfilter*][mxfilter]): `{"settings", "config_dir"}`. `settings` lists each
@@ -150,31 +163,64 @@ line, so theirs are the API's own:
   language. `limit` is the most messages to list: 20 unless given, and every
   match where it is null. `sort` is `{"key", "reverse"?}`, with the keys `mail
   search --sort` takes.
-* **`mail.search`'s `like`** is `{"uid", "uidvalidity"?}`, and does what
-  `mail search --like UID --uidvalidity N` does: it adds criteria taken
-  from that message in `folder`, its List-Id, else its From, and merges
+* **Each message `mail.search` lists carries `preview`**, its opening
+  line of text: the first line that is not blank, of its plain text, or
+  of its HTML as text where it has only HTML, at most 200 characters.
+  It is read from the start of the message only, and is `""` where
+  there is none. Nothing is marked read.
+* **`mail.search`'s `like`** is `{"uid", "uidvalidity"?, "derive"?}`, and
+  does what `mail search --like UID --uidvalidity N --derive HEADERS`
+  does: it adds criteria taken from that message in `folder` and merges
   them with `filter` (a header `filter` gives replaces the one taken, and
-  `filter`'s `match` and `compare` apply). The listing is of the
-  message's folder, as the server spells it. There is no counterpart to
-  `--derive` yet. With `uidvalidity` given and the folder renumbered
-  since, it is refused with `uidvalidity_changed` before the UID is used.
+  `filter`'s `match` and `compare` apply). `derive` names the headers to
+  take them from, comma separated, as `--derive` takes them; unless
+  given it is `auto`, the message's List-Id, else its From. The listing
+  is of the message's folder, as the server spells it. With
+  `uidvalidity` given and the folder renumbered since, it is refused
+  with `uidvalidity_changed` before the UID is used.
 * **`build_filter: true`** returns the filter document the criteria make,
   `{"version": 1, "criteria": {…}}`, in place of the listing: the
   document `filter.add.plan` and `filter.apply.plan` take as `filter`, so
   `like` and `build_filter` together fill a filter in from a message.
-  Nothing is listed or saved. With no criteria, or a message with nothing
-  to take them from, it is refused with `no_criteria`.
+  Nothing is listed or saved. With no criteria, or a message with none
+  of the headers `derive` names, it is refused with `no_criteria`.
 * `mail.search` refuses with `-32602`: a `like` with no `uid` or with a
   key it does not know; `raw` with `like` or `build_filter`; and `sort`
   with `build_filter`. These are the combinations `mail search` refuses.
   A `uid` below 1 is refused with `uid_below_one`, and one the folder does
   not hold with `no_such_message`, as `mail.view` refuses both.
+* **`mail.view` with `raw: true`** returns the message's source as text,
+  `{"version", "source": {"uid", "folder", "uidvalidity", "size",
+  "truncated", "omitted", "text"}}`, as `mail view --raw` shows it on a
+  terminal: byte for byte, with a byte that is not UTF-8 shown as its
+  escape, such as `\xe9`. `text` is the first `max_bytes` of the source,
+  1048576 (1 MiB) unless given; `size` is the whole source in bytes, and
+  where it is longer, `truncated` is `true` and `omitted` is how many
+  bytes were left out. `max_bytes` without `raw`, or below 1, is refused
+  with `-32602`. Nothing is marked read.
 * **`mail.senders`.** `by` is `address` (unless given), `domain`, or
   `list-id`. `top` is the rows kept, 20 unless given and every row where
   it is null; `minimum` leaves out a row counting fewer messages, 1
   unless given; `max_messages` is the ceiling, 5000 unless given, above
   which it is refused whole with `senders_ceiling`. A `top`, `minimum`,
   or `max_messages` below 1 is refused with `at_least_one`.
+* **Each filter `filter.list` returns carries `document`**: the filter
+  as `filter.add.plan` takes it, `{"filter", "actions"}`, a filter
+  document and `actions` in that method's shape, with `stop` always
+  given. Sent back with the filter's `name` and `replace: true`, it
+  writes the same filter: mailctl writes each document back before
+  giving it, and gives none it cannot. A filter it cannot write, one
+  with a test or an action it does not write, one switched off, or one
+  with no name of its own, has `document: null` and `document_error`,
+  `{"code": "filter_not_modelled", "message"}`, saying why; never part of
+  one. `document_error` is `null` otherwise. Two notes: the first write
+  re-lays the whole filter set as mailctl writes it, as every change
+  does; and a filter filing with `:create` gets a document without it,
+  since `filter.add.plan` writes `:create` only for a folder it creates.
+* **`filterset.backups`** lists the backups in the backup directory on
+  the API's host, newest first, and connects nothing. Each `path` is one
+  `filterset.restore.plan` takes as `file` as it is; with none, `backups`
+  is `[]`. `filters` is `null` where a backup will not parse.
 * **`filterset.show`** returns the filter set's text exactly as the server
   holds it, and its filters' names in order. `filters` is `null` where the
   text does not parse; the command line prints the text and then fails.
@@ -232,9 +278,10 @@ was shown is what runs.
   `folder.rename.execute` with no filter to repoint uploads nothing and is
   refused the same way, before the folder is touched.
   Make a new plan.
-* `filter.apply.execute` holds the plan to its own ceiling again, and it
-  and `mail.mark.execute` check the folder's UIDVALIDITY again, refusing
-  with `max_messages` or `uidvalidity_changed` and touching nothing.
+* `filter.apply.execute` holds the plan to its own ceiling again, and it,
+  `mail.mark.execute`, `mail.move.execute`, and `mail.delete.execute`
+  check the folder's UIDVALIDITY again, refusing with `max_messages` or
+  `uidvalidity_changed` and touching nothing.
 * **`filter.add.plan`** takes `filter`, a filter document, and `actions`,
   both required; then `name?`, `filterset?`, `replace?`, `activate?`,
   `create_folder?`, and `subscribe?` (true unless given, and false only
@@ -255,7 +302,26 @@ was shown is what runs.
   unless `create_folder` is true; one it creates is sent as a
   `folder_created` event before any message is touched. `--like` has no
   counterpart: `mail.search` with `like` and `build_filter` makes the
-  filter document.
+  filter document. Nor has `--move-threshold`: it changes only how the
+  command line words its question before a large move, and the API asks
+  none, since calling `.execute` is the confirmation. A client words its
+  own review from the plan's `count` and `moves`.
+* **`filter.apply.plan` by `name`** takes the saved filter of that name in
+  the active filter set, as `filter apply --name` does, in place of
+  `filter` and `actions`; giving either beside it is refused. A name no
+  filter has is refused with `no_such_filter`, and a filter the pass
+  cannot act as with `filter_not_modelled`.
+* **`filter.apply.plan` over several folders** takes `folders`, a list of
+  folder names, or `all_folders` true, as `--folder` given more than once
+  and `--all-folders` are; give one of `folder`, `folders`, and
+  `all_folders`. The plan is the several-folder document (*Output for
+  scripts*): `sources`, one plan per folder, `count`, their total, which
+  `max_messages` holds over, and `left_out`. Its execute goes folder by
+  folder, after checking every folder's UIDVALIDITY, and returns the
+  totals with `sources`, each `{"source", "flagged", "moved", "deleted",
+  "copied"}`, in place of `source`. A folder that fails stops it, refused
+  with `apply_stopped`, whose `fields` name the folders `done`, the one
+  `failed`, the ones `left`, and the failure's own code as `cause`.
 * **`filter.move.plan`**'s `placement` is required, in
   `filter.add.plan`'s shape. **`filter.optimize.plan`**'s `skip` lists
   the kinds of change not to propose: `redundant`, `reorder`, or
@@ -267,6 +333,13 @@ was shown is what runs.
   uploads what the plan showed. A file the session reads the password
   from, a password file or the env file, is refused unopened with
   `credential_file`.
+* **`filterset.activate.plan`** takes `name`, a filter set the server
+  holds; one it does not is refused with `no_such_filterset`.
+  **`filterset.deactivate.plan`** takes nothing. Each plan's `document`
+  holds `active`, the filter set that runs now, and `filterset`, the one
+  that runs once it is carried out; a deactivate's is `null`. Neither
+  execute uploads anything, and each is refused with `filterset_changed`
+  where another client switched the active filter set after the plan.
 * **`filterset.backup` is one method, not a pair**: nothing on the server
   changes. `output` is a file or a directory, as `filterset backup
   --output` takes it, and the backup directory unless given; a file that
@@ -282,6 +355,12 @@ was shown is what runs.
   `no_keywords` cleared. With none of them it is refused with `no_marks`,
   and a `uid` the folder does not hold with `no_such_message`, marking
   nothing.
+* **`mail.move.plan`** and **`mail.delete.plan`** take one `uid`. A `uid`
+  the folder does not hold is refused with `no_such_message`, a
+  `destination` that does not exist with `no_such_folder`, and the folder
+  the message is already in with `move_same_folder`, each before anything
+  is sent. `mail.delete` removes the message from the server, as a
+  filter's `discard` does; it is not moved to a trash folder.
 * **`server.baseline.save.execute`** writes the configured host's file
   under the config directory, never a path the client gave. It is refused
   with `baseline_changed`, writing nothing, where the file changed after
@@ -368,8 +447,9 @@ it came from: `filter` or `mail`.
 
 | Event `kind` | Keys beside it | Sent by |
 |--------------|----------------|---------|
-| `filterset_backed_up` | `filterset`, `path` | every execute that uploads a filter set, before it uploads |
+| `filterset_backed_up` | `filterset`, `path` | every execute that uploads a filter set, before it uploads, and `filterset.activate` and `filterset.deactivate` before they switch |
 | `filterset_uploaded` | `filterset`, `activated` | the same, once it has uploaded |
+| `filterset_activated` | `filterset` | `filterset.activate` and `filterset.deactivate`, once the switch is made; `filterset` is `null` where none runs |
 | `folder_created` | `folder`, `subscribed`, `subscribe_error`, `by_subscription` | `filter.add`, and `filter.apply` before it touches a message |
 | `folder_renamed` | `old`, `new`, `children` | `folder.rename` |
 | `subscription_changed` | `folder`, `subscribed` | `folder.rename` |
@@ -413,7 +493,7 @@ start `<`, and `…` marks what is left out.
 
 ```text
 > {"jsonrpc":"2.0","id":1,"method":"initialize"}
-< {"jsonrpc": "2.0", "id": 1, "result": {"protocol": 1, "json_version": 2, "mailctl": "…", "provider": "mxroute", "capabilities": {…}, "old_name": {"settings": [], "config_dir": null}}}
+< {"jsonrpc": "2.0", "id": 1, "result": {"protocol": 1, "json_version": 2, "mailctl": "…", "provider": "mxroute", "capabilities": {…}, "old_name": {"settings": [], "config_dir": null}, "account": {"user": "you@example.com", "host": "mail.example.com"}}}
 > {"jsonrpc":"2.0","id":2,"method":"filter.add.plan","params":{"filter":{"version":1,"criteria":{"match":"all","compare":"contains","terms":[{"header":"From","value":"noreply@github.com"}]}},"actions":{"move_to":"Lists/GitHub"},"name":"github","create_folder":true}}
 < {"jsonrpc": "2.0", "id": "mailctl-1", "method": "credentials.prompt", "params": {"request": 2, "prompt": "Password for you@example.com: "}}
 > {"jsonrpc":"2.0","id":"mailctl-1","result":{"password":"…"}}

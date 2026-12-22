@@ -4,16 +4,221 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 `FEATURES:`, `ENHANCEMENTS:`, `BUG FIXES:`, `NOTES:` — and move under a
 `## X.Y.Z` heading when a tag is cut.
 
+FEATURES:
+
+* **`mailctl mail move UID FOLDER` and `mailctl mail delete UID` act on
+  one message** ([#547]). `move` puts the message in another folder,
+  which must exist; `delete` removes it from the server for good, as a
+  filter's discard does, and its question says so. Each shows the message
+  first, then `--dry-run`, `--yes` and `--json` work as on every change.
+  Both take `--folder` and `--uidvalidity`, and check the folder's
+  UIDVALIDITY again just before the write, so a stale UID is refused and
+  nothing moves. A missing UID is refused as `no_such_message`, a missing
+  folder as `no_such_folder`, and a move into the folder the message is
+  in as `move_same_folder` (new). The API gains the pairs `mail.move` and
+  `mail.delete`.
+* **`mailctl filterset backups` lists the backups, newest first**
+  ([#507]). Each line says when the backup was taken, the filter set it
+  was taken of, how many filters it holds, and its file, which `filterset
+  restore` takes; `--json` prints them as a document, and the API's
+  `filterset.backups` returns the same. With none it says so. It reads
+  the backup directory only and connects to nothing.
+* **`mailctl filterset activate NAME` and `mailctl filterset deactivate`
+  choose which filter set runs** ([#551]). `activate` makes a stored
+  filter set the active one in place of the one running now;
+  `deactivate` leaves none active, and its plan and prompt say that no
+  filter will then run on new mail. Neither uploads anything or changes a
+  filter set's text. Each shows the switch, asks, and backs up the filter
+  set it stands down first; `--dry-run`, `--yes` and `--json` work as on
+  every change. An unknown name is refused, coded `no_such_filterset`, and
+  a switch another client made after the plan is refused as
+  `filterset_changed`. The API gains the pairs `filterset.activate` and
+  `filterset.deactivate`, and the event `filterset_activated`. Both are
+  hidden where the provider has no filter sets.
+* **`filter add --stop`, and the plan says whether later filters see the
+  message** ([#510]). A filter that moves, copies or deletes mail usually
+  stops the filters after it on this server, and one that only marks or
+  flags usually does not, since stopping there keeps a later filter from
+  filing the message. The plan's new `later:` line says which applies and
+  whether it is the usual, and names `--stop` or `--no-stop` for the
+  other; `--stop` with `--no-stop` is refused, exit 2. Without either
+  flag, `filter add` writes exactly what it wrote before. `filter add
+  --json` and the API's `filter.add.plan` gain `stops` and `usual_stop`,
+  and `initialize`'s `capabilities` gains `usual_stop`, by what a filter
+  does with the message.
+
+* **`filter apply` acts on several folders, or all of them** ([#511]).
+  Give `--folder` once for each folder, or `--all-folders` for every
+  folder but the destination and those holding deleted mail, junk mail,
+  or drafts, as the server marks them; `trash_folder`, `junk_folder`, and
+  `drafts_folder` name them where it does not. The preview counts each
+  folder and the total, and says which folders were left out.
+  `--max-messages` holds over the total, so thirty matches in each of two
+  folders under a ceiling of 50 refuse the whole pass; the folders are
+  then done one at a time, and one that fails stops the pass, naming
+  what was done and what was not started (`apply_stopped`). The API's
+  `filter.apply.plan` takes the same, as `folders` and `all_folders`. A
+  run naming one folder prints what it printed before, `--json` included.
+* **`filter apply --name FILTER` applies a saved filter as it stands**
+  ([#512]). The criteria and actions are read from the active filter set
+  when the command runs, so a cron line or a systemd timer applies the
+  filter as it is today rather than a copy taken when the schedule was
+  written; docs/SCRIPTING.md shows a crontab line. It works with several
+  folders and `--all-folders`. A name no filter has is refused as
+  `no_such_filter`; a filter mailctl cannot act as on delivered mail
+  (switched off, or using a test or action beyond header and body tests,
+  moving, copying, flagging, deleting and keeping) is refused as
+  `filter_not_modelled`, saying why. A webmail filter's `setflag` is
+  read as adding its flags. The API's `filter.apply.plan` takes `name`.
+
+ENHANCEMENTS:
+
+* **Each filter in `filter list --json` and the API's `filter.list`
+  carries its own filter document** ([#506]). `document` holds the
+  filter's criteria and actions in the shape `filter.add.plan` takes, so
+  a client opens a filter for editing and sends it back with `replace`
+  to write the same filter. mailctl writes each one back before giving
+  it; a filter it cannot write the same way has none, and
+  `document_error` says why, coded `filter_not_modelled`.
+* **The API names the account, shows a message's raw source, and gives
+  each listed message its opening line** ([#508]). `initialize` carries
+  `account`, the user and host, and no credential. `mail.view` with
+  `raw: true` returns the message's source as text, up to `max_bytes`
+  (1 MiB unless given), saying how much was left out past it.
+  `mail.search` gives each message a `preview`, its first line of text,
+  and so does `mail search --json`; it is read from the start of each
+  listed message only, and nothing is marked read.
+* **`mail view --raw` on a terminal shows a byte that is not UTF-8 as its
+  escape** ([#508]), such as `\xe9`, where it showed a replacement
+  character; the API's raw source shows it the same way. Into a pipe or
+  a file it is still the exact bytes.
+* **The API's `like` takes `derive`** ([#509]). `mail.search`'s `like`
+  names the headers a filter like a message is built from, as `mail
+  search --derive` does, comma separated; unless given it is `auto`, the
+  message's List-Id, else its From, as before.
+* **`filter list` names the folder each filter files into and the flag
+  it sets** ([#504]). Read back from the server, a filter's steps said
+  only *files the message into a folder* and *adds a flag*, and the
+  steps' `argument` in `filter list --json` and the API's `filter.list`
+  was always `null`. Each step now carries what it acts with, for a
+  filter another client such as Roundcube wrote as much as for one
+  mailctl added, and `creates` says whether a `file` step also creates
+  its folder. Several flags in one step are separated by spaces. The
+  fields are the ones there already; only their values are filled in.
+
+* **A refused login names no protocol or provider, and advises the full
+  email address only where the user setting is not one** ([#505]). It
+  reads *the mail server refused the login* or *the filter server refused
+  the login*, with the user and whether a password was set; the advice to
+  use the full address is given only when the user setting has no `@`.
+  The error code stays `auth_failed`.
+
+* **The image's `latest` tag moves only to the highest release** ([#497]).
+  A release published after a higher one, such as a fix to an older minor
+  line, gets its `X.Y.Z` and `X.Y` tags and leaves `latest` on the higher
+  release. Before this, every release moved `latest`.
+* **The TUI has four sections, a key map and a command list** ([#513]).
+  `1` Mail, `2` Filters, `3` Folders and `4` Account are named on every
+  screen, and each keeps its place when you go to another. It opens on
+  Mail, where the search is; the filter list is under Filters. Folders
+  and Account are not built yet, and say which `mailctl` commands do
+  their work meanwhile. `?` lists the keys of the screen you are on,
+  `Ctrl+P` lists what you can do there, by name or by the `mailctl`
+  command that does the same, and a key you cannot use yet is shown
+  dimmed and says why when pressed. The header names the provider until
+  the API names the account; a server's alert, or a setting still under
+  the old name, shows on a line under the sections on every screen.
+  Reload is now `Ctrl+R`, Escape is Back everywhere and leaves a text
+  field, and `q` quits from any screen outside a text field. `Ctrl+C`
+  now quits from a text field too, where it used to copy.
+* **The TUI fits an 80x24 terminal, reads without colour, and has a
+  theme it keeps** ([#515]). Its lists no longer scroll sideways: each
+  column gets a share of the width and a cut cell ends in `…`, with the
+  filter under the cursor shown whole below the Filters list. Fields are
+  boxed, the focused one with doubled sides; toggles read `[x]` and
+  `[ ]`; the search fields keep their labels; the add form opens on its
+  title, with its labels above the fields under 70 columns; and a save's
+  outcome is scrolled into view. The theme follows the terminal by
+  default; `Ctrl+P` offers the TUI's own dark and light themes, each with
+  text at 4.5:1 or better. The choice is kept in
+  `~/.config/mailctl/tui.toml`, which only the TUI reads; under
+  `NO_COLOR` no colour is drawn and every state still reads.
+* **The TUI shows every wait, and Escape stops any of them** ([#514]).
+  Past a quarter of a second a request shows on the status line what it
+  is doing, a moving indicator and the seconds so far; the footer names
+  Escape "Stop" while it lasts. Stopping asks mailctl to stop the request
+  and gives the screen back at once, then says what came of it: "Stopped;
+  nothing was changed", or, for a save that had already started writing,
+  that it finished, with what it did. Going to another section stops the
+  screen's reads. Quitting no longer waits out a request that never
+  answers: it took about seven seconds, and now takes about one. A
+  refused login asks for the password again, saying the server refused
+  it; a declined prompt says which key asks again, and a later login
+  reads again whatever the refusal left unread. The prompt fits a
+  terminal 40 columns wide. A burst of server alerts raises one toast,
+  the line under the sections counts the rest, and Account lists every
+  alert this session. With no settings to connect with, the TUI opens on
+  Account naming the missing ones and where to give them. If mailctl
+  ends, one screen says so, with what it last wrote, and `Ctrl+R` starts
+  it again. An empty folder, a search matching nothing and an empty
+  filter set each say what to do next.
+
+BUG FIXES:
+
+* **`config test` and `server test` with no terminal no longer name the
+  prompt as the password's source** ([#489]). Since [#485] a run with no
+  terminal is never asked for a password, yet the two reports still said
+  the password would be asked for, from an interactive prompt. With no
+  terminal and no password setting they now say `unset`, followed by the
+  same `no_password` refusal the run gives; where the account is not
+  named yet, the missing setting is still refused first.
+
+* **The TUI's keys work while a message or a filter like it opens,
+  quitting included** ([#502]). While mailctl was reading a message, or
+  working out a filter like one, every key on that screen did nothing,
+  Escape and quitting too, so a mail server that never answered left
+  only killing the terminal. Now the status line says what is being
+  waited on, Escape stops waiting and asks mailctl to stop the request,
+  and `Ctrl+Q` quits from any screen, as does `Ctrl+C` outside a text
+  field. Other keys still do nothing until the answer comes.
+* **The API no longer words a missing password as the person's refusal**
+  ([#497]). Where `credentials.prompt` got no password back, the refusal
+  read *the client declined to give a password*, which a person reads as
+  something they did. It now reads *no password was supplied for this
+  request*. The code is still `password_declined`.
+
 NOTES:
 
 * **Documentation only; no change to the tool. The README and
   docs/MAIL-READER-REQUIREMENTS.md say what mailctl is for now** ([#499]).
   Replying, from the mailbox's own address or from the one a message was
-  sent to, is planned, with writing a new message and saving a draft;
-  forwarding one message, an address book, and saving or opening an
-  attachment come later. None of it is built: mailctl sends no mail yet,
-  and an attachment is named, never saved or opened. The requirements
-  list marks these `[planned]`, a new mark, where they were `[out]`.
+  sent to, is planned, with writing a new message, saving a draft, and
+  adding a signature; forwarding one message, attaching a file to a
+  message you send, an address book, and saving or opening an attachment
+  come later. None of it is built: mailctl sends no mail yet, and an
+  attachment is named, never saved or opened. The requirements list marks
+  these `[planned]`, a new mark, where they were `[out]`. Read receipts
+  and syncing the address book with a server stay `[out]`.
+* **The image's name and its three tags join the v1 promise** ([#498]).
+  RELEASING.md's *What v1 promises* now holds `ghcr.io/harleypig/mailctl`,
+  and what each tag names: `X.Y.Z` never moves, `X.Y` is the newest
+  release of its minor line, and `latest` the highest release.
+* **docs/CI.md says what CI runs** ([#489]): each workflow, its jobs and
+  what starts them, the two checks a merge needs, how each time limit was
+  set, and what gates a published image.
+* **docs/CI.md ends with a generated description of the workflows**
+  ([#579]): what starts each one, the checks it reports, and its jobs'
+  order, conditions and matrices, generated from the workflow files
+  beside the hand-written sections, which are unchanged.
+* **The container tier has a mail submission server** ([#530]). Tests
+  only; no change to the tool. Postfix runs beside the tier's Dovecot,
+  taking mail on 587 (STARTTLS) and 465 (TLS) from a login checked by
+  that Dovecot and delivering into it, so the send code still to come
+  is tested against a real server first. A login sends only as itself,
+  except on a domain whose Alias Sending setting is on, where it may send
+  as any address on its own domain; that imitates the switch MXroute
+  documents, not yet checked against MXroute itself. Nothing is sent off
+  the container: any other recipient is refused.
 
 ## 1.1.0
 
@@ -694,10 +899,11 @@ BREAKING CHANGES:
   filters and filter sets, not rules, Sieve scripts, ManageSieve, or IMAP:
   `Filter 'x' in filter set 'y'`, `2 filter(s), in evaluation order`, and
   `no filter named 'x' in the active filter set`; the diff's heading is
-  `--- diff ---` rather than `--- sieve diff ---`; a filter's actions read `files the message into 'INBOX.Lists'; stops`
-  rather than `fileinto INBOX.Lists; stop`, in a plan and in `filter
-  list`; `filterset show` frames the source as `--- filter set 'NAME'
-  ---` and `--- N filter(s): ... ---` rather than `# ---- NAME ----`; and
+  `--- diff ---` rather than `--- sieve diff ---`; a filter's actions read
+  `files the message into 'INBOX.Lists'; stops` rather than `fileinto
+  INBOX.Lists; stop`, in a plan and in `filter list`; `filterset show`
+  frames the source as `--- filter set 'NAME' ---` and `--- N filter(s):
+  ... ---` rather than `# ---- NAME ----`; and
   `Rule 'x' on script 'y'`, `Backed up current script`, `Created IMAP
   folder`, and the rest now say `filter set` and `folder`. A server's
   alert or warning is introduced as `mailctl: alert from the mail server:`
@@ -1121,8 +1327,8 @@ ENHANCEMENTS:
   adds its own flags (`--max-messages`, `--replace`, ...) when it prints
   it, so what `mailctl` says is unchanged. One sentence goes: `apply`'s
   `--max-messages` refusal no longer ends by saying a rule in the command
-  was already uploaded, which since [#149] `apply` never does. Under `--json` the error
-  document carries that code beside the message, as
+  was already uploaded, which since [#149] `apply` never does. Under
+  `--json` the error document carries that code beside the message, as
   `{"version", "error": {"message", "code"}}`, so a script can tell one
   refusal from another without reading the text. `move-rule --before
   NAME` naming the rule being moved now says "the rule being moved"
@@ -1548,10 +1754,11 @@ BREAKING CHANGES:
 
 FEATURES:
 
-* **`mailctl migrate-config`** moves everything in `$XDG_CONFIG_HOME/mxfilter/`
-  into `$XDG_CONFIG_HOME/mailctl/` ([#45]). It lists what would move with each
-  file's mode, honours `--dry-run` and `--yes`, and moves by rename, so a
-  `0600` backup stays `0600` and a directory keeps `0700`. A new directory
+* **`mailctl migrate-config`** moves everything in
+  `$XDG_CONFIG_HOME/mxfilter/` into `$XDG_CONFIG_HOME/mailctl/` ([#45]). It
+  lists what would move with each file's mode, honours `--dry-run` and
+  `--yes`, and moves by rename, so a `0600` backup stays `0600` and a
+  directory keeps `0700`. A new directory
   that already exists is merged into; anything that would be overwritten
   stops the whole move before any file is touched. A `password_file` or
   `backup_dir` in `config.toml` that named the old directory is pointed at
@@ -1927,7 +2134,8 @@ ENHANCEMENTS:
 * **Still no restore command.** The file is the server's exact bytes, and
   putting one back needs another ManageSieve client (`sieve-connect`, or a
   panel filter UI that exposes a raw import). `backup --help` says so, and a
-  `restore` subcommand is tracked in [#13](https://github.com/harleypig/mailctl/issues/13): it is a write path
+  `restore` subcommand is tracked in
+  [#13](https://github.com/harleypig/mailctl/issues/13): it is a write path
   against a live account and deserves its own confirmation flow and tests.
 * **A password file source.** `--password-file PATH`,
   `MXROUTE_PASSWORD_FILE`, and `password_file` in the config file read the
@@ -2160,3 +2368,22 @@ NOTES:
 [codes]: docs/ERROR-CODES.md
 [docs-index]: docs/README.md
 [#499]: https://github.com/harleypig/mailctl/issues/499
+[#502]: https://github.com/harleypig/mailctl/issues/502
+[#497]: https://github.com/harleypig/mailctl/issues/497
+[#509]: https://github.com/harleypig/mailctl/issues/509
+[#547]: https://github.com/harleypig/mailctl/issues/547
+[#551]: https://github.com/harleypig/mailctl/issues/551
+[#507]: https://github.com/harleypig/mailctl/issues/507
+[#508]: https://github.com/harleypig/mailctl/issues/508
+[#506]: https://github.com/harleypig/mailctl/issues/506
+[#505]: https://github.com/harleypig/mailctl/issues/505
+[#504]: https://github.com/harleypig/mailctl/issues/504
+[#510]: https://github.com/harleypig/mailctl/issues/510
+[#498]: https://github.com/harleypig/mailctl/issues/498
+[#511]: https://github.com/harleypig/mailctl/issues/511
+[#512]: https://github.com/harleypig/mailctl/issues/512
+[#513]: https://github.com/harleypig/mailctl/issues/513
+[#514]: https://github.com/harleypig/mailctl/issues/514
+[#515]: https://github.com/harleypig/mailctl/issues/515
+[#530]: https://github.com/harleypig/mailctl/issues/530
+[#579]: https://github.com/harleypig/mailctl/issues/579

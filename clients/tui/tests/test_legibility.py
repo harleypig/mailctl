@@ -1,0 +1,689 @@
+"""Legibility at 80x24 and without colour, the theme, and the TUI's own
+preferences (#515), against the stub API.
+
+Each test names the acceptance check of the agreed design (#486, section
+5) it runs, R19 and R20, as it applies to the screens the TUI has, and
+R21 and R22 for what this issue added.
+
+Contrast is measured on what is drawn: every glyph of the screen as
+Textual composes it, its colour against the colour behind it, by WCAG
+2's relative luminance. The app's own themes are measured. The terminal's
+theme cannot be: its colours are the terminal's, so what is checked there
+is that every word is drawn in the terminal's own foreground on its own
+background, or the two swapped, so its contrast is the terminal's own.
+"""
+
+import pytest
+from conftest import FILTERS, LISTING, digest, reach, settle
+from mailctl_tui import prefs
+from mailctl_tui.app import MailctlApp, PasswordScreen
+from mailctl_tui.fit import ELLIPSIS, budget, cut
+from mailctl_tui.frame import KeyMapScreen
+from mailctl_tui.screens import AddScreen, PlanScreen, SearchScreen
+from mailctl_tui.sections import FiltersScreen
+from mailctl_tui.themes import THEMES, Toggle
+from rich.cells import cell_len
+from rich.color import Color
+from test_flow import open_form, open_plan, ready, search, shown
+from test_wording import provider_words
+from textual.command import CommandPalette
+from textual.containers import VerticalScroll
+from textual.widgets import DataTable, Input, Label
+from textual.widgets._footer import FooterKey
+
+SMALL = (80, 24)
+NARROW = (60, 20)
+TINY = (40, 15)
+
+# A glyph of a border or a box: a component, held to 3:1, not 4.5:1.
+BOX = range(0x2500, 0x25A0)
+
+
+# ############################################################################
+# Measuring what is drawn
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def luminance(color: Color) -> float:
+    """WCAG 2's relative luminance of ``color``."""
+    channels = []
+
+    for value in color.get_truecolor():
+        value /= 255
+        channels.append(
+            value / 12.92
+            if value <= 0.03928
+            else ((value + 0.055) / 1.055) ** 2.4
+        )
+
+    red, green, blue = channels
+
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+# ----------------------------------------------------------------------------
+def ratio(one: Color, other: Color) -> float:
+    lighter, darker = sorted((luminance(one), luminance(other)), reverse=True)
+
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+# ----------------------------------------------------------------------------
+def glyphs(app):
+    """Every glyph on the screen up now, but a dimmed key's (one not
+    usable now, R5) and, under a modal, the faded screen behind it:
+    ``(x, y, glyph, foreground, background)``, the two swapped where the
+    glyph is drawn reversed."""
+    screen = app.screen
+
+    for y, strip in enumerate(screen._compositor.render_strips()):
+        x = 0
+
+        for segment in strip:
+            style = segment.style
+            width = cell_len(segment.text)
+
+            if segment.text.strip() and style is not None:
+                widget, _ = screen.get_widget_at(x, y)
+                dimmed = isinstance(widget, FooterKey) and widget.has_class(
+                    "-disabled"
+                )
+                behind = screen.is_modal and widget is screen
+
+                if not (dimmed or behind):
+                    fore, back = style.color, style.bgcolor
+
+                    if style.reverse:
+                        fore, back = back, fore
+
+                    for glyph in segment.text.strip():
+                        yield x, y, glyph, fore, back
+
+            x += width
+
+
+# ----------------------------------------------------------------------------
+def too_faint(app) -> list[str]:
+    """Each glyph below its bar: 4.5:1 for text, 3:1 for a border."""
+    found = []
+
+    for x, y, glyph, fore, back in glyphs(app):
+        if fore is None or back is None or fore.is_default or back.is_default:
+            found.append(f"{x},{y} {glyph!r}: a colour left to the terminal")
+
+            continue
+
+        bar = 3.0 if ord(glyph) in BOX else 4.5
+        measured = ratio(fore, back)
+
+        if measured < bar:
+            found.append(f"{x},{y} {glyph!r}: {measured:.2f} < {bar}")
+
+    return found
+
+
+# ----------------------------------------------------------------------------
+def not_the_terminals(app) -> list[str]:
+    """Each glyph not drawn in the terminal's own colours. A box's sides,
+    and a scroll bar, may be grey while they do not have the focus."""
+    found = []
+
+    for x, y, glyph, fore, back in glyphs(app):
+        default = (fore is None or fore.is_default) and (
+            back is None or back.is_default
+        )
+        grey_box = ord(glyph) in BOX and 8 in (
+            getattr(fore, "number", None),
+            getattr(back, "number", None),
+        )
+
+        if not (default or grey_box):
+            found.append(f"{x},{y} {glyph!r}: {fore} on {back}")
+
+    return found
+
+
+# ----------------------------------------------------------------------------
+def text(app) -> str:
+    """The screen up now as characters, one line a row."""
+    return "\n".join(
+        "".join(segment.text for segment in strip)
+        for strip in app.screen._compositor.render_strips()
+    )
+
+
+# ----------------------------------------------------------------------------
+async def every_screen(pilot, app, scene, check) -> dict[str, list[str]]:
+    """``check`` run on every screen the TUI has, with each kind of
+    control focused: a listing's cursor row, a field, a toggle, a list
+    of options, the review, the key map, and the command list."""
+    found = {}
+    await search(pilot, app)
+    found["listing"] = check(app)
+    await pilot.press("s")
+    await pilot.pause(0.1)
+    found["search field"] = check(app)
+    await pilot.press("escape", "2")
+    await reach(pilot, app, FiltersScreen)
+    found["filters"] = check(app)
+    await pilot.press("?")
+    await reach(pilot, app, KeyMapScreen)
+    found["key map"] = check(app)
+    await pilot.press("escape", "ctrl+p")
+    await reach(pilot, app, CommandPalette)
+    await pilot.pause(0.3)
+    found["command list"] = check(app)
+    await pilot.press("escape", "1", "escape")
+    await open_form_from(pilot, app)
+    found["form field"] = check(app)
+    app.screen.query_one("#mark_read", Toggle).focus()
+    await pilot.pause(0.1)
+    found["form toggle"] = check(app)
+    await pilot.press("ctrl+s")
+    await reach(pilot, app, PlanScreen)
+    found["review"] = check(app)
+    await pilot.press("y")
+    await settle(pilot, lambda: "Saved." in shown(app, "#plan-status"))
+    found["saved"] = check(app)
+
+    return found
+
+
+# ----------------------------------------------------------------------------
+async def open_form_from(pilot, app) -> None:
+    """The add form, from the listing already shown."""
+    await reach(pilot, app, SearchScreen)
+    app.screen.query_one("#messages", DataTable).focus()
+    await pilot.press("enter")
+    await settle(pilot, lambda: not isinstance(app.screen, SearchScreen))
+    await pilot.press("a")
+    await reach(pilot, app, AddScreen)
+    app.screen.query_one("#move_to", Input).value = "GitHub"
+
+
+# ############################################################################
+# R20: legible, and nothing told by colour alone
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("choice", ["dark", "light"])
+async def test_the_apps_themes_meet_the_contrast_bars(scene, choice):
+    """R20. Text, the cursor row included, at 4.5:1 or better, and the
+    focus border at 3:1 or better, on every screen. Break: draw the
+    cursor row in Textual's own blue, or the status line by transparency,
+    and this goes red."""
+    scene.flow()
+    prefs.save(prefs.path(), prefs.Prefs(theme=choice))
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        assert app.theme == THEMES[choice].name
+
+        found = await every_screen(pilot, app, scene, too_faint)
+
+    assert {where: faint for where, faint in found.items() if faint} == {}
+
+
+# ----------------------------------------------------------------------------
+async def test_the_measure_catches_a_faint_cursor_row(scene, monkeypatch):
+    """The measure is seen to fail: the app's dark theme with Textual's
+    own cursor colours, the 3.78:1 the UI review found, goes red."""
+    dark = THEMES["dark"]
+    monkeypatch.setitem(dark.variables, "block-cursor-background", "#0178D4")
+    monkeypatch.setitem(dark.variables, "block-cursor-foreground", "#e0e0e0")
+    scene.flow()
+    prefs.save(prefs.path(), prefs.Prefs(theme="dark"))
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await search(pilot, app)
+
+        assert too_faint(app)
+
+
+# ----------------------------------------------------------------------------
+async def test_the_terminal_theme_draws_in_the_terminals_own_colours(scene):
+    """R20, and D16: the default theme follows the terminal. Every word is
+    the terminal's foreground on its background, or the two swapped, so
+    no contrast is the app's to get wrong. Break: draw the notice line or
+    a footer key in a colour, and this goes red."""
+    scene.flow()
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        assert app.theme == THEMES["terminal"].name
+
+        found = await every_screen(pilot, app, scene, not_the_terminals)
+
+    assert {where: drawn for where, drawn in found.items() if drawn} == {}
+
+
+# ----------------------------------------------------------------------------
+async def test_a_toggle_reads_as_text(scene, monkeypatch):
+    """R20. In a text capture of the form, a set toggle reads ``[x]``, an
+    unset one ``[ ]``, also under NO_COLOR. Break: put Textual's glyph
+    back and this goes red."""
+    monkeypatch.setenv("NO_COLOR", "1")
+    scene.flow()
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await open_form(pilot, app)
+        drawn = text(app)
+
+        assert "[x] Show a folder it creates in webmail" in drawn
+        assert "[ ] Mark it read" in drawn
+
+        app.screen.query_one("#mark_read", Toggle).value = True
+        await pilot.pause(0.1)
+
+        assert "[x] Mark it read" in text(app)
+
+
+# ----------------------------------------------------------------------------
+async def test_the_focus_reads_by_its_shape(scene, monkeypatch):
+    """R20. Under NO_COLOR the focused field's sides are doubled and the
+    others single, so the focus needs no colour; the cursor row is
+    reversed. Break: give the focus only a colour, and this goes red."""
+    monkeypatch.setenv("NO_COLOR", "1")
+    scene.flow()
+    prefs.save(prefs.path(), prefs.Prefs(theme="dark"))
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        # Textual strips every colour; the terminal's theme is in force,
+        # whatever was chosen, since its states survive that.
+        assert app.no_color and app.native_ansi_color
+        assert app.theme == THEMES["terminal"].name
+
+        await search(pilot, app)
+        cursor_row = app.screen._compositor.render_strips()[4]
+
+        assert all(
+            segment.style is not None and segment.style.reverse
+            for segment in cursor_row
+            if segment.text.strip() and "41" in segment.text
+        )
+        assert any("41" in segment.text for segment in cursor_row)
+
+        await pilot.press("s")
+        await pilot.pause(0.1)
+        line = text(app).splitlines()[2]
+
+        assert line.count("║") == 2, line
+        assert line.count("│") == 4, line
+
+
+# ----------------------------------------------------------------------------
+async def test_every_search_field_keeps_its_label(scene):
+    """R20. Every search field's label stays on screen after typing.
+    Break: label a field by its placeholder alone, and this goes red."""
+    scene.flow()
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await search(pilot, app, folder="Lists", sender="GitHub")
+        app.screen.query_one("#search-subject", Input).value = "issue"
+        await pilot.pause(0.1)
+        line = text(app).splitlines()[2]
+
+        for label in ("Folder", "From has", "Subject has"):
+            assert label in line, line
+
+
+# ############################################################################
+# R19: every main screen at 80x24, and at 60x20 without losing an action
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def many_filters(count: int) -> dict:
+    """``count`` filters with long names and long conditions."""
+    item = FILTERS["filters"][0]
+
+    return {
+        **FILTERS,
+        "filters": [
+            {
+                **item,
+                "position": number,
+                "name": f"a-filter-with-a-long-name-for-the-lists-{number}",
+                "tests": [
+                    {
+                        **item["tests"][0],
+                        "keys": [f"someone-{number}@lists.example.com"] * 3,
+                    }
+                ],
+            }
+            for number in range(1, count + 1)
+        ],
+    }
+
+
+# ----------------------------------------------------------------------------
+def headings(table: DataTable) -> list[str]:
+    return [str(column.label) for column in table.columns.values()]
+
+
+# ----------------------------------------------------------------------------
+async def test_the_filter_list_fits_and_cuts_with_an_ellipsis(scene):
+    """R19. At 80x24 with long names and 300 filters, every column is on
+    screen, nothing scrolls sideways, every cut cell ends in ``…``, and
+    the filter under the cursor is shown whole below the list. Break:
+    give the columns their natural width, and this goes red."""
+    scene.write(capabilities={}, filters=many_filters(300))
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await settle(pilot, lambda: app.filters is not None)
+        await pilot.press("2")
+        await reach(pilot, app, FiltersScreen)
+        table = app.screen.query_one("#filters", DataTable)
+        await settle(pilot, lambda: table.row_count == 300)
+        await pilot.pause(0.2)
+
+        assert headings(table) == ["#", "Filter", "When", "Does", "Marks"]
+        assert table.virtual_size.width <= table.size.width
+        assert table.max_scroll_x == 0
+
+        row = [cell.plain for cell in table.get_row_at(0)]
+
+        assert row[1].endswith(ELLIPSIS) and row[2].endswith(ELLIPSIS)
+
+        first = text(app).splitlines()[4]
+
+        assert first.rstrip().endswith("stop"), first
+
+        await pilot.press("down")
+        await pilot.pause(0.1)
+        detail = shown(app, "#filter-detail")
+
+        assert "a-filter-with-a-long-name-for-the-lists-2:" in detail
+        assert detail.count("someone-2@lists.example.com") == 3
+
+
+# ----------------------------------------------------------------------------
+async def test_the_listing_keeps_the_state_on_screen(scene):
+    """R19. At 80x24 with long From values, State is on screen for every
+    message row, and nothing scrolls sideways. Break: let From take its
+    natural width, and this goes red."""
+    long = "Someone With A Very Long Display Name <someone@example.com>"
+    listing = {
+        **LISTING,
+        "messages": [
+            {**item, "from": long, "flags": []} for item in LISTING["messages"]
+        ],
+    }
+    scene.flow(listing=listing)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await search(pilot, app)
+        table = app.screen.query_one("#messages", DataTable)
+
+        assert headings(table)[-1] == "State"
+        assert table.max_scroll_x == 0
+
+        lines = text(app).splitlines()
+
+        for number in range(len(listing["messages"])):
+            assert "unread" in lines[4 + number], lines[4 + number]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("size", [SMALL, NARROW])
+async def test_the_form_shows_its_title_and_first_field(scene, size):
+    """R19. The add form shows its title and first field without
+    scrolling, the focus on what to give; at 60x20 its labels go above
+    their fields, so nothing scrolls sideways and no label is cut. Break:
+    focus the destination with scrolling, or keep the labels beside their
+    fields at 60, and this goes red."""
+    scene.flow()
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await open_form(pilot, app)
+        await pilot.pause(0.1)
+        form = app.screen.query_one(VerticalScroll)
+
+        assert form.scroll_y == 0
+        assert form.max_scroll_x == 0
+        assert "Add a filter" in text(app)
+        assert app.screen.query_one("#name", Input).region.y < size[1] - 2
+        assert app.focused is app.screen.query_one("#move_to", Input)
+
+        for label in app.screen.query(Label):
+            assert label.region.width >= cell_len(str(label.render())), str(
+                label.render()
+            )
+
+        assert app.screen.has_class("-narrow") is (size == NARROW)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("size", [SMALL, NARROW])
+async def test_after_a_save_the_outcome_is_on_screen(scene, size):
+    """R19. After a save, "Saved." and the backup path are on screen
+    without scrolling by hand. Break: leave the review scrolled where it
+    was, and this goes red at 60x20."""
+    scene.flow()
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await open_plan(pilot, app)
+        await pilot.press("y")
+        await settle(pilot, lambda: "Saved." in shown(app, "#plan-status"))
+        await pilot.pause(0.3)
+        drawn = text(app)
+
+        assert "Saved." in drawn
+        assert "backed up at" in drawn
+
+
+# ----------------------------------------------------------------------------
+async def test_the_password_prompt_is_whole_at_40_columns(scene):
+    """R19. At 40x15 the password prompt is whole: what it asks, its
+    field, and its keys. Break: fix its width at 60, and this goes red."""
+    scene.write(capabilities={}, filters=FILTERS, password_sha256=digest("x"))
+    app = scene.app()
+
+    async with app.run_test(size=TINY) as pilot:
+        await reach(pilot, app, PasswordScreen)
+        await pilot.pause(0.2)
+        drawn = text(app)
+
+        assert "Enter to send it, Escape to" in drawn
+        assert "cancel." in drawn
+        assert app.screen.query_one(Input).region.width > 4
+
+
+# ----------------------------------------------------------------------------
+def test_a_cell_is_cut_with_an_ellipsis_by_the_columns_it_takes():
+    assert cut("short", 9) == "short"
+    assert cut("a long value", 6) == "a lon…"
+    assert cell_len(cut("日本語テキスト", 6)) <= 6
+    assert cut("日本語テキスト", 6).rstrip().endswith(ELLIPSIS)
+
+
+# ----------------------------------------------------------------------------
+def test_the_budget_keeps_fixed_columns_and_shares_the_rest():
+    """A weight-0 column keeps its width; what a sharing column does not
+    need goes to the others; none is narrower than three."""
+    assert budget(68, [3, 16, 30, 50, 20], [0, 0, 2, 3, 0]) == [
+        3,
+        16,
+        11,
+        17,
+        20,
+    ]
+    assert budget(60, [3, 5, 40], [0, 1, 1]) == [3, 5, 40]
+    assert min(budget(10, [3, 16, 30, 50], [0, 0, 1, 1])) >= 3
+
+
+# ############################################################################
+# The theme, kept between runs
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+async def choose(pilot, app, words: str) -> None:
+    """Choose a theme from the command list, by the keyboard alone."""
+    await pilot.press("ctrl+p")
+    await reach(pilot, app, CommandPalette)
+    await pilot.press(*words)
+    await pilot.pause(0.5)
+    await pilot.press("enter")
+    await settle(pilot, lambda: not isinstance(app.screen, CommandPalette))
+    await pilot.pause(0.2)
+
+
+# ----------------------------------------------------------------------------
+async def test_a_theme_chosen_is_in_force_after_a_restart(scene, own_config):
+    """D16, R21. The theme is chosen from Ctrl+P by the keyboard alone,
+    is in force at once, is kept, and is in force when the TUI is started
+    again. Break: forget to save it, and this goes red."""
+    scene.flow()
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await ready(pilot, app)
+        await choose(pilot, app, "theme light")
+
+        assert app.theme == THEMES["light"].name
+        assert "Theme: light. Kept in" in shown(app, "#status")
+
+    kept = own_config / "mailctl" / "tui.toml"
+
+    assert kept.read_text(encoding="utf-8").endswith('theme = "light"\n')
+
+    again = scene.app()
+
+    async with again.run_test(size=SMALL) as pilot:
+        await ready(pilot, again)
+
+        assert again.theme == THEMES["light"].name
+        assert "No preferences" not in shown(again, "#status")
+
+
+# ----------------------------------------------------------------------------
+async def test_deleting_the_preferences_brings_back_the_default(
+    scene, own_config
+):
+    """A deleted file is the default theme, said once on the status line,
+    and no error."""
+    prefs.save(prefs.path(), prefs.Prefs(theme="dark"))
+    (own_config / "mailctl" / "tui.toml").unlink()
+    scene.flow()
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await reach(pilot, app, SearchScreen)
+
+        assert app.theme == THEMES["terminal"].name
+        assert "No preferences kept yet" in shown(app, "#status")
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("content", "said"),
+    [
+        (b"theme = \n", "could not be read"),
+        (b"\xff\xfe", "could not be read"),
+        (b'theme = "purple"\n', "not one the TUI offers"),
+        (b"theme = [1]\n", "not one the TUI offers"),
+    ],
+)
+async def test_an_unreadable_preference_falls_back_and_says_so(
+    scene, own_config, content, said
+):
+    kept = own_config / "mailctl" / "tui.toml"
+    kept.parent.mkdir(parents=True)
+    kept.write_bytes(content)
+    scene.flow()
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await reach(pilot, app, SearchScreen)
+
+        assert app.theme == THEMES["terminal"].name
+        assert said in shown(app, "#status")
+
+
+# ----------------------------------------------------------------------------
+async def test_a_theme_that_cannot_be_kept_is_used_and_says_so(
+    scene, own_config
+):
+    """A configuration directory that cannot be written: the theme is in
+    force for this run, and the status line says it was not kept."""
+    own_config.mkdir()
+    (own_config / "mailctl").write_text("a file, not a directory")
+    scene.flow()
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await ready(pilot, app)
+        await choose(pilot, app, "theme dark")
+
+        assert app.theme == THEMES["dark"].name
+        assert "for this run only" in shown(app, "#status")
+
+
+# ----------------------------------------------------------------------------
+async def test_what_this_issue_writes_uses_no_provider_word(scene):
+    """R22, extended to what #515 added: the theme commands, the notes on
+    the preferences, the form's title, and the filter shown whole."""
+    scene.flow()
+    app = scene.app()
+    said = [
+        prefs.load(prefs.path()).note,
+        "Add a filter",
+        "Also, as sent",
+        "Move it to",
+    ]
+
+    async with app.run_test(size=SMALL) as pilot:
+        await ready(pilot, app)
+        await pilot.press("ctrl+p")
+        await reach(pilot, app, CommandPalette)
+        await pilot.press(*"theme")
+        await pilot.pause(0.5)
+        said.append(text(app))
+        await pilot.press("escape")
+        await choose(pilot, app, "theme dark")
+        said.append(shown(app, "#status"))
+        await pilot.press("2")
+        await reach(pilot, app, FiltersScreen)
+        await pilot.pause(0.2)
+        said.append(shown(app, "#filter-detail"))
+
+    assert "Theme: dark" in said[4]
+    assert provider_words(said) == []
+
+
+# ----------------------------------------------------------------------------
+def test_a_planted_provider_word_in_a_note_is_caught():
+    """The guard above is seen to catch a provider word in a note."""
+    assert provider_words(["No preferences for the Sieve script"])
+
+
+# ----------------------------------------------------------------------------
+def test_the_preferences_are_kept_where_the_user_keeps_mailctls(
+    own_config, monkeypatch
+):
+    """``$XDG_CONFIG_HOME/mailctl/tui.toml``; ``~/.config`` where it is
+    unset."""
+    assert prefs.path() == own_config / "mailctl" / "tui.toml"
+
+    monkeypatch.delenv("XDG_CONFIG_HOME")
+    monkeypatch.setenv("HOME", str(own_config))
+
+    assert prefs.path() == own_config / ".config" / "mailctl" / "tui.toml"
+
+
+# ----------------------------------------------------------------------------
+def test_the_app_reads_its_preferences_from_there(scene, own_config):
+    prefs.save(prefs.path(), prefs.Prefs(theme="light"))
+
+    assert MailctlApp(["true"]).theme == THEMES["light"].name

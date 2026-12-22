@@ -19,6 +19,7 @@ __all__ = [
     "alert_line",
     "condition",
     "criteria",
+    "error_code",
     "event_line",
     "failure",
     "findings",
@@ -26,6 +27,8 @@ __all__ = [
     "marks",
     "message_marks",
     "missing_extensions",
+    "needs_settings",
+    "old_name_line",
     "placement",
     "quoted",
     "received",
@@ -451,10 +454,63 @@ def alert_line(alert: dict) -> str:
 
 
 # ----------------------------------------------------------------------------
-def failure(exc: ApiError | ApiGone) -> str:
+def old_name_line(document: object) -> str:
+    """What the rename from mxfilter left behind, as ``initialize``'s
+    ``old_name`` names it, on one line; empty where nothing was left."""
+    if not isinstance(document, dict):
+        return ""
+
+    settings = [
+        item
+        for item in document.get("settings") or []
+        if isinstance(item, dict)
+    ]
+    folder = document.get("config_dir")
+    parts = []
+
+    if settings:
+        first = settings[0]
+        more = f" (and {len(settings) - 1} more)" if len(settings) > 1 else ""
+        parts.append(
+            f"{one_line(str(first.get('old', '')))} is no longer read; "
+            f"rename it to {one_line(str(first.get('new', '')))}{more}"
+        )
+
+    if isinstance(folder, dict):
+        parts.append(
+            "The old settings directory "
+            f"{one_line(str(folder.get('old', '')))} is still there; "
+            "mailctl config migrate moves it"
+        )
+
+    if not parts:
+        return ""
+
+    return "Old name: " + ". ".join(parts) + "."
+
+
+# ----------------------------------------------------------------------------
+def error_code(exc: ApiError | ApiGone) -> str:
+    """The condition a refusal names, its ``data``'s ``error.code``; empty
+    where there is none (ADR 0008 *Errors keep their codes*)."""
+    if not isinstance(exc, ApiError):
+        return ""
+
+    error = exc.data.get("error")
+
+    return str(error.get("code") or "") if isinstance(error, dict) else ""
+
+
+# ----------------------------------------------------------------------------
+def failure(exc: ApiError | ApiGone, again: str = "Ctrl+R") -> str:
     """An error as the API worded it; its message names no front-end's
-    control, so it reads right here (ADR 0008 *Errors keep their codes*)."""
+    control, so it reads right here (ADR 0008 *Errors keep their codes*).
+    A declined password prompt is worded by its code, naming ``again``,
+    the key that asks again on the screen showing it (D17)."""
     if isinstance(exc, ApiError):
+        if error_code(exc) == "password_declined":
+            return f"No password given. {again} asks again."
+
         error = exc.data.get("error")
         message = (
             (error.get("message") if isinstance(error, dict) else None)
@@ -465,3 +521,28 @@ def failure(exc: ApiError | ApiGone) -> str:
         return f"mailctl refused: {one_line(str(message))}"
 
     return one_line(str(exc))
+
+
+# ----------------------------------------------------------------------------
+def needs_settings(exc: ApiError) -> str:
+    """What a first run with no settings says on every section: that
+    settings are needed, which, and where they are given, from the
+    refusal's ``fields`` (section 3.10)."""
+    error = exc.data.get("error")
+    fields = error.get("fields") if isinstance(error, dict) else None
+    fields = fields if isinstance(fields, dict) else {}
+    names = [one_line(str(name)) for name in fields.get("settings") or []]
+    where = one_line(str(fields.get("config") or ""))
+    words = "mailctl needs settings before it can connect."
+
+    if names:
+        words += f" Missing: {', '.join(names)}."
+
+    words += " Give them in " + (
+        f"{where}, or" if where else "the settings file, or"
+    )
+
+    return (
+        words + " as the matching MAILCTL_* variables, then start the TUI "
+        "again."
+    )

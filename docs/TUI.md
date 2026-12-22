@@ -5,12 +5,18 @@ starts `mailctl-api` and shows only what the API returns. It is a package
 of its own, in `clients/tui/`, so installing mailctl never pulls in its
 terminal library; why it is built this way is [ADR 0009][adr9].
 
-It shows **the filters** in the active filter set, in the order they run,
-what each one does, and the ones that cannot fire where they are. From
-there it can find a message and make a filter for mail like it:
+It has four sections, named with their number keys on every screen:
+**1 Mail**, **2 Filters**, **3 Folders** and **4 Account**. It opens on
+Mail, and each section stays where you left it when you go to another.
+**Filters** lists the filters in the active filter set, in the order they
+run, what each one does, and the ones that cannot fire where they are.
+Folders and Account are not built in the TUI yet, and each says which
+`mailctl` commands do their work meanwhile. **Mail** finds a message and
+makes a filter for mail like it:
 
-* **Search** (`s`) a folder, or your default one when the field is left
-  empty, optionally for mail whose From or Subject holds some text.
+* **Search** (`s` goes to the fields) a folder, or your default one when
+  the field is left empty, optionally for mail whose From or Subject holds
+  some text.
 * **Read** a message by choosing it with Enter. It stays unread, and an
   attachment is named, never saved.
 * **Add a filter like it** (`a`). mailctl fills the criteria in from the
@@ -24,17 +30,79 @@ there it can find a message and make a filter for mail like it:
   where; Escape cancels, and nothing is saved. The mail already
   delivered is left alone; `mailctl filter apply` acts on that.
 
-`r` reads the filters again, Escape goes back a screen, and `q` quits; the
-keys on each screen are in [clients/tui/README.md][tui]. An alert from the
-mail server is shown as it arrives, whichever screen is up. Where mailctl
-has no password configured, the TUI asks for it in a masked field, hands
-it to mailctl, and keeps no copy.
+`?` lists every key of the screen you are on, and `Ctrl+P` lists what you
+can do there, searchable by its name or by the `mailctl` command that does
+the same (`filter list`, say). `Ctrl+R` reads the screen's data again,
+Escape goes back a screen, or out of a text field, and `q` quits outside
+a text field; `Ctrl+Q` and `Ctrl+C` quit from any screen. A key that
+cannot be used yet is shown dimmed, and pressing it says why. The keys on
+each screen are in [clients/tui/README.md][tui].
+
+**Waiting never takes your keys.** Once a request has taken a moment, the
+status line shows what it is doing, a moving indicator and the seconds so
+far, such as `⠋ Opening message 3 in 'INBOX' ... 4 s  Esc stops it`, and
+the footer names Escape "Stop". Escape asks mailctl to stop and gives you
+the screen back at once; when mailctl answers, the status line says what
+came of it: "Stopped; nothing was changed", or, where a save had already
+started writing, that it finished, with what it did. Going to another
+section stops what the screen was reading; a save is left to finish.
+Quitting never waits long for a request that does not answer.
+
+**It fits an 80x24 terminal, and reads without colour.** A list never
+scrolls sideways: each column gets a share of the width, a cell too long
+for its column ends in `…`, and on Filters the filter under the cursor is
+shown whole below the list. Every field is boxed, empty or not, and the
+one with the focus has doubled sides; a toggle reads `[x]` or `[ ]`; the
+cursor row is drawn by more than its colour; and the search fields keep
+their labels once they hold text. Below 70 columns the add form puts its
+labels above their fields. With `NO_COLOR` set, no colour is drawn at all
+and every state still reads.
+
+**The theme follows your terminal** by default: every word is drawn in
+your terminal's own colours, so its text is as legible as the rest of
+your terminal. `Ctrl+P` then `theme` offers the TUI's own dark and light
+themes instead, each with text at 4.5:1 or better and the focused field's
+border at 3:1 or better; choosing one puts it in force at once.
+
+**The TUI keeps its preferences** in `tui.toml` in mailctl's
+configuration directory, `~/.config/mailctl/` (or
+`$XDG_CONFIG_HOME/mailctl/`), beside mailctl's own settings, which never
+read it. The theme is the one preference so far, kept from one run to
+the next. Delete the file and the defaults come back; a file it cannot
+read, or a theme it does not offer, is set aside for the defaults, and
+the status line says so when the TUI starts. Under the published image
+the file is in `/config/mailctl/`, the directory the image requires you
+to mount, so it is kept only because that directory is a mount
+([DOCKER.md][docker]).
+
+**Errors show where you are looking**, in mailctl's own words: on the
+form that sent them, until you change a field, or on the status line.
+Where mailctl has no password configured, the TUI asks for it in a masked
+field, hands it to mailctl, and keeps no copy. If the server refuses it,
+the prompt comes back saying so; if you cancel it, the screen says which
+key asks again, and once you log in anywhere, what the refusal left
+unread is read again.
+
+An alert from the mail server is shown as it arrives on the line under
+the sections, whichever screen is up, counting any others; Account lists
+every alert this session, and Filters keeps them too. A setting still
+under mailctl's old name shows on the same line. Started with no settings
+to connect with, the TUI opens on Account, naming the missing ones and
+where to give them. If mailctl itself stops, one screen says so, with the
+last it wrote; `Ctrl+R` starts it again and `q` quits.
 
 ```bash
 uv tool install .                   # mailctl, for the mailctl-api command
 uv tool install ./clients/tui       # the TUI
 mailctl-tui
 mailctl-tui --env-file ~/.config/mailctl/work.env
+```
+
+pipx installs them the same way, from the same copy:
+
+```bash
+pipx install .                      # mailctl
+pipx install ./clients/tui          # the TUI
 ```
 
 The TUI runs the `mailctl-api` it finds on `PATH`, so mailctl has to be
@@ -50,6 +118,13 @@ uv tool uninstall mailctl-tui       # the TUI
 uv tool uninstall mailctl           # mailctl, unless you still use it
 ```
 
+or, where pipx installed them:
+
+```bash
+pipx uninstall mailctl-tui          # the TUI
+pipx uninstall mailctl              # mailctl, unless you still use it
+```
+
 Your config directory and backups stay where they were; the README's
 [Uninstalling][uninstall] says what is left and how to remove it.
 
@@ -59,3 +134,4 @@ and runs its tests, are in [clients/tui/README.md][tui].
 [adr9]: ../adr/0009-python-textual-tui-as-a-separate-package.md
 [tui]: ../clients/tui/README.md
 [uninstall]: ../README.md#uninstalling
+[docker]: DOCKER.md

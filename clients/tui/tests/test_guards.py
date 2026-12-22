@@ -7,7 +7,9 @@
    refused. ``mailctl_tui`` is the TUI's own name and is not ``mailctl``.
 2. **It offers only what ``initialize``'s capabilities allow.** Every key
    binding comes from ``offer.COMMANDS``, and a command whose capability
-   the provider does not declare is hidden and will not run.
+   the provider does not declare is hidden and will not run. The command
+   list (``Ctrl+P``) lists only those commands: none of Textual's own, and
+   none the provider withholds (D4, amending ADR 0009).
 
 Each guard is seen to catch a planted violation, so neither passes for
 reading nothing.
@@ -17,19 +19,34 @@ import ast
 from pathlib import Path
 
 import mailctl_tui
-from conftest import FILTERS, SIZE, settle
+import pytest
+from conftest import FILTERS, SIZE, reach, settle
 from mailctl_tui import app as app_module
-from mailctl_tui.app import MailctlApp, PasswordScreen
-from mailctl_tui.offer import COMMANDS, Command, offered
+from mailctl_tui import frame as frame_module
+from mailctl_tui.app import MailctlApp, PasswordScreen, StoppedScreen
+from mailctl_tui.frame import GatedCommands, KeyMapScreen
+from mailctl_tui.offer import (
+    ANYWHERE,
+    COMMANDS,
+    ENTER,
+    Command,
+    offered,
+)
 from mailctl_tui.offer import FILTERS as FILTER_LIST
 from mailctl_tui.screens import (
     AddScreen,
+    FormField,
     Gated,
+    MessageList,
     MessageScreen,
     PlanScreen,
+    SearchField,
     SearchScreen,
 )
+from mailctl_tui.sections import AccountScreen, FiltersScreen, FoldersScreen
+from textual.app import get_system_commands_provider
 from textual.binding import Binding
+from textual.command import CommandList, CommandPalette
 
 PACKAGE = Path(mailctl_tui.__file__).parent
 
@@ -147,26 +164,55 @@ def test_the_import_guard_lets_the_tuis_own_name_through():
 # ############################################################################
 
 
-SCREENS = (SearchScreen, MessageScreen, AddScreen, PlanScreen)
+SCREENS = (
+    SearchScreen,
+    MessageScreen,
+    AddScreen,
+    PlanScreen,
+    FiltersScreen,
+    FoldersScreen,
+    AccountScreen,
+    KeyMapScreen,
+    StoppedScreen,
+)
+
+# The widgets that bind Enter to their own action, and the screen each is
+# on (offer.ENTER).
+ENTER_WIDGETS = {
+    SearchField: "search",
+    MessageList: "search",
+    FormField: "add",
+}
 
 
 # ----------------------------------------------------------------------------
-def screen_of(widget) -> str:
-    return FILTER_LIST if issubclass(widget, MailctlApp) else widget.SCREEN
+def screens_of(widget) -> set[str]:
+    """The screens whose commands ``widget`` binds: the app binds the ones
+    offered anywhere."""
+    if issubclass(widget, MailctlApp):
+        return {ANYWHERE}
+
+    return {widget.SCREEN}
 
 
 # ----------------------------------------------------------------------------
 def stray_bindings(*classes) -> list[str]:
     """Every binding on ``classes`` that is not one of its own screen's
-    commands, with that command's key, by class and key."""
+    commands, with that command's key, by class and key. A widget that
+    binds Enter is held to ``offer.ENTER`` for its screen instead."""
     stray = []
 
     for widget in classes:
-        screen = screen_of(widget)
+        if widget in ENTER_WIDGETS:
+            listed, screens = ENTER, {ENTER_WIDGETS[widget]}
+
+        else:
+            listed, screens = COMMANDS, screens_of(widget)
+
         commands = {
             (command.key, command.action)
-            for command in COMMANDS
-            if command.screen == screen
+            for command in listed
+            if command.screen in screens
         }
 
         for binding in widget.BINDINGS:
@@ -180,7 +226,27 @@ def stray_bindings(*classes) -> list[str]:
 
 # ----------------------------------------------------------------------------
 def test_every_binding_is_an_offered_command():
-    assert stray_bindings(MailctlApp, *SCREENS) == []
+    assert stray_bindings(MailctlApp, *SCREENS, *ENTER_WIDGETS) == []
+
+
+# ----------------------------------------------------------------------------
+def test_the_enter_guard_catches_a_widgets_stray_binding():
+    """A field binding another key than its Enter is stray. Break: skip
+    the widgets in the walk and this goes red."""
+
+    class Planted(SearchField):
+        BINDINGS = [  # noqa: RUF012 -- a class built to break the guard
+            *SearchField.BINDINGS,
+            Binding("ctrl+d", "delete", "Delete"),
+        ]
+
+    ENTER_WIDGETS[Planted] = "search"
+
+    try:
+        assert stray_bindings(Planted) == ["Planted: ctrl+d"]
+
+    finally:
+        del ENTER_WIDGETS[Planted]
 
 
 # ----------------------------------------------------------------------------
@@ -189,21 +255,36 @@ def test_every_screen_is_gated_and_named():
     screens = {widget.SCREEN for widget in SCREENS}
 
     assert all(issubclass(widget, Gated) for widget in SCREENS)
-    assert {command.screen for command in COMMANDS} == screens | {FILTER_LIST}
+    assert {command.screen for command in COMMANDS} == screens | {ANYWHERE}
 
 
 # ----------------------------------------------------------------------------
 def test_the_binding_guard_catches_another_screens_command():
     """A key from the filter list bound on the search screen is stray
-    there. Break: compare actions alone and this goes red."""
+    there. Break: compare keys alone and this goes red."""
 
     class Planted(SearchScreen):
         BINDINGS = [  # noqa: RUF012 -- a class built to break the guard
             *SearchScreen.BINDINGS,
-            Binding("s", "search", "Search mail"),
+            Binding("ctrl+r", "reload_filters", "Reload"),
         ]
 
-    assert stray_bindings(Planted) == ["Planted: s"]
+    assert stray_bindings(Planted) == ["Planted: ctrl+r"]
+
+
+# ----------------------------------------------------------------------------
+def test_the_binding_guard_catches_a_quit_key_on_a_screen():
+    """The way out offered anywhere is the app's to bind; a screen binding
+    it is stray. Break: let a screen bind the commands offered anywhere
+    and this goes red."""
+
+    class Planted(SearchScreen):
+        BINDINGS = [  # noqa: RUF012 -- a class built to break the guard
+            *SearchScreen.BINDINGS,
+            Binding("ctrl+q", "quit_now", "Quit"),
+        ]
+
+    assert stray_bindings(Planted) == ["Planted: ctrl+q"]
 
 
 # ----------------------------------------------------------------------------
@@ -218,9 +299,11 @@ def test_the_binding_guard_catches_a_stray_binding():
 
 
 # ----------------------------------------------------------------------------
-def test_the_command_palette_is_off():
-    """Its system commands would be offered from outside the list."""
-    assert MailctlApp.ENABLE_COMMAND_PALETTE is False
+def test_the_command_list_has_one_provider_the_gated_commands():
+    """Textual's system commands would be offered from outside the list;
+    no screen adds a provider of its own."""
+    assert {GatedCommands} == MailctlApp.COMMANDS
+    assert all(not getattr(widget, "COMMANDS", set()) for widget in SCREENS)
 
 
 # ----------------------------------------------------------------------------
@@ -266,7 +349,7 @@ async def test_a_command_is_hidden_unless_its_capability_is_declared(
 
     Break: have ``check_action`` return True for every action and the
     first half goes red."""
-    planted = Command(FILTER_LIST, "m", "mark", "Mark", requires="mark")
+    planted = Command(ANYWHERE, "m", "mark", "Mark", requires="mark")
     monkeypatch.setattr(app_module, "COMMANDS", (*COMMANDS, planted))
 
     class Planted(MailctlApp):
@@ -284,12 +367,7 @@ async def test_a_command_is_hidden_unless_its_capability_is_declared(
         app = scene.app(Planted)
 
         async with app.run_test(size=SIZE) as pilot:
-            await settle(
-                pilot,
-                lambda app=app: (
-                    "filter(s)" in str(app.query_one("#status").render())
-                ),
-            )
+            await settle(pilot, lambda app=app: app.filters is not None)
             await pilot.press("m")
             await pilot.pause()
 
@@ -309,3 +387,120 @@ def footer_keys(app) -> list[tuple[str, object]]:
             shown.append((key, active.binding))
 
     return shown
+
+
+# ############################################################################
+# 3. The command list offers only the gated commands
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+async def listed(pilot, app, query: str = "") -> list[str]:
+    """What ``Ctrl+P`` lists over the screen up now, for ``query``."""
+    await pilot.press("ctrl+p")
+    await reach(pilot, app, CommandPalette)
+
+    if query:
+        await pilot.press(*query)
+
+    found = app.screen.query_one(CommandList)
+    await settle(pilot, lambda: found.option_count > 0)
+    await pilot.pause(0.3)
+
+    return [
+        str(found.get_option_at_index(index).hit.text)
+        for index in range(found.option_count)
+    ]
+
+
+# ----------------------------------------------------------------------------
+def allowed(app, screen) -> set[str]:
+    """The words of every command the list may offer over ``screen``: its
+    own and the global ones, each offered under the capabilities."""
+    return {
+        command.description
+        for command in COMMANDS
+        if (command.key is not None or command.screen == ANYWHERE)
+        and command.screen in (ANYWHERE, getattr(screen, "SCREEN", None))
+        and offered(command, app.capabilities)
+    }
+
+
+# ----------------------------------------------------------------------------
+async def strays(scene, app_class=MailctlApp, query: str = "") -> list[str]:
+    """Every entry ``Ctrl+P`` lists, on Mail and on Filters, that is not a
+    gated command offered there, by screen."""
+    app = scene.app(app_class)
+    found = []
+
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot, lambda: app.filters is not None)
+
+        for key in ("1", "2"):
+            await pilot.press(key)
+            await pilot.pause(0.2)
+            under = app.screen
+            found += [
+                f"{type(under).__name__}: {text}"
+                for text in await listed(pilot, app, query)
+                if text not in allowed(app, under)
+            ]
+            await pilot.press("escape")
+            await pilot.pause(0.2)
+
+    return found
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("query", ["", "e"])
+async def test_the_command_list_lists_only_gated_commands(scene, query):
+    """Offered, discovered with nothing typed, or searched."""
+    scene.write(capabilities={"mark": False}, filters=FILTERS)
+
+    assert await strays(scene, query=query) == []
+
+
+# ----------------------------------------------------------------------------
+async def test_the_command_list_guard_catches_a_system_command(scene):
+    """Let Textual's system commands into ``Ctrl+P`` and the guard goes
+    red. Break: drop the check that an entry is a gated command, and this
+    goes red."""
+    scene.write(capabilities={}, filters=FILTERS)
+
+    class Planted(MailctlApp):
+        COMMANDS = {  # noqa: RUF012 -- a class built to break the guard
+            GatedCommands,
+            get_system_commands_provider,
+        }
+
+    found = await strays(scene, Planted)
+
+    assert found
+    assert "SearchScreen: Theme" in found, found
+
+
+# ----------------------------------------------------------------------------
+async def test_the_command_list_guard_catches_a_withheld_command(
+    scene, monkeypatch
+):
+    """A command needing ``mark``, under a provider without it: listed
+    only when the list stops asking the capabilities, and then the guard
+    goes red."""
+    planted = Command(ANYWHERE, "m", "mark", "Mark", requires="mark")
+    monkeypatch.setattr(app_module, "COMMANDS", (*COMMANDS, planted))
+    monkeypatch.setattr(frame_module, "COMMANDS", (*COMMANDS, planted))
+    scene.write(capabilities={"mark": False}, filters=FILTERS)
+
+    class Planted(MailctlApp):
+        def action_mark(self) -> None:
+            pass
+
+    assert await strays(scene, Planted) == []
+
+    monkeypatch.setattr(frame_module, "offered", lambda *_args: True)
+    monkeypatch.setattr(app_module, "offered", lambda *_args: True)
+
+    assert await strays(scene, Planted) == [
+        "SearchScreen: Mark",
+        "FiltersScreen: Mark",
+    ]

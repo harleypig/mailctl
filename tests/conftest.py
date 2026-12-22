@@ -25,6 +25,7 @@ import datetime
 import email
 import email.utils
 import os
+import re
 import socket
 
 import pytest
@@ -547,6 +548,13 @@ class FakeIMAPClient:
 
             if "BODYSTRUCTURE" in parts:
                 data[b"BODYSTRUCTURE"] = self.structures.get(uid)
+
+            for part in parts:
+                if part.upper().startswith("BODY.PEEK[TEXT]<0."):
+                    length = int(part.rsplit(".", 1)[1].rstrip(">"))
+                    text = re.split(rb"\r?\n\r?\n", source, maxsplit=1)
+                    body = text[1] if len(text) > 1 else b""
+                    data[b"BODY[TEXT]<0>"] = body[:length]
 
             response[uid] = data
 

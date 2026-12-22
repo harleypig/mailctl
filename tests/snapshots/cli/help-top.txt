@@ -9,10 +9,11 @@ Read, sort, and filter the mail on your account.
 
 positional arguments:
   {mail,folder,filter,filterset,server,config,help}
-    mail                find, read, and mark messages
+    mail                find, read, mark, move, and delete messages
     folder              list, create, rename, and subscribe to folders
     filter              save filters, and apply them to mail already delivered
-    filterset           list, show, back up, and restore sets of filters
+    filterset           list, show, back up, restore, and activate sets of
+                        filters
     server              check the servers, and what they report
     config              check the settings, and move them from the old name
     help                show help for mailctl, a group, or a command

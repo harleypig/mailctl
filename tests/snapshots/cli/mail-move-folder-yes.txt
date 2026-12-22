@@ -1,0 +1,17 @@
+$ mailctl mail move 1 INBOX --folder Lists --yes
+exit: 0
+--- stdout
+Moving from 'INBOX.Lists' to 'INBOX':
+  uid 1        2026-02-03 04:05:06  Someone <noreply@github.com>   PR opened
+Moved message 1 from 'INBOX.Lists' to 'INBOX'.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX.Lists', True)
+('fetch', (1,))
+('select_folder', 'INBOX.Lists', False)
+('move', (1,), 'INBOX')
+('logout',)

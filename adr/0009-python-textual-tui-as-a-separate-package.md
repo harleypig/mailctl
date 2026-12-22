@@ -6,6 +6,7 @@
   and the home. The framework is this record's choice, made under that
   decision (*Framework*, below).
 - Builds on [ADR 0008][adr8]. Recorded for [#259][i259].
+- Amended: 2026-12-18, for [#513][i513] (see *Amendment*)
 
 ## Context
 
@@ -120,8 +121,8 @@ each seen to fail on a planted violation:
   built from one list of commands, each naming the capability it needs,
   and `check_action` hides a command whose capability `initialize` did
   not declare as true; a name the provider does not declare counts as
-  false. Textual's command palette is off, since its own commands would
-  be offered from outside that list. A test against the real API checks
+  false. The command list (`Ctrl+P`) is built from the same list and
+  nothing else (see *Amendment*). A test against the real API checks
   every capability the list names is one `initialize` returns.
 - **The password goes from the masked field into the reply and nowhere
   else.** The field is cleared as the prompt closes, the reply is built
@@ -173,6 +174,29 @@ each seen to fail on a planted violation:
   test decide what the API says; one test against mailctl's
   `tests/api_child.py` keeps the stub honest about the real one.
 
+## Amendment
+
+2026-12-18, for [#513][i513], under the redesign the operator agreed on
+[#486][i486] (decision D4). The decision above stands. This changes one
+line of *The bar*.
+
+**Textual's command palette is on again, with one provider: the gated
+commands.** It was off because its system commands (theme, screenshot,
+maximize, quit) come from outside the list of commands. The palette takes
+its entries from the app's `COMMANDS` providers, and the app names one,
+which lists the commands of the screen it is opened over and the global
+ones, each offered under the capabilities and usable now. So the line the
+bar draws holds: nothing reaches the user outside that list. The guard
+covers it: a test opens `Ctrl+P` on two screens, with nothing typed and
+with a search, and fails on any entry that is not a gated command offered
+there. It is seen to fail with Textual's own provider let in, and with a
+command the provider withholds let through.
+
+**A key is dimmed for a passing reason and hidden for a capability.**
+`check_action` returns `False` for a command the provider does not offer,
+which hides it, as before, and `None` for one the screen has no use for
+yet, which shows it dimmed.
+
 ## Sources
 
 Fetched 2026-10-30.
@@ -193,6 +217,14 @@ Fetched 2026-10-30.
   `pytest-asyncio` plugin with `asyncio_mode = auto`.
 - [pytest-asyncio on PyPI][pya] — 1.4.1, the newest release.
 
+Read 2026-12-18, in Textual 8.2.8's own source, for the amendment:
+`App.COMMANDS` holds the palette's providers, the system commands' among
+them by default (`textual/app.py`), and the palette gathers its entries
+from those and the screen's `COMMANDS` (`textual/command.py`,
+`CommandPalette._provider_classes`); `Screen.active_bindings` drops a
+binding whose `check_action` is `False` and shows one whose answer is
+`None` as disabled (`textual/screen.py`).
+
 ## Based on
 
 - [ADR 0008][adr8] — the API this client drives, and the bar it sets the
@@ -201,6 +233,8 @@ Fetched 2026-10-30.
 
 [adr8]: 0008-json-rpc-api-interface-for-out-of-process-clients.md
 [i259]: https://github.com/harleypig/mailctl/issues/259
+[i486]: https://github.com/harleypig/mailctl/issues/486
+[i513]: https://github.com/harleypig/mailctl/issues/513
 [pypi]: https://pypi.org/project/textual/
 [input]: https://textual.textualize.io/widgets/input/
 [workers]: https://textual.textualize.io/guide/workers/

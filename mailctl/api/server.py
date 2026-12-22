@@ -43,7 +43,11 @@ from ..config import SIEVE_TLS_MODES, Config, Secret, load_config
 from ..criteria import Criteria, dump_filter, load_filter
 from ..utilities.events import ScriptBackedUp, ServerAlert
 from ..utilities.folders import FolderPlan
-from ..utilities.mail import DEFAULT_MAX_MESSAGES, MailActionPlan
+from ..utilities.mail import (
+    DEFAULT_MAX_MESSAGES,
+    MailActionPlan,
+    MailPassPlan,
+)
 from ..utilities.messages import DEFAULT_LIST_LIMIT, SortOrder
 from ..utilities.optimize import KINDS as OPTIMIZE_KINDS
 from ..utilities.rules import (
@@ -202,10 +206,11 @@ class _Plan:
 @dataclass(frozen=True)
 class _MailPass:
     """A ``filter.apply.plan``: the existing-mail plan (None where the
-    actions leave matching mail as it is), the target folder's plan, and
-    the ceiling the execute holds it to."""
+    actions leave matching mail as it is), or the plan over several
+    folders, the target folder's plan, and the ceiling the execute holds
+    it to."""
 
-    mail: MailActionPlan | None
+    mail: MailActionPlan | MailPassPlan | None
     folder: FolderPlan
     max_messages: int
 
@@ -569,8 +574,11 @@ class Server:
             ) from exc
 
         except RpcError as exc:
+            # The client's error may stand for a person who closed the
+            # prompt or a program with no password to give; neither is
+            # told it refused anything.
             raise MailctlError(
-                "the client declined to give a password",
+                "no password was supplied for this request",
                 code="password_declined",
             ) from exc
 
@@ -632,7 +640,8 @@ def initialize(server: Server, params: Params, _ident: object) -> dict:
 
     ``log`` asks for the protocol chatter as ``log`` notifications.
     ``old_name`` is what the rename from ``mxfilter`` left behind, by name
-    and place, as the CLI warns of it before every command.
+    and place, as the CLI warns of it before every command. ``account``
+    names the login and the host it is made on; no credential is in it.
     """
     log = params.take("log", bool, False)
     params.done()
@@ -667,6 +676,7 @@ def initialize(server: Server, params: Params, _ident: object) -> dict:
             utilities.migration.check_legacy_settings(config),
             utilities.migration.check_config_dir(),
         ),
+        "account": {"user": config.user, "host": config.host},
     }
 
 
@@ -688,7 +698,9 @@ def filter_list(server: Server, params: Params, _ident: object) -> dict:
     report = utilities.rules.read_rules(session, filterset)
 
     return json_output.rules_report(
-        report, utilities.rules.describe_rules(session, report.rules)
+        report,
+        utilities.rules.describe_rules(session, report.rules),
+        utilities.rules.filter_documents(session, report),
     )
 
 
@@ -698,8 +710,9 @@ def mail_search(server: Server, params: Params, _ident: object) -> dict:
     (a filter document) or ``raw`` (the host's own query) selects, at most
     ``limit`` of them (null for all), or in the order ``sort`` names.
 
-    ``like`` (``uid``, and ``uidvalidity`` where the UID was listed under
-    one) adds criteria derived from that message in ``folder``, merged
+    ``like`` (``uid``, ``uidvalidity`` where the UID was listed under
+    one, and ``derive``, the headers to derive from as ``--derive`` takes
+    them) adds criteria derived from that message in ``folder``, merged
     with ``filter`` as ``mail search --like`` merges them. With
     ``build_filter`` true the result is the filter document the criteria
     make, as ``filter.add.plan`` takes it, and nothing is listed or saved.
@@ -743,10 +756,11 @@ def mail_search(server: Server, params: Params, _ident: object) -> dict:
         given = Params(like)
         uid = given.take("uid", int)
         uidvalidity = given.take("uidvalidity", int, None)
+        derive = given.take("derive", str, "auto")
         given.done()
 
         derived = utilities.mail.criteria_like(
-            session, folder, uid, criteria, uidvalidity=uidvalidity
+            session, folder, uid, criteria, derive, uidvalidity
         )
         derived.criteria.require_terms()
         folder, criteria = derived.message.folder, derived.criteria
@@ -762,6 +776,7 @@ def mail_search(server: Server, params: Params, _ident: object) -> dict:
         raw=raw,
         limit=limit,
         order=order,
+        previews=True,
     )
 
     return json_output.message_listing(listing)
@@ -771,16 +786,36 @@ def mail_search(server: Server, params: Params, _ident: object) -> dict:
 def mail_view(server: Server, params: Params, _ident: object) -> dict:
     """``mail view``: one message's headers, text, and attachments, read
     without marking it read; refused where ``uidvalidity`` is given and
-    the folder's is now another."""
+    the folder's is now another.
+
+    With ``raw`` true, the message's source as text instead, as ``mail
+    view --raw`` shows it, its first ``max_bytes`` at most."""
     session, config = server._open()
     uid = params.take("uid", int)
     folder = params.take("folder", str, config.source_folder)
     uidvalidity = params.take("uidvalidity", int, None)
+    raw = params.take("raw", bool, False)
+    max_bytes = params.take("max_bytes", int, None)
     params.done()
 
-    return json_output.message(
-        utilities.messages.read_message(session, folder, uid, uidvalidity)
+    if max_bytes is not None and not raw:
+        raise RpcError(INVALID_PARAMS, "'max_bytes' cuts 'raw'; give 'raw'")
+
+    if max_bytes is not None and max_bytes < 1:
+        raise RpcError(INVALID_PARAMS, "'max_bytes' must be at least 1")
+
+    content = utilities.messages.read_message(
+        session, folder, uid, uidvalidity
     )
+
+    if raw:
+        return json_output.message_source(
+            utilities.messages.raw_source(
+                content, max_bytes or utilities.messages.RAW_LIMIT
+            )
+        )
+
+    return json_output.message(content)
 
 
 # ----------------------------------------------------------------------------
@@ -850,8 +885,10 @@ def filter_add_execute(server: Server, params: Params, ident: object) -> dict:
 # ----------------------------------------------------------------------------
 def filter_apply_plan(server: Server, params: Params, _ident: object) -> dict:
     """Plan ``filter apply``: the messages in ``folder`` that ``filter`` (a
-    filter document) selects, and what ``actions`` would do to them. No
-    filter is saved, and nothing is moved, flagged, or created.
+    filter document) selects, and what ``actions`` would do to them; or,
+    for ``name``, what the saved filter of that name selects and does, as
+    it stands. No filter is saved, and nothing is moved, flagged, or
+    created.
 
     ``max_messages`` is the ceiling: a plan over it is returned, with
     ``over_limit`` true, and its execute is refused whole. Returns
@@ -859,16 +896,46 @@ def filter_apply_plan(server: Server, params: Params, _ident: object) -> dict:
     --json`` prints it.
     """
     session, config = server._open()
-    criteria = filter_criteria(params.take("filter", dict))
-    spec, refused = action_spec(params.take("actions", dict), stop=False)
-    folder_name = params.take("folder", str, config.source_folder)
+    name = params.take("name", str, None)
+    document = params.take("filter", dict, None)
+    given = params.take("actions", dict, None)
+    folder_name = params.take("folder", str, None)
+    folders = params.take("folders", list, None)
+    all_folders = params.take("all_folders", bool, False)
     max_messages = params.take("max_messages", int, DEFAULT_MAX_MESSAGES)
     create = params.take("create_folder", bool, False)
     subscribe = params.take("subscribe", bool, True)
     params.done()
 
+    if name is not None and (document is not None or given is not None):
+        raise RpcError(
+            INVALID_PARAMS, "give 'name', or 'filter' and 'actions', not both"
+        )
+
     if max_messages < 0:
         raise RpcError(INVALID_PARAMS, "'max_messages' cannot be negative")
+
+    if folders == []:
+        raise RpcError(INVALID_PARAMS, "'folders' cannot be empty")
+
+    if sum((folder_name is not None, folders is not None, all_folders)) > 1:
+        raise RpcError(
+            INVALID_PARAMS,
+            "give one of 'folder', 'folders', and 'all_folders'",
+        )
+
+    if name is not None:
+        criteria, spec = utilities.mail.saved_filter(session, name)
+        refused = []
+
+    elif document is None or given is None:
+        missing = "filter" if document is None else "actions"
+
+        raise RpcError(INVALID_PARAMS, f"{missing!r} is required")
+
+    else:
+        criteria = filter_criteria(document)
+        spec, refused = action_spec(given, stop=False)
 
     utilities.rules.reject_actions(config, refused)
 
@@ -883,7 +950,23 @@ def filter_apply_plan(server: Server, params: Params, _ident: object) -> dict:
     utilities.mail.require_mail_action(folder, spec)
     utilities.mail.require_target_folder(folder)
 
-    source = utilities.mail.source_folder(session, folder_name)
+    if folders is not None or all_folders:
+        mail = _plan_mail_folders(
+            session, config, criteria, spec, folder.folder, folders
+        )
+
+        return {
+            "plan_id": server._keep(
+                "filter apply", _MailPass(mail, folder, max_messages)
+            ),
+            "document": json_output.apply_folders_plan(
+                criteria, spec, folder, max_messages, mail
+            ),
+        }
+
+    source = utilities.mail.source_folder(
+        session, folder_name or config.source_folder
+    )
     mail = (
         None
         if utilities.mail.mail_pass_is_noop(spec, source, folder.folder)
@@ -900,6 +983,34 @@ def filter_apply_plan(server: Server, params: Params, _ident: object) -> dict:
             criteria, spec, folder, max_messages, mail
         ),
     }
+
+
+# ----------------------------------------------------------------------------
+def _plan_mail_folders(
+    session: engine.Session,
+    config: Config,
+    criteria: Criteria,
+    spec: ActionSpec,
+    destination: str,
+    folders: list[str] | None,
+) -> MailPassPlan:
+    """``filter.apply.plan``'s mail plan over ``folders``, or over every
+    folder where None."""
+    if folders is None:
+        sources, left_out = utilities.mail.every_folder(
+            session, config, destination
+        )
+
+    else:
+        sources = utilities.mail.source_folders(session, folders)
+        left_out = []
+
+    if utilities.mail.mail_pass_does_nothing(spec, destination):
+        sources = []
+
+    return utilities.mail.plan_mail_folders(
+        session, criteria, spec, sources, destination, left_out
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -920,6 +1031,17 @@ def filter_apply_execute(
 
     # changes is only true where a mail plan was made.
     assert record.mail is not None
+
+    if isinstance(record.mail, MailPassPlan):
+        done = utilities.mail.execute_mail_folders(
+            session,
+            record.mail,
+            record.max_messages,
+            record.folder,
+            server._events(ident),
+        )
+
+        return json_output.mail_folders_result(done, record.mail)
 
     result = utilities.mail.execute_mail(
         session,
@@ -1146,6 +1268,17 @@ def filterset_backup(server: Server, params: Params, _ident: object) -> dict:
 
 
 # ----------------------------------------------------------------------------
+def filterset_backups(server: Server, params: Params, _ident: object) -> dict:
+    """``filterset backups``: every backup in the backup directory on the
+    API's host, newest first; each path is one ``filterset.restore.plan``
+    takes as ``file``. Connects nothing."""
+    _session, config = server._open()
+    params.done()
+
+    return json_output.backups(utilities.backup.list_backups(config))
+
+
+# ----------------------------------------------------------------------------
 def filterset_restore_plan(
     server: Server, params: Params, _ident: object
 ) -> dict:
@@ -1175,6 +1308,68 @@ def filterset_restore_plan(
             plan, count(session, plan.before), count(session, plan.after)
         ),
     }
+
+
+# ----------------------------------------------------------------------------
+def filterset_activate_plan(
+    server: Server, params: Params, _ident: object
+) -> dict:
+    """Plan ``filterset activate``: the stored filter set ``name`` made
+    the one that runs, in place of the one active now."""
+    session, _config = server._open()
+    name = params.take("name", str)
+    params.done()
+
+    plan = utilities.scripts.plan_activate(session, name)
+
+    return {
+        "plan_id": server._keep("filterset activate", plan),
+        "document": json_output.activation_plan(plan),
+    }
+
+
+# ----------------------------------------------------------------------------
+def filterset_deactivate_plan(
+    server: Server, params: Params, _ident: object
+) -> dict:
+    """Plan ``filterset deactivate``: no filter set left active, so no
+    filter runs on new mail."""
+    session, _config = server._open()
+    params.done()
+
+    plan = utilities.scripts.plan_deactivate(session)
+
+    return {
+        "plan_id": server._keep("filterset deactivate", plan),
+        "document": json_output.activation_plan(plan),
+    }
+
+
+# ----------------------------------------------------------------------------
+def switch_execute(command: str) -> Callable[[Server, Params, object], dict]:
+    """Carry out a ``filterset.activate.plan`` or
+    ``filterset.deactivate.plan``: the filter set active now backed up,
+    then the switch, each sent as an ``event``. Refused, changing nothing,
+    where the plan changes nothing or another filter set was made active
+    since it was made."""
+
+    def method(server: Server, params: Params, ident: object) -> dict:
+        session, config = server._open()
+        plan_id = params.take("plan_id", str)
+        params.done()
+        entry = server._take_plan(plan_id, command)
+
+        record = entry.record
+        utilities.events.require_changes(record.changes, command)
+        backup = utilities.scripts.execute_activation(
+            session, config, record, server._events(ident)
+        )
+
+        return json_output.activation_result(record, backup)
+
+    method.__doc__ = switch_execute.__doc__
+
+    return method
 
 
 # ----------------------------------------------------------------------------
@@ -1374,6 +1569,79 @@ def mail_mark_execute(server: Server, params: Params, _ident: object) -> dict:
     result = utilities.flags.execute_mark(session, record)
 
     return json_output.mark_result(record, result)
+
+
+# ----------------------------------------------------------------------------
+def mail_move_plan(server: Server, params: Params, _ident: object) -> dict:
+    """Plan ``mail move``: message ``uid`` in ``folder`` moved into
+    ``destination``, which must exist; the message's listing read and
+    nothing marked read. ``uidvalidity`` refuses the plan where the
+    folder's is now another; the execute checks the folder's again
+    either way."""
+    session, config = server._open()
+    uid = params.take("uid", int)
+    destination = params.take("destination", str)
+    folder = params.take("folder", str, config.source_folder)
+    uidvalidity = params.take("uidvalidity", int, None)
+    params.done()
+
+    plan = utilities.move_delete.plan_move(
+        session, folder, uid, destination, uidvalidity
+    )
+
+    return {
+        "plan_id": server._keep("mail move", plan),
+        "document": json_output.message_move_plan(plan),
+    }
+
+
+# ----------------------------------------------------------------------------
+def mail_move_execute(server: Server, params: Params, _ident: object) -> dict:
+    """Carry out a ``mail.move.plan``. Refused, moving nothing, once the
+    folder's UIDs have been renumbered since the plan."""
+    session, _config = server._open()
+    plan_id = params.take("plan_id", str)
+    params.done()
+    record = server._take_plan(plan_id, "mail move").record
+
+    result = utilities.move_delete.execute_message(session, record)
+
+    return json_output.message_move_result(record, result)
+
+
+# ----------------------------------------------------------------------------
+def mail_delete_plan(server: Server, params: Params, _ident: object) -> dict:
+    """Plan ``mail delete``: message ``uid`` in ``folder`` deleted for
+    good, not moved to a trash folder; the message's listing read and
+    nothing marked read. ``uidvalidity`` as for ``mail.move.plan``."""
+    session, config = server._open()
+    uid = params.take("uid", int)
+    folder = params.take("folder", str, config.source_folder)
+    uidvalidity = params.take("uidvalidity", int, None)
+    params.done()
+
+    plan = utilities.move_delete.plan_delete(session, folder, uid, uidvalidity)
+
+    return {
+        "plan_id": server._keep("mail delete", plan),
+        "document": json_output.message_delete_plan(plan),
+    }
+
+
+# ----------------------------------------------------------------------------
+def mail_delete_execute(
+    server: Server, params: Params, _ident: object
+) -> dict:
+    """Carry out a ``mail.delete.plan``. Refused, deleting nothing, once
+    the folder's UIDs have been renumbered since the plan."""
+    session, _config = server._open()
+    plan_id = params.take("plan_id", str)
+    params.done()
+    record = server._take_plan(plan_id, "mail delete").record
+
+    result = utilities.move_delete.execute_message(session, record)
+
+    return json_output.message_delete_result(record, result)
 
 
 # ----------------------------------------------------------------------------
@@ -1734,12 +2002,17 @@ METHODS: dict[str, Callable[[Server, Params, object], Any]] = {
     "filterset.list": filterset_list,
     "filterset.show": filterset_show,
     "filterset.backup": filterset_backup,
+    "filterset.backups": filterset_backups,
     "filterset.restore.plan": filterset_restore_plan,
     "filterset.restore.execute": script_execute(
         "filterset restore",
         lambda plan: None,
         utilities.backup.execute_restore,
     ),
+    "filterset.activate.plan": filterset_activate_plan,
+    "filterset.activate.execute": switch_execute("filterset activate"),
+    "filterset.deactivate.plan": filterset_deactivate_plan,
+    "filterset.deactivate.execute": switch_execute("filterset deactivate"),
     "folder.list": folder_list,
     "folder.create.plan": folder_create_plan,
     "folder.create.execute": folder_create_execute,
@@ -1751,6 +2024,10 @@ METHODS: dict[str, Callable[[Server, Params, object], Any]] = {
     "folder.unsubscribe.execute": subscription_execute(False),
     "mail.mark.plan": mail_mark_plan,
     "mail.mark.execute": mail_mark_execute,
+    "mail.move.plan": mail_move_plan,
+    "mail.move.execute": mail_move_execute,
+    "mail.delete.plan": mail_delete_plan,
+    "mail.delete.execute": mail_delete_execute,
     "mail.senders": mail_senders,
     "server.test": server_test,
     "server.probe": server_probe,

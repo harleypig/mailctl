@@ -788,3 +788,8 @@ class SieveSession:
             raise MailctlError(
                 f"SETACTIVE {name!r} failed", code="filterset_activate_failed"
             )
+
+    # ------------------------------------------------------------------------
+    def clear_active(self) -> None:
+        """Leave no script active: RFC 5804's ``SETACTIVE ""``."""
+        self.set_active("")

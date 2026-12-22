@@ -196,6 +196,69 @@ def test_listing_is_newest_first_and_capped(sessions, fake_imap):
 
 
 # ----------------------------------------------------------------------------
+def test_previews_are_read_for_the_listed_messages_alone(sessions, fake_imap):
+    """One more FETCH, of the listed UIDs only and with .PEEK forms, so
+    nothing is marked read; without ``previews`` none, and empty lines.
+    Red if every candidate is read, or a preview is fetched unasked."""
+    fake_imap.messages = dict.fromkeys(range(1, 6), PLAIN)
+
+    plain = utilities.messages.list_messages(sessions, "INBOX", limit=2)
+    fetches = len(fake_imap.fetches)
+
+    assert {message.preview for message in plain.messages} == {""}
+
+    listing = utilities.messages.list_messages(
+        sessions, "INBOX", limit=2, previews=True
+    )
+    uids, parts = fake_imap.fetches[-1]
+
+    assert len(fake_imap.fetches) == fetches * 2 + 1
+    assert uids == (5, 4)
+    assert all(".PEEK[" in part for part in parts)
+    assert not fake_imap.marked_seen
+    assert {message.preview for message in listing.messages} != {""}
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("opening", "line"),
+    [
+        pytest.param(
+            rfc822("Subject: x", body="\r\n\r\n  Hello   there \r\nmore"),
+            "Hello there",
+            id="plain-after-blank-lines",
+        ),
+        pytest.param(
+            rfc822(
+                "Subject: x",
+                'Content-Type: multipart/alternative; boundary="b"',
+                body="--b\r\nContent-Type: text/plain\r\n\r\nFirst\r\n"
+                "--b\r\nContent-Type: text/html\r\n\r\n<p>Other</p>\r\n",
+            ),
+            "First",
+            id="multipart-cut-before-its-end",
+        ),
+        pytest.param(
+            rfc822(
+                "Subject: x",
+                "Content-Type: text/plain",
+                "Content-Transfer-Encoding: base64",
+                body="SGVsbG8gd29y",
+            ),
+            "Hello wor",
+            id="base64-cut-short",
+        ),
+        pytest.param(rfc822("Subject: x"), "", id="no-text"),
+        pytest.param(b"", "", id="nothing-fetched"),
+    ],
+)
+def test_the_opening_line_is_the_first_line_of_text(opening, line):
+    """Red if a blank line, a MIME boundary, or a cut-off part is read as
+    the opening, or a cut-off message raises."""
+    assert utilities.messages.opening_line(opening) == line
+
+
+# ----------------------------------------------------------------------------
 def test_a_listing_that_fits_the_limit_has_no_more(sessions, fake_imap):
     fake_imap.messages = {1: PLAIN, 2: PLAIN}
 

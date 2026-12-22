@@ -24,8 +24,11 @@ like it:
    acts on new mail.
 
 An alert from the mail server is shown as it arrives, whichever screen
-is up. Where mailctl has no password configured, the TUI asks for it in a
-masked field and hands it to mailctl; it keeps no copy.
+is up, and Account lists them all. Where mailctl has no password
+configured, the TUI asks for it in a masked field and hands it to mailctl;
+it keeps no copy. Any wait shows what it is doing and its seconds, and
+Escape stops it; if mailctl stops, `Ctrl+R` on the screen saying so
+starts it again.
 
 ## Install
 
@@ -36,11 +39,13 @@ uv tool install .
 uv tool install ./clients/tui
 ```
 
-Or, for development, into the repository's `.venv` beside mailctl:
+`pipx install .` then `pipx install ./clients/tui` works as well.
+
+Or, for development, into the repository's `.venv` beside mailctl, each
+with its dev tools:
 
 ```sh
 make install
-uv pip install -e './clients/tui[dev]'
 ```
 
 ## Run
@@ -61,15 +66,22 @@ mailctl-tui --env-file ~/.config/mailctl/work.env
 
 | Screen | Key | Does |
 |--------|-----|------|
-| Filters | `r` | Reads the filters again |
-| Filters | `s` | Searches mail |
-| Filters | `q` | Quits |
-| Search | `Enter` | Searches, or reads the chosen message |
+| Any, outside a text field | `1` to `4` | Goes to Mail, Filters, Folders or Account |
+| Any, outside a text field | `?` | Lists the screen's keys and the global ones |
+| Any | `Ctrl+P` | Lists what can be done here, searchable |
+| Any | `Escape` | Goes back; leaves a text field; while a request waits, stops it (the footer says "Stop") |
+| Any, outside a text field | `q` | Quits |
+| Any | `Ctrl+Q`, `Ctrl+C` | Quits, while waiting too |
+| Mail | `s` | Goes to the search fields |
+| Mail | `Enter` | Searches, or reads the chosen message |
+| Mail | `Ctrl+R` | Searches again |
 | Message | `a` | Adds a filter for mail like this one |
 | Add a filter | `Ctrl+S` | Shows what would change |
 | What would change | `y` | Saves it |
-| What would change | `Enter` | Goes back to the filters once saved |
-| Any but the filters | `Escape` | Goes back, or cancels |
+| What would change | `Enter` | Goes to the filters once saved |
+| Filters | `Ctrl+R` | Reads the filters again |
+
+A key shown dimmed cannot be used yet; pressing it says why.
 
 ## Test
 

@@ -28,7 +28,7 @@ exit: 0
       "steps": [
         {
           "kind": "file",
-          "argument": null,
+          "argument": "INBOX.Lists",
           "creates": false
         },
         {
@@ -37,7 +37,27 @@ exit: 0
           "creates": false
         }
       ],
-      "unmodelled": []
+      "unmodelled": [],
+      "document": {
+        "filter": {
+          "version": 1,
+          "criteria": {
+            "match": "any",
+            "compare": "contains",
+            "terms": [
+              {
+                "header": "To",
+                "value": "@lists.example.com"
+              }
+            ]
+          }
+        },
+        "actions": {
+          "move_to": "INBOX.Lists",
+          "stop": true
+        }
+      },
+      "document_error": null
     },
     {
       "position": 2,
@@ -62,7 +82,7 @@ exit: 0
       "steps": [
         {
           "kind": "file",
-          "argument": null,
+          "argument": "INBOX.Announce",
           "creates": false
         },
         {
@@ -71,7 +91,27 @@ exit: 0
           "creates": false
         }
       ],
-      "unmodelled": []
+      "unmodelled": [],
+      "document": {
+        "filter": {
+          "version": 1,
+          "criteria": {
+            "match": "any",
+            "compare": "contains",
+            "terms": [
+              {
+                "header": "To",
+                "value": "announce@lists.example.com"
+              }
+            ]
+          }
+        },
+        "actions": {
+          "move_to": "INBOX.Announce",
+          "stop": true
+        }
+      },
+      "document_error": null
     }
   ],
   "findings": [

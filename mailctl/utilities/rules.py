@@ -17,9 +17,15 @@ from ..config import Config
 from ..criteria import Criteria
 from ..engine import Session
 
-# The PLACE_* names and the step kinds are re-exported (``X as X``): a
-# front-end builds and renders the neutral model through the utilities
-# alone, never importing a provider or a component.
+# The PLACE_* names, the step kinds and the dispositions are re-exported
+# (``X as X``): a front-end builds and renders the neutral model through
+# the utilities alone, never importing a provider or a component.
+from ..providers.base import (
+    COPY as COPY,
+)
+from ..providers.base import (
+    DELETE as DELETE,
+)
 from ..providers.base import (
     DISCARD as DISCARD,
 )
@@ -31,6 +37,12 @@ from ..providers.base import (
 )
 from ..providers.base import (
     KEEP as KEEP,
+)
+from ..providers.base import (
+    LEAVE as LEAVE,
+)
+from ..providers.base import (
+    MOVE as MOVE,
 )
 from ..providers.base import (
     OTHER as OTHER,
@@ -60,6 +72,7 @@ from ..providers.base import (
     Placement,
     Provider,
     action_names,
+    disposition,
     refuse,
     validate_specifics,
 )
@@ -189,11 +202,13 @@ CAPABILITY_CONSTRUCTS = {
 
 @dataclass(frozen=True)
 class RulesReport:
-    """A script's rules in evaluation order, and which cannot fire."""
+    """A script's rules in evaluation order, and which cannot fire;
+    ``source`` is the script as the host stores it."""
 
     script: str
     rules: list[Rule]
     findings: list[Shadow]
+    source: str = ""
 
 
 # ----------------------------------------------------------------------------
@@ -213,10 +228,110 @@ def read_rules(session: Session, script: str | None = None) -> RulesReport:
             fields={"operation": "filterset list"},
         )
 
-    rules = session.dialect.read_rules(session.transport.read_rule_set(name))
+    source = session.transport.read_rule_set(name)
+    rules = session.dialect.read_rules(source)
     findings = audit(rules) if session.capabilities.ordering else []
 
-    return RulesReport(name, rules, findings)
+    return RulesReport(name, rules, findings, source)
+
+
+@dataclass(frozen=True)
+class FilterDocument:
+    """A read filter as ``filter add`` takes it: written back with
+    ``replace``, these make the same filter."""
+
+    criteria: Criteria
+    actions: ActionSpec
+
+
+# ----------------------------------------------------------------------------
+def filter_documents(
+    session: Session, report: RulesReport
+) -> list[FilterDocument | MailctlError]:
+    """Each read filter's document, one entry per rule in order, or why
+    it has none: the refusal, coded ``filter_not_modelled``. Offline.
+
+    A document is given only where it is checked: the rule it writes
+    with ``replace``, read back, is the one there now, and reads back as
+    the same document. A ``fileinto :create`` is the exception allowed,
+    since ``filter add`` writes ``:create`` only for a folder it creates.
+    """
+    documents: list[FilterDocument | MailctlError] = []
+
+    for rule in report.rules:
+        try:
+            documents.append(_filter_document(session, report, rule))
+
+        except MailctlError as exc:
+            why = exc.fields.get("why", str(exc))
+            documents.append(_not_modelled(rule.name, str(why)))
+
+    return documents
+
+
+# ----------------------------------------------------------------------------
+def _filter_document(
+    session: Session, report: RulesReport, rule: Rule
+) -> FilterDocument:
+    """One rule's document, as ``read_filter`` reads it with the rule's
+    own ``stop``, checked by writing it back."""
+    dialect = session.dialect
+    source = report.source
+
+    if dialect.rule_names(source).count(rule.name) != 1:
+        raise _not_modelled(rule.name, "another filter has the same name")
+
+    criteria, spec = dialect.read_filter(source, rule.name)
+    spec = replace(spec, stop=rule.stops)
+    after = dialect.add_rule(
+        source,
+        rule.name,
+        criteria,
+        dialect.translate_actions(spec, spec.fileinto or "", False),
+        replace=True,
+        placement=None,
+    )
+    rewritten = dialect.read_rules(after)
+
+    # A rule with no name written is added again, not replaced.
+    if len(rewritten) != len(report.rules):
+        raise _not_modelled(
+            rule.name, "it has no name written in the filter set"
+        )
+
+    reread, respec = dialect.read_filter(after, rule.name)
+    same_rule = _without_create(rewritten[rule.index]) == _without_create(rule)
+    same_document = (reread, replace(respec, stop=rule.stops)) == (
+        criteria,
+        spec,
+    )
+
+    if not (same_rule and same_document):
+        raise _not_modelled(rule.name, "mailctl would write it differently")
+
+    return FilterDocument(criteria, spec)
+
+
+# ----------------------------------------------------------------------------
+def _without_create(rule: Rule) -> Rule:
+    """``rule`` as compared once written back: ``:create`` aside."""
+    return replace(
+        rule,
+        effects=tuple(item.replace(" :create", "") for item in rule.effects),
+        commands=tuple(
+            tuple(part for part in command if part != ":create")
+            for command in rule.commands
+        ),
+    )
+
+
+# ----------------------------------------------------------------------------
+def _not_modelled(name: str, why: str) -> MailctlError:
+    return MailctlError(
+        f"filter {name!r} cannot be opened for editing: {why}",
+        code="filter_not_modelled",
+        fields={"filter": name, "why": why},
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -229,12 +344,20 @@ def describe_actions(
 
 
 # ----------------------------------------------------------------------------
+def describe_rule(session: Session, rule: Rule) -> tuple[ActionStep, ...]:
+    """What a read rule does, in neutral terms, each step with the folder
+    or flag it acts with (#504): from its ``commands``, or its ``actions``
+    where it has none."""
+    return describe_actions(session, rule.commands or rule.actions)
+
+
+# ----------------------------------------------------------------------------
 def describe_rules(
     session: Session, rules: Iterable[Rule]
 ) -> list[tuple[ActionStep, ...]]:
     """What each read rule does, in neutral terms: one entry per rule, in
-    the order given, as :func:`describe_actions` reads its ``actions``."""
-    return [describe_actions(session, rule.actions) for rule in rules]
+    the order given, as :func:`describe_rule` reads it."""
+    return [describe_rule(session, rule) for rule in rules]
 
 
 # ############################################################################
@@ -294,6 +417,21 @@ def check_rule(
     validate_specifics(provider.name, caps.specifics, request.specifics)
 
     request.criteria.check_deliverable()
+
+
+# ----------------------------------------------------------------------------
+def usual_stop(
+    provider: Provider | Session, spec: ActionSpec, folder: str
+) -> bool | None:
+    """Whether a rule doing what ``spec`` does with the message, given its
+    resolved ``folder``, usually ends evaluation on this provider: what it
+    declares in ``usual_stop``, None where it declares nothing (#510).
+
+    It is not the default :func:`resolve_stop` applies, which the command
+    line's promise keeps as it is; a front-end shows it beside the value
+    sent, and may start from it.
+    """
+    return provider.capabilities.usual_stop.get(disposition(spec, folder))
 
 
 # ----------------------------------------------------------------------------
@@ -359,6 +497,14 @@ class RulePlan:
     folder: FolderPlan
     active: str | None
     activate: bool
+
+    # Whether the rule ends evaluation, settled; what it does with the
+    # message, one of the DISPOSITIONS; and whether stopping is what the
+    # provider declares usual for that, None where it declares nothing
+    # (#510).
+    stop: bool = False
+    disposition: str = ""
+    usual_stop: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -531,10 +677,9 @@ def plan_rule(
     check_folder(session, folder)
 
     dialect = session.dialect
+    settled = resolve_stop(session, request.actions)
     actions = dialect.translate_actions(
-        resolve_stop(session, request.actions),
-        folder.folder,
-        folder.use_create,
+        settled, folder.folder, folder.use_create
     )
     dialect.check_actions(config, actions)
     dialect.check_criteria(
@@ -572,6 +717,9 @@ def plan_rule(
         folder=folder,
         active=active,
         activate=activates(script, active, request.activate),
+        stop=bool(settled.stop),
+        disposition=disposition(settled, folder.folder),
+        usual_stop=usual_stop(session, settled, folder.folder),
     )
 
 

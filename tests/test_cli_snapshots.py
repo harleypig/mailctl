@@ -246,6 +246,40 @@ KEEP_RERUN = {
     },
 }
 
+# #511: mail in two folders, and an account whose folders the server marks
+# with their roles (RFC 6154), one of them unable to hold mail.
+TWO_FOLDERS = {
+    "folder_mail": {
+        "INBOX": {
+            1: message("noreply@github.com", "PR opened"),
+            2: message("noreply@github.com", "Issue closed"),
+        },
+        "INBOX.Lists": {
+            7: message("noreply@github.com", "Release published"),
+        },
+    },
+}
+MARKED_FOLDERS = {
+    **TWO_FOLDERS,
+    "folders": [
+        ("Trash", True, b"\\Trash"),
+        ("Junk", True, b"\\Junk"),
+        ("Drafts", True, b"\\Drafts"),
+        ("Archive", True, b"\\Noselect"),
+    ],
+}
+
+# Thirty matching messages in each of two folders.
+THIRTY_EACH = {
+    "folder_mail": {
+        folder: {
+            uid: message("noreply@github.com", f"Note {uid}")
+            for uid in range(1, 31)
+        }
+        for folder in ("INBOX", "INBOX.Lists")
+    },
+}
+
 # A narrow rule ahead of a broad one that covers it. Moving the broad one
 # first is the move that starves the narrow one.
 NARROW_THEN_BROAD = """require ["fileinto"];
@@ -713,6 +747,28 @@ JSON_SCENARIOS = {
         ],
         MARKED,
     ),
+    "mail-move-dry-json": (
+        ["mail", "move", "2", "Lists", "--dry-run", "--json"],
+        {},
+    ),
+    "mail-move-stale-uidvalidity-json": (
+        [
+            "mail",
+            "move",
+            "2",
+            "Lists",
+            "--uidvalidity",
+            STALE,
+            "--dry-run",
+            "--json",
+        ],
+        {},
+    ),
+    "mail-delete-dry-json": (
+        ["mail", "delete", "2", "--dry-run", "--json"],
+        {},
+    ),
+    "mail-delete-json-nodry": (["mail", "delete", "2", "--yes", "--json"], {}),
     "list-json": (
         ["filterset", "list", "--json"],
         {"others": {"spare": ONE_RULE}},
@@ -988,6 +1044,19 @@ JSON_SCENARIOS = {
     "restore-json-nodry": (
         ["filterset", "restore", "<FILE>", "--yes", "--json"],
         {"file": ONE_RULE},
+    ),
+    # #551: the switch's plan, and the deactivate that leaves none.
+    "activate-dry-json": (
+        ["filterset", "activate", "spare", "--dry-run", "--json"],
+        {"others": {"spare": "# nothing yet\n"}},
+    ),
+    "deactivate-dry-json": (
+        ["filterset", "deactivate", "--dry-run", "--json"],
+        {},
+    ),
+    "deactivate-json-nodry": (
+        ["filterset", "deactivate", "--yes", "--json"],
+        {},
     ),
 }
 
@@ -1312,6 +1381,37 @@ SCENARIOS = {
         ["mail", "mark", "1", "--read", "--uidvalidity", "0", "--yes"],
         MARKED,
     ),
+    # #547: one message moved or deleted by UID. A stale pin, a missing
+    # UID, or a folder that is not there refuses with no write.
+    "mail-move-dry": (["mail", "move", "2", "Lists", "--dry-run"], {}),
+    "mail-move-yes": (["mail", "move", "2", "Lists", "--yes"], {}),
+    "mail-move-notty": (["mail", "move", "2", "Lists"], {}),
+    "mail-move-folder-yes": (
+        ["mail", "move", "1", "INBOX", "--folder", "Lists", "--yes"],
+        {},
+    ),
+    "mail-move-no-destination": (
+        ["mail", "move", "2", "Archive", "--yes"],
+        {},
+    ),
+    "mail-move-same-folder": (["mail", "move", "2", "INBOX", "--yes"], {}),
+    "mail-move-missing": (["mail", "move", "99", "Lists", "--yes"], {}),
+    "mail-move-stale-uidvalidity": (
+        ["mail", "move", "2", "Lists", "--uidvalidity", STALE, "--yes"],
+        {},
+    ),
+    "mail-move-uidvalidity-yes": (
+        ["mail", "move", "2", "Lists", "--uidvalidity", CURRENT, "--yes"],
+        {},
+    ),
+    "mail-delete-dry": (["mail", "delete", "2", "--dry-run"], {}),
+    "mail-delete-yes": (["mail", "delete", "2", "--yes"], {}),
+    "mail-delete-notty": (["mail", "delete", "2"], {}),
+    "mail-delete-missing": (["mail", "delete", "99", "--yes"], {}),
+    "mail-delete-stale-uidvalidity": (
+        ["mail", "delete", "2", "--uidvalidity", STALE, "--yes"],
+        {},
+    ),
     "view-stale-uidvalidity": (
         ["mail", "view", "4", "--uidvalidity", STALE],
         MAIL,
@@ -1444,6 +1544,24 @@ SCENARIOS = {
     ),
     "folders-no-terminal-json": (
         ["folder", "list", "--json"],
+        {"unset": ("MAILCTL_PASSWORD",), "no_terminal": True},
+    ),
+    # #489: and the two reports name no prompt as the password's source,
+    # since none is offered: unset, with the same refusal as the run, or
+    # the missing setting first where the account is not named (#457).
+    "config-test-no-terminal": (
+        ["config", "test"],
+        {"unset": ("MAILCTL_PASSWORD",), "no_terminal": True},
+    ),
+    "config-test-no-host-no-terminal": (
+        ["config", "test"],
+        {
+            "unset": ("MAILCTL_HOST", "MAILCTL_USER", "MAILCTL_PASSWORD"),
+            "no_terminal": True,
+        },
+    ),
+    "test-no-terminal": (
+        ["server", "test"],
         {"unset": ("MAILCTL_PASSWORD",), "no_terminal": True},
     ),
     "test": (["server", "test"], {}),
@@ -1628,6 +1746,32 @@ SCENARIOS = {
         ["filterset", "restore", "<FILE>", "--allow-empty", "--dry-run"],
         {"file": ""},
     ),
+    # #551: switching the filter set that runs, uploading nothing.
+    "activate-dry": (
+        ["filterset", "activate", "spare", "--dry-run"],
+        {"others": {"spare": "# nothing yet\n"}},
+    ),
+    "activate-yes": (
+        ["filterset", "activate", "spare", "--yes"],
+        {"others": {"spare": "# nothing yet\n"}},
+    ),
+    "activate-notty": (
+        ["filterset", "activate", "spare"],
+        {"others": {"spare": "# nothing yet\n"}},
+    ),
+    "activate-already": (["filterset", "activate", "managesieve"], {}),
+    "activate-unknown": (["filterset", "activate", "phantom"], {}),
+    "activate-noactive": (
+        ["filterset", "activate", "managesieve", "--yes"],
+        {"active": None, "others": {"managesieve": "x\n"}},
+    ),
+    "deactivate-dry": (["filterset", "deactivate", "--dry-run"], {}),
+    "deactivate-yes": (["filterset", "deactivate", "--yes"], {}),
+    "deactivate-notty": (["filterset", "deactivate"], {}),
+    "deactivate-none": (
+        ["filterset", "deactivate", "--yes"],
+        {"active": None, "others": {"managesieve": "x\n"}},
+    ),
     "add-dry-missing": (
         ["filter", "add", *GITHUB, "--move-to", "Lists/GitHub", "--dry-run"],
         {},
@@ -1724,6 +1868,182 @@ SCENARIOS = {
         ["filter", "add", *GITHUB, "--move-to", "Lists"],
         {},
     ),
+    "apply-folders-dry": (
+        [
+            "filter",
+            "apply",
+            *GITHUB,
+            "--folder",
+            "INBOX",
+            "--folder",
+            "Lists",
+            "--move-to",
+            "spam",
+            "--dry-run",
+        ],
+        TWO_FOLDERS,
+    ),
+    "apply-folders-yes": (
+        [
+            "filter",
+            "apply",
+            *GITHUB,
+            "--folder",
+            "INBOX",
+            "--folder",
+            "Lists",
+            "--move-to",
+            "spam",
+            "--yes",
+        ],
+        TWO_FOLDERS,
+    ),
+    "apply-folders-dry-json": (
+        [
+            "filter",
+            "apply",
+            *GITHUB,
+            "--folder",
+            "INBOX",
+            "--folder",
+            "Lists",
+            "--move-to",
+            "spam",
+            "--dry-run",
+            "--json",
+        ],
+        TWO_FOLDERS,
+    ),
+    "apply-all-folders-dry": (
+        [
+            "filter",
+            "apply",
+            *GITHUB,
+            "--all-folders",
+            "--move-to",
+            "Lists",
+            "--dry-run",
+        ],
+        MARKED_FOLDERS,
+    ),
+    "apply-all-folders-settings-dry": (
+        [
+            "filter",
+            "apply",
+            *GITHUB,
+            "--all-folders",
+            "--flag",
+            "\\Flagged",
+            "--dry-run",
+        ],
+        {
+            **TWO_FOLDERS,
+            "folders": [("Trash", True), ("Junk", True)],
+            "config": 'trash_folder = "Trash"\njunk_folder = "Junk"\n',
+        },
+    ),
+    "apply-folders-overcap": (
+        [
+            "filter",
+            "apply",
+            *GITHUB,
+            "--folder",
+            "INBOX",
+            "--folder",
+            "Lists",
+            "--move-to",
+            "spam",
+            "--max-messages",
+            "50",
+            "--yes",
+        ],
+        THIRTY_EACH,
+    ),
+    "apply-folders-and-all-refused": (
+        [
+            "filter",
+            "apply",
+            *GITHUB,
+            "--folder",
+            "INBOX",
+            "--all-folders",
+            "--move-to",
+            "spam",
+        ],
+        {},
+    ),
+    "apply-folders-like-refused": (
+        [
+            "filter",
+            "apply",
+            "--like",
+            "1",
+            "--all-folders",
+            "--move-to",
+            "spam",
+        ],
+        {},
+    ),
+    # #512: a saved filter applied by its name, as it stands.
+    "apply-name-dry": (
+        ["filter", "apply", "--name", "keep-boss", "--dry-run"],
+        {
+            "mail": {4: message("boss@example.com", "Q3 numbers")},
+            "folders": [("INBOX.Boss", True)],
+        },
+    ),
+    "apply-name-criteria-dry": (
+        [
+            "filter",
+            "apply",
+            "--from",
+            "boss@example.com",
+            "--move-to",
+            "INBOX.Boss",
+            "--flag",
+            "\\Flagged",
+            "--dry-run",
+        ],
+        {
+            "mail": {4: message("boss@example.com", "Q3 numbers")},
+            "folders": [("INBOX.Boss", True)],
+        },
+    ),
+    "apply-name-all-folders-dry": (
+        [
+            "filter",
+            "apply",
+            "--name",
+            "keep-boss",
+            "--all-folders",
+            "--dry-run",
+        ],
+        {
+            "mail": {4: message("boss@example.com", "Q3 numbers")},
+            "folders": [("INBOX.Boss", True)],
+        },
+    ),
+    "apply-name-unknown": (
+        ["filter", "apply", "--name", "nope", "--dry-run"],
+        {},
+    ),
+    "apply-name-not-modelled": (
+        ["filter", "apply", "--name", "big", "--dry-run"],
+        {
+            "script": 'require ["fileinto"];\n# rule:[big]\n'
+            'if size :over 100K\n{\n\tfileinto "INBOX.Big";\n}\n',
+        },
+    ),
+    "apply-name-beside-criteria": (
+        ["filter", "apply", "--name", "keep-boss", *GITHUB, "--dry-run"],
+        {},
+    ),
+    # #510: --stop is an action flag too, refused beside --name as
+    # --no-stop is.
+    "apply-name-beside-stop": (
+        ["filter", "apply", "--name", "keep-boss", "--stop", "--dry-run"],
+        {},
+    ),
     "apply-dry-overcap": (
         [
             "filter",
@@ -1802,6 +2122,47 @@ SCENARIOS = {
     "add-vacation": (["filter", "add", *GITHUB, "--vacation", "hi"], {}),
     "add-discard": (["filter", "add", *GITHUB, "--discard"], {}),
     "add-flag-only": (["filter", "add", *GITHUB, "--flag", "\\Flagged"], {}),
+    # #510: --stop beside --no-stop. A filter that only flags usually lets
+    # later filters see the message here, so --no-stop is the usual and a
+    # stop is not; a move usually stops, so --no-stop is not the usual.
+    # Both flags at once are refused, exit 2, coded. Without either, every
+    # add above still uploads what it did before: the putscript lines.
+    "add-flag-only-stop": (
+        ["filter", "add", *GITHUB, "--flag", "\\Flagged", "--stop"],
+        {},
+    ),
+    "add-flag-only-no-stop": (
+        ["filter", "add", *GITHUB, "--flag", "\\Flagged", "--no-stop"],
+        {},
+    ),
+    "add-move-no-stop-dry": (
+        [
+            "filter",
+            "add",
+            *GITHUB,
+            "--move-to",
+            "INBOX.Boss",
+            "--no-stop",
+            "--dry-run",
+        ],
+        {},
+    ),
+    "add-stop-and-no-stop": (
+        ["filter", "add", *GITHUB, "--discard", "--stop", "--no-stop"],
+        {},
+    ),
+    "add-stop-and-no-stop-json": (
+        [
+            "filter",
+            "add",
+            *GITHUB,
+            "--discard",
+            "--stop",
+            "--no-stop",
+            "--json",
+        ],
+        {},
+    ),
     # #208: PUTSCRIPT's WARNINGS are shown on stderr without --verbose, a
     # line each; CHECKSCRIPT's, the same warnings about a temporary file,
     # only under --verbose. --json is a dry run, which uploads nothing.
@@ -2901,8 +3262,9 @@ def run_scenario(argv, options, imap, script, monkeypatch, tmp_path) -> str:
     if "imap_id" in options:
         imap.id_response = options["imap_id"]
 
-    for folder, subscribed in options.get("folders", ()):
-        imap.listing.append(((), b".", folder.encode()))
+    # A third member is the folder's LIST attributes, such as a role.
+    for folder, subscribed, *marks in options.get("folders", ()):
+        imap.listing.append((tuple(marks), b".", folder.encode()))
 
         if subscribed:
             imap.subscriptions.append(((), b".", folder.encode()))

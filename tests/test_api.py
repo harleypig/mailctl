@@ -260,6 +260,52 @@ def test_initialize_reports_the_versions_and_the_offer_and_connects_nothing(
 
 
 # ----------------------------------------------------------------------------
+def test_initialize_names_the_account_and_no_credential(start, tmp_path):
+    """``account`` is the user and host and nothing else, beside every
+    field there was before it. Red if it is missing, carries the
+    password, from a file or an env file, or anything else, or an
+    existing field went."""
+    env_file = tmp_path / "account.env"
+    env_file.write_text(f"MAILCTL_PASSWORD={SENTINEL}\n", encoding="utf-8")
+    env_file.chmod(0o600)
+    client = start("--env-file", str(env_file), configured=False)
+    result = client.request("initialize")["result"]
+
+    assert result["account"] == {"user": USER, "host": "mail.example.com"}
+    assert set(result) == {
+        "protocol",
+        "json_version",
+        "mailctl",
+        "provider",
+        "capabilities",
+        "old_name",
+        "account",
+    }
+    assert SENTINEL not in json.dumps(result)
+    assert PASSWORD not in json.dumps(result)
+    assert_sentinel_absent(client)
+
+
+# ----------------------------------------------------------------------------
+def test_initialize_says_which_filters_usually_stop_later_ones(start):
+    """An addition to ``capabilities``, so a client can start a new
+    filter's "later filters" choice on what the server usually does
+    (#510). Red if it is missing or keyed other than by what a filter
+    does with the message."""
+    client = start()
+    capabilities = client.request("initialize")["result"]["capabilities"]
+
+    assert capabilities["usual_stop"] == {
+        "copy": True,
+        "delete": True,
+        "leave": False,
+        "move": True,
+    }
+    assert client.request("shutdown")["result"] is None
+    assert client.close()[0] == 0
+
+
+# ----------------------------------------------------------------------------
 def assert_sentinel_absent(client: ChildClient) -> None:
     """The sentinel is on no line of stdout and nowhere on stderr."""
     code, stderr = client.close()
@@ -545,13 +591,14 @@ def test_filter_list_returns_the_filter_list_document(start):
 # ----------------------------------------------------------------------------
 def test_filter_list_says_what_each_filter_does_in_neutral_steps(start):
     """Red if ``steps`` is missing, or words what the filter does in the
-    host's language, or if ``actions`` is no longer the host's (#259)."""
+    host's language, or if ``actions`` is no longer the host's (#259); or
+    if the step that files the mail does not name its folder (#504)."""
     client = initialized(start)
     (listed,) = client.request("filter.list")["result"]["filters"]
 
     assert listed["actions"] == ["fileinto", "stop"]
     assert listed["steps"] == [
-        {"kind": "file", "argument": None, "creates": False},
+        {"kind": "file", "argument": "INBOX.Boss", "creates": False},
         {"kind": "stop", "argument": None, "creates": False},
     ]
 
@@ -612,6 +659,152 @@ def test_mail_search_refuses_what_the_utility_refuses_and_a_wrong_type(start):
 
 
 # ----------------------------------------------------------------------------
+def criteria_document(match: str, compare: str, **given) -> dict:
+    return {
+        "version": 1,
+        "criteria": {"match": match, "compare": compare, **given},
+    }
+
+
+FROM_BOSS = [{"header": "From", "value": "boss@example.com"}]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("document", "actions"),
+    [
+        pytest.param(
+            criteria_document("any", "contains", terms=FROM_BOSS),
+            {"move_to": "INBOX.Boss", "stop": True},
+            id="move",
+        ),
+        pytest.param(
+            criteria_document("any", "contains", terms=FROM_BOSS),
+            {"move_to": "INBOX.Boss", "keep": True, "stop": False},
+            id="copy",
+        ),
+        pytest.param(
+            criteria_document("all", "is", terms=FROM_BOSS),
+            {"discard": True, "stop": True},
+            id="delete",
+        ),
+        pytest.param(
+            criteria_document(
+                "all",
+                "matches",
+                terms=[
+                    *FROM_BOSS,
+                    {"header": "Subject", "value": 'Q* "draft"'},
+                ],
+            ),
+            {"flags": ["\\Seen", "$Work"], "stop": False},
+            id="flags",
+        ),
+        pytest.param(
+            criteria_document("any", "contains", body=["invoice"]),
+            {"keep": True, "stop": False},
+            id="keep-body",
+        ),
+        pytest.param(
+            criteria_document("any", "contains", terms=FROM_BOSS),
+            {"flags": ["\\Flagged"], "move_to": "INBOX.Boss", "stop": True},
+            id="flag-and-move",
+        ),
+    ],
+)
+def test_a_filters_document_writes_it_again_unchanged(
+    start, document, actions
+):
+    """Each kind of action, saved, listed, and planned again with
+    ``replace`` from its own ``document``: the plan changes nothing, and
+    the document is what was saved. Red if a document drops or alters a
+    criterion or an action, or is not one ``filter.add.plan`` takes."""
+    client = initialized(
+        start,
+        scripts={"managesieve": ""},
+        sieve_caps="fileinto imap4flags mailbox body",
+    )
+    saved = client.request(
+        "filter.add.plan",
+        {"filter": document, "actions": actions, "name": "it"},
+    )["result"]
+    client.request("filter.add.execute", {"plan_id": saved["plan_id"]})
+
+    (listed,) = client.request("filter.list")["result"]["filters"]
+
+    assert listed["document_error"] is None
+    assert listed["document"]["filter"] == document
+    assert listed["document"]["actions"] == actions
+
+    again = client.request(
+        "filter.add.plan",
+        {**listed["document"], "name": "it", "replace": True},
+    )["result"]["document"]["plan"]
+
+    assert again["changes"] is False, again
+
+
+# ----------------------------------------------------------------------------
+def test_a_filter_mailctl_cannot_write_has_no_document_and_says_why(start):
+    """A test or an action mailctl does not write, and a filter switched
+    off, each carry no document and a ``filter_not_modelled`` refusal
+    naming the reason; a Roundcube filter it can write has one, and so
+    does one that files with ``:create``. Red if a partial document is
+    given."""
+    script = (
+        ROUNDCUBE.replace('"imap4flags"]', '"imap4flags","copy","mailbox"]')
+        + """# rule:[reordered]
+if header :contains "from" "late@example.com"
+{
+\tfileinto "INBOX.Boss";
+\taddflag "\\\\Seen";
+}
+# rule:[made]
+if header :contains "from" "new@example.com"
+{
+\tfileinto :create "INBOX.New";
+}
+# rule:[big]
+if size :over 100K
+{
+\tfileinto "INBOX.Big";
+}
+# rule:[copied]
+if header :contains "from" "x@example.com"
+{
+\tfileinto :copy "INBOX.Boss";
+}
+"""
+    )
+    client = initialized(start, scripts={"managesieve": script})
+    listed = {
+        item["name"]: item
+        for item in client.request("filter.list")["result"]["filters"]
+    }
+
+    assert listed["keep-boss"]["document"] == {
+        "filter": criteria_document("any", "contains", terms=FROM_BOSS),
+        "actions": {"move_to": "INBOX.Boss", "stop": True},
+    }
+
+    # :create is written only for a folder filter add creates, so it is
+    # the one difference a document leaves out.
+    assert listed["made"]["document"]["actions"] == {
+        "move_to": "INBOX.New",
+        "stop": False,
+    }
+
+    for name in ("big", "copied", "reordered"):
+        assert listed[name]["document"] is None
+        assert listed[name]["document_error"]["code"] == (
+            "filter_not_modelled"
+        )
+
+    assert "size" in listed["big"]["document_error"]["message"]
+    assert "differently" in listed["reordered"]["document_error"]["message"]
+
+
+# ----------------------------------------------------------------------------
 def test_mail_search_like_finds_mail_like_a_message(start):
     """Red if ``like`` is not taken, or derives nothing from the message."""
     client = initialized(start)
@@ -669,6 +862,63 @@ def test_mail_search_builds_the_filter_add_takes_and_saves_nothing(start):
 
 
 # ----------------------------------------------------------------------------
+def test_mail_search_like_derives_from_the_headers_derive_names(start):
+    """``derive`` takes what ``--derive`` takes, and ``auto`` is its
+    default: red if it is ignored, or a header it names is not used."""
+    client = initialized(start)
+
+    def built(like: dict) -> dict:
+        return client.request(
+            "mail.search", {"like": like, "build_filter": True}
+        )["result"]["criteria"]
+
+    assert built({"uid": 2}) == built({"uid": 2, "derive": "auto"})
+    assert built({"uid": 2, "derive": "to,subject"})["terms"] == [
+        {"header": "To", "value": "user@example.com"},
+        {"header": "Subject", "value": "Quarterly numbers"},
+    ]
+    assert refusal(
+        client.request(
+            "mail.search",
+            {"like": {"uid": 2, "derive": "list-id"}, "build_filter": True},
+        )
+    )["code"] == ("no_criteria")
+    assert (
+        client.request("mail.search", {"like": {"uid": 2, "derive": 1}})[
+            "error"
+        ]["code"]
+        == -32602
+    )
+
+
+# ----------------------------------------------------------------------------
+def test_mail_search_like_derive_builds_what_the_cli_builds(start):
+    """The same message and ``derive`` make the same filter on both
+    interfaces: the API's against the CLI's own ``mail search --like 9
+    --derive subject --build-filter --json``, as its snapshot records it.
+    Red if either derives differently."""
+    snapshot = Path(__file__).parent / "snapshots/cli"
+    record = (snapshot / "search-like-hostile-json.txt").read_text()
+    cli_document = json.loads(
+        record.split("--- stdout\n", 1)[1].split("\n--- stderr", 1)[0]
+    )
+    hostile = (
+        "From: m@example.com\r\n"
+        "Subject: =?utf-8?q?Inv=1B]0;pwn=07oice?=\r\n"
+        "\r\n"
+        "b\r\n"
+    )
+    client = initialized(start, messages={"9": hostile})
+    api_document = client.request(
+        "mail.search",
+        {"like": {"uid": 9, "derive": "subject"}, "build_filter": True},
+    )["result"]
+
+    assert "--derive subject --build-filter --json" in record
+    assert api_document == cli_document
+
+
+# ----------------------------------------------------------------------------
 def test_mail_search_like_refuses_a_uid_from_a_renumbered_folder(start):
     client = initialized(start, uidvalidity={"INBOX": 7})
     stale = {"like": {"uid": 2, "uidvalidity": 6}}
@@ -711,6 +961,98 @@ def test_mail_search_like_and_build_filter_refuse_what_the_cli_refuses(start):
         error({"sort": {"key": "size"}, "build_filter": True})["code"]
         == -32602
     )
+
+
+# ----------------------------------------------------------------------------
+def test_mail_view_raw_returns_the_source_byte_for_byte_as_text(start):
+    """The source whole, as text, with a byte that is not UTF-8 shown as
+    its escape; cut at ``max_bytes``, with ``truncated``, the whole
+    ``size``, and what was ``omitted``. The view without ``raw`` is as it
+    was. Red if a byte is dropped or replaced, the cut is not said, or
+    ``max_bytes`` is taken without ``raw`` or below 1."""
+    client = initialized(start)
+
+    whole = client.request("mail.view", {"uid": 2, "raw": True})["result"]
+
+    assert whole == {
+        "version": json_output.JSON_VERSION,
+        "source": {
+            "uid": 2,
+            "folder": "INBOX",
+            "uidvalidity": whole["source"]["uidvalidity"],
+            "size": len(BOSS_MAIL),
+            "truncated": False,
+            "omitted": 0,
+            "text": BOSS_MAIL,
+        },
+    }
+
+    cut = client.request(
+        "mail.view", {"uid": 2, "raw": True, "max_bytes": 10}
+    )["result"]["source"]
+
+    assert cut["text"] == BOSS_MAIL[:10]
+    assert cut["truncated"] is True
+    assert cut["size"] == len(BOSS_MAIL)
+    assert cut["omitted"] == len(BOSS_MAIL) - 10
+
+    plain = client.request("mail.view", {"uid": 2})["result"]
+
+    assert set(plain) == {"version", "message"}
+    assert "source" not in plain["message"]
+
+    def error(params: dict) -> int:
+        return client.request("mail.view", params)["error"]["code"]
+
+    assert error({"uid": 2, "max_bytes": 10}) == -32602
+    assert error({"uid": 2, "raw": True, "max_bytes": 0}) == -32602
+
+
+# ----------------------------------------------------------------------------
+def test_mail_view_raw_escapes_a_byte_that_is_not_utf8():
+    """Shown, not dropped: the API and ``mail view --raw`` on a terminal
+    take the one decoding, ``source_text``."""
+    from mailctl.utilities import messages
+
+    assert messages.source_text(b"caf\xe9 \xff ok") == "caf\\xe9 \\xff ok"
+
+
+# ----------------------------------------------------------------------------
+def test_mail_search_lists_each_messages_opening_line(start):
+    """Plain text and HTML each give their first line of text, and a
+    message with none an empty one; the fields there were are as they
+    were. Red if ``preview`` is missing, wrong, or reads past a blank
+    first line."""
+    html = (
+        "From: Shop <shop@example.com>\r\n"
+        "Subject: Sale\r\n"
+        "Content-Type: text/html; charset=utf-8\r\n"
+        "\r\n"
+        "<html><head><style>p {}</style></head>"
+        "<body><p>Half   price</p><p>today</p></body></html>\r\n"
+    )
+    empty = "From: a@example.com\r\nSubject: Nothing\r\n\r\n"
+    client = initialized(
+        start, messages={"1": GITHUB_MAIL, "2": html, "3": empty}
+    )
+    listed = client.request("mail.search")["result"]["messages"]
+
+    assert {item["uid"]: item["preview"] for item in listed} == {
+        1: "All green.",
+        2: "Half price",
+        3: "",
+    }
+    assert set(listed[0]) == {
+        "uid",
+        "received",
+        "size",
+        "flags",
+        "has_attachments",
+        "from",
+        "subject",
+        "folder",
+        "preview",
+    }
 
 
 # ----------------------------------------------------------------------------
@@ -1554,6 +1896,37 @@ def test_filterset_backup_goes_to_the_backup_directory_by_default(start):
 
 
 # ----------------------------------------------------------------------------
+def test_filterset_backups_lists_each_backup_for_restore_to_take(start):
+    """None is an empty list; then each backup, newest first, with its
+    filter set and count, and a path ``filterset.restore.plan`` takes
+    unchanged. Red if a backup is missed, the order is wrong, the method
+    connects, or restore refuses a path it returned."""
+    client = initialized(start, scripts={"managesieve": TWO_FILTERS})
+
+    assert client.request("filterset.backups")["result"] == {
+        "version": json_output.JSON_VERSION,
+        "backups": [],
+    }
+    assert "sieve_connects" not in client.read_state()
+
+    first = client.request("filterset.backup")["result"]["result"]["path"]
+    time.sleep(0.01)
+    second = client.request("filterset.backup")["result"]["result"]["path"]
+    listed = client.request("filterset.backups")["result"]["backups"]
+
+    assert [entry["path"] for entry in listed] == [second, first]
+    assert {entry["filterset"] for entry in listed} == {"managesieve"}
+    assert {entry["filters"] for entry in listed} == {2}
+    assert listed[0]["taken"] > listed[1]["taken"]
+
+    planned = client.request(
+        "filterset.restore.plan", {"file": listed[1]["path"]}
+    )
+
+    assert "result" in planned, planned
+
+
+# ----------------------------------------------------------------------------
 def test_filterset_backup_refuses_an_output_outside_the_backup_root(
     start, monkeypatch, tmp_path
 ):
@@ -1764,6 +2137,125 @@ def test_filterset_restore_of_what_the_server_holds_is_not_carried_out(
 
     assert error["code"] == "nothing_to_change"
     assert "stored" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+def test_filterset_activate_plans_then_switches_backing_up_the_old_one(start):
+    """Red if the plan switches anything, if the set stood down is not
+    copied before the switch, if anything is uploaded, or if the id can
+    be used twice."""
+    client = initialized(
+        start, scripts={"managesieve": ROUNDCUBE, "spare": TWO_FILTERS}
+    )
+    result = client.request("filterset.activate.plan", {"name": "spare"})[
+        "result"
+    ]
+
+    assert result["document"]["plan"] == {
+        "command": "filterset activate",
+        "changes": True,
+        "active": "managesieve",
+        "filterset": "spare",
+    }
+    assert client.read_state()["active"] == "managesieve"
+
+    response = client.request(
+        "filterset.activate.execute", {"plan_id": result["plan_id"]}
+    )
+    done = response["result"]["result"]
+
+    assert [event["kind"] for event in events(response)] == [
+        "filterset_backed_up",
+        "filterset_activated",
+    ]
+    assert events(response)[1]["filterset"] == "spare"
+    assert done["command"] == "filterset activate"
+    assert done["filterset"] == "spare"
+    assert Path(done["backup"]).read_text(encoding="utf-8") == ROUNDCUBE
+    assert client.read_state()["active"] == "spare"
+    assert "stored" not in client.read_state()
+    assert "imap_connects" not in client.read_state()
+
+    again = client.request(
+        "filterset.activate.execute", {"plan_id": result["plan_id"]}
+    )
+
+    assert refusal(again)["code"] == "plan_unknown"
+
+
+# ----------------------------------------------------------------------------
+def test_filterset_deactivate_leaves_none_active_and_says_so(start):
+    """Red if the plan does not say no filter set will run, or execute
+    leaves one active."""
+    client = initialized(start)
+    result = client.request("filterset.deactivate.plan")["result"]
+
+    assert result["document"]["plan"] == {
+        "command": "filterset deactivate",
+        "changes": True,
+        "active": "managesieve",
+        "filterset": None,
+    }
+
+    response = client.request(
+        "filterset.deactivate.execute", {"plan_id": result["plan_id"]}
+    )
+    done = response["result"]["result"]
+
+    assert events(response)[-1] == {
+        "kind": "filterset_activated",
+        "filterset": None,
+    }
+    assert done["filterset"] is None
+    assert Path(done["backup"]).read_text(encoding="utf-8") == ROUNDCUBE
+    assert client.request("filterset.list")["result"]["filtersets"] == [
+        {"name": "managesieve", "active": False}
+    ]
+    assert "stored" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+def test_filterset_switches_refuse_what_the_cli_refuses(start):
+    """An unknown set, a switch that changes nothing carried out, and a
+    switch another client made since the plan: each refused, the server
+    as it was."""
+    client = initialized(
+        start, scripts={"managesieve": ROUNDCUBE, "spare": TWO_FILTERS}
+    )
+
+    unknown = refusal(
+        client.request("filterset.activate.plan", {"name": "phantom"})
+    )
+
+    assert unknown["code"] == "no_such_filterset"
+    assert unknown["fields"]["filterset"] == "phantom"
+
+    same = client.request("filterset.activate.plan", {"name": "managesieve"})[
+        "result"
+    ]
+
+    assert same["document"]["plan"]["changes"] is False
+    assert (
+        refusal(
+            client.request(
+                "filterset.activate.execute", {"plan_id": same["plan_id"]}
+            )
+        )["code"]
+        == "nothing_to_change"
+    )
+
+    plan_id = client.request("filterset.deactivate.plan")["result"]["plan_id"]
+    state = client.read_state()
+    state["active"] = "spare"
+    client.write_state(state)
+
+    changed = refusal(
+        client.request("filterset.deactivate.execute", {"plan_id": plan_id})
+    )
+
+    assert changed["code"] == "filterset_changed"
+    assert client.read_state()["active"] == "spare"
+    assert not (client.state.parent / "backups").exists()
 
 
 # ############################################################################
@@ -2182,6 +2674,8 @@ def test_a_group_write_refuses_an_active_set_switched_since_the_plan(
         ("rule_sets", "filterset.show", {}),
         ("rule_sets", "filterset.backup", {}),
         ("rule_sets", "filterset.restore.plan", {"file": "restore.sieve"}),
+        ("rule_sets", "filterset.activate.plan", {"name": "managesieve"}),
+        ("rule_sets", "filterset.deactivate.plan", {}),
         ("folder_visibility", "folder.subscribe.plan", {"folder": "INBOX"}),
         ("folder_visibility", "folder.unsubscribe.plan", {"folder": "INBOX"}),
         (
@@ -2225,6 +2719,9 @@ def test_group_parameters_are_refused_as_parameters(start):
         ("filterset.show", {"name": 1}),
         ("filterset.backup", {"dry_run": "yes"}),
         ("filterset.restore.plan", {}),
+        ("filterset.activate.plan", {}),
+        ("filterset.activate.plan", {"name": 1}),
+        ("filterset.deactivate.plan", {"name": "x"}),
         ("folder.list", {"counts": 1}),
         ("folder.create.plan", {}),
         ("folder.rename.plan", {"old": "INBOX.Lists"}),
@@ -2234,6 +2731,13 @@ def test_group_parameters_are_refused_as_parameters(start):
         ("mail.mark.plan", {"uids": [True], "read": True}),
         ("mail.mark.plan", {"uids": [1], "read": "yes"}),
         ("mail.mark.plan", {"uids": [1], "keywords": [1]}),
+        ("mail.move.plan", {"uid": 1}),
+        ("mail.move.plan", {"destination": "INBOX.Lists"}),
+        ("mail.move.plan", {"uid": "1", "destination": "INBOX.Lists"}),
+        ("mail.move.plan", {"uid": 1, "destination": "INBOX.Lists", "yes": 1}),
+        ("mail.delete.plan", {}),
+        ("mail.delete.plan", {"uid": [1]}),
+        ("mail.delete.plan", {"uid": 1, "dry_run": True}),
         ("mail.senders", {"top": "all"}),
         ("mail.senders", {"by": 1}),
         ("server.test", {"verbose": True}),
@@ -2261,7 +2765,10 @@ GROUP_EXECUTES = {
     "folder.unsubscribe": {"folder": "INBOX.Lists"},
     "folder.rename": {"old": "INBOX.Lists", "new": "INBOX.Feeds"},
     "filterset.restore": {"file": "restore.sieve"},
+    "filterset.deactivate": {},
     "mail.mark": {"uids": [1], "read": True},
+    "mail.move": {"uid": 1, "destination": "INBOX.Lists"},
+    "mail.delete": {"uid": 1},
     "server.baseline.save": {},
 }
 
@@ -2394,6 +2901,8 @@ def test_a_declined_prompt_is_refused_and_asked_again_next_time(start):
     error = refusal(client.request("filter.list"))
 
     assert error["code"] == "password_declined"
+    # Says no password came, never that the person refused one (#497).
+    assert error["message"] == "no password was supplied for this request"
 
     client.answer = {"result": {"password": PASSWORD}}
 
@@ -2716,6 +3225,128 @@ def test_mail_mark_refuses_a_pin_the_folder_no_longer_has(start):
     )
 
     assert error["code"] == "uidvalidity_changed"
+    assert "imap_writes" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+def test_mail_move_plans_then_moves_the_one_message_once(start):
+    """#547: red if the plan writes, if execute sends more than the one
+    MOVE, if the rules half is opened, or if the id runs twice."""
+    client = initialized(start)
+    planned = client.request(
+        "mail.move.plan", {"uid": 2, "destination": "Lists"}
+    )["result"]
+    plan = planned["document"]["plan"]
+
+    assert plan["command"] == "mail move"
+    assert plan["changes"] is True
+    assert (plan["folder"], plan["destination"]) == ("INBOX", "INBOX.Lists")
+    assert plan["uidvalidity"] is not None
+    assert plan["message"]["uid"] == 2
+    assert "imap_writes" not in client.read_state()
+
+    done = client.request(
+        "mail.move.execute", {"plan_id": planned["plan_id"]}
+    )["result"]["result"]
+    again = client.request(
+        "mail.move.execute", {"plan_id": planned["plan_id"]}
+    )
+
+    assert done == {
+        "command": "mail move",
+        "folder": "INBOX",
+        "destination": "INBOX.Lists",
+        "uid": 2,
+        "moved": 1,
+    }
+    assert client.read_state()["imap_writes"] == [["move", [2], "INBOX.Lists"]]
+    assert refusal(again)["code"] == "plan_unknown"
+    assert "sieve_connects" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+def test_mail_delete_plans_then_deletes_the_one_message_once(start):
+    client = initialized(start)
+    planned = client.request("mail.delete.plan", {"uid": 2})["result"]
+    plan = planned["document"]["plan"]
+
+    assert plan["command"] == "mail delete"
+    assert (plan["folder"], plan["message"]["uid"]) == ("INBOX", 2)
+    assert "destination" not in plan
+    assert "imap_writes" not in client.read_state()
+
+    done = client.request(
+        "mail.delete.execute", {"plan_id": planned["plan_id"]}
+    )["result"]["result"]
+
+    assert done == {
+        "command": "mail delete",
+        "folder": "INBOX",
+        "uid": 2,
+        "deleted": 1,
+    }
+    assert client.read_state()["imap_writes"] == [
+        ["add_flags", [2], [repr(b"\\Deleted")]],
+        ["uid_expunge", [2]],
+    ]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("method", "params"),
+    [
+        ("mail.move", {"uid": 1, "destination": "INBOX.Lists"}),
+        ("mail.delete", {"uid": 1}),
+    ],
+)
+def test_mail_move_and_delete_refuse_a_folder_renumbered_since_the_plan(
+    start, method, params
+):
+    """#547 at execute: red if the message is moved or deleted after the
+    folder's UIDVALIDITY changed, whatever the plan read."""
+    client = initialized(start)
+    plan_id = client.request(f"{method}.plan", params)["result"]["plan_id"]
+
+    state = client.read_state()
+    state["uidvalidity"] = {"INBOX": 7}
+    client.write_state(state)
+
+    # A folder is renumbered only while this connection holds another
+    # selected, as in the mail.mark case.
+    assert "result" in client.request("mail.search", {"folder": "INBOX.Lists"})
+
+    error = refusal(client.request(f"{method}.execute", {"plan_id": plan_id}))
+
+    assert error["code"] == "uidvalidity_changed"
+    assert "imap_writes" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("method", "params"),
+    [
+        ("mail.move.plan", {"uid": 1, "destination": "INBOX.Lists"}),
+        ("mail.delete.plan", {"uid": 1}),
+    ],
+)
+def test_mail_move_and_delete_refuse_a_pin_the_folder_no_longer_has(
+    start, method, params
+):
+    client = initialized(start)
+    error = refusal(client.request(method, {**params, "uidvalidity": 9}))
+
+    assert error["code"] == "uidvalidity_changed"
+    assert "imap_writes" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+def test_mail_move_refuses_a_destination_that_does_not_exist(start):
+    client = initialized(start)
+    error = refusal(
+        client.request("mail.move.plan", {"uid": 1, "destination": "Nowhere"})
+    )
+
+    assert error["code"] == "no_such_folder"
     assert "imap_writes" not in client.read_state()
 
 
@@ -4006,3 +4637,105 @@ def test_a_password_command_gets_no_input_and_the_client_is_still_heard(
     assert "result" in client.until(listing)
     assert client.read_state()["logins"] == 2
     assert client.prompted == 0
+
+
+# ############################################################################
+# filter.apply over several folders (#511)
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def test_filter_apply_plans_several_folders_and_moves_from_each(start):
+    """Red if a folder's plan is missing, the total is not their sum, or
+    the execute moves from a folder the plan did not name."""
+    client = initialized(start)
+    result = apply_plan(client, folders=["INBOX", "spam"])["result"]
+    plan = result["document"]["plan"]
+
+    assert [item["source"] for item in plan["sources"]] == [
+        "INBOX",
+        "INBOX.spam",
+    ]
+    assert plan["count"] == 2
+    assert plan["left_out"] == []
+    assert "mail" not in plan
+    assert "imap_writes" not in client.read_state()
+
+    response = client.request(
+        "filter.apply.execute", {"plan_id": result["plan_id"]}
+    )
+    done = response["result"]["result"]
+
+    assert done["moved"] == 2
+    assert [(item["source"], item["moved"]) for item in done["sources"]] == [
+        ("INBOX", 1),
+        ("INBOX.spam", 1),
+    ]
+    assert [write[0] for write in client.read_state()["imap_writes"]] == [
+        "move",
+        "move",
+    ]
+
+
+# ----------------------------------------------------------------------------
+def test_filter_apply_over_all_folders_names_the_destination_left_out(start):
+    client = initialized(start)
+    plan = apply_plan(client, all_folders=True)["result"]["document"]["plan"]
+
+    assert [item["source"] for item in plan["sources"]] == [
+        "INBOX",
+        "INBOX.spam",
+    ]
+    assert plan["left_out"] == [
+        {"folder": "INBOX.Lists", "reason": "destination"}
+    ]
+
+
+# ----------------------------------------------------------------------------
+def test_filter_apply_holds_several_folders_to_one_ceiling(start):
+    """One match in each of two folders, a ceiling of one: over it."""
+    client = initialized(start)
+    result = apply_plan(client, folders=["INBOX", "spam"], max_messages=1)[
+        "result"
+    ]
+
+    assert result["document"]["plan"]["over_limit"] is True
+
+    error = refusal(
+        client.request("filter.apply.execute", {"plan_id": result["plan_id"]})
+    )
+
+    assert error["code"] == "max_messages"
+    assert "imap_writes" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param({"folder": "INBOX", "folders": ["spam"]}, id="both"),
+        pytest.param({"folder": "INBOX", "all_folders": True}, id="all"),
+        pytest.param({"folders": []}, id="empty"),
+    ],
+)
+def test_filter_apply_takes_one_way_of_naming_its_folders(start, extra):
+    client = initialized(start)
+
+    assert apply_plan(client, **extra)["error"]["code"] == -32602
+
+
+# ----------------------------------------------------------------------------
+def test_filter_apply_by_name_takes_neither_filter_nor_actions(start):
+    """#512: ``name`` stands for both, so either beside it is refused, and
+    a name no filter has is refused with the CLI's code."""
+    client = initialized(start)
+
+    both = client.request(
+        "filter.apply.plan",
+        {"name": "x", "filter": GITHUB_FILTER, "actions": {}},
+    )
+    unknown = client.request("filter.apply.plan", {"name": "no-such-name"})
+
+    assert both["error"]["code"] == -32602
+    assert refusal(unknown)["code"] == "no_such_filter"
+    assert "imap_writes" not in client.read_state()

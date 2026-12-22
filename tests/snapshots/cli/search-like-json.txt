@@ -16,7 +16,8 @@ exit: 0
       "has_attachments": false,
       "from": "Someone <list@lists.example.com>",
       "subject": "Digest",
-      "folder": "INBOX"
+      "folder": "INBOX",
+      "preview": ""
     }
   ]
 }
@@ -40,4 +41,5 @@ Criteria: List-Id contains 'dev.lists.example.com'
 ('select_folder', 'INBOX', True)
 ('search', [['HEADER', 'List-Id', 'dev.lists.example.com']])
 ('fetch', (3, 2, 1))
+('fetch', (3,))
 ('logout',)

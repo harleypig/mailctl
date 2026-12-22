@@ -1,0 +1,15 @@
+$ mailctl mail delete 2
+exit: 1
+--- stdout
+Deleting from 'INBOX':
+  uid 2        2026-02-03 04:05:06  Someone <noreply@github.com>   Issue closed
+
+--- stderr
+mailctl: PERMANENTLY DELETE message 2 from 'INBOX'? This cannot be undone -- refusing to continue without a terminal to ask. Re-run with --yes to confirm, or --dry-run to preview.
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (2,))
+('logout',)

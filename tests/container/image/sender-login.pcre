@@ -1,0 +1,5 @@
+# Who may send as an address (smtpd_sender_login_maps): the login of the
+# same name, and nobody else. A login may still send as another address on
+# its own domain where that domain has Alias Sending on, which the
+# entrypoint adds ahead of this check (ALIAS_SENDING_DOMAINS).
+/^(.+)$/	${1}

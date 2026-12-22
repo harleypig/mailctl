@@ -7,7 +7,7 @@ Commands are grouped by what they act on, noun first — `mailctl filter add`,
 mailctl mail      search · view · mark · senders
 mailctl folder    list · create · rename · subscribe · unsubscribe
 mailctl filter    list · add · apply · remove · move · rename · enable · disable · optimize
-mailctl filterset list · show · backup · restore
+mailctl filterset list · show · backup · backups · restore · activate · deactivate
 mailctl server    test · probe · baseline save|show|check
 mailctl config    test · migrate
 mailctl help [group [action]]
@@ -192,10 +192,27 @@ mailctl filter apply --flagged --before 2026-01-01 --move-to Archive --dry-run
 # holds (same Message-ID); a message with no Message-ID cannot be looked
 # for, so it is copied each time, and apply says how many.
 mailctl filter apply --list-id news.example.com --move-to Lists/News --keep
+
+# A saved filter by its name, as it stands on the server now.
+mailctl filter apply --name newsletters --dry-run
+
+# Several folders: --folder once for each, or --all-folders for every folder
+# but the destination and those holding deleted, junk, or draft mail. The
+# preview counts each folder and the total; --max-messages holds over the
+# total, and the folders are done one at a time.
+mailctl filter apply --from newsletter@example.com --move-to Lists/News \
+    --folder INBOX --folder Archive --dry-run
+mailctl filter apply --from newsletter@example.com --move-to Lists/News \
+    --all-folders --dry-run
 ```
 
 The actions are `--move-to FOLDER`, `--discard`, `--keep`, `--mark-read`,
-and `--flag NAME`; `--no-stop` lets later filters run too. A filter's name is
+and `--flag NAME`. A new filter stops later filters unless `--no-stop`
+lets them run too; `--stop` says so outright, and the two together are
+refused. The plan says which applies on its `later:` line, and whether it is
+what this server usually does after a filter doing the same, since the usual
+differs: a filter that moves, copies or deletes mail usually stops, and one
+that only marks or flags it usually does not. A filter's name is
 derived from its criteria unless `--name` gives one, and `--replace`
 overwrites a filter of the same name. `--first`, `--last` (the default),
 `--before RULE`, and `--after RULE` place it in the filter set.
@@ -352,6 +369,30 @@ before may then name other mail. A bare UID works unchecked. Within one
 run, `mark` and `apply` check the value again just before writing, so a
 folder renumbered while the confirmation was open is refused too.
 
+## Move or delete one message
+
+```bash
+# Move one message into another folder, which must exist. The message is
+# shown first, then you confirm.
+mailctl mail move 4127 Lists/News
+mailctl mail move 4127 INBOX --folder Lists/News --dry-run
+
+# Delete one message. It is removed from the server, not moved to a trash
+# folder, and cannot be undone; the question says so.
+mailctl mail delete 4127
+mailctl mail delete 4127 --folder Lists/Noisy --yes
+
+# Either takes the UIDVALIDITY 'search' showed, as 'mark' does.
+mailctl mail move 4127 Archive --uidvalidity 1727000000
+```
+
+Each takes one UID, from `--folder` (the source folder by default). A UID
+the folder does not hold, a folder that is not there, and a move into the
+folder the message is already in are each refused before anything is
+sent. A moved message has a new UID in the folder it moved to: list that
+folder again before using it. To keep a deleted message for a while, move
+it to the trash folder instead.
+
 ## Manage folders
 
 ```bash
@@ -435,6 +476,10 @@ rename` after `filter optimize` gives it one that fits.
 mailctl filterset backup
 mailctl filterset backup --output ~/mailctl-before-first-run.sieve
 
+# The backups in the backup directory, newest first: when each was taken,
+# its filter set, how many filters it holds, and the file restore takes.
+mailctl filterset backups
+
 # Put a backup back over the active filter set: diff, back up, confirm.
 mailctl filterset restore ~/mailctl-before-first-run.sieve --dry-run
 mailctl filterset restore ~/mailctl-before-first-run.sieve
@@ -442,6 +487,29 @@ mailctl filterset restore ~/mailctl-before-first-run.sieve
 
 Where backups go, and what `restore` does and refuses, are in
 [*Safety*][safety].
+
+## Choose the filter set that runs
+
+The server runs one filter set on new mail. Making another one active
+uploads nothing and changes no filter set's text: the one active now is
+kept, backed up first, and simply stops running.
+
+```bash
+# Make another stored filter set the one that runs.
+mailctl filterset activate spare --dry-run
+mailctl filterset activate spare
+
+# Leave no filter set active. No filter runs on new mail until one is
+# activated again; every filter set is kept as it is.
+mailctl filterset deactivate --dry-run
+mailctl filterset deactivate
+```
+
+`activate` refuses a name the server does not hold, coded
+`no_such_filterset`; `mailctl filterset list` lists what it holds. Each asks
+before it switches, as every change does, and is refused, changing
+nothing, where another client switched the active set after the plan was
+shown.
 
 ## Watch the servers for change
 

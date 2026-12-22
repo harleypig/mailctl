@@ -17,7 +17,7 @@ from conftest import API_CHILD, SIZE, digest, reach, settle
 from mailctl_tui.app import MailctlApp, PasswordScreen
 from mailctl_tui.offer import COMMANDS
 from mailctl_tui.screens import AddScreen, MessageScreen, PlanScreen
-from test_app import _holds, cells
+from test_app import _holds, cells, to_filters
 from test_flow import rows, search, shown, steps
 from textual.widgets import Input
 
@@ -85,6 +85,7 @@ async def test_the_filters_come_from_the_real_api(tmp_path):
         await reach(pilot, app, PasswordScreen)
         await pilot.press(*PASSWORD_KEYS)
         await pilot.press("enter")
+        await to_filters(pilot, app)
         await settle(pilot, lambda: len(cells(app)) == 1)
 
         assert cells(app) == [
@@ -92,7 +93,7 @@ async def test_the_filters_come_from_the_real_api(tmp_path):
                 "1",
                 "keep-boss",
                 "From contains 'boss@example.com'",
-                "files the message into a folder; stops",
+                "files the message into 'INBOX.Boss'; stops",
                 "stop",
             ]
         ]

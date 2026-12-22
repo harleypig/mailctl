@@ -359,6 +359,13 @@ def render_event(event) -> None:
     elif isinstance(event, utilities.events.ScriptUploaded):
         print(f"Uploaded filter set {event.script!r}; it was not activated")
 
+    elif isinstance(event, utilities.events.ScriptActivated):
+        if event.script is None:
+            print(NOTHING_RUNS_NOW)
+
+        else:
+            print(f"Filter set {event.script!r} is now the active one")
+
     elif isinstance(event, utilities.events.FolderCreated):
         report_folder_creation(event.result)
 
@@ -452,10 +459,12 @@ def configure(args):
 
     ``config.py`` deliberately cannot prompt -- a core module owning a
     terminal interaction is what stops a non-terminal front-end reusing it
-    -- so the front-end supplies the prompt.
+    -- so the front-end supplies the prompt. With no terminal there is
+    nobody to ask, so none is supplied, and the reports name no prompt as
+    the password's source (#489).
     """
     config = load_config(args)
-    config.prompter = ask_password
+    config.prompter = ask_password if terminal_available() else None
 
     warn_about_legacy_settings(
         utilities.migration.check_legacy_settings(config)
@@ -682,8 +691,8 @@ def actions_from_args(args) -> ActionSpec:
         discard=args.discard,
         flags=tuple(flags),
         keep=args.keep,
-        # None leaves it to the provider: its rules stop where it can.
-        stop=False if args.no_stop else None,
+        # Neither leaves it to the provider: its rules stop where it can.
+        stop=True if args.stop else False if args.no_stop else None,
     )
 
 
@@ -1071,6 +1080,162 @@ def apply_to_existing(
 
 
 # ----------------------------------------------------------------------------
+def apply_to_folders(
+    sessions, config, criteria: Criteria, args, spec: ActionSpec, folder
+) -> int:
+    """The existing-mail pass over several folders, or all of them: planned
+    in each, shown per folder with the total, and run folder by folder if
+    allowed. The ceiling holds over the total."""
+    destination = folder.folder
+
+    if args.all_folders:
+        sources, left_out = utilities.mail.every_folder(
+            sessions, config, destination
+        )
+
+    else:
+        sources = utilities.mail.source_folders(sessions, args.folders)
+        left_out = []
+
+    noop = utilities.mail.mail_pass_does_nothing(spec, destination)
+
+    if noop and not args.json:
+        print(
+            "\nSkipping the existing-mail pass: the filter leaves matching "
+            "mail where it is, so there is nothing to do."
+        )
+
+        return 0
+
+    if not args.json:
+        print(
+            f"\nSearching {len(sources)} folder(s) for existing matches: "
+            f"{', '.join(map(repr, sources))}"
+        )
+
+    mail = utilities.mail.plan_mail_folders(
+        sessions,
+        criteria,
+        spec,
+        [] if noop else sources,
+        destination,
+        left_out,
+    )
+
+    if args.json:
+        return emit_json(
+            args,
+            json_output.apply_folders_plan(
+                criteria, spec, folder, args.max_messages, mail
+            ),
+        )
+
+    for item in mail.left_out:
+        print(f"Left out: {item.folder!r} ({LEFT_OUT_TEXT[item.reason]})")
+
+    print(
+        f"{mail.count} message(s) match in {len(mail.plans)} folder(s)"
+        f"{':' if mail.count else '.'}"
+    )
+
+    for each in mail.plans:
+        if each.count:
+            print(f"\n{each.source!r}: {each.count} message(s)")
+            print_preview(each.messages)
+            describe_copy_check(each)
+
+    if mail.is_empty:
+        if not args.dry_run and utilities.folders.folder_pending(
+            sessions, folder
+        ):
+            print(
+                f"Folder {destination!r} was not created: there is nothing "
+                f"to move into it."
+            )
+
+        return 0
+
+    if not mail.changes:
+        print(f"Nothing to do: {destination!r} already holds every match.")
+
+        return 0
+
+    if args.dry_run:
+        for each in mail.plans:
+            describe_plan(each, prefix=f"[dry-run] {each.source!r}: would ")
+
+        if mail.count > args.max_messages:
+            print(
+                f"[dry-run] note: {mail.count} matches exceed "
+                f"--max-messages {args.max_messages}; a real run would stop "
+                f"and ask."
+            )
+
+        return 0
+
+    utilities.mail.check_message_cap(mail, args.max_messages)
+
+    if not confirm(folders_prompt(mail, args.move_threshold), args.yes):
+        print("Aborted; no messages were touched.")
+
+        return 0
+
+    result = utilities.mail.execute_mail_folders(
+        sessions, mail, args.max_messages, folder, render_event
+    )
+
+    for (_source, done), each in zip(result.results, mail.plans, strict=True):
+        report_result(done, each)
+
+    return result.total("moved") or result.total("flagged")
+
+
+# What a pass over several folders leaves out, by the reason it gives.
+LEFT_OUT_TEXT = {
+    utilities.mail.DESTINATION: "the destination",
+    "trash": "deleted mail",
+    "junk": "junk mail",
+    "drafts": "drafts",
+}
+
+
+# ----------------------------------------------------------------------------
+def folders_prompt(mail, move_threshold: int) -> str:
+    """:func:`action_prompt` for a pass over several folders: the total,
+    and how many folders it comes from."""
+    first = next(each for each in mail.plans if each.changes)
+    where = f"{len(mail.plans)} folder(s)"
+
+    if first.discard:
+        return (
+            f"PERMANENTLY DELETE {mail.count} message(s) from {where}? This "
+            f"cannot be undone"
+        )
+
+    if first.copies:
+        copies = sum(len(each.copy_uids) for each in mail.plans)
+
+        return (
+            f"Copy {copies} message(s) from {where} to "
+            f"{first.destination!r}, leaving them where they are?"
+        )
+
+    if not first.moves:
+        return f"Flag {mail.count} message(s) in {where}?"
+
+    if mail.count > move_threshold:
+        return (
+            f"Move {mail.count} message(s) -- more than --move-threshold "
+            f"{move_threshold} -- from {where} to {first.destination!r}? "
+            f"(reversible: they can be moved back)"
+        )
+
+    return (
+        f"Move {mail.count} message(s) from {where} to {first.destination!r}?"
+    )
+
+
+# ----------------------------------------------------------------------------
 def emit_mail_plan(sessions, criteria, args, spec, folder, source) -> int:
     """``apply --dry-run --json``: the existing-mail plan as a document.
 
@@ -1281,7 +1446,14 @@ def describe_steps(steps) -> str:
 
         elif step.kind in (utilities.rules.FLAG, utilities.rules.UNFLAG):
             verb = "adds" if step.kind == utilities.rules.FLAG else "removes"
-            flag = f"the flag {argument}" if argument else "a flag"
+            if not argument:
+                flag = "a flag"
+
+            elif " " in argument:
+                flag = f"the flags {argument}"
+
+            else:
+                flag = f"the flag {argument}"
             words.append(f"{verb} {flag}")
 
         elif step.kind == utilities.rules.DISCARD:
@@ -1319,7 +1491,7 @@ def print_rules(sessions, rules) -> None:
         marker = "  [disabled]" if rule.disabled else ""
         marker += "  [stop]" if rule.stops else ""
 
-        steps = utilities.rules.describe_actions(sessions, rule.actions)
+        steps = utilities.rules.describe_rule(sessions, rule)
 
         print(f"  {rule.index + 1}. {safe_line(rule.name)}{marker}")
         print(f"       when:  {describe_rule_condition(rule)}")
@@ -1361,8 +1533,11 @@ def cmd_rules(args) -> int:
 
         if args.json:
             steps = utilities.rules.describe_rules(sessions, report.rules)
+            documents = utilities.rules.filter_documents(sessions, report)
 
-            return emit_json(args, json_output.rules_report(report, steps))
+            return emit_json(
+                args, json_output.rules_report(report, steps, documents)
+            )
 
         print(f"Filter set {report.script!r}:\n")
         print_rules(sessions, report.rules)
@@ -1401,6 +1576,38 @@ def cmd_backup(args) -> int:
         target = utilities.backup.execute_backup(plan)
 
     print(f"wrote {rule_count_phrase(sessions, plan.source)} to {target}")
+
+    return 0
+
+
+# ----------------------------------------------------------------------------
+def cmd_backups(args) -> int:
+    """List the backups in the backup directory, newest first."""
+    config = configure(args)
+    entries = utilities.backup.list_backups(config)
+
+    if args.json:
+        return emit_json(args, json_output.backups(entries))
+
+    if not entries:
+        print(f"No backups in {config.backup_dir}.")
+
+        return 0
+
+    print(f"Backups in {config.backup_dir}, newest first:")
+
+    for entry in entries:
+        filters = (
+            "unreadable"
+            if entry.filters is None
+            else f"{entry.filters} filter{'s' * (entry.filters != 1)}"
+        )
+        taken = entry.taken.strftime("%Y-%m-%d %H:%M:%S UTC")
+
+        print(
+            f"  {taken}  {safe_line(entry.filterset)}  {filters}  "
+            f"{safe_line(str(entry.path))}"
+        )
 
     return 0
 
@@ -1464,6 +1671,118 @@ def cmd_restore(args) -> int:
             return 0
 
         utilities.backup.execute_restore(sessions, config, plan, render_event)
+
+    return 0
+
+
+# What a deactivate leaves, said in its plan, its prompt, and once done.
+NO_FILTER_RUNS = (
+    "no filter will run on new mail until a filter set is activated"
+)
+NOTHING_RUNS_NOW = (
+    "No filter set is active now; no filter runs on new mail until one is "
+    "activated"
+)
+
+
+# ----------------------------------------------------------------------------
+def cmd_activate(args) -> int:
+    """Make a stored filter set the one the server runs, after showing it."""
+    config = configure(args)
+
+    with connect(config, args) as sessions:
+        plan = utilities.scripts.plan_activate(sessions, args.name)
+
+        if args.json:
+            return emit_json(args, json_output.activation_plan(plan))
+
+        if not plan.changes:
+            print(
+                f"Filter set {plan.script!r} is already the active one; "
+                f"nothing to change."
+            )
+
+            return 0
+
+        if plan.active is None:
+            print(
+                f"The account has no active filter set; {plan.script!r} "
+                f"will become the active filter set."
+            )
+
+        else:
+            print(
+                f"Filter set {plan.script!r} will become the active one, in "
+                f"place of {plan.active!r}, which is kept as it is but no "
+                f"longer runs."
+            )
+
+        if args.dry_run:
+            print("\n[dry-run] the active filter set was NOT changed.")
+
+            return 0
+
+        backed_up = (
+            ""
+            if plan.active is None
+            else " The current one is backed up first"
+        )
+
+        if not confirm(
+            f"Make filter set {plan.script!r} the active one?{backed_up}",
+            args.yes,
+        ):
+            print("Aborted; nothing was changed.")
+
+            return 0
+
+        utilities.scripts.execute_activation(
+            sessions, config, plan, render_event
+        )
+
+    return 0
+
+
+# ----------------------------------------------------------------------------
+def cmd_deactivate(args) -> int:
+    """Leave the account with no active filter set, after saying what that
+    means."""
+    config = configure(args)
+
+    with connect(config, args) as sessions:
+        plan = utilities.scripts.plan_deactivate(sessions)
+
+        if args.json:
+            return emit_json(args, json_output.activation_plan(plan))
+
+        if not plan.changes:
+            print("The account has no active filter set; nothing to change.")
+
+            return 0
+
+        print(
+            f"Filter set {plan.active!r} will stop being the active one. It "
+            f"is kept as it is, but the account will have no active filter "
+            f"set: {NO_FILTER_RUNS}."
+        )
+
+        if args.dry_run:
+            print("\n[dry-run] the active filter set was NOT changed.")
+
+            return 0
+
+        if not confirm(
+            f"Deactivate filter set {plan.active!r}, so that "
+            f"{NO_FILTER_RUNS}? It is backed up first",
+            args.yes,
+        ):
+            print("Aborted; nothing was changed.")
+
+            return 0
+
+        utilities.scripts.execute_activation(
+            sessions, config, plan, render_event
+        )
 
     return 0
 
@@ -2728,13 +3047,21 @@ def resolve_password(config) -> tuple[str, MailctlError | None]:
     reads_host = "host" in engine.capabilities_for(config).settings
     unnamed = not config.user or (reads_host and not config.host)
 
-    if state == "unset" and config.prompter is not None and unnamed:
+    if state == "unset" and unnamed:
+        if config.prompter is None:
+            return "unset", None
+
         return "unset, asked for on connecting", None
 
     try:
         config.password()
 
     except MailctlError as exc:
+        # Nothing configured and nobody to ask is no source, not one that
+        # failed (#489).
+        if state == "unset" and config.prompter is None:
+            return "unset", exc
+
         return "not usable", exc
 
     # Nothing configured and the prompt answered: the state read before
@@ -2827,6 +3154,7 @@ def cmd_add(args) -> int:
         print(f"\nFilter {plan.name!r} in filter set {plan.script!r}:")
         print(f"  when:  {criteria.describe()}")
         print(f"  then:  {describe_steps(plan.steps)}")
+        print(f"  later: {describe_later_filters(plan)}")
 
         # The placement findings come before the diff. A diff shows what
         # changes; it cannot show that the change lands after a rule whose
@@ -2850,6 +3178,39 @@ def cmd_add(args) -> int:
 
 
 # ----------------------------------------------------------------------------
+def describe_later_filters(plan) -> str:
+    """Whether filters after this one see the message, and whether that is
+    what the server usually does after a filter doing what this one does,
+    with the flag that gives the other (#510)."""
+    if plan.stop:
+        line = "filters after it do not see the message"
+        other = "--no-stop lets them"
+
+    else:
+        line = "filters after it still see the message"
+        other = "--stop keeps them from it"
+
+    if plan.usual_stop is None:
+        return line
+
+    after = LATER_FILTERS_AFTER[plan.disposition]
+
+    if plan.usual_stop == plan.stop:
+        return f"{line} -- usual for this server {after}"
+
+    return f"{line} -- not usual for this server {after}; {other}"
+
+
+# What a filter does with the message, as the later-filters line says it.
+LATER_FILTERS_AFTER = {
+    utilities.rules.MOVE: "after a move",
+    utilities.rules.COPY: "after a copy",
+    utilities.rules.LEAVE: "after a filter that only marks or flags",
+    utilities.rules.DELETE: "after a delete",
+}
+
+
+# ----------------------------------------------------------------------------
 def rule_request(args, criteria: Criteria, spec: ActionSpec) -> RuleRequest:
     """The rule ``add`` asks for, from its flags and resolved criteria."""
     return RuleRequest(
@@ -2866,16 +3227,42 @@ def rule_request(args, criteria: Criteria, spec: ActionSpec) -> RuleRequest:
 # ----------------------------------------------------------------------------
 def cmd_apply(args) -> int:
     """Act on mail already delivered; touch no filter set."""
+    folders = args.folders
+    several = len(folders) > 1 or args.all_folders
+
+    if folders and args.all_folders:
+        raise MailctlError(
+            "--all-folders reads every folder; give it or --folder, not both",
+            code=ARGUMENTS,
+        )
+
+    if several and args.like is not None:
+        raise MailctlError(
+            "--like reads one message in one --folder, so it cannot be "
+            "combined with several folders or --all-folders",
+            code=ARGUMENTS,
+        )
+
     config = configure(args)
     reject_forbidden(config, args)
-    explicit = criteria_given(args)
-    spec = actions_from_args(args)
+    by_name = args.name is not None
 
-    with connect(config, args, rules=False, mail=True) as sessions:
+    if by_name:
+        refuse_beside_name(args)
+
+    explicit = None if by_name else criteria_given(args)
+    spec = None if by_name else actions_from_args(args)
+
+    with connect(config, args, rules=by_name, mail=True) as sessions:
+        if explicit is None or spec is None:
+            explicit, spec = utilities.mail.saved_filter(sessions, args.name)
+
+            print(f"Filter: {args.name!r}, as saved")
+
         folder = utilities.folders.plan_folder(
             sessions,
             config,
-            args.fileinto,
+            spec.fileinto,
             create=args.create_folder,
             subscribe=not args.no_subscribe,
             delivery_route=False,
@@ -2899,9 +3286,40 @@ def cmd_apply(args) -> int:
 
         print(f"Criteria: {criteria.describe()}")
 
-        apply_to_existing(sessions, config, criteria, args, spec, folder)
+        if several:
+            apply_to_folders(sessions, config, criteria, args, spec, folder)
+
+        else:
+            apply_to_existing(sessions, config, criteria, args, spec, folder)
 
     return 0
+
+
+# ----------------------------------------------------------------------------
+def refuse_beside_name(args) -> None:
+    """Refuse criteria or actions given beside ``apply --name``, which
+    takes both from the saved filter."""
+    given = (
+        criteria_from_args(args)
+        or args.filter_file is not None
+        or args.like is not None
+        or args.match is not None
+        or args.compare is not None
+        or args.fileinto is not None
+        or args.discard
+        or args.mark_read
+        or args.flag
+        or args.keep
+        or args.stop
+        or args.no_stop
+    )
+
+    if given:
+        raise MailctlError(
+            "--name takes the filter's criteria and actions as saved; give "
+            "no criteria or action flags with it",
+            code=ARGUMENTS,
+        )
 
 
 # ----------------------------------------------------------------------------
@@ -3317,6 +3735,7 @@ def cmd_search(args) -> int:
                 raw=args.raw,
                 limit=args.limit,
                 order=order,
+                previews=args.json,
             )
 
         return show_listing(args, listing)
@@ -3343,6 +3762,7 @@ def cmd_search(args) -> int:
             raw=args.raw,
             limit=args.limit,
             order=order,
+            previews=args.json,
         )
 
     return show_listing(args, listing)
@@ -3482,7 +3902,7 @@ def cmd_view(args) -> int:
         return 0
 
     if args.raw:
-        source = safe_text(content.source.decode("utf-8", errors="replace"))
+        source = safe_text(utilities.messages.source_text(content.source))
 
         print(source, end="" if source.endswith("\n") else "\n")
 
@@ -3610,6 +4030,90 @@ def describe_marks(add, remove) -> str:
         parts.append(f"clear {', '.join(remove)}")
 
     return "; ".join(parts)
+
+
+# ----------------------------------------------------------------------------
+def cmd_move(args) -> int:
+    """Move one message, by UID, into another folder."""
+    config = configure(args)
+
+    with connect(config, args, rules=False, mail=True) as sessions:
+        plan = utilities.move_delete.plan_move(
+            sessions,
+            config.source_folder,
+            args.uid,
+            args.destination,
+            args.uidvalidity,
+        )
+
+        if args.json:
+            return emit_json(args, json_output.message_move_plan(plan))
+
+        source, destination = (
+            safe_line(plan.source),
+            safe_line(plan.destination),
+        )
+
+        print(f"Moving from {source!r} to {destination!r}:")
+        print(format_summary(plan.messages[0]))
+
+        if args.dry_run:
+            print("[dry-run] would move 1 message; nothing was moved.")
+
+            return 0
+
+        if not confirm(
+            f"Move message {args.uid} from {source!r} to {destination!r}?",
+            args.yes,
+        ):
+            print("Aborted; nothing was moved.")
+
+            return 0
+
+        utilities.move_delete.execute_message(sessions, plan)
+
+    print(f"Moved message {args.uid} from {source!r} to {destination!r}.")
+
+    return 0
+
+
+# ----------------------------------------------------------------------------
+def cmd_delete(args) -> int:
+    """Delete one message, by UID, permanently."""
+    config = configure(args)
+
+    with connect(config, args, rules=False, mail=True) as sessions:
+        plan = utilities.move_delete.plan_delete(
+            sessions, config.source_folder, args.uid, args.uidvalidity
+        )
+
+        if args.json:
+            return emit_json(args, json_output.message_delete_plan(plan))
+
+        source = safe_line(plan.source)
+
+        print(f"Deleting from {source!r}:")
+        print(format_summary(plan.messages[0]))
+
+        if args.dry_run:
+            print("[dry-run] would delete 1 message; nothing was deleted.")
+
+            return 0
+
+        if not confirm(
+            f"PERMANENTLY DELETE message {args.uid} from {source!r}? This "
+            f"cannot be undone",
+            args.yes,
+        ):
+            print("Aborted; nothing was deleted.")
+
+            return 0
+
+        utilities.move_delete.execute_message(sessions, plan)
+
+    print(f"Deleted message {args.uid} from {source!r}.")
+
+    return 0
 
 
 # Rows 'senders' shows unless --top says otherwise; --top 0 shows every one.
@@ -3997,7 +4501,18 @@ def action_parser(
         help="add a flag, e.g. '\\Flagged' or a custom keyword",
     )
     group.add_argument("--keep", action="store_true")
-    group.add_argument(
+    # One or the other, never both: argparse refuses the pair, exit 2.
+    stops = group.add_mutually_exclusive_group()
+    stops.add_argument(
+        "--stop",
+        dest="stop",
+        action="store_true",
+        help="keep later filters from seeing the message (add the 'stop' "
+        "action)"
+        if offer.stop
+        else argparse.SUPPRESS,
+    )
+    stops.add_argument(
         "--no-stop",
         dest="no_stop",
         action="store_true",
@@ -4034,6 +4549,17 @@ def action_parser(
     group.add_argument("--vacation", metavar="TEXT", help=argparse.SUPPRESS)
 
     return parser
+
+
+class FolderList(argparse.Action):
+    """``filter apply --folder``, given once per folder: ``folders`` holds
+    them all, and ``folder`` the first, the setting one ``--folder`` has
+    always been."""
+
+    # ------------------------------------------------------------------------
+    def __call__(self, parser, namespace, values, option_string=None):
+        namespace.folders = [*namespace.folders, values]
+        namespace.folder = namespace.folders[0]
 
 
 # ----------------------------------------------------------------------------
@@ -4191,7 +4717,7 @@ def build_parser(
 
         return sub
 
-    branch("mail", "find, read, and mark messages")
+    branch("mail", "find, read, mark, move, and delete messages")
 
     search = command(
         "mail search",
@@ -4201,7 +4727,8 @@ def build_parser(
         "and list them newest first. With --like the criteria are built "
         "from a message, and --build-filter prints the filter they make "
         "instead of a listing. Each message is listed with its UID, which "
-        "'mail view', 'mail mark', and --like take. Nothing is marked read, "
+        "'mail view', 'mail mark', 'mail move', 'mail delete', and --like "
+        "take. Nothing is marked read, "
         "and nothing is changed.",
     )
     search.add_argument(
@@ -4360,6 +4887,43 @@ def build_parser(
         help="clear keyword K; repeatable",
     )
     mark.set_defaults(handler=cmd_mark)
+
+    move = command(
+        "mail move",
+        parents=[common, connection, safety],
+        help="move one message into another folder",
+        description="Move one message, by UID ('mail search' lists them), "
+        "from --folder into FOLDER, which must exist. The message is shown "
+        "first, then --dry-run stops, or you are asked to confirm (--yes "
+        "skips the question). A move can be undone by moving it back; its "
+        "UID in FOLDER is a new one.",
+    )
+    move.add_argument("uid", type=int, help="the message UID ('mail search')")
+    move.add_argument("destination", metavar="FOLDER", help="where it goes")
+    move.add_argument(
+        "--folder", help=f"folder holding it; {FOLDER_DEFAULT_HELP}"
+    )
+    add_uidvalidity(move, offer, "the UID")
+    move.set_defaults(handler=cmd_move)
+
+    delete = command(
+        "mail delete",
+        parents=[common, connection, safety],
+        help="delete one message, permanently",
+        description="Delete one message, by UID ('mail search' lists "
+        "them), from --folder. It is removed from the server, not moved to "
+        "a trash folder, and cannot be undone; 'mail move' moves it to "
+        "one instead. The message is shown first, then --dry-run stops, "
+        "or you are asked to confirm (--yes skips the question).",
+    )
+    delete.add_argument(
+        "uid", type=int, help="the message UID ('mail search')"
+    )
+    delete.add_argument(
+        "--folder", help=f"folder holding it; {FOLDER_DEFAULT_HELP}"
+    )
+    add_uidvalidity(delete, offer, "the UID")
+    delete.set_defaults(handler=cmd_delete)
 
     senders = command(
         "mail senders",
@@ -4588,10 +5152,29 @@ def build_parser(
         "refuse the whole pass, and nothing is changed.",
     )
     apply_cmd.add_argument(
-        "--folder", help=f"source folder; {FOLDER_DEFAULT_HELP}"
+        "--folder",
+        action=FolderList,
+        metavar="FOLDER",
+        help=f"source folder, given again for each one more; "
+        f"{FOLDER_DEFAULT_HELP}",
+    )
+    apply_cmd.add_argument(
+        "--name",
+        metavar="FILTER",
+        help="apply the saved filter FILTER: its criteria and actions as "
+        "they stand on the server when this runs. Not with criteria or "
+        "action flags",
+    )
+    apply_cmd.add_argument(
+        "--all-folders",
+        dest="all_folders",
+        action="store_true",
+        help="read every folder but the destination and those holding "
+        "deleted, junk, or draft mail, as the server marks them or "
+        "trash_folder, junk_folder, and drafts_folder name them",
     )
     apply_cmd.add_argument("--delimiter", help=argparse.SUPPRESS)
-    apply_cmd.set_defaults(handler=cmd_apply, no_imap=False)
+    apply_cmd.set_defaults(handler=cmd_apply, no_imap=False, folders=[])
 
     remove = command(
         "filter remove",
@@ -4745,7 +5328,7 @@ def build_parser(
     # #219; hidden, each still parses and runs.
     branch(
         "filterset",
-        "list, show, back up, and restore sets of filters",
+        "list, show, back up, restore, and activate sets of filters",
     )
 
     listing = command(
@@ -4798,6 +5381,19 @@ def build_parser(
     )
     backup.set_defaults(handler=cmd_backup)
 
+    backups = command(
+        "filterset backups",
+        offer.rule_sets,
+        parents=[common, connection],
+        help="list the backups in the backup directory, newest first",
+        description="List the filter set backups in the backup directory "
+        "(--backup-dir), newest first: when each was taken, the filter set "
+        "it was taken of, how many filters it holds, and its file, which "
+        "'mailctl filterset restore FILE' takes. Connects to nothing.",
+    )
+    backups.add_argument("--json", action="store_true", help=JSON_HELP)
+    backups.set_defaults(handler=cmd_backups)
+
     restore = command(
         "filterset restore",
         offer.rule_sets,
@@ -4834,6 +5430,37 @@ def build_parser(
         "refused without this",
     )
     restore.set_defaults(handler=cmd_restore)
+
+    activate = command(
+        "filterset activate",
+        offer.rule_sets,
+        parents=[common, connection, safety],
+        help="make a filter set the active one",
+        description="Make the stored filter set NAME the one the server "
+        "runs on new mail. Only one runs at a time, so the one active now "
+        "stops running; it is kept as it is, and backed up before the "
+        "switch. Nothing is uploaded and no filter set's text changes. "
+        "You are asked to confirm.",
+    )
+    activate.add_argument(
+        "name",
+        metavar="NAME",
+        help="the filter set to run; 'mailctl filterset list' lists them",
+    )
+    activate.set_defaults(handler=cmd_activate)
+
+    deactivate = command(
+        "filterset deactivate",
+        offer.rule_sets,
+        parents=[common, connection, safety],
+        help="leave no filter set active, so no filter runs on new mail",
+        description="Stop the active filter set running, leaving the "
+        "account with none active: no filter runs on new mail until "
+        "'mailctl filterset activate NAME' makes one active again. The "
+        "filter set is kept as it is, and backed up first. You are asked "
+        "to confirm.",
+    )
+    deactivate.set_defaults(handler=cmd_deactivate)
 
     branch(
         "server",
@@ -5732,8 +6359,10 @@ ERROR_TEXT = {
     ),
     # The message says all there is: no flag of this front-end acts on it.
     "age_invalid": lambda message, _: message,
+    "apply_stopped": lambda message, _: message,
     "auth_failed": lambda message, _: message,
     "backup_exists": lambda message, _: message,
+    "backup_dir_unreadable": lambda message, _: message,
     "backup_unreadable": lambda message, _: message,
     "baseline_host_invalid": lambda message, _: message,
     "baseline_read_failed": lambda message, _: message,
@@ -5759,6 +6388,7 @@ ERROR_TEXT = {
     "filter_invalid": lambda message, _: message,
     "filter_name_empty": lambda message, _: message,
     "filter_name_invalid": lambda message, _: message,
+    "filter_not_modelled": lambda message, _: message,
     "filter_unnamed": lambda message, _: message,
     "filter_version_unsupported": lambda message, _: message,
     "filters_not_mergeable": lambda message, _: message,
@@ -5797,6 +6427,7 @@ ERROR_TEXT = {
     "migration_appeared": lambda message, _: message,
     "migration_failed": lambda message, _: message,
     "move_failed": lambda message, _: message,
+    "move_same_folder": lambda message, _: message,
     "no_such_filter": lambda message, _: message,
     "no_such_message": lambda message, _: message,
     "no_uids": lambda message, _: message,
@@ -5911,6 +6542,10 @@ ERROR_TEXT = {
     ),
     "no_such_folder": lambda message, fields: (
         f"{message} '{command_for(fields['operation'])}' lists what exists."
+    ),
+    "no_such_filterset": lambda message, fields: (
+        f"{message} '{command_for(fields['operation'])}' lists what the "
+        f"account has."
     ),
     "folder_unopenable": lambda message, fields: (
         f"{message} Run '{command_for(fields['operation'])}' to see the exact "

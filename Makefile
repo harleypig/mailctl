@@ -10,8 +10,10 @@ default: fmt lint typecheck test
 venv:
 	@test -d .venv || uv venv
 
+# The TUI (clients/tui/) with its own dev extra, beside mailctl, since
+# `make testtui` runs both from this .venv (#497).
 install: venv
-	uv pip install -e '.[dev]'
+	uv pip install -e '.[dev]' -e './clients/tui[dev]'
 
 # Format and lint go through pre-commit rather than calling ruff directly, so
 # the configs stay the single source of truth for tool version and flags
@@ -61,8 +63,8 @@ test: pytest-venv
 
 # The TUI (clients/tui/, ADR 0009): its type check and its tests, from its
 # own directory, so its pyproject.toml is the configuration both read. It
-# needs the TUI installed into .venv beside mailctl:
-#   uv pip install -e './clients/tui[dev]'
+# needs the TUI installed into .venv beside mailctl, which `make install`
+# does.
 testtui: pytest-venv
 	cd clients/tui && ../../.venv/bin/pyright && ../../$(PYTEST) $(TESTARGS)
 
@@ -74,8 +76,9 @@ testlive: pytest-venv
 	MAILCTL_LIVE=1 $(PYTEST) -v $(TESTARGS)
 
 # The container tier: every write path against a throwaway local Dovecot +
-# Pigeonhole in Docker (tests/container/). Never a real account, so it is
-# safe to run any time Docker is up. TESTARGS passes flags through, e.g.
+# Pigeonhole, with Postfix for submission, in Docker (tests/container/).
+# Never a real account, and nothing sent off the container, so it is safe
+# to run any time Docker is up. TESTARGS passes flags through, e.g.
 #   make testcontainer TESTARGS='-k restore'
 # A file in TESTARGS is added beside tests/container, so the whole tier
 # still runs. To run one file, narrow with -k or call pytest directly:
@@ -105,8 +108,10 @@ teste2e: pytest-venv
 livecheck:
 	scripts/live-readonly.sh $(TESTARGS)
 
-# The runnable image (Dockerfile; docs/DOCKER.md *In Docker*). Built locally and
-# never pushed. IMAGE names the tag, e.g. `make image IMAGE=mailctl:local`.
+# The runnable image (Dockerfile; docs/DOCKER.md *In Docker*), built locally;
+# this target never pushes. The released image is ghcr.io/harleypig/mailctl,
+# which a version tag publishes (RELEASING.md). IMAGE names the local tag,
+# e.g. `make image IMAGE=mailctl:local`.
 IMAGE ?= mailctl:dev
 
 image:

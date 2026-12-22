@@ -7,11 +7,11 @@ Filter set 'managesieve':
 
   1. keep-boss  [stop]
        when:  From contains 'boss@example.com'
-       then:  files the message into a folder; adds a flag; stops
+       then:  files the message into 'INBOX.Boss'; adds the flag \Flagged; stops
 
   2. bin-the-noise  [stop]
        when:  Subject contains 'newsletter'
-       then:  files the message into a folder; stops
+       then:  files the message into 'INBOX.Noise'; stops
 
 No filter is shadowed by an earlier one.
 

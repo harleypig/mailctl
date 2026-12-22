@@ -28,7 +28,7 @@ exit: 0
       "steps": [
         {
           "kind": "file",
-          "argument": null,
+          "argument": "INBOX.\u001b[32mZ",
           "creates": false
         },
         {
@@ -37,7 +37,27 @@ exit: 0
           "creates": false
         }
       ],
-      "unmodelled": []
+      "unmodelled": [],
+      "document": {
+        "filter": {
+          "version": 1,
+          "criteria": {
+            "match": "any",
+            "compare": "contains",
+            "terms": [
+              {
+                "header": "Subject",
+                "value": "x\u001b]0;pwn\u0007y"
+              }
+            ]
+          }
+        },
+        "actions": {
+          "move_to": "INBOX.\u001b[32mZ",
+          "stop": true
+        }
+      },
+      "document_error": null
     }
   ],
   "findings": []

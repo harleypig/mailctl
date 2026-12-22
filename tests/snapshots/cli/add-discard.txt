@@ -5,6 +5,7 @@ exit: 0
 Filter 'from-noreply-github-com' in filter set 'managesieve':
   when:  From contains 'noreply@github.com'
   then:  discards the message; stops
+  later: filters after it do not see the message -- usual for this server after a delete
 
 Note: the filter set on the server is not in mailctl's formatting, so uploading re-indents the whole file. The diff below shows only the filter change; no filter body is altered.
 

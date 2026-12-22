@@ -7,6 +7,7 @@ sent, since "re-derives nothing" is a claim about both: what is shown is
 the document's, and what is sent back is what the API handed over.
 """
 
+import asyncio
 import copy
 
 from conftest import (
@@ -60,16 +61,14 @@ def steps(app) -> list[str]:
 
 # ----------------------------------------------------------------------------
 async def ready(pilot, app) -> None:
-    await settle(
-        pilot, lambda: "filter(s)" in str(app.query_one("#status").render())
-    )
+    """The app has started on Mail and read the filters."""
+    await settle(pilot, lambda: app.filters is not None)
+    await reach(pilot, app, SearchScreen)
 
 
 # ----------------------------------------------------------------------------
 async def search(pilot, app, folder: str = "Lists", sender: str = "") -> None:
     await ready(pilot, app)
-    await pilot.press("s")
-    await reach(pilot, app, SearchScreen)
     app.screen.query_one("#folder", Input).value = folder
     app.screen.query_one("#search-from", Input).value = sender
     app.screen.query_one("#folder", Input).focus()
@@ -140,7 +139,7 @@ async def test_a_search_sends_what_was_typed_and_shows_the_document(scene):
                 "flagged",
             ],
         ]
-        assert shown(app, "#search-status") == "2 message(s) in 'INBOX.Lists'."
+        assert shown(app, "#status") == "2 message(s) in 'INBOX.Lists'."
 
     assert scene.params("mail.search") == [
         {
@@ -167,11 +166,11 @@ async def test_an_empty_search_leaves_the_folder_to_the_api(scene):
         await pilot.press("s")
         await reach(pilot, app, SearchScreen)
         await pilot.press("enter")
-        await settle(
-            pilot, lambda: "No messages" in shown(app, "#search-status")
-        )
+        await settle(pilot, lambda: "empty" in shown(app, "#status"))
 
-        assert shown(app, "#search-status") == "No messages found in 'INBOX'."
+        assert shown(app, "#status") == (
+            "'INBOX' is empty. s opens another folder."
+        )
 
     assert scene.params("mail.search") == [{}]
 
@@ -194,11 +193,11 @@ async def test_a_message_is_read_pinned_to_the_listing(scene):
 
 # ----------------------------------------------------------------------------
 async def test_keys_while_a_message_opens_reach_nothing(scene):
-    """A key pressed while ``mail.view`` is on its way leaves the search
-    screen where it is and asks for nothing more, and the message still
-    opens once the answer comes (#401). Break: let the search screen's
-    keys run during the wait and Escape goes back, or Enter or a search
-    sends another request, and this goes red."""
+    """A key other than Escape pressed while ``mail.view`` is on its way
+    leaves the search screen where it is and asks for nothing more, and
+    the message still opens once the answer comes (#401). Break: let the
+    search screen's keys run during the wait and Enter or a search sends
+    another request, and this goes red."""
     scene.flow(hold="mail.view")
     app = scene.app()
 
@@ -208,11 +207,11 @@ async def test_keys_while_a_message_opens_reach_nothing(scene):
         await pilot.press("enter")
         await settle(pilot, lambda: scene.seen().get("held") == "mail.view")
 
-        await pilot.press("enter", "escape")
+        await pilot.press("enter", "s", "r")
         await pilot.pause(0.3)
 
         assert app.screen is searching
-        assert footer_keys(app) == set()
+        assert footer_keys(app) == {"escape"}
 
         searching.query_one("#folder", Input).focus()
         await pilot.press("enter")
@@ -225,7 +224,8 @@ async def test_keys_while_a_message_opens_reach_nothing(scene):
 
         await pilot.press("escape")
         await reach(pilot, app, SearchScreen)
-        assert footer_keys(app) == {"escape"}
+        # Back to the folder field, where Escape leaves it and s types.
+        assert footer_keys(app) == {"escape", "enter", "ctrl+r"}
 
     assert scene.params("mail.view") == [
         {"uid": 41, "folder": "INBOX.Lists", "uidvalidity": 1700}
@@ -237,7 +237,7 @@ async def test_keys_while_a_message_opens_reach_nothing(scene):
 async def test_a_refused_message_says_so_and_gives_the_keys_back(scene):
     """A refused ``mail.view`` is worded on the search screen, whose keys
     work again (#401). Break: clear the wait only when the message opens
-    and Escape stays dead, and this goes red."""
+    and ``s`` stays dimmed, and this goes red."""
     scene.flow(refuse="mail.view", refusal_message="no such message")
     app = scene.app()
 
@@ -245,15 +245,13 @@ async def test_a_refused_message_says_so_and_gives_the_keys_back(scene):
         await search(pilot, app)
         searching = app.screen
         await pilot.press("enter")
-        await settle(
-            pilot, lambda: "no such message" in shown(app, "#search-status")
-        )
+        await settle(pilot, lambda: "no such message" in shown(app, "#status"))
 
         assert app.screen is searching
-        assert footer_keys(app) == {"escape"}
+        assert footer_keys(app) == {"enter", "s", "ctrl+r"}
 
-        await pilot.press("escape")
-        await settle(pilot, lambda: app.screen is not searching)
+        await pilot.press("s")
+        await settle(pilot, lambda: isinstance(app.focused, Input))
 
 
 # ----------------------------------------------------------------------------
@@ -283,19 +281,25 @@ async def test_a_message_body_keeps_its_lines_and_loses_its_controls(scene):
 
 # ----------------------------------------------------------------------------
 async def test_an_alert_over_another_screen_is_shown(scene):
-    """An alert arriving during a search reaches the alert panel under it,
-    and a notice over the search. Break: drop the notice and this goes
-    red."""
+    """An alert arriving during a search reaches the notice line over the
+    search, a toast, and the alert panel on Filters. Break: drop the toast
+    and this goes red."""
     scene.flow(alerts=[ALERT], alerts_on="mail.search")
     app = scene.app()
     words = "Alert from the mail server: Quota at 95%"
 
     async with app.run_test(size=SIZE) as pilot:
         await search(pilot, app)
-        log = app.screen_stack[0].query_one("#alerts", RichLog)
+
+        assert shown(app, "Notice") == words
+        assert [str(n.message) for n in app._notifications] == [words]
+
+        await pilot.press("2")
+        await settle(pilot, lambda: app.current_mode == "filters")
+        await pilot.pause()
+        log = app.screen.query_one("#alerts", RichLog)
 
         assert [line.text for line in log.lines] == [words]
-        assert [str(n.message) for n in app._notifications] == [words]
 
 
 # ############################################################################
@@ -333,11 +337,11 @@ async def test_the_form_is_filled_in_from_what_the_api_derived(scene):
 
 # ----------------------------------------------------------------------------
 async def test_keys_while_the_like_request_waits_reach_nothing(scene):
-    """A key pressed while ``like`` is on its way sends no second request
-    and leaves the message screen where it is, and the form still opens
-    once the answer comes (#381). Break: let the message screen's keys
-    run during the wait and a second ``a`` asks again, or Escape goes
-    back, and this goes red."""
+    """A key other than Escape pressed while ``like`` is on its way sends
+    no second request and leaves the message screen where it is, and the
+    form still opens once the answer comes (#381). Break: let the message
+    screen's keys run during the wait and a second ``a`` asks again, and
+    this goes red."""
     scene.flow(hold="mail.search", hold_with="like")
     app = scene.app()
 
@@ -347,11 +351,11 @@ async def test_keys_while_the_like_request_waits_reach_nothing(scene):
         await pilot.press("a")
         await settle(pilot, lambda: scene.seen().get("held") == "mail.search")
 
-        await pilot.press("a", "escape")
+        await pilot.press("a", "s", "r")
         await pilot.pause(0.3)
 
         assert app.screen is message
-        assert footer_keys(app) == set()
+        assert footer_keys(app) == {"escape"}
 
         scene.release()
         await reach(pilot, app, AddScreen)
@@ -365,6 +369,158 @@ async def test_keys_while_the_like_request_waits_reach_nothing(scene):
             "build_filter": True,
         }
     ]
+
+
+# ############################################################################
+# Escape and quit while a request waits (#502)
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+async def held_message(pilot, app, scene) -> None:
+    """The search screen, ``mail.view`` held unanswered."""
+    await search(pilot, app)
+    await pilot.press("enter")
+    await settle(pilot, lambda: scene.seen().get("held") == "mail.view")
+
+
+# ----------------------------------------------------------------------------
+async def held_like(pilot, app, scene) -> None:
+    """The message screen, ``like`` held unanswered."""
+    await open_message(pilot, app)
+    await pilot.press("a")
+    await settle(pilot, lambda: scene.seen().get("held") == "mail.search")
+
+
+# ----------------------------------------------------------------------------
+def cancelled(scene) -> list[dict]:
+    return scene.params("$/cancelRequest")
+
+
+# ----------------------------------------------------------------------------
+async def test_escape_while_a_message_opens_stops_waiting(scene):
+    """Escape while ``mail.view`` is held gives the search screen back:
+    the request is cancelled, and its late answer opens nothing. The
+    status line says what is being waited on. Break: gate Back through
+    the wait again and Escape does nothing, so this goes red."""
+    scene.flow(hold="mail.view")
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await held_message(pilot, app, scene)
+        searching = app.screen
+
+        await settle(
+            pilot, lambda: "Opening message 41" in shown(app, "#status")
+        )
+
+        assert shown(app, "#status").endswith("Esc stops it")
+
+        await pilot.press("escape")
+        await settle(pilot, lambda: not searching.opening)
+
+        assert app.screen is searching
+
+        await settle(pilot, lambda: bool(cancelled(scene)))
+        await settle(
+            pilot, lambda: shown(app, "#status").startswith("Stopped;")
+        )
+        await pilot.pause(0.3)
+
+        assert shown(app, "#status") == "Stopped; nothing was changed."
+
+        assert app.screen is searching
+        assert not isinstance(app.screen, MessageScreen)
+
+        await pilot.press("2")
+        await settle(pilot, lambda: app.screen is not searching)
+
+    assert len(scene.params("mail.view")) == 1
+    assert [type(p.get("id")) for p in cancelled(scene)] == [int]
+
+
+# ----------------------------------------------------------------------------
+async def test_escape_while_the_like_request_waits_stops_waiting(scene):
+    """Escape while ``like`` is held gives the message screen back: the
+    request is cancelled, and its late answer opens no form. Break: gate
+    Back through the wait again and this goes red."""
+    scene.flow(hold="mail.search", hold_with="like")
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await held_like(pilot, app, scene)
+        message = app.screen
+
+        await settle(
+            pilot, lambda: "Reading what makes mail" in shown(app, "#status")
+        )
+
+        await pilot.press("escape")
+        await settle(pilot, lambda: not message.asking)
+
+        assert app.screen is message
+        assert shown(app, "#message-status") == (
+            "Message 41 in 'INBOX.Lists', unread"
+        )
+
+        await settle(pilot, lambda: bool(cancelled(scene)))
+        await settle(
+            pilot, lambda: shown(app, "#status").startswith("Stopped;")
+        )
+        await pilot.pause(0.3)
+
+        assert app.screen is message
+
+        await pilot.press("a")
+        await reach(pilot, app, AddScreen)
+
+    assert [type(p.get("id")) for p in cancelled(scene)] == [int]
+
+
+# ----------------------------------------------------------------------------
+async def test_ctrl_q_quits_while_an_answer_never_comes(scene):
+    """``mail.view`` held and never released: Ctrl+Q still ends the app.
+    Break: gate the app-wide quit to the filter list, as ``q`` is, and
+    this goes red."""
+    scene.flow(hold="mail.view")
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await held_message(pilot, app, scene)
+        await pilot.press("ctrl+q")
+        await settle(pilot, lambda: app.return_code is not None, tries=400)
+
+
+# ----------------------------------------------------------------------------
+async def test_the_quit_keys_work_while_either_request_waits(scene):
+    """Ctrl+Q and Ctrl+C quit with ``mail.view`` or ``like`` held. The
+    answer is let go just after the key is pressed, so quitting need not
+    wait out the API, and a key that did nothing lets the next screen open
+    instead and the app never ends. The release is timed on the loop, as
+    the press returns only once quitting has. Break: bind Ctrl+C to
+    anything but quitting, or gate either key, and this goes red."""
+    for hold, hold_with, reach_hold in (
+        ("mail.view", None, held_message),
+        ("mail.search", "like", held_like),
+    ):
+        for key in ("ctrl+q", "ctrl+c"):
+            if hold_with is None:
+                scene.flow(hold=hold)
+
+            else:
+                scene.flow(hold=hold, hold_with=hold_with)
+
+            app = scene.app()
+
+            async with app.run_test(size=SIZE) as pilot:
+                await reach_hold(pilot, app, scene)
+                asyncio.get_running_loop().call_later(0.3, scene.release)
+                await pilot.press(key)
+                await settle(
+                    pilot, lambda app=app: app.return_code is not None
+                )
+
+            assert app.return_code == 0, (hold, key)
 
 
 # ----------------------------------------------------------------------------
@@ -423,7 +579,8 @@ async def test_an_unknown_parameter_other_than_like_is_a_refusal(scene):
 async def test_plan_decide_execute(scene):
     """The plan is shown as the document has it; saving sends the plan's
     id and nothing else; each step is shown as it arrives, then where the
-    backup is; Enter goes back to a re-read filter list."""
+    backup is; Enter goes to the filters, read again, and leaves Mail on
+    the message."""
     scene.flow()
     app = scene.app()
 
@@ -463,14 +620,17 @@ async def test_plan_decide_execute(scene):
             "Mail already delivered was left alone; the filter acts on new "
             "mail.",
         ]
-        assert footer_keys(app) >= {"enter"}
-        assert not footer_keys(app) & {"y", "escape"}
+        assert footer_keys(app) >= {"enter", "escape"}
+        assert "y" not in footer_keys(app)
 
         await pilot.press("enter")
-        await settle(pilot, lambda: len(app.screen_stack) == 1)
+        await settle(pilot, lambda: app.current_mode == "filters")
         await settle(
             pilot, lambda: scene.seen()["methods"].count("filter.list") == 2
         )
+
+        await pilot.press("1")
+        await reach(pilot, app, MessageScreen)
 
     assert scene.params("filter.add.plan") == [
         {
@@ -641,25 +801,6 @@ async def test_each_option_follows_its_own_capability(scene):
             }
 
             assert present == set(OPTIONS) - gone, action
-
-
-# ----------------------------------------------------------------------------
-async def test_the_filter_lists_keys_are_not_offered_over_it(scene):
-    """``s`` on the search screen would push a second search. Break: drop
-    the screen-stack test from ``check_action`` and this goes red."""
-    scene.flow()
-    app = scene.app()
-
-    async with app.run_test(size=SIZE) as pilot:
-        await ready(pilot, app)
-
-        assert {"r", "s", "q"} <= footer_keys(app)
-
-        await pilot.press("s")
-        await reach(pilot, app, SearchScreen)
-
-        assert not footer_keys(app) & {"r", "s", "q"}
-        assert app.check_action("search", ()) is False
 
 
 # ----------------------------------------------------------------------------

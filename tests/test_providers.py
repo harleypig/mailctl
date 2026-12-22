@@ -233,6 +233,25 @@ class FakeDialect(Dialect):
         return rules
 
     @classmethod
+    def read_filter(cls, source, name):
+        for entry in json.loads(source or "[]"):
+            if entry["name"] == name:
+                criteria = Criteria()
+
+                for sender in (
+                    [entry["from"]]
+                    if isinstance(entry["from"], str)
+                    else entry["from"]
+                ):
+                    criteria.add("From", sender)
+
+                return criteria, ActionSpec(
+                    discard="discard" in entry["actions"]
+                )
+
+        raise MailctlError(f"no filter {name!r}", code="no_such_filter")
+
+    @classmethod
     def rearrange_rules(cls, source, layout):
         entries = json.loads(source or "[]")
         arranged = []
@@ -374,6 +393,10 @@ class FakeDialect(Dialect):
     def backup_target(cls, output, name, backup_dir):
         return cls.backup_path(name, backup_dir)
 
+    @classmethod
+    def backup_taken(cls, path):
+        return None
+
     # -- folders -------------------------------------------------------------
 
     @classmethod
@@ -479,6 +502,9 @@ class FakeTransport(Transport):
     def activate_rule_set(self, name):
         self.active = name
 
+    def deactivate_rule_sets(self):
+        self.active = None
+
     def describe_rules_server(self):
         return ServerDescription(
             (("name", "fake rules"),), (Capability("JSON"),), True
@@ -574,6 +600,13 @@ class FakeTransport(Transport):
             return None
 
         return email.message_from_string(self.messages[uid])
+
+    def fetch_openings(self, uids, folder):
+        return {
+            uid: self.messages[uid].encode()
+            for uid in uids
+            if uid in self.messages
+        }
 
     def message_source(self, folder, uid):
         if uid not in self.messages:
@@ -1448,6 +1481,55 @@ def test_mxroute_capabilities_are_what_sieve_over_managesieve_offers():
 
 
 # ----------------------------------------------------------------------------
+def test_mxroute_declares_which_filters_usually_stop_later_ones():
+    """Sieve runs every filter unless one stops: a move, a copy and a
+    delete stop, one that only marks or flags does not (#510). Red if a
+    value changes or a kind of filter is left out."""
+    assert dict(MXROUTE.capabilities.usual_stop) == {
+        model.MOVE: True,
+        model.COPY: True,
+        model.LEAVE: False,
+        model.DELETE: True,
+    }
+    assert set(MXROUTE.capabilities.usual_stop) == set(model.DISPOSITIONS)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "provider",
+    [*registry.PROVIDERS.values(), STOPLESS],
+    ids=lambda provider: provider.name,
+)
+def test_a_provider_declares_usual_stops_only_where_it_can_stop(provider):
+    """A provider without ``stop`` declares none; one with it names only
+    the dispositions there are (#510)."""
+    usual = provider.capabilities.usual_stop
+
+    assert set(usual) <= set(model.DISPOSITIONS)
+
+    if not provider.capabilities.stop:
+        assert usual == {}
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("spec", "folder", "expected"),
+    [
+        (ActionSpec(fileinto="Lists"), "INBOX.Lists", model.MOVE),
+        (ActionSpec(fileinto="Lists", keep=True), "INBOX.Lists", model.COPY),
+        (ActionSpec(flags=("\\Seen",)), "", model.LEAVE),
+        (ActionSpec(keep=True), "", model.LEAVE),
+        (ActionSpec(discard=True), "", model.DELETE),
+        (ActionSpec(discard=True, keep=True), "INBOX.Lists", model.DELETE),
+    ],
+)
+def test_what_a_filter_does_with_the_message(spec, folder, expected):
+    """The kinds a provider declares its usual by: a discard deletes
+    whatever else is asked, as it files nothing."""
+    assert model.disposition(spec, folder) == expected
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("advertised", "expected"),
     [
@@ -1952,7 +2034,15 @@ def test_filterset_is_listed_only_where_rule_sets_are(capsys, monkeypatch):
     assert "filterset" not in listed(capsys)
     assert "filterset" not in help_text(capsys)
     assert "filter" in listed(capsys)
-    assert listed(capsys, "filterset") == {"list", "show", "backup", "restore"}
+    assert listed(capsys, "filterset") == {
+        "list",
+        "show",
+        "backup",
+        "backups",
+        "restore",
+        "activate",
+        "deactivate",
+    }
     assert "usage: mailctl filterset list" in help_text(
         capsys, "filterset", "list"
     )
@@ -1974,6 +2064,11 @@ def test_filterset_is_listed_only_where_rule_sets_are(capsys, monkeypatch):
             ),
             id="restore",
         ),
+        pytest.param(
+            lambda session: utilities.scripts.plan_activate(session, "x"),
+            id="activate",
+        ),
+        pytest.param(utilities.scripts.plan_deactivate, id="deactivate"),
     ],
 )
 def test_filterset_work_is_refused_where_rule_sets_are_not(work):
@@ -1990,8 +2085,9 @@ def test_filterset_work_is_refused_where_rule_sets_are_not(work):
         work(session)
 
     assert str(refused.value) == (
-        "the single provider cannot list, show, back up, or restore one of "
-        "several filter sets: it does not declare the 'rule_sets' capability"
+        "the single provider cannot list, show, back up, restore, or "
+        "activate one of several filter sets: it does not declare the "
+        "'rule_sets' capability"
     )
     assert session.opened == ()
 

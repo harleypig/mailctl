@@ -1,0 +1,24 @@
+$ mailctl filter add --from noreply@github.com --discard --stop --no-stop --json
+exit: SystemExit(2)
+--- stdout
+
+--- stderr
+usage: mailctl filter add [-h] [--verbose] [--debug] [--from VALUE]
+                          [--to VALUE] [--cc VALUE] [--subject VALUE]
+                          [--list-id VALUE] [--header NAME=VALUE]
+                          [--body TEXT] [--since DATE] [--older-than AGE]
+                          [--unread] [--flagged] [--match {any,all}]
+                          [--compare {contains,is,matches}] [--filter FILE]
+                          [--like UID] [--derive DERIVE] [--uidvalidity N]
+                          [--move-to FOLDER] [--discard] [--mark-read]
+                          [--flag NAME] [--keep] [--stop | --no-stop]
+                          [--create-folder] [--no-subscribe] [--dry-run]
+                          [--json] [--name NAME] [--filterset NAME]
+                          [--activate] [--replace] [--no-mail]
+                          [--folder FOLDER] [--delimiter DELIMITER] [--first |
+                          --last | --before NAME | --after NAME]
+mailctl filter add: error: argument --no-stop: not allowed with argument --stop
+{"version": 2, "error": {"message": "argument --no-stop: not allowed with argument --stop", "code": "invalid_arguments"}}
+
+--- sieve calls
+--- imap calls

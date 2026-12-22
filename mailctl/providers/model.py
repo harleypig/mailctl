@@ -21,10 +21,15 @@ from typing import Literal
 from ..config import Source
 
 __all__ = [
+    "COPY",
+    "DELETE",
     "DISCARD",
+    "DISPOSITIONS",
     "FILEINTO",
     "FLAG",
     "KEEP",
+    "LEAVE",
+    "MOVE",
     "NAMESPACE_KINDS",
     "OTHER",
     "PLACE_AFTER",
@@ -63,6 +68,7 @@ __all__ = [
     "Wording",
     "action_names",
     "decode_header_value",
+    "disposition",
     "same_folder",
 ]
 
@@ -78,6 +84,16 @@ KEEP = "keep"
 STOP = "stop"
 UNFLAG = "unflag"
 OTHER = "other"
+
+# What a rule does with the message, the kinds a provider declares by
+# whether a rule usually stops later rules (``usual_stop``): files it into
+# a folder, files a copy and keeps it where it lands, leaves it where it
+# lands (marking or flagging it at most), or deletes it.
+MOVE = "move"
+COPY = "copy"
+LEAVE = "leave"
+DELETE = "delete"
+DISPOSITIONS = (MOVE, COPY, LEAVE, DELETE)
 
 # Where a rule goes in evaluation order, for a provider that declares
 # ``ordering``. Position is part of what a rule means there, so appending
@@ -208,6 +224,20 @@ class ActionStep:
 
 
 # ----------------------------------------------------------------------------
+def disposition(spec: ActionSpec, folder: str) -> str:
+    """What a spec does with the message, given its resolved folder: one of
+    ``DISPOSITIONS``. A discard deletes it whatever else is asked, as it
+    files nothing (:func:`action_names`)."""
+    if spec.discard:
+        return DELETE
+
+    if folder:
+        return COPY if spec.keep else MOVE
+
+    return LEAVE
+
+
+# ----------------------------------------------------------------------------
 def action_names(spec: ActionSpec, folder: str) -> frozenset[str]:
     """The neutral actions a spec asks for, given its resolved folder."""
     names = set()
@@ -316,12 +346,20 @@ class FolderListing:
     ``prefix`` is where a new top-level folder belongs, as the host
     reports it; None when it does not say, which is not the same as
     ``""`` (the root).
+
+    ``roles`` maps a folder to the role the host marks it with --
+    ``trash``, ``junk``, ``drafts``, ``sent``, ``archive``, ``all`` or
+    ``flagged`` -- and holds only the folders it marks. ``unselectable``
+    are the names that hold no messages, such as a parent that exists
+    only to hold others.
     """
 
     delimiter: str
     folders: list[str]
     subscribed: list[str] = field(default_factory=list)
     prefix: str | None = None
+    roles: dict[str, str] = field(default_factory=dict)
+    unselectable: list[str] = field(default_factory=list)
 
     # ------------------------------------------------------------------------
     def exists(self, folder: str) -> bool:
@@ -440,6 +478,9 @@ class MessageSummary:
     size: int = 0
     flags: tuple[str, ...] = ()
     has_attachments: bool = False
+
+    # The message's opening line of text, where a listing asked for it.
+    preview: str = ""
 
 
 @dataclass(frozen=True)

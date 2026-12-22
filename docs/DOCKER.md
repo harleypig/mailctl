@@ -15,10 +15,11 @@ docker run --rm --security-opt no-new-privileges \
   `linux/amd64` and `linux/arm64`.
 - **The tag picks the release.** Each release is tagged three ways: its
   version, such as `1.1.0`; its minor line, such as `1.1`, which moves to
-  each fix; and `latest`, which moves to every release. With no tag, as in
-  the commands on this page, Docker takes `latest`. A script that should
-  run the same image every time names the version:
-  `ghcr.io/harleypig/mailctl:1.1.0`.
+  each fix; and `latest`, which moves to the highest release, so a fix to
+  an older line leaves it alone. What each tag means is part of the [v1
+  promise][promise]. With no tag, as in the commands on this page, Docker
+  takes `latest`. A script that should run the same image every time names
+  the version: `ghcr.io/harleypig/mailctl:1.1.0`.
 - **`docker pull` again to update.** Docker keeps the image it pulled and
   never checks for a newer one by itself.
 
@@ -97,6 +98,10 @@ docker run --rm -it \
   server exactly as the command line does, and its `--api` option is
   refused. Without a password file it asks for the password in a masked
   field. `q` quits.
+- **The TUI's preferences, such as its theme, are kept in the mount**, as
+  `/config/mailctl/tui.toml`, so they last from one run to the next only
+  because that directory is mounted; a directory not mounted would lose
+  them with the container.
 - **The API is for a program outside the container.** Run the same command
   with `-i` in place of `-it` and `api` in place of `tui`; the API reads
   one JSON-RPC message per line on stdin and answers on stdout until
@@ -133,4 +138,5 @@ command on this page. `docker image rm mailctl:dev` removes it. Docker also
 keeps the build cache: `docker builder prune` clears it, but for every
 image you have built, not only this one.
 
+[promise]: ../RELEASING.md#what-v1-promises
 [uninstall]: ../README.md#uninstalling

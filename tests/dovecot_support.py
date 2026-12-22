@@ -1,11 +1,19 @@
-"""The throwaway Dovecot + Pigeonhole server two tiers share.
+"""The throwaway mail server two tiers share: Dovecot, Pigeonhole, Postfix.
 
 The container tier (``tests/container/``) runs mailctl in-process against
 it; the e2e tier (``tests/e2e/``) runs the installed commands against it.
 Both start it the same way, so the way lives here once: build the image
 from ``tests/container/image/``, start one container, hand it a random
-password on stdin, wait until IMAP and ManageSieve greet, and copy out
-the certificate (never the key).
+password on stdin, wait until IMAP, ManageSieve and submission greet, and
+copy out the certificate (never the key).
+
+Submission is Postfix on the container's 587 (STARTTLS) and 465 (implicit
+TLS), logging in with the same user names and password as IMAP and
+delivering into the same Dovecot (#530). A login sends only as itself,
+except on a domain in ``ALIAS_SENDING_DOMAINS``, the server's one setting,
+where it may send as any address on that domain. The setting imitates
+MXroute's per-domain Alias Sending switch as MXroute documents it; the real
+server's behaviour is not yet checked (#531).
 
 The password is a throwaway, but it is held to the ``Secret`` bar anyway
 (CONVENTIONS.md > *Credentials*): it is generated here, written to one
@@ -41,7 +49,14 @@ IMAGE_DIR = Path(__file__).parent / "container" / "image"
 # seeing rather than waiting out.
 READY_TIMEOUT = 30.0
 
+# The domain every test's mailbox is on, where a login sends only as
+# itself; and a second, served the same way but with Alias Sending on.
 DOMAIN = "example.test"
+ALIAS_SENDING_DOMAIN = "aliases.test"
+
+# The domains the server is started with Alias Sending on: the container's
+# ALIAS_SENDING_DOMAINS (image/entrypoint.sh).
+ALIAS_SENDING_DOMAINS = (ALIAS_SENDING_DOMAIN,)
 
 # The address Docker publishes the server on, and the only host either tier
 # connects to. An address, never ``localhost``: Debian and Ubuntu often map
@@ -60,6 +75,8 @@ class Server:
     imap_port: int  # implicit TLS (the container's 993)
     starttls_port: int  # IMAP STARTTLS (the container's 143)
     sieve_port: int  # ManageSieve STARTTLS (the container's 4190)
+    submission_port: int  # submission STARTTLS (the container's 587)
+    submissions_port: int  # submission implicit TLS (the container's 465)
     cert_file: Path
     password_file: Path
 
@@ -130,18 +147,22 @@ def banner(port: int) -> bytes:
 
 
 # ----------------------------------------------------------------------------
-def wait_until_ready(container: str, starttls: int, sieve: int) -> None:
-    """Block until IMAP and ManageSieve both greet, or fail the run.
+def wait_until_ready(
+    container: str, starttls: int, sieve: int, submission: int
+) -> None:
+    """Block until IMAP, ManageSieve and submission greet, or fail the run.
 
-    The two plaintext listeners greet before TLS, so a greeting on each is
-    proof the server is serving; 993 shares the imap-login process with
-    143, so it is up when 143 is.
+    The three plaintext listeners greet before TLS, so a greeting on each
+    is proof the server is serving; 993 shares the imap-login process with
+    143, and 465 Postfix's master with 587, so each is up when its pair is.
     """
     deadline = time.monotonic() + READY_TIMEOUT
 
     while time.monotonic() < deadline:
-        if banner(starttls).startswith(b"* OK") and b"IMPLEMENTATION" in (
-            banner(sieve)
+        if (
+            banner(starttls).startswith(b"* OK")
+            and b"IMPLEMENTATION" in banner(sieve)
+            and banner(submission).startswith(b"220 ")
         ):
             return
 
@@ -155,7 +176,8 @@ def wait_until_ready(container: str, starttls: int, sieve: int) -> None:
     )
 
     pytest.fail(
-        f"Dovecot did not become ready in {READY_TIMEOUT:.0f}s; its log:\n"
+        f"The mail server did not become ready in {READY_TIMEOUT:.0f}s; "
+        f"its log:\n"
         f"{logs.stdout}{logs.stderr}",
         pytrace=False,
     )
@@ -163,8 +185,13 @@ def wait_until_ready(container: str, starttls: int, sieve: int) -> None:
 
 # ----------------------------------------------------------------------------
 @contextmanager
-def running_dovecot(work: Path) -> Iterator[Server]:
+def running_dovecot(
+    work: Path, alias_sending: tuple[str, ...] = ALIAS_SENDING_DOMAINS
+) -> Iterator[Server]:
     """Build the image, start one container, and remove it on exit.
+
+    ``alias_sending`` is the domains whose logins may send as any address
+    on their own domain.
 
     ``work`` is an empty directory for the password file and the
     certificate. The build is cached by Docker, so after the first run it
@@ -181,12 +208,18 @@ def running_dovecot(work: Path) -> Iterator[Server]:
         "--rm",
         "--name",
         name,
+        "--env",
+        f"ALIAS_SENDING_DOMAINS={' '.join(alias_sending)}",
         "--publish",
         f"{HOST}::143",
         "--publish",
         f"{HOST}::993",
         "--publish",
         f"{HOST}::4190",
+        "--publish",
+        f"{HOST}::465",
+        "--publish",
+        f"{HOST}::587",
         IMAGE,
     )
 
@@ -211,8 +244,9 @@ def running_dovecot(work: Path) -> Iterator[Server]:
 
         starttls = host_port(name, 143)
         sieve = host_port(name, 4190)
+        submission = host_port(name, 587)
 
-        wait_until_ready(name, starttls, sieve)
+        wait_until_ready(name, starttls, sieve, submission)
 
         # The certificate only; the key never leaves the container.
         cert = work / "tls.crt"
@@ -224,6 +258,8 @@ def running_dovecot(work: Path) -> Iterator[Server]:
             imap_port=host_port(name, 993),
             starttls_port=starttls,
             sieve_port=sieve,
+            submission_port=submission,
+            submissions_port=host_port(name, 465),
             cert_file=cert,
             password_file=password_file,
         )
@@ -237,10 +273,10 @@ def running_dovecot(work: Path) -> Iterator[Server]:
 
 
 # ----------------------------------------------------------------------------
-def new_user() -> str:
+def new_user(domain: str = DOMAIN) -> str:
     """A user name no test has used, and so a new, empty mailbox.
 
     The server takes any user name with the run's password and makes its
-    mailbox on first login.
+    mailbox on first login, or on the first mail delivered to it.
     """
-    return f"t{next(_serial)}-{uuid.uuid4().hex[:6]}@{DOMAIN}"
+    return f"t{next(_serial)}-{uuid.uuid4().hex[:6]}@{domain}"

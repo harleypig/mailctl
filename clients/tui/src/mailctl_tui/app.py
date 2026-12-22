@@ -1,45 +1,61 @@
-"""The TUI: mailctl's filters, its mail, and a filter added like a
+"""The TUI: mailctl's mail, its filters, and a filter added like a
 message, read and changed through its API.
 
 Presentation only (ADR 0008, ADR 0009). It starts ``mailctl-api`` with
 whatever arguments it was given beyond its own, calls ``initialize``, and
-shows the document ``filter.list`` returns; the other screens are in
-:mod:`.screens`. Every fact on the screen is one of the API's documents
-rendered, never worked out here.
+reads ``filter.list``; the frame is in :mod:`.frame`, the sections' first
+screens in :mod:`.sections`, and Mail's screens in :mod:`.screens`. Every
+fact on the screen is one of the API's documents rendered, never worked
+out here.
 """
 
 import argparse
 import asyncio
+import os
 import shlex
 import sys
-from collections.abc import Callable
-from typing import ClassVar
+import time
+from collections.abc import Awaitable, Callable
+from typing import Any, ClassVar
 
 from rich.text import Text
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
+from textual.command import Provider
 from textual.containers import Vertical, VerticalScroll
-from textual.screen import ModalScreen
-from textual.widgets import (
-    DataTable,
-    Footer,
-    Header,
-    Input,
-    Label,
-    RichLog,
-    Static,
-)
+from textual.reactive import reactive
+from textual.screen import ModalScreen, Screen
+from textual.widgets import Footer, Input, Label, Static
 
+from . import prefs
 from .client import ApiClient, ApiError, ApiGone, Declined
-from .offer import COMMANDS, FILTERS, bindings, offered
-from .render import alert_line, condition, failure, findings, marks, steps
-from .screens import SearchScreen
-from .text import one_line
+from .frame import Framed, Gated, GatedCommands, KeyMapScreen, action_name
+from .offer import ANYWHERE, COMMANDS, STOPPED, bindings, offered
+from .render import (
+    alert_line,
+    error_code,
+    failure,
+    needs_settings,
+    old_name_line,
+)
+from .screens import AddScreen, PlanScreen, SearchScreen
+from .sections import AccountScreen, FiltersScreen, FoldersScreen
+from .text import block, one_line
+from .themes import CSS as THEME_CSS
+from .themes import NAMES, THEMES, theme_name
 
-__all__ = ["MailctlApp", "PasswordScreen", "main"]
+__all__ = ["MailctlApp", "PasswordScreen", "StoppedScreen", "main"]
 
 DEFAULT_API = "mailctl-api"
+
+# How long a toast stays: while one alert's toast shows, the next alert
+# goes to the notice line alone, so a burst raises one toast (R18).
+TOAST_SECONDS = 5.0
+
+# The global commands the "mailctl stopped" screen leaves on: only the way
+# out, since nothing else has an API to talk to (section 3.10).
+WHILE_STOPPED = {"quit", "quit_now"}
 
 
 # ############################################################################
@@ -58,30 +74,46 @@ class PasswordScreen(ModalScreen[str | None]):
         Binding("escape", "decline", "Cancel")
     ]
 
+    # As wide as the terminal allows, down to 40 columns (R19).
     DEFAULT_CSS = """
     PasswordScreen {
         align: center middle;
     }
     PasswordScreen > Vertical {
         width: 60;
+        max-width: 100%;
         height: auto;
-        padding: 1 2;
+        padding: 1 1;
         border: tall $accent;
         background: $panel;
     }
     PasswordScreen Label {
+        width: 100%;
         margin-bottom: 1;
+    }
+    PasswordScreen #refused {
+        color: $error;
     }
     """
 
     # ------------------------------------------------------------------------
-    def __init__(self, prompt: str):
+    def __init__(self, prompt: str, refused: str = ""):
         super().__init__()
         self.prompt = prompt
+        self.refused = refused
 
     # ------------------------------------------------------------------------
     def compose(self) -> ComposeResult:
         with Vertical():
+            if self.refused:
+                yield Label(
+                    Text(
+                        "The server refused that password.\n"
+                        + one_line(self.refused)
+                    ),
+                    id="refused",
+                )
+
             yield Label(Text(one_line(self.prompt) or "Password:"))
             yield Input(password=True, id="password")
             yield Label(Text("Enter to send it, Escape to cancel."))
@@ -100,90 +132,170 @@ class PasswordScreen(ModalScreen[str | None]):
 
 
 # ############################################################################
+# mailctl stopped
+# ############################################################################
+
+
+class StoppedScreen(Gated):
+    """The API has ended: what ended it, and the last it said on stderr;
+    Ctrl+R starts it again and q quits, and nothing else is offered
+    (section 3.10)."""
+
+    SCREEN = STOPPED
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(STOPPED)]
+
+    DEFAULT_CSS = """
+    StoppedScreen VerticalScroll {
+        padding: 1 2;
+    }
+    StoppedScreen #stopped-title {
+        text-style: bold;
+        margin-bottom: 1;
+    }
+    StoppedScreen #stderr {
+        color: $text-muted;
+        margin-top: 1;
+    }
+    """
+
+    # ------------------------------------------------------------------------
+    def __init__(self, cause: str, stderr: list[str]):
+        super().__init__()
+        self.cause = cause
+        self.stderr = stderr
+
+    # ------------------------------------------------------------------------
+    def compose(self) -> ComposeResult:
+        with VerticalScroll():
+            yield Static("mailctl stopped", id="stopped-title", markup=False)
+            yield Static(Text(one_line(self.cause)), id="cause", markup=False)
+
+            if self.stderr:
+                yield Static(
+                    Text(
+                        "The last it said:\n"
+                        + "\n".join(block(line) for line in self.stderr)
+                    ),
+                    id="stderr",
+                    markup=False,
+                )
+
+            yield Static("Ctrl+R starts it again. q quits.", id="stopped-keys")
+
+        yield Footer(show_command_palette=False)
+
+    # ------------------------------------------------------------------------
+    async def action_restart(self) -> None:
+        await self.mailctl.restart()
+
+
+# ############################################################################
 # The app
 # ############################################################################
 
 
 class MailctlApp(App[None]):
-    """The filter list, the server's alerts, and a password prompt; the
-    search, the message, and adding a filter are screens over it."""
+    """Four sections, each its own stack of screens (Textual's modes):
+    Mail, Filters, Folders, Account. The app holds what more than one
+    screen shows: the capabilities, the filter list, the alerts, and the
+    notice line."""
 
     TITLE = "mailctl"
-    # The palette's own commands are not ours to gate, so it is off: every
-    # command reaches the user through offer.COMMANDS.
-    ENABLE_COMMAND_PALETTE = False
+    CSS = THEME_CSS
+    # The command list's one provider: the gated commands, never Textual's
+    # own system commands (D4, amending ADR 0009).
+    COMMANDS: ClassVar[set[type[Provider] | Callable[[], type[Provider]]]] = {
+        GatedCommands
+    }
+    MODES: ClassVar[dict[str, str | Callable[[], Screen]]] = {
+        "mail": SearchScreen,
+        "filters": FiltersScreen,
+        "folders": FoldersScreen,
+        "account": AccountScreen,
+    }
 
-    BINDINGS: ClassVar[list[BindingType]] = [*bindings(FILTERS)]
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(ANYWHERE)]
 
-    DEFAULT_CSS = """
-    #status {
-        padding: 0 1;
-        color: $text-muted;
-    }
-    #filters {
-        height: 1fr;
-    }
-    #findings-pane {
-        height: auto;
-        max-height: 8;
-    }
-    #findings {
-        padding: 0 1;
-        color: $warning;
-    }
-    #alerts {
-        height: auto;
-        max-height: 6;
-        border-top: solid $warning;
-        display: none;
-    }
-    #alerts.shown {
-        display: block;
-    }
-    """
+    # The header's account, and the notice line's words, on every screen.
+    account: reactive[str] = reactive("")
+    notice: reactive[str] = reactive("")
 
     # ------------------------------------------------------------------------
     def __init__(self, command: list[str], env: dict[str, str] | None = None):
-        super().__init__()
+        # Under NO_COLOR, Textual strips every colour only where it was
+        # told the colours are the terminal's own; else it draws grey.
+        super().__init__(
+            ansi_color=True if os.environ.get("NO_COLOR") is not None else None
+        )
+
+        for theme in THEMES.values():
+            self.register_theme(theme)
+
+        self.prefs_path = prefs.path()
+        self.prefs = prefs.load(self.prefs_path)
+        self.theme = theme_name(self.prefs.theme, self.no_color)
+        self.command = command
+        self.env = env
         self.capabilities: dict = {}
+        self.filters: dict | None = None
         self.filter_names: list[str] = []
+        self.filters_screen: FiltersScreen | None = None
+        self.account_screen: AccountScreen | None = None
+        self.filters_words = ""
+        self.alerts: list[str] = []
+        self.alert_toast_until = 0.0
+        self.old_name = ""
+        self.start_failure = ""
+        # The first-run line, once a request has been refused for want of
+        # settings: every section shows it in place of its work.
+        self.needs_settings = ""
+        # The password prompts answered, the API's words for the last login
+        # refused, and the screens a refused or declined login left
+        # unread, to read again once a login succeeds.
+        self.prompts_answered = 0
+        self.login_refused = ""
+        self.unread: list[Gated] = []
+        self.stopped: StoppedScreen | None = None
         # Where an ``event`` notification goes: the screen carrying a plan
         # out, while it does.
         self.event_sink: Callable[[dict], None] | None = None
-        self.client = ApiClient(
-            command,
+        self.client = self.new_client()
+
+    # ------------------------------------------------------------------------
+    def new_client(self) -> ApiClient:
+        return ApiClient(
+            self.command,
             on_notification=self.on_api_notification,
             on_request=self.on_api_request,
-            env=env,
+            on_gone=self.on_api_gone,
+            env=self.env,
         )
 
     # ------------------------------------------------------------------------
-    def compose(self) -> ComposeResult:
-        yield Header()
-        yield Static("Starting mailctl ...", id="status", markup=False)
-        yield DataTable(id="filters", cursor_type="row", zebra_stripes=True)
-        with VerticalScroll(id="findings-pane"):
-            yield Static("", id="findings", markup=False)
-        yield RichLog(id="alerts", markup=False, wrap=True)
-        yield Footer()
-
-    # ------------------------------------------------------------------------
-    def on_mount(self) -> None:
-        table = self.query_one("#filters", DataTable)
-        table.add_columns("#", "Filter", "When", "Does", "Marks")
+    async def on_mount(self) -> None:
+        # Mail opens first (D18). Switched to here, not named Textual's
+        # DEFAULT_MODE: a first mode's screen mounts before it is on the
+        # stack, and an Input mounting then asks for a screen there is
+        # none of, in a real terminal though not under Pilot.
+        await self.switch_mode("mail")
         self.start()
 
     # ------------------------------------------------------------------------
     def check_action(
         self, action: str, parameters: tuple[object, ...]
     ) -> bool | None:
-        """Hide a command the provider's capabilities do not allow, and the
-        filter list's own commands while another screen is over it."""
+        """Hide a global command the provider's capabilities do not allow;
+        the way out, the sections, and help are on every screen, whatever
+        is waiting (D14). Once the API has stopped, only the way out is.
+        """
+        if self.stopped is not None and action not in WHILE_STOPPED:
+            return False
+
         for command in COMMANDS:
-            if command.screen == FILTERS and command.action == action:
-                return offered(command, self.capabilities) and (
-                    len(self.screen_stack) == 1
-                )
+            if command.screen == ANYWHERE and action_name(command.action) == (
+                action
+            ):
+                return offered(command, self.capabilities)
 
         return True
 
@@ -194,115 +306,269 @@ class MailctlApp(App[None]):
             await self.client.start()
             reply = await self.client.request("initialize")
 
-        except (ApiError, ApiGone) as exc:
-            self.show_status(failure(exc))
+        except ApiGone as exc:
+            # One that could not start at all: the API's ending, once it
+            # has started, is ``on_api_gone``'s to show.
+            if not self.client.running and self.stopped is None:
+                self.show_stopped(str(exc))
+
+            return
+
+        except ApiError as exc:
+            if error_code(exc) == "missing_settings":
+                await self.first_run(exc)
+
+                return
+
+            self.start_failure = failure(exc)
+
+            if isinstance(self.screen, Framed):
+                self.screen.show_status(self.start_failure)
 
             return
 
         self.capabilities = reply.get("capabilities", {})
-        self.sub_title = one_line(str(reply.get("provider", "")))
+        self.account = one_line(str(reply.get("provider", "")))
+        self.old_name = old_name_line(reply.get("old_name"))
+        self.notice = self.old_name
         self.refresh_bindings()
 
         await self.load_filters()
 
     # ------------------------------------------------------------------------
+    def filters_status(self, words: str) -> None:
+        """The Filters status line, kept for a screen not yet shown."""
+        self.filters_words = words
+
+        if self.filters_screen is not None:
+            self.filters_screen.show_status(words)
+
+    # ------------------------------------------------------------------------
     async def load_filters(self) -> None:
-        self.show_status("Reading the filters ...")
+        """Read the filters at the start, before Filters is shown: no
+        screen waits on this request, so the Filters status line keeps
+        what came of it."""
+        self.filters_status("Reading the filters ...")
 
         try:
-            document = await self.client.request("filter.list")
+            document = await self.logging_in(
+                lambda: self.client.request("filter.list"), None
+            )
 
-        except (ApiError, ApiGone) as exc:
-            self.show_status(failure(exc))
+        except ApiError as exc:
+            if error_code(exc) == "missing_settings":
+                await self.first_run(exc)
+
+                return
+
+            self.filters_status(failure(exc))
+
+            return
+
+        except ApiGone as exc:
+            self.filters_status(failure(exc))
 
             return
 
         self.show_filters(document)
 
     # ------------------------------------------------------------------------
-    def show_status(self, words: str) -> None:
-        self.query_one("#status", Static).update(Text(words))
+    def show_filters(self, document: dict) -> None:
+        """Keep ``filter.list``'s document, and show it on Filters."""
+        if not isinstance(document, dict):
+            document = {}
+
+        self.filters = document
+        self.filter_names = [
+            str(item.get("name", "")) for item in document.get("filters", [])
+        ]
+
+        if self.filters_screen is not None:
+            self.filters_screen.show_filters(document)
 
     # ------------------------------------------------------------------------
-    def show_filters(self, document: dict) -> None:
-        """Lay out ``filter.list``'s document, as it is."""
-        filters = document.get("filters", [])
-        self.filter_names = [str(item.get("name", "")) for item in filters]
-        name = one_line(str(document.get("filterset") or ""))
-        table = self.query_one("#filters", DataTable)
-        table.clear()
-
-        for item in filters:
-            table.add_row(
-                Text(str(item.get("position", ""))),
-                Text(one_line(str(item.get("name", "")))),
-                Text(condition(item)),
-                Text(steps(item)),
-                Text(marks(item)),
-            )
-
-        if not filters:
-            self.show_status(f"Filter set {name!r} has no filters.")
+    def reload(self) -> None:
+        """Read the filters again: on the Filters screen, where its wait
+        shows, or here before it has been shown."""
+        if self.filters_screen is not None and self.filters_screen.is_attached:
+            self.filters_screen.read_again()
 
         else:
-            self.show_status(
-                f"Filter set {name!r}: {len(filters)} filter(s), in the "
-                "order they run."
+            self.run_worker(
+                self.load_filters(), exclusive=True, group="reload"
             )
 
-        items = document.get("findings", [])
-        pane = self.query_one("#findings-pane", VerticalScroll)
-        pane.display = bool(items)
-        pane.can_focus = len(items) > 0
-        heading = "Filters that cannot fire where they are:"
-        # Count longer panels where the list may not fit in eight rows.
-        if len(items) > 7:
-            certain = {
-                item.get("narrow")
-                for item in items
-                if item.get("certainty") == "certain"
-            }
-            if len(certain) == len(items):
-                heading = f"{len(items)} filters can never fire:"
-            else:
-                heading = f"{len(items)} filter findings:"
-        self.query_one("#findings", Static).update(
-            Text(findings(items, heading))
-        )
-        pane.scroll_home(animate=False)
+    # ------------------------------------------------------------------------
+    async def first_run(self, exc: ApiError) -> None:
+        """No settings to connect with: open on Account, saying which are
+        missing and where to give them; every other section says the same
+        rather than offer keys with nothing behind them (section 3.10)."""
+        self.needs_settings = needs_settings(exc)
+        self.filters_status(self.needs_settings)
+
+        for mode in ("mail", "filters", "folders", "account"):
+            for screen in self._screen_stacks.get(mode, []):
+                if isinstance(screen, Framed):
+                    screen.show_status(self.needs_settings)
+
+        self.refresh_bindings()
+        await self.switch_mode("account")
 
     # ------------------------------------------------------------------------
-    def action_reload(self) -> None:
+    async def logging_in(
+        self,
+        send: Callable[[], Awaitable[Any]],
+        screen: Gated | None,
+    ) -> Any:
+        """Run a request, ``send``, through the password's turns.
+
+        A login refused for a password just typed asks again, the refusal
+        shown on the prompt, and runs the request again; one refused or
+        declined otherwise is noted on ``screen``, which reads again once a
+        later login succeeds (section 3.10)."""
+        while True:
+            answered = self.prompts_answered
+
+            try:
+                result = await send()
+
+            except ApiError as exc:
+                code = error_code(exc)
+
+                if code == "auth_failed" and self.prompts_answered > answered:
+                    self.login_refused = str(
+                        (exc.data.get("error") or {}).get("message")
+                        or exc.message
+                    )
+
+                    continue
+
+                if (
+                    code in ("auth_failed", "password_declined")
+                    and screen is not None
+                    and screen not in self.unread
+                ):
+                    self.unread.append(screen)
+
+                raise
+
+            if self.prompts_answered > answered:
+                self.logged_in(screen)
+
+            return result
+
+    # ------------------------------------------------------------------------
+    def logged_in(self, screen: Gated | None) -> None:
+        """A login has succeeded: every screen a refused one left unread
+        reads again, and so do the filters where they were never read."""
+        self.login_refused = ""
+        unread, self.unread = self.unread, []
+
+        for other in unread:
+            if other is not screen and other.is_attached:
+                other.read_again()
+
+        if self.filters is None and screen is not self.filters_screen:
+            self.reload()
+
+    # ------------------------------------------------------------------------
+    async def action_section(self, name: str) -> None:
+        """Go to a section, as it was left; the screen left stops waiting
+        for what it was reading."""
+        if name == self.current_mode:
+            return
+
+        if isinstance(self.screen, Gated):
+            self.screen.leave()
+
+        await self.switch_mode(name)
+
+    # ------------------------------------------------------------------------
+    def action_theme(self, choice: str) -> None:
+        """Put the theme ``choice`` in force and keep it for the next run
+        (D16); the status line says where, or why it could not be."""
+        self.prefs.theme = choice
+        self.theme = theme_name(choice, self.no_color)
+
+        try:
+            prefs.save(self.prefs_path, self.prefs)
+
+        except OSError as exc:
+            words = (
+                f"Theme: {NAMES[choice]}, for this run only; it could not be "
+                f"kept in {self.prefs_path}: {exc.strerror or exc}."
+            )
+
+        else:
+            words = f"Theme: {NAMES[choice]}. Kept in {self.prefs_path}."
+
+        if self.no_color:
+            words += " NO_COLOR is set, so the terminal's colours stay."
+
+        if isinstance(self.screen, Gated):
+            self.screen.show_status(words)
+
+    # ------------------------------------------------------------------------
+    def action_keys(self) -> None:
+        self.push_screen(KeyMapScreen(self.screen))
+
+    # ------------------------------------------------------------------------
+    async def saved(self) -> None:
+        """A filter has been saved from Mail: close the form and its plan,
+        leaving Mail on the message, and show the filters read again."""
+        while isinstance(self.screen, AddScreen | PlanScreen):
+            await self.pop_screen()
+
         self.reload()
-
-    # ------------------------------------------------------------------------
-    @work(exclusive=True, group="reload")
-    async def reload(self) -> None:
-        await self.load_filters()
-
-    # ------------------------------------------------------------------------
-    def action_search(self) -> None:
-        self.push_screen(SearchScreen())
-
-    # ------------------------------------------------------------------------
-    def back_to_filters(self) -> None:
-        """Close every screen over the filter list and read it again, as a
-        change has just been saved."""
-        while len(self.screen_stack) > 1:
-            self.pop_screen()
-
-        self.reload()
+        await self.switch_mode("filters")
 
     # ------------------------------------------------------------------------
     async def action_quit(self) -> None:
+        # A request still waiting is cancelled first, so its answer opens
+        # no screen while the app ends, and the API is asked to stop it.
+        self.workers.cancel_all()
         await self.client.close()
         self.exit()
 
     # ------------------------------------------------------------------------
+    def on_api_gone(self, cause: str) -> None:
+        """The API ended while the app ran: say so on a screen of its own."""
+        self.show_stopped(cause)
+
+    # ------------------------------------------------------------------------
+    def show_stopped(self, cause: str) -> None:
+        if self.stopped is not None:
+            return
+
+        self.stopped = StoppedScreen(cause, list(self.client.stderr))
+        self.push_screen(self.stopped)
+        self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    async def restart(self) -> None:
+        """Start the API again, as at the start, from the screen it stopped
+        on: what was waiting on the old one has had its answer."""
+        stopped, self.stopped = self.stopped, None
+        self.client = self.new_client()
+        self.start_failure = ""
+
+        if stopped is not None and stopped.is_attached:
+            await stopped.dismiss()
+
+        self.refresh_bindings()
+        self.start()
+
+    # ------------------------------------------------------------------------
+    async def action_quit_now(self) -> None:
+        """Quit from any screen, while a request waits too (#502)."""
+        await self.action_quit()
+
+    # ------------------------------------------------------------------------
     def on_api_notification(self, method: str, params: dict) -> None:
-        """``server.alert`` is shown as it arrives, whichever screen is
-        up; the API sends each once per session, so each is shown once. An
-        ``event`` goes to the screen carrying a plan out."""
+        """``server.alert`` is shown as it arrives on the notice line of
+        every screen, and kept under the filters; the API sends each once
+        per session, so each is shown once. An ``event`` goes to the screen
+        carrying a plan out."""
         document = params.get("document", {})
 
         if method == "event" and self.event_sink is not None:
@@ -312,10 +578,24 @@ class MailctlApp(App[None]):
             return
 
         words = alert_line(document.get("alert", {}))
-        log = self.query_one("#alerts", RichLog)
-        log.add_class("shown")
-        log.write(Text(words))
-        self.notify(words, severity="warning", markup=False)
+        self.alerts.append(words)
+        more = len(self.alerts) - 1
+        self.notice = f"{words}  and {more} more: 4 Account" if more else words
+
+        if self.filters_screen is not None:
+            self.filters_screen.add_alert(words)
+
+        if self.account_screen is not None:
+            self.account_screen.add_alert(words)
+
+        # One toast for a burst: the notice line counts the rest (R18).
+        now = time.monotonic()
+
+        if now >= self.alert_toast_until:
+            self.alert_toast_until = now + TOAST_SECONDS
+            self.notify(
+                words, severity="warning", markup=False, timeout=TOAST_SECONDS
+            )
 
     # ------------------------------------------------------------------------
     async def on_api_request(self, method: str, params: dict) -> dict:
@@ -331,13 +611,15 @@ class MailctlApp(App[None]):
             asyncio.get_running_loop().create_future()
         )
         self.push_screen(
-            PasswordScreen(str(params.get("prompt", ""))),
+            PasswordScreen(str(params.get("prompt", "")), self.login_refused),
             callback=answer.set_result,
         )
         password = await answer
 
         if password is None:
             raise Declined
+
+        self.prompts_answered += 1
 
         return {"password": password}
 

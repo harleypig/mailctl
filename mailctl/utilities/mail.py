@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 from email.message import Message
 
 from .. import MailctlError
+from ..config import Config
 from ..criteria import Criteria, Term, merge_criteria
 from ..engine import Session
 from ..providers.base import (
@@ -38,6 +39,15 @@ from .uids import (
 )
 
 DEFAULT_MAX_MESSAGES = 500
+
+# The roles of the folders a pass over every folder leaves out (RFC 6154):
+# mail there was put there on purpose, and a draft moved is lost from
+# Drafts. Each has a setting naming it, for a server that marks none.
+LEFT_OUT_ROLES = ("trash", "junk", "drafts")
+
+# Why a folder is left out of a pass over several: it is where the mail
+# goes, or one of LEFT_OUT_ROLES.
+DESTINATION = "destination"
 
 
 # ############################################################################
@@ -270,8 +280,11 @@ def header_values(message: Message) -> dict[str, list[str]]:
 
 
 # ----------------------------------------------------------------------------
-def check_message_cap(plan: MailActionPlan, max_messages: int) -> None:
-    """Refuse a plan larger than the cap, whole.
+def check_message_cap(
+    plan: "MailActionPlan | MailPassPlan", max_messages: int
+) -> None:
+    """Refuse a plan larger than the cap, whole; a pass over several
+    folders is held to it over its total.
 
     Processing the first N and reporting success would read as "it handled
     everything", so a partial batch is never processed.
@@ -344,6 +357,252 @@ def execute_mail(
     )
 
     return MailActionResult(flagged=flagged, copied=copied)
+
+
+# ############################################################################
+# The existing-mail pass over several folders
+# ############################################################################
+
+
+@dataclass(frozen=True)
+class LeftOut:
+    """A folder a pass over several leaves alone, and why: ``destination``
+    or one of ``LEFT_OUT_ROLES``."""
+
+    folder: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class MailPassPlan:
+    """The existing-mail pass over several folders: one plan per folder,
+    in the order they are carried out, and the folders left out. The
+    ``--max-messages`` ceiling holds over the total."""
+
+    plans: tuple[MailActionPlan, ...]
+    left_out: tuple[LeftOut, ...] = ()
+
+    # ------------------------------------------------------------------------
+    @property
+    def count(self) -> int:
+        return sum(plan.count for plan in self.plans)
+
+    # ------------------------------------------------------------------------
+    @property
+    def changes(self) -> bool:
+        return any(plan.changes for plan in self.plans)
+
+    # ------------------------------------------------------------------------
+    @property
+    def is_empty(self) -> bool:
+        return all(plan.is_empty for plan in self.plans)
+
+
+@dataclass(frozen=True)
+class MailPassResult:
+    """What a pass over several folders did, one result per folder."""
+
+    results: tuple[tuple[str, MailActionResult], ...]
+
+    # ------------------------------------------------------------------------
+    def total(self, name: str) -> int:
+        """One count (``moved``, ``flagged``, ...) over every folder."""
+        return sum(getattr(result, name) for _, result in self.results)
+
+
+# ----------------------------------------------------------------------------
+def mail_pass_does_nothing(spec: ActionSpec, destination: str) -> bool:
+    """Whether the pass changes nothing in any folder at all, as
+    :func:`mail_pass_is_noop` has it for a folder that is not the
+    destination."""
+    if spec.flags:
+        return False
+
+    if spec.discard:
+        return spec.keep
+
+    return not destination
+
+
+# ----------------------------------------------------------------------------
+def source_folders(session: Session, names: Iterable[str]) -> list[str]:
+    """Normalize the folders a pass reads from, each once, in order."""
+    folders: list[str] = []
+
+    for name in names:
+        folder = source_folder(session, name)
+
+        if not any(same_folder(folder, seen) for seen in folders):
+            folders.append(folder)
+
+    return folders
+
+
+# ----------------------------------------------------------------------------
+def every_folder(
+    session: Session, config: Config, destination: str
+) -> tuple[list[str], list[LeftOut]]:
+    """Every folder that can hold mail, and the ones a pass leaves out.
+
+    Left out are the destination and the folders whose role is one of
+    ``LEFT_OUT_ROLES``, as the server marks them; where it marks no folder
+    with a role, the setting for that role names it.
+    """
+    listing = session.transport.list_folders()
+    roles = dict(listing.roles)
+
+    for role in LEFT_OUT_ROLES:
+        named = getattr(config, f"{role}_folder")
+
+        if named and role not in roles.values():
+            roles[session.dialect.normalize(named, listing)] = role
+
+    sources: list[str] = []
+    left_out: list[LeftOut] = []
+
+    for name in listing.folders:
+        role = roles.get(name)
+
+        if name in listing.unselectable:
+            continue
+
+        if destination and same_folder(name, destination):
+            left_out.append(LeftOut(name, DESTINATION))
+
+        elif role in LEFT_OUT_ROLES:
+            left_out.append(LeftOut(name, role))
+
+        else:
+            sources.append(name)
+
+    return sources, left_out
+
+
+# ----------------------------------------------------------------------------
+def plan_mail_folders(
+    session: Session,
+    criteria: Criteria,
+    spec: ActionSpec,
+    sources: Iterable[str],
+    destination: str,
+    left_out: Iterable[LeftOut] = (),
+) -> MailPassPlan:
+    """Plan the pass in each of ``sources``, read-only, as
+    :func:`plan_mail` plans one; a source that is the destination is left
+    out, since its mail is already there."""
+    plans = []
+    left = list(left_out)
+
+    for source in sources:
+        if mail_pass_is_noop(spec, source, destination):
+            left.append(LeftOut(source, DESTINATION))
+
+            continue
+
+        plans.append(plan_mail(session, criteria, spec, source, destination))
+
+    return MailPassPlan(tuple(plans), tuple(left))
+
+
+# ----------------------------------------------------------------------------
+def execute_mail_folders(
+    session: Session,
+    plan: MailPassPlan,
+    max_messages: int = DEFAULT_MAX_MESSAGES,
+    folder: FolderPlan | None = None,
+    on_event: EventSink | None = None,
+) -> MailPassResult:
+    """Carry out a pass over several folders, one folder at a time.
+
+    The ceiling is checked over the total, and every folder's UIDVALIDITY
+    before anything is created or written; then each folder is carried out
+    as :func:`execute_mail` carries out one, checking its UIDVALIDITY
+    again. A failure stops the pass, and is raised with the folders done,
+    the one that failed, and the ones left, coded ``apply_stopped``.
+    """
+    check_message_cap(plan, max_messages)
+
+    for each in plan.plans:
+        if each.messages and each.uidvalidity is not None:
+            check_uidvalidity(session, each.source, each.uidvalidity)
+
+    if folder is not None:
+        realize_folder(session, folder, on_event)
+
+    results: list[tuple[str, MailActionResult]] = []
+
+    for index, each in enumerate(plan.plans):
+        if not each.changes:
+            results.append((each.source, MailActionResult()))
+
+            continue
+
+        try:
+            result = execute_mail(session, each, max_messages)
+
+        except MailctlError as exc:
+            raise stopped(exc, plan, index, results) from exc
+
+        results.append((each.source, result))
+
+    return MailPassResult(tuple(results))
+
+
+# ----------------------------------------------------------------------------
+def stopped(
+    cause: MailctlError,
+    plan: MailPassPlan,
+    index: int,
+    results: list[tuple[str, MailActionResult]],
+) -> MailctlError:
+    """The error a pass over several folders stops with, when the folder
+    at ``index`` failed with ``cause``."""
+    done = [source for source, _ in results]
+    failed = plan.plans[index].source
+    left = [each.source for each in plan.plans[index + 1 :]]
+
+    return MailctlError(
+        f"stopped at {failed!r}: {cause} Done: "
+        f"{', '.join(map(repr, done)) or 'none'}; not started: "
+        f"{', '.join(map(repr, left)) or 'none'}.",
+        code="apply_stopped",
+        fields={
+            "failed": failed,
+            "done": done,
+            "left": left,
+            "cause": cause.code,
+        },
+    )
+
+
+# ############################################################################
+# A saved filter, applied by its name
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def saved_filter(session: Session, name: str) -> tuple[Criteria, ActionSpec]:
+    """The criteria and actions of the filter called ``name`` in the active
+    filter set, as they stand on the server now, read-only.
+
+    So a scheduled run applies the filter as it is today, not a copy of
+    its criteria taken when the schedule was written. Refused, coded
+    ``filter_not_modelled``, where the filter is switched off or does
+    something the existing-mail pass cannot.
+    """
+    script = session.transport.active_rule_set()
+
+    if not script:
+        raise MailctlError(
+            "no active filter set on the server, so there is no filter to "
+            "apply.",
+            code="no_active_script",
+            fields={"operation": "filterset list"},
+        )
+
+    return session.dialect.read_filter(
+        session.transport.read_rule_set(script), name
+    )
 
 
 # ############################################################################

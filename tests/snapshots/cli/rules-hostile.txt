@@ -7,7 +7,7 @@ Filter set 'managesieve':
 
   1. bad\x1b[31mname  [stop]
        when:  Subject contains 'x\x1b]0;pwn\x07y'
-       then:  files the message into a folder; stops
+       then:  files the message into 'INBOX.\x1b[32mZ'; stops
 
 No filter is shadowed by an earlier one.
 

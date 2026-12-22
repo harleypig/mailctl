@@ -35,6 +35,16 @@ create filters from emails, reply to emails, reply to emails as the
 recipient"*. As the recipient means from the address the message was sent
 to — an alias, a catch-all or a plus address — not the mailbox's own.
 
+**The goal beyond them** (operator, 2026-12-20, [#594][i594]): *"The
+ultimate goal is to provide a gui/wui for a user with a remote back end
+(so we can access it via multiple devices as needed) which means we'll
+need to store these tasks remotely as well, but I don't want to get side
+tracked on this."* A GUI and a web interface talk to a back end on
+another machine, so one person reaches the same mailctl from several
+devices, and what mailctl keeps for a user, timed rules first
+([#593][i593]), is stored with that back end. It is a direction, not
+designed or scheduled; *The CLI comes first* still sets the order.
+
 **The filters are built.** They do two things, and the second is the reason
 they exist:
 
@@ -112,17 +122,21 @@ name is how every command finds a rule, and `mailctl/rules.py` reads the
 rules as one ordered list, so it cannot judge a nested rule.
 
 **Mail questions are settled by these lists** (operator, 2026-12-17, on
-[#486][i486]). Scope is not *everything about email*.
+[#486][i486]; 2026-12-18, on [#499][i499]). Scope is not *everything about
+email*.
 
 - **In:** reading a message, replying, replying as the recipient, a new
-  message that is not a reply, and saved drafts.
+  message that is not a reply, saved drafts, and a signature on what is
+  sent.
 - **Later:** forwarding a message — mailctl sending one message on, which
   is not the server-side forwarder the sibling repository owns (*The
-  sibling repository*); an address book; and saving and opening
-  attachments. Today an attachment is named, never saved or opened.
+  sibling repository*); an address book; saving and opening attachments;
+  and attaching a file to a message sent. Today an attachment is named,
+  never saved or opened.
 - **Out:** account provisioning, which the sibling
-  [terraform-provider-mxroute][provider] owns as code; and a daemon, since
-  a scheduler runs mailctl.
+  [terraform-provider-mxroute][provider] owns as code; a daemon, since a
+  scheduler runs mailctl; read receipts, asked for or answered; and
+  syncing the address book with a server.
 
 How sending works — which address, which login — is still being designed
 on [#486][i486] and [#499][i499].
@@ -302,10 +316,11 @@ and it is enforced by construction rather than by care:
   Two rules produce that order, and both are load-bearing:
   - **A flag beats an ambient variable.** It was typed for *this* run; the
     variable merely happens to be exported. The inverse silently
-    authenticates as the wrong account when `MAILCTL_PASSWORD` is exported for one mailbox and
-    `--password-cmd` names another. An env file was named for this run too,
-    so **all three** of its rungs sit above all three ambient ones rather
-    than interleaving by variable — otherwise an exported
+    authenticates as the wrong account when `MAILCTL_PASSWORD` is
+    exported for one mailbox and `--password-cmd` names another. An env
+    file was named for this run too, so **all three** of its rungs sit
+    above all three ambient ones rather than interleaving by variable —
+    otherwise an exported
     `MAILCTL_PASSWORD_FILE` for one mailbox would beat the file's
     `MAILCTL_PASSWORD` for another.
   - **A literal value never beats an instruction about where to fetch one.**
@@ -555,9 +570,10 @@ In practice:
 
 - **Apply the scoping rule above instead of asking whether something is in
   scope.** *Is it a filter or a setting, and is there no way to manage it
-  here?* — if so, the answer is yes and no decision is needed. That rule
-  exists because a batch of questions should have been an answer; the #42/#43
-  worked example under *The scoping rule* is the case that produced it.
+  here?* — if so, the answer is yes and no decision is needed; a mail
+  question, by its lists. That rule exists because a batch of questions
+  should have been an answer; the #42/#43 worked example under *The scoping
+  rule* is the case that produced it.
 - **Run the decide-now gate hard** (`issue-evaluation.md`). If a rule, the
   code, or a documented default settles it, it is not a question — answer it,
   and record the answer where it belongs.
@@ -640,11 +656,12 @@ will read it.
 - **A version tag publishes the image, so pushing one is an outward act.**
   A `vX.Y.Z` tag runs *Publish image* ([#472][i472]): it refuses unless
   the tag is `pyproject.toml`'s version at that commit, the commit is on
-  `master`, and its `Lint` and `Test` checks succeeded ([#489][i489] -
-  publish only from a tested commit); then it pushes the image for both
-  platforms by digest, runs it on each, and only then tags it `X.Y.Z`,
-  `X.Y` and `latest` on `ghcr.io/harleypig/mailctl`. A refusal leaves no
-  tag on the image, but a published image cannot be cleanly withdrawn.
+  `master`, and its *Tests* run's `Lint` and `Test` succeeded
+  ([#489][i489] - publish only from a tested commit); then it pushes the
+  image for both platforms by digest, runs it on each, and only then
+  tags it as [RELEASING.md][promise] *What v1 promises* lists. A refusal
+  leaves no tag on the image, but a published image cannot be cleanly
+  withdrawn.
   So tag only the merge commit on `master` that carries the version bump,
   once its *Tests* run has finished green, and never tag to try
   something. See [RELEASING.md](../RELEASING.md).
@@ -687,6 +704,8 @@ will read it.
 [i485]: https://github.com/harleypig/mailctl/issues/485
 [i486]: https://github.com/harleypig/mailctl/issues/486
 [i499]: https://github.com/harleypig/mailctl/issues/499
+[i593]: https://github.com/harleypig/mailctl/issues/593
+[i594]: https://github.com/harleypig/mailctl/issues/594
 [i472]: https://github.com/harleypig/mailctl/issues/472
 [i489]: https://github.com/harleypig/mailctl/issues/489
 [promise]: ../RELEASING.md#what-v1-promises

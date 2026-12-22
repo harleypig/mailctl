@@ -67,13 +67,17 @@ MUTATING = [
     "filter optimize",
     "filter remove",
     "filter rename",
+    "filterset activate",
     "filterset backup",
+    "filterset deactivate",
     "filterset restore",
     "folder create",
     "folder rename",
     "folder subscribe",
     "folder unsubscribe",
+    "mail delete",
     "mail mark",
+    "mail move",
     "server baseline save",
 ]
 

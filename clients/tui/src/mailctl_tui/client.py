@@ -17,7 +17,7 @@ from collections import deque
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-__all__ = ["ApiClient", "ApiError", "ApiGone", "Declined"]
+__all__ = ["CANCELLED", "ApiClient", "ApiError", "ApiGone", "Call", "Declined"]
 
 # A filter set or a message can make a document far longer than asyncio's
 # 64 KiB default line limit, and a line cut short does not parse.
@@ -26,8 +26,20 @@ LINE_LIMIT = 64 * 1024 * 1024
 # The stderr lines kept to explain an API that ended unexpectedly.
 STDERR_KEPT = 20
 
+# The notification that asks the API to stop a request it has in hand, and
+# the code it refuses one with that it stopped in time, nothing written.
+CANCEL_METHOD = "$/cancelRequest"
+CANCELLED = -32800
+
+# How long quitting waits for the API to end before ending it: a moment
+# for a read, which writes nothing, and longer for a change, so one already
+# under way can finish rather than be cut off (#514).
+CLOSE_READ = 1.0
+CLOSE_WRITE = 5.0
+
 Notification = Callable[[str, dict], None]
 ServerRequest = Callable[[str, dict], Awaitable[dict]]
+Gone = Callable[[str], None]
 
 
 class ApiError(Exception):
@@ -53,6 +65,19 @@ class Declined(Exception):
     """Raised by a server-request handler to answer with a refusal."""
 
 
+class Call:
+    """One request sent: its id, its method, and the answer to come.
+
+    A call that is cancelled keeps waiting for its answer, since the API
+    answers every request, and the answer says whether it ran."""
+
+    # ------------------------------------------------------------------------
+    def __init__(self, ident: int, method: str, future: asyncio.Future):
+        self.ident = ident
+        self.method = method
+        self.future = future
+
+
 class ApiClient:
     """One API process and the conversation with it."""
 
@@ -63,6 +88,7 @@ class ApiClient:
         *,
         on_notification: Notification,
         on_request: ServerRequest,
+        on_gone: Gone | None = None,
         env: dict[str, str] | None = None,
     ):
         self.command = command
@@ -70,6 +96,9 @@ class ApiClient:
         self._env = env
         self._on_notification = on_notification
         self._on_request = on_request
+        self._on_gone = on_gone
+        self._closing = False
+        self._calls: dict[int, Call] = {}
         self._process: asyncio.subprocess.Process | None = None
         self._pending: dict[int, asyncio.Future] = {}
         self._next = 0
@@ -102,46 +131,113 @@ class ApiClient:
         task.add_done_callback(self._tasks.discard)
 
     # ------------------------------------------------------------------------
-    async def request(self, method: str, params: dict | None = None) -> Any:
-        """Send a request and return its result; raise ``ApiError`` for
-        an error answer and ``ApiGone`` once the process has ended."""
+    async def send(self, method: str, params: dict | None = None) -> Call:
+        """Send a request and return its call, whose future holds the
+        result, or ``ApiError`` for an error answer and ``ApiGone`` once the
+        process has ended."""
         self._next += 1
         ident = self._next
         future = asyncio.get_running_loop().create_future()
+        call = Call(ident, method, future)
         self._pending[ident] = future
+        self._calls[ident] = call
+        future.add_done_callback(lambda done: self._settled(ident, done))
 
         message: dict = {"jsonrpc": "2.0", "id": ident, "method": method}
 
         if params is not None:
             message["params"] = params
 
-        await self._send(message)
+        try:
+            await self._send(message)
 
-        return await future
+        except ApiGone:
+            self._pending.pop(ident, None)
+            self._calls.pop(ident, None)
+
+            raise
+
+        return call
+
+    # ------------------------------------------------------------------------
+    def _settled(self, ident: int, future: asyncio.Future) -> None:
+        """Forget an answered call. Its error is taken here, so an answer
+        nobody waits for any more is not reported as never read."""
+        self._calls.pop(ident, None)
+
+        if not future.cancelled():
+            future.exception()
+
+    # ------------------------------------------------------------------------
+    async def request(self, method: str, params: dict | None = None) -> Any:
+        """Send a request and return its result; raise ``ApiError`` for
+        an error answer and ``ApiGone`` once the process has ended.
+
+        Cancelling the task that waits asks the API to stop the request,
+        and its answer, should one still come, is dropped."""
+        call = await self.send(method, params)
+
+        try:
+            return await call.future
+
+        except asyncio.CancelledError:
+            self._pending.pop(call.ident, None)
+            self._calls.pop(call.ident, None)
+            self.cancel(call)
+
+            raise
+
+    # ------------------------------------------------------------------------
+    def cancel(self, call: Call) -> None:
+        """Ask the API to stop ``call``, at once and without waiting; its
+        answer still comes to the call's future, should anyone want it."""
+        self._cancel(call.ident)
 
     # ------------------------------------------------------------------------
     async def close(self) -> None:
-        """Shut the API down if it is still there, and wait for it."""
+        """Shut the API down if it is still there, and wait for it.
+
+        With nothing waiting, ``shutdown`` ends it. With a request still
+        in hand, a ``shutdown`` would queue behind it, so each is asked to
+        stop and the API's input is ended instead, which ends it as well;
+        it is ended outright after a moment, or after longer where a
+        change may be under way (#514)."""
         process = self._process
+        self._closing = True
 
         if process is None or process.returncode is not None:
             return
 
-        # The API answers in order, so a shutdown queued behind a request
-        # still waiting on us (a password prompt) never comes back; ending
-        # its input ends it as well.
-        with contextlib.suppress(ApiError, ApiGone, TimeoutError):
-            await asyncio.wait_for(self.request("shutdown"), timeout=2)
+        waiting = list(self._calls.values())
+
+        if not waiting:
+            with contextlib.suppress(ApiError, ApiGone, TimeoutError):
+                await asyncio.wait_for(self.request("shutdown"), timeout=2)
+
+        for call in waiting:
+            self._cancel(call.ident)
+
+        writing = any(call.method.endswith(".execute") for call in waiting)
 
         if process.stdin is not None:
             process.stdin.close()
 
         try:
-            await asyncio.wait_for(process.wait(), timeout=5)
+            await asyncio.wait_for(
+                process.wait(), timeout=CLOSE_WRITE if writing else CLOSE_READ
+            )
 
         except TimeoutError:
             process.kill()
             await process.wait()
+
+    # ------------------------------------------------------------------------
+    @property
+    def running(self) -> bool:
+        """Whether the API process is there to answer."""
+        process = self._process
+
+        return process is not None and process.returncode is None
 
     # ------------------------------------------------------------------------
     async def _send(self, message: dict) -> None:
@@ -156,6 +252,24 @@ class ApiClient:
 
         except (BrokenPipeError, ConnectionResetError) as exc:
             raise ApiGone(self._ended()) from exc
+
+    # ------------------------------------------------------------------------
+    def _cancel(self, ident: int) -> None:
+        """Ask the API to stop request ``ident``, without waiting: the
+        task asking is being cancelled, and an API gone has nothing to
+        stop."""
+        process = self._process
+        message = {
+            "jsonrpc": "2.0",
+            "method": CANCEL_METHOD,
+            "params": {"id": ident},
+        }
+
+        if process is None or process.stdin is None:
+            return
+
+        with contextlib.suppress(OSError, RuntimeError):
+            process.stdin.write(json.dumps(message).encode("ascii") + b"\n")
 
     # ------------------------------------------------------------------------
     async def _read_stdout(self) -> None:
@@ -179,6 +293,9 @@ class ApiClient:
                 future.set_exception(gone)
 
         self._pending.clear()
+
+        if self._on_gone is not None and not self._closing:
+            self._on_gone(str(gone))
 
     # ------------------------------------------------------------------------
     async def _read_stderr(self) -> None:

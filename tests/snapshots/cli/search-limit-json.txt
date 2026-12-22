@@ -16,7 +16,8 @@ exit: 0
       "has_attachments": false,
       "from": "News <news@example.com>",
       "subject": "Weekly",
-      "folder": "INBOX"
+      "folder": "INBOX",
+      "preview": "This week"
     },
     {
       "uid": 4,
@@ -26,7 +27,8 @@ exit: 0
       "has_attachments": false,
       "from": "Boss <boss@example.com>",
       "subject": "Q3 report \u2014 draft",
-      "folder": "INBOX"
+      "folder": "INBOX",
+      "preview": "Numbers attached."
     }
   ]
 }
@@ -38,5 +40,6 @@ exit: 0
 ('login', 'user@example.com')
 ('select_folder', 'INBOX', True)
 ('search', 'ALL')
+('fetch', (5, 4))
 ('fetch', (5, 4))
 ('logout',)

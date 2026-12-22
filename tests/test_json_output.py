@@ -877,7 +877,7 @@ def test_every_event_type_is_mapped():
         and value is not events.ServerAlert
     ]
 
-    assert len(kinds) == 5
+    assert len(kinds) == 6
 
     for kind in kinds:
         record = kind(*(None for _ in fields(kind)))
@@ -1162,7 +1162,9 @@ def test_a_filter_carries_its_steps_in_neutral_words_beside_its_actions():
     )
     report = RulesReport("managesieve", [rule], [])
 
-    (listed,) = json_output.rules_report(report, [steps])["filters"]
+    (listed,) = json_output.rules_report(
+        report, [steps], [MailctlError("x", code="filter_not_modelled")]
+    )["filters"]
 
     assert listed["actions"] == ["fileinto", "foo", "stop"]
     assert listed["steps"] == [

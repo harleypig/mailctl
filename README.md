@@ -36,14 +36,15 @@ Filters you made in webmail are kept when mailctl changes the filter set.
 
 mailctl sends no mail today. Replying is planned: to a message's sender
 from the mailbox's own address, and from the address the message was sent
-to, such as an alias. Writing a new message and saving a draft are planned
-with it. Forwarding a message you are reading, an address book, and
-saving or opening an attachment come later; today an attachment is named,
-never saved or opened. [#499][i499] tracks this.
+to, such as an alias. Writing a new message, saving a draft, and adding a
+signature are planned with it. Forwarding a message you are reading,
+attaching a file to a message you send, an address book, and saving or
+opening an attachment come later; today an attachment is named, never
+saved or opened. [#499][i499] tracks this.
 
 Forwarding one message is not the server forwarding all mail for an
-address somewhere else. MXroute's own forwarders do that, and mailctl leaves it to them
-([docs/MXROUTE.md][mxroute]).
+address somewhere else. MXroute's own forwarders do that, and mailctl
+leaves it to them ([docs/MXROUTE.md][mxroute]).
 
 ## Installation
 
@@ -109,7 +110,7 @@ Then delete the `mailctl` function from your shell's startup file. Every
 run used `--rm`, so no container is left behind.
 
 That removes mailctl and nothing else. Your config directory stays:
-`~/.config/mailctl/`, or `$XDG_CONFIG_HOME/mailctl/`. It holds
+`~/.config/mailctl/`, the one the function mounts. It holds
 `config.toml`, your saved baselines, and, in `backups/`, the backups
 mailctl writes before every change to a filter set. A backup may be the
 only copy of a filter set you once had, so keep the directory unless you
@@ -120,8 +121,13 @@ stays too, and so does a backup directory you set elsewhere with
 To remove the config directory anyway, and everything in it:
 
 ```bash
-rm -r "${XDG_CONFIG_HOME:-$HOME/.config}/mailctl"
+rm -r ~/.config/mailctl
 ```
+
+An install from a copy of this repository, under
+[Contributing](#contributing), runs on your own machine instead, so its
+config directory is `$XDG_CONFIG_HOME/mailctl/` where `XDG_CONFIG_HOME`
+is set, and `~/.config/mailctl/` where it is not.
 
 ## Configuration
 
@@ -235,15 +241,16 @@ Then develop inside a `.venv` at the copy's root that `make install`
 creates with `uv`:
 
 ```bash
-make install    # the package and its dev tools, into .venv
+make install    # mailctl and the TUI, with their dev tools, into .venv
 make test       # the offline test suite
 make testtui    # the terminal UI's type-check and tests
 make teste2e ROUTE=pipx  # installed by pipx, uv, or docker, then run
 ```
 
 `make` alone formats, lints, type-checks, and tests. Changes land through a
-pull request against `master`; [RELEASING.md][releasing] covers tags and
-what v1 promises.
+pull request against `master`, which needs the `Lint` and `Test` checks
+to pass; [docs/CI.md][ci-doc] says what runs on it, and
+[RELEASING.md][releasing] covers tags and what v1 promises.
 
 ## License
 
@@ -259,6 +266,7 @@ mailctl is built on [sievelib][sievelib] for ManageSieve and Sieve, and
 [badge-python]: https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2Fharleypig%2Fmailctl%2Fmaster%2Fpyproject.toml
 [badge-version]: https://img.shields.io/github/v/tag/harleypig/mailctl?label=version
 [ci]: https://github.com/harleypig/mailctl/actions/workflows/test.yml
+[ci-doc]: docs/CI.md
 [api]: docs/API.md
 [configuration]: docs/CONFIGURATION.md
 [docker]: docs/DOCKER.md

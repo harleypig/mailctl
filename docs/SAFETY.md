@@ -4,7 +4,8 @@
   that command would have changed: the diff for `filter add`,
   `filter remove`, `filter move`, `filter disable`, `filter enable`, and
   `filter rename`; the list of matching messages for `filter apply`; each
-  message's flags and what would change for `mail mark`; the file that
+  message's flags and what would change for `mail mark`; the message and
+  where it would go for `mail move` and `mail delete`; the file that
   would have been written for `filterset backup`; the folders that would
   move, and the diff, for `folder rename`; each proposed change, and the
   diff, for `filter optimize`.
@@ -47,6 +48,16 @@
   of plain ASCII (`$Todo`, `Work-1`); a space, a bracket, or a leading `\`
   is refused, since `\Seen` and `\Flagged` are set by name and no other
   system flag is.
+* `mail move` and `mail delete` act on **one message you name by UID**,
+  and show it first — its date, sender, and subject — then `--dry-run`
+  stops, or you confirm. A UID the folder does not hold, a destination
+  that does not exist, and a move into the folder the message is in are
+  refused before anything is sent; no folder is made. `mail delete`
+  removes the message from the server for good, and its question says so
+  (`PERMANENTLY DELETE`); to keep it a while, `mail move` it to the trash
+  folder instead. Only that UID is expunged, never other mail another
+  client marked deleted. Both take `--uidvalidity`, and both check the
+  folder's again just before the write, as `mail mark` does.
 * **Mail content is treated as hostile on the way to your terminal.** A sender
   controls every header, the body, and the attachment names, and escape
   sequences in them can recolour your terminal, retitle it, or plant a link
@@ -111,6 +122,15 @@
   unopened, since its contents would come back as the diff. If the account has
   no active filter set, restore refuses rather than guess, and `--filterset
   NAME` is the way back: NAME is restored and made active.
+* **`mailctl filterset activate NAME` and `mailctl filterset deactivate`
+  switch which filter set runs, and upload nothing.** Each shows the switch
+  and asks first, and backs up the filter set active now before it stops
+  running; `filterset activate` with its name makes it run again, and the
+  backup is there should its text be lost meanwhile. `deactivate` leaves the
+  account with no active filter set, so no filter runs on new mail until one
+  is activated; it says so in its plan and its prompt. Either is refused,
+  changing nothing, where another client switched the active filter set
+  after the plan was shown.
 * Filters are merged into the parsed existing filter set, never appended
   blindly, so other filters survive. If the existing filter set cannot be
   parsed, mailctl stops rather than overwrite it.
@@ -121,6 +141,15 @@
   it. `--yes` skips the prompts. Deletion says in as many words that it
   cannot be undone; a move says it can be reversed; a copy says the
   originals stay where they are.
+* `filter apply` over **several folders, or `--all-folders`, holds one
+  `--max-messages` ceiling over the total**: thirty matches in each of two
+  folders under a ceiling of 50 refuse the whole pass, and nothing is
+  touched. Every folder's UIDVALIDITY is checked before the first message
+  moves, and again as each folder is done. A folder that fails stops the
+  pass, and the error names the folders done, the one that failed, and the
+  ones not started. `--all-folders` never reads the destination, nor the
+  folders holding deleted mail, junk mail, or drafts, and says which it
+  left out.
 * `filter apply --move-to FOLDER --keep` **copies rather than moves**, as the
   saved filter does: a filter that files and keeps leaves the message in place
   too. Any `--mark-read` or `--flag` is set on the originals before they

@@ -22,6 +22,10 @@ mailctl; this tier installs it from the checkout by each route — **pipx**,
 subprocesses. Each test runs once per route and walks a use case from
 start to finish, stopping only at a failed step; the other routes and use
 cases still run. Stepping through one step at a time stays a manual job.
+The one test that is not per route is `test_published_image.py`
+([#497][i497]): it pulls `ghcr.io/harleypig/mailctl` at `pyproject.toml`'s
+version, through the conftest's `published` fixture, and runs it once,
+only under `MAILCTL_E2E_PULL=1`, because a release is not the checkout.
 
 - **The gate.** `MAILCTL_E2E` must equal exactly `1` and Docker must
   answer, as the container tier's gate works; anything else is a skip, so
@@ -104,9 +108,12 @@ or what the tier runs: `mailctl/**`, `pyproject.toml`, the TUI's metadata
 and source, the Dockerfile's inputs, `tests/e2e/**`, the Dovecot image,
 the shared test helpers, the `Makefile`, or the workflow. The
 workflow's own comment says why each is listed. uv comes from
-`astral-sh/setup-uv`; the runner has pipx and Docker. A scheduled run that
-fails opens an issue titled *E2E weekly run failed*, or comments on the
-one already open. It is not required, for the container tier's reason:
+`astral-sh/setup-uv`, pinned to one uv version that is bumped by hand,
+since Dependabot reads only `uses:` lines; the runner has pipx and
+Docker. It sets no `MAILCTL_E2E_PULL`, so `test_published_image.py` is
+run by hand only, with the command its docstring gives. A scheduled run
+that fails opens an issue titled *E2E weekly run failed*, or comments on
+the one already open. It is not required, for the container tier's reason:
 it downloads Debian packages, a base image, and Python packages.
 
 [i418]: https://github.com/harleypig/mailctl/issues/418
@@ -115,3 +122,4 @@ it downloads Debian packages, a base image, and Python packages.
 [i482]: https://github.com/harleypig/mailctl/issues/482
 [i483]: https://github.com/harleypig/mailctl/issues/483
 [i485]: https://github.com/harleypig/mailctl/issues/485
+[i497]: https://github.com/harleypig/mailctl/issues/497

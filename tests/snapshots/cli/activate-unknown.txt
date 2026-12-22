@@ -1,0 +1,12 @@
+$ mailctl filterset activate phantom
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: no filter set 'phantom' on the server. 'mailctl filterset list' lists what the account has.
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('logout',)
+--- imap calls

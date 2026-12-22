@@ -9,6 +9,7 @@ the transport's (``transport.py``).
 """
 
 from collections.abc import Iterable, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 
 from ...components.imap.capabilities import CHECKED_CAPABILITIES
@@ -16,6 +17,7 @@ from ...components.imap.folders import normalize_folder
 from ...components.imap.status import LIST_STATUS, STATUS_SIZE
 from ...components.managesieve.backup import (
     backup_path,
+    backup_taken,
     resolve_backup_target,
 )
 from ...components.managesieve.script import (
@@ -173,6 +175,13 @@ class MxrouteDialect(Dialect):
 
     # ------------------------------------------------------------------------
     @classmethod
+    def read_filter(
+        cls, source: str, name: str
+    ) -> tuple[Criteria, ActionSpec]:
+        return mxroute_sieve.read_filter(source, name)
+
+    # ------------------------------------------------------------------------
+    @classmethod
     def rule_set_requires(cls, source: str) -> list[str]:
         """The script's ``require`` line, as extension names."""
         return sorted(mxroute_sieve.parse_script(source).requires)
@@ -284,6 +293,11 @@ class MxrouteDialect(Dialect):
         cls, output: str | None, name: str, backup_dir: Path
     ) -> Path:
         return resolve_backup_target(output, name, backup_dir)
+
+    # ------------------------------------------------------------------------
+    @classmethod
+    def backup_taken(cls, path: Path) -> tuple[str, datetime] | None:
+        return backup_taken(path)
 
     # ########################################################################
     # Folders
