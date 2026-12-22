@@ -26,6 +26,33 @@ can rely on, what it must still probe, and what it is leaving unused.
 
 ## Documented
 
+### Default folders and their aliases
+
+Both pages fetched 2026-12-22 ([#616][i616]).
+
+- **Five folders are made at every login**: `INBOX`, `Drafts`, `Sent`,
+  `Trash`, and `Junk`. One that is deleted comes back at the next login.
+  All but `Junk` are subscribed by default. Source: [Default Mail Account
+  Folders][default-folders].
+- **Six names are aliases** of a special folder, under *Recognized Folder
+  Aliases* on the same page: `spam` and `Spam` for Junk, `Sent Messages`
+  and `Sent Items` for Sent, `Archive` and `Archives` for Archive. *"These
+  aliases are not created automatically"*; they exist so that when a client
+  creates such a folder *"the server correctly identifies its purpose"*.
+  `provider.py` holds them as `folder_aliases`.
+- **The IMAP path prefix is empty and the separator is a dot.** Sent,
+  Drafts, Trash, Junk, and Archive sit at the top level beside the inbox,
+  and folders a user makes sit under `INBOX`. Source: [IMAP Path
+  Prefix][path-prefix]. It lists `Archive` among the standard folders; the
+  first page does not make it at login.
+- **Not documented:** how the server marks a folder with an alias's name, if
+  it does; whether a folder below another, such as `INBOX.spam` or
+  `Work.Archive`, is matched; whether another case, such as `SPAM`, counts;
+  and anything about `INBOX.spam`. mailctl matches a folder at the top level
+  or directly under the inbox, in the case documented, which is its own
+  choice. A probe that records each folder's `LIST` attributes would settle
+  the first.
+
 ### `redirect` is disabled
 
 - **Sieve `redirect` is disabled.** MXroute's own blog says so — *"Why we
@@ -341,16 +368,18 @@ one server.
 
 ### The spam folder's role, 2026-12-21
 
-**The server provides `INBOX.spam`**, as the account's owner reports it for
-their own account. **It appears to mark the folder with no role**: a client
-reading mailctl's folder list showed it with no role. No probe has recorded
-the folder's `LIST` attributes. `SPECIAL-USE` is advertised (*Identity and
-the IMAP capability list, 2026-09-28*), so a server may mark a junk folder.
-The provider therefore names the folder (`junk_folder` in `provider.py`),
-and it has the junk role beside any folder the server marks `\Junk` or the
-`junk_folder` setting names. A role the server or a setting gives
+**The account's owner reports `INBOX.spam` as provided by the server** on
+their own account. What makes it, and whether anything is delivered there, is
+not known (*Unknown*, below). **The server appears to mark the folder with no
+role**: a client reading mailctl's folder list showed it with no role. No
+probe has recorded the folder's `LIST` attributes. `SPECIAL-USE` is advertised
+(*Identity and the IMAP capability list, 2026-09-28*), so a server may mark a
+junk folder. `INBOX.spam` sits directly under the inbox, and `spam` is one of
+the documented aliases (*Default folders and their aliases*, above), so
+mailctl gives it the junk role beside any folder the server marks `\Junk` or
+the `junk_folder` setting names. A role the server or a setting gives
 `INBOX.spam` itself is kept, and an account without the folder gets no junk
-folder this way ([#584][i584]).
+folder this way ([#584][i584], [#616][i616]).
 
 ### Folder subscription, 2026-08-14
 
@@ -433,6 +462,14 @@ Say so plainly rather than filling the gap:
   `Delivered-To` or `X-Original-To`. It decides whether the IMAP pass
   could reproduce an `envelope` rule. Settle it by reading the headers of
   one delivered message with `mailctl view`.
+
+- **What makes `INBOX.spam`, and where mail judged spam is delivered**
+  (2026-12-22, [#616][i616]): to `INBOX.spam`, to `Junk`, or to neither. The
+  account's owner reports the folder as the server's, but copied the two
+  messages in it there by hand, and believes SpamAssassin is not working or
+  not set up on the account. So nothing read so far shows the server
+  delivering to either folder. MXroute's page says `Junk` *"Stores messages
+  flagged as spam"*, which has not been seen to happen.
 
 ## Not yet used
 
@@ -651,7 +688,9 @@ serve mailctl. Each line says what it might do, not what will be built:
 | 2026-09-28 | *Documented*: Roundcube's disabled-rule form | Upstream `rcube_sieve_script.php` read at `cbf2500dd8db` (#158); not probed on MXroute |
 | 2026-09-29 | *Observed*: Sieve extensions (24, `editheader` new), ManageSieve capabilities before login, active script; IMAP unchanged | `mailctl probe --json`, read-only, server `heracles.mxrouting.net` (#101) |
 | 2026-09-29 | *Not yet used › Sieve*: each of the 24 advertised extensions against its defining document, sievelib's parser, and the adoption tests | IANA registry, the RFCs, and the `regex` draft fetched; minimal scripts parsed with `sievelib` 1.5.0 offline (#16); no probe |
-| 2026-12-21 | *Observed*: `INBOX.spam` is provided by the server, and appears to have no role | The account owner's report (#584); no probe run |
+| 2026-12-21 | *Observed*: `INBOX.spam` exists, reported as provided by the server, and appears to have no role | The account owner's report (#584); no probe run |
+| 2026-12-22 | *Documented*: the default folders, their aliases, and the empty IMAP path prefix | The two pages fetched (#616); no probe run |
+| 2026-12-22 | *Unknown*: what makes `INBOX.spam`, and where spam is delivered | The account owner's report that its messages were copied there by hand (#616); no probe run |
 
 **Due next:** a probe, by 2026-12-29 on the quarterly cadence. The in-house
 webmail does not bring it forward; see *Known condition* above. The
@@ -687,6 +726,9 @@ with `mailctl show`.
 [i204]: https://github.com/harleypig/mailctl/issues/204
 [i82]: https://github.com/harleypig/mailctl/issues/82
 [i584]: https://github.com/harleypig/mailctl/issues/584
+[i616]: https://github.com/harleypig/mailctl/issues/616
+[default-folders]: https://docs.mxroute.com/docs/default-folders.html
+[path-prefix]: https://docs.mxroute.com/docs/general/imap-path-prefix.html
 [iana-sieve]: https://www.iana.org/assignments/sieve-extensions
 [rc-script]: https://github.com/roundcube/roundcubemail/blob/cbf2500dd8db31ada3fccf71e247c8d8c852c3d7/plugins/managesieve/lib/Roundcube/rcube_sieve_script.php
 [blog-redirect]: https://blog.mxroute.com/why-we-disabled-redirect-sieve-filters-on-mxroute

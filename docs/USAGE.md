@@ -428,9 +428,13 @@ mailctl folder rename Lists/Old Lists/Archive
 ```
 
 Folder names are normalized against the server's own: `Lists/GitHub` and
-`INBOX.Lists.GitHub` name the same folder. `INBOX` cannot be renamed, and
-the new name must not exist yet. A name that differs from an existing
-folder only in case is refused by `folder create` and `folder rename`.
+`INBOX.Lists.GitHub` name the same folder. `INBOX` cannot be renamed, and the
+new name must not exist yet. A name that differs from an existing folder only
+in case is refused by `folder create` and `folder rename`. Both warn, and go
+on, when the new folder sits at the top level or directly under the inbox and
+its name is one the mail host gives a special folder, such as `Sent Items`;
+`folder_alias_notice = false` stops the warning (see [*Folder and
+provider*][folders]).
 
 ## Manage the filters
 

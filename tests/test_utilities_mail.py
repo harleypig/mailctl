@@ -934,7 +934,7 @@ def roles_of(sessions, config, **changes):
 
 # ----------------------------------------------------------------------------
 def test_the_hosts_own_spam_folder_is_junk(sessions, imap_config):
-    """#584. Red if the provider's junk_folder is not read."""
+    """#584. Red if the provider's aliases are not read."""
     assert roles_of(sessions, imap_config) == {"INBOX.spam": "junk"}
 
 
@@ -1039,23 +1039,23 @@ def test_another_role_on_the_hosts_own_spam_folder_is_kept(
         ),
         pytest.param(
             ".",
-            ["Inbox", "Inbox.spam", "INBOX.spam"],
-            {"INBOX.spam": "junk"},
-            id="exact-but-for-inbox",
+            ["INBOX", "INBOX.SPAM"],
+            {},
+            id="a-case-not-documented",
         ),
         pytest.param(
-            ".", ["INBOX", "INBOX.Spam"], {}, id="another-case-is-another"
-        ),
-        pytest.param(
-            ".", ["INBOX", "spam"], {}, id="the-users-own-top-level-spam"
+            "",
+            ["INBOX", "spam", "INBOX.spam"],
+            {"spam": "junk"},
+            id="no-delimiter",
         ),
     ],
 )
-def test_the_hosts_spam_folder_is_matched_as_the_dialect_matches_names(
+def test_a_spam_folder_is_matched_with_the_accounts_own_delimiter(
     sessions, imap_config, delimiter, folders, expected
 ):
-    """#584. A folder name is case-sensitive, so ``INBOX.Spam`` is another
-    folder. Red if a role is invented for a folder the account lacks."""
+    """#584, #616. Red if a role is invented for a folder the account
+    lacks."""
     roles = roles_of(
         sessions, imap_config, delimiter=delimiter, folders=folders
     )
@@ -1064,11 +1064,77 @@ def test_the_hosts_spam_folder_is_matched_as_the_dialect_matches_names(
 
 
 # ----------------------------------------------------------------------------
-def test_a_provider_naming_no_spam_folder_gives_none_a_role(
+@pytest.mark.parametrize(
+    ("folder", "role"),
+    [
+        ("spam", "junk"),
+        ("Spam", "junk"),
+        ("Sent Messages", "sent"),
+        ("Sent Items", "sent"),
+        ("Archive", "archive"),
+        ("Archives", "archive"),
+        ("INBOX.Spam", "junk"),
+        ("INBOX.Sent Items", "sent"),
+        ("inbox.Archives", "archive"),
+        ("Lists.Spam", None),
+        ("Work.Archive", None),
+        ("INBOX.Lists.Spam", None),
+        ("INBOX.INBOX.Spam", None),
+        ("SPAM", None),
+        ("Spammy", None),
+        ("spam2", None),
+        ("sent items", None),
+        ("Archives.2026", None),
+        ("INBOX", None),
+    ],
+)
+def test_a_folder_named_as_a_documented_alias_has_its_role(
+    sessions, imap_config, folder, role
+):
+    """#616. Red if an alias is missed, or a resembling name, or a folder
+    nested anywhere but directly under the inbox, is taken for one."""
+    roles = roles_of(sessions, imap_config, folders=[folder])
+
+    assert roles.get(folder) == role
+
+
+# ----------------------------------------------------------------------------
+def test_an_alias_has_its_role_beside_the_folder_the_server_marks(
     sessions, imap_config
 ):
-    """#584. Red if the utility names the folder itself."""
-    sessions.provider = replace(sessions.provider, junk_folder="")
+    """#616. Red if one folder's role takes it from another, or the alias
+    outranks the server's mark on the folder itself."""
+    roles = roles_of(
+        sessions,
+        imap_config,
+        folders=["Sent", "Sent Items", "Archive", "Archives"],
+        roles={"Sent": "sent", "Archives": "all"},
+    )
+
+    assert roles == {
+        "Sent": "sent",
+        "Sent Items": "sent",
+        "Archive": "archive",
+        "Archives": "all",
+    }
+
+
+# ----------------------------------------------------------------------------
+def test_a_setting_naming_an_alias_folder_wins(sessions, imap_config):
+    """#616. Red if the alias outranks a ``*_folder`` setting."""
+    imap_config.trash_folder = "Archives"
+
+    roles = roles_of(
+        sessions, imap_config, prefix="", folders=["INBOX", "Archives"]
+    )
+
+    assert roles == {"Archives": "trash"}
+
+
+# ----------------------------------------------------------------------------
+def test_a_provider_naming_no_aliases_gives_none_a_role(sessions, imap_config):
+    """#584, #616. Red if the utility names the folder itself."""
+    sessions.provider = replace(sessions.provider, folder_aliases={})
 
     assert roles_of(sessions, imap_config) == {}
 

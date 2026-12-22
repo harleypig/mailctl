@@ -1,0 +1,15 @@
+$ mailctl folder create Sent Items --yes
+exit: 0
+--- stdout
+Folder 'Sent Items' resolves to 'INBOX.Sent Items' (delimiter '.')
+Will create folder 'INBOX.Sent Items' and subscribe to it
+Created folder 'INBOX.Sent Items' and subscribed to it
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('create_folder', 'INBOX.Sent Items')
+('subscribe_folder', 'INBOX.Sent Items')
+('logout',)

@@ -123,6 +123,50 @@ def _status_of(folder: str, reported: list[FolderStatus]) -> FolderStatus:
 
 
 # ############################################################################
+# Folder aliases -- names the host documents for its special folders
+# ############################################################################
+
+
+@dataclass(frozen=True)
+class FolderAlias:
+    """A folder name the host documents as standing for a special folder.
+
+    ``name`` is the part of the folder's name that matched, ``role`` the
+    role it stands for, and ``reference`` the page that says so.
+    """
+
+    name: str
+    role: str
+    reference: str
+
+
+# ----------------------------------------------------------------------------
+def folder_alias(
+    session: Session, folder: str, delimiter: str
+) -> FolderAlias | None:
+    """The provider's alias ``folder`` is named as, or None.
+
+    Only a folder at the top level or directly under the inbox is one: the
+    host does not say it reads a nested name, and a user's own
+    ``Work.Archive`` is an ordinary folder. The alias's case counts.
+    """
+    provider = session.provider
+    parent, _, name = (
+        folder.rpartition(delimiter) if delimiter else ("", "", folder)
+    )
+
+    if parent and not same_folder(parent, "INBOX"):
+        return None
+
+    role = provider.folder_aliases.get(name)
+
+    if role is None:
+        return None
+
+    return FolderAlias(name, role, provider.folder_aliases_reference)
+
+
+# ############################################################################
 # Folder subscription -- a setting, reported and changed like one
 # ############################################################################
 
@@ -513,11 +557,15 @@ class FolderCreationPlan:
     either, outermost first. IMAP CREATE is expected to make them too
     (RFC 3501 section 6.3.3, a SHOULD); only the folder itself is
     subscribed.
+
+    ``alias`` is set where the folder to create is named as one of the
+    host's aliases. It is a finding, never a refusal.
     """
 
     target: FolderPlan
     subscribed_now: bool = False
     missing_parents: tuple[str, ...] = ()
+    alias: FolderAlias | None = None
 
     # ------------------------------------------------------------------------
     @property
@@ -587,6 +635,7 @@ def plan_folder_creation(
         missing_parents=tuple(
             parent for parent in parents if not listing.exists(parent)
         ),
+        alias=folder_alias(session, folder, delimiter),
     )
 
 

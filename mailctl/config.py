@@ -284,6 +284,10 @@ class Config:
 
     delete_mode: str = DELETE_TO_TRASH
 
+    # Whether a front-end says so when a folder is given a name the host
+    # documents as an alias. The finding is in the plan either way.
+    folder_alias_notice: bool = True
+
     backup_dir: Path = field(default_factory=lambda: default_backup_dir())
 
     # Where every backup must resolve, or None for anywhere
@@ -1031,6 +1035,23 @@ DISABLE_NOTHING = "none"
 
 
 # ----------------------------------------------------------------------------
+def _as_bool(value: object, name: str, origin: Source) -> bool:
+    """Read setting ``name`` as a boolean: TOML's own, or the word, since
+    a variable can only hold text."""
+    word = str(value).lower()
+
+    if word not in ("true", "false"):
+        raise MailctlError(
+            f"{name}: {value!r} is not true or false "
+            f"(from {origin.describe()})",
+            code="setting_invalid",
+            fields={"setting": name},
+        )
+
+    return word == "true"
+
+
+# ----------------------------------------------------------------------------
 def _as_extension_names(value, origin: Source) -> frozenset[str]:
     """Normalize ``disabled_extensions`` from whichever source won.
 
@@ -1240,6 +1261,17 @@ def load_config(args, environ: Mapping[str, str] | None = None) -> Config:
             fields={"setting": "delete_mode"},
         )
 
+    folder_alias_notice = _as_bool(
+        resolve(
+            "folder_alias_notice",
+            var="MAILCTL_FOLDER_ALIAS_NOTICE",
+            key="folder_alias_notice",
+            default=(True, Source(DEFAULT)),
+        ),
+        "folder_alias_notice",
+        sources["folder_alias_notice"],
+    )
+
     consulted = [Source(ENVIRONMENT)]
 
     if env_file is not None:
@@ -1262,6 +1294,7 @@ def load_config(args, environ: Mapping[str, str] | None = None) -> Config:
         junk_folder=junk_folder,
         drafts_folder=drafts_folder,
         delete_mode=delete_mode,
+        folder_alias_notice=folder_alias_notice,
         disabled_extensions=disabled_extensions,
         # Four fields rather than two: which source a credential came from
         # is what decides the order, so collapsing a flag and a config-file

@@ -50,6 +50,7 @@ Checked after the rename:
   ok    no filter in 'managesieve' files into 'INBOX.Lists' or a folder under it
 
 --- stderr
+warning: 'Archive' is a name the mail server's documentation gives its archive folder, so the server may treat 'INBOX.Archive' as one. See https://docs.mxroute.com/docs/default-folders.html. Set folder_alias_notice to false to stop this warning.
 warning: could not subscribe to folder 'INBOX.Archive' -- NO quota
 warning: could not subscribe to folder 'INBOX.Archive.GitHub' -- NO quota
 mailctl: the rename did not fully land; the checks marked FAIL above say what is wrong

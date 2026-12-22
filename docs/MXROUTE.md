@@ -14,6 +14,28 @@ active script, and the folder delimiter from the server on every run.
   on 2024-03-22, saying their own forwarders "are designed to properly handle
   SRS" where a Sieve redirect does not. `--redirect` fails with a pointer to
   the panel's Forwarders (or the `mxroute_forwarder` Terraform resource).
+* **Every account has five folders**, `INBOX`, `Drafts`, `Sent`, `Trash`, and
+  `Junk`, and one you delete is made again at the next login. `Junk` is not
+  subscribed by default, so webmail may not show it until you run `mailctl
+  folder subscribe Junk` ([Default Mail Account Folders][default-folders]).
+* **Some other folder names stand for one of the special folders** (the same
+  page, *Recognized Folder Aliases*):
+
+  | Name | Stands for |
+  |------|------------|
+  | `spam`, `Spam` | Junk |
+  | `Sent Messages`, `Sent Items` | Sent |
+  | `Archive`, `Archives` | Archive |
+
+  They are not made for you. mailctl gives a folder with one of these names
+  that role, unless the server or a setting gives it another, and warns when
+  you create a folder with one of these names or rename a folder to one; see
+  [*Folder and provider*][folders]. Only a folder at the top level or directly
+  under the inbox counts, in the case shown: `Spam` and `INBOX.spam` do, and
+  `Lists.Spam`, `Work.Archive`, `SPAM`, and `Spammy` do not. MXroute does not
+  say how closely its server matches.
+* The special folders sit **at the top level**, beside the inbox, and the IMAP
+  path prefix is empty ([IMAP Path Prefix][path-prefix]).
 * The username is the **full email address**, on both IMAP and ManageSieve.
 * The hostname is **per-account** — the same as your primary MX record, shown
   on the panel's Email Clients page. There is deliberately no default.
@@ -33,15 +55,16 @@ that day, not MXroute.
   `--sieve-tls` exist because of that, and a connection failure says so
   rather than implying you mistyped.
 * **The folder delimiter was `.`** (Maildir++, so `INBOX.Lists.News`), and an
-  `INBOX.spam` folder existed — lowercase, not `INBOX.Junk`. mailctl
-  assumes neither. An `INBOX.spam` your account does have is taken as
-  a junk folder, even where the server marks another or `junk_folder` names
-  one. The delimiter is **detected at runtime** from the server's folder
-  list, and folder names are matched against that list — type `Lists/News`
-  or `INBOX.Lists.News` and the server's spelling is used for both the Sieve
-  rule and the move. `mailctl folder list` is the authority for your account.
-  The one exception is `--no-mail`, which has no folder list to consult and
-  falls back to `.` (or `--delimiter`), and warns that it did.
+  `INBOX.spam` folder existed — lowercase, not `INBOX.Junk`. mailctl assumes
+  neither. An `INBOX.spam` your account does have is taken as a junk folder,
+  since `spam` is one of the names above, even where the server marks another
+  or `junk_folder` names one; whether the server delivers spam to it is not
+  known. The delimiter is **detected at runtime** from the server's folder
+  list, and folder names are matched against that list — type `Lists/News` or
+  `INBOX.Lists.News` and the server's spelling is used for both the Sieve rule
+  and the move. `mailctl folder list` is the authority for your account. The
+  one exception is `--no-mail`, which has no folder list to consult and falls
+  back to `.` (or `--delimiter`), and warns that it did.
 * **`vacation` was advertised and `enotify` was not.** mailctl refuses both
   `vacation` and `notify` as **our own choice**, not as an MXroute
   limitation: the panel does autoresponders, and mailctl does not write
@@ -111,4 +134,7 @@ filters need domain-owner credentials, and mailctl logs in as a mailbox. So:
   the mail may never have reached Sieve: check the panel's filters, if your
   account has them.
 
+[default-folders]: https://docs.mxroute.com/docs/default-folders.html
+[path-prefix]: https://docs.mxroute.com/docs/general/imap-path-prefix.html
+[folders]: CONFIGURATION.md#folder-and-provider
 [record]: ../mailctl/providers/mxroute/RECORD.md

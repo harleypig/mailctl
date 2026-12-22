@@ -1,0 +1,15 @@
+$ mailctl folder create Lists/Spam --yes
+exit: 0
+--- stdout
+Folder 'Lists/Spam' resolves to 'INBOX.Lists.Spam' (delimiter '.')
+Will create folder 'INBOX.Lists.Spam' and subscribe to it
+Created folder 'INBOX.Lists.Spam' and subscribed to it
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('create_folder', 'INBOX.Lists.Spam')
+('subscribe_folder', 'INBOX.Lists.Spam')
+('logout',)

@@ -37,6 +37,7 @@ Filters in 'managesieve' that file into it:
 [dry-run] nothing was renamed, and the filter set was NOT uploaded.
 
 --- stderr
+warning: 'Archive' is a name the mail server's documentation gives its archive folder, so the server may treat 'INBOX.Archive' as one. See https://docs.mxroute.com/docs/default-folders.html. Set folder_alias_notice to false to stop this warning.
 
 --- sieve calls
 ('connect',)

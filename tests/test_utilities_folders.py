@@ -524,6 +524,37 @@ def test_a_new_folder_goes_under_the_servers_namespace_prefix(
 
 # ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("Sent Messages", ("Sent Messages", "sent")),
+        ("Sent Items", ("Sent Items", "sent")),
+        ("Archives", ("Archives", "archive")),
+        ("Spammy", None),
+        ("Archives/2026", None),
+        ("Lists/Spam", None),
+        ("Work/Archive", None),
+    ],
+)
+def test_a_folder_created_under_an_alias_carries_the_finding(
+    sessions, fake_imap, name, expected
+):
+    """#616. Red if the finding is missing, is made for a nested folder, or
+    stops the creation."""
+    plan = utilities.folders.plan_folder_creation(sessions, name)
+    alias = plan.alias
+
+    assert (alias and (alias.name, alias.role)) == expected
+
+    if alias:
+        assert alias.reference.startswith("https://docs.mxroute.com/")
+
+    utilities.folders.execute_folder_creation(sessions, plan)
+
+    assert ("create_folder", plan.target.folder) in fake_imap.calls
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
     ("name", "subscribed"), [("Lists", True), ("INBOX.spam", False)]
 )
 def test_an_existing_folder_is_planned_as_nothing_to_create(
@@ -535,6 +566,7 @@ def test_an_existing_folder_is_planned_as_nothing_to_create(
     plan = utilities.folders.plan_folder_creation(sessions, name)
 
     assert plan.exists
+    assert plan.alias is None
     assert plan.subscribed_now is subscribed
     assert utilities.folders.execute_folder_creation(sessions, plan) is None
     assert "create_folder" not in fake_imap.names()

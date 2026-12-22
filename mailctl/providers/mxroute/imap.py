@@ -6,12 +6,13 @@ MXroute has set up and what mailctl's configuration says: the mapping from
 TLS), and the advice a failure gains -- MXroute expects the full email
 address as the username.
 
-The spam folder is the same naming trap on this host: on MXroute it is
-``INBOX.spam`` in lower case, and filing into ``Junk`` would silently
-create a second folder next to the real one. Folder names are matched
-against the server's own list rather than taken on trust (the dialect's
-``normalize``), which is what catches it. ``provider.py`` names the
-folder, but only to give it the junk role where it exists and has no other.
+The spam folder is a naming trap on this host: an account may have
+``INBOX.spam``, in lower case, as well as ``Junk`` or without it, and which
+of them the server files spam into, if either, is not known (RECORD.md).
+Folder names are matched against the server's own list rather than taken on
+trust (the dialect's ``normalize``). ``provider.py`` holds the names MXroute
+documents as aliases, to give such a folder its role where it has no other
+and to warn when one is created or renamed to.
 
 It is the transport's side of the provider. What the server's advertised
 capabilities mean for mailctl is the dialect's (``dialect.py``).

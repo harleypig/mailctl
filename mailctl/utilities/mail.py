@@ -30,7 +30,7 @@ from ..providers.base import (
     same_folder,
 )
 from .events import EventSink
-from .folders import FOLDER_MISSING, FolderPlan, realize_folder
+from .folders import FOLDER_MISSING, FolderPlan, folder_alias, realize_folder
 from .uids import (
     check_uid,
     check_uidvalidity,
@@ -454,8 +454,9 @@ def folder_roles(
     folder with one of ``LEFT_OUT_ROLES``, the setting for that role names
     it, whether or not that folder exists.
 
-    The provider's own ``junk_folder`` is junk too, whichever other folder
-    is, if the account has that folder and it has no other role.
+    A folder still without a role that is named as one of the provider's
+    aliases has the role the alias stands for, whichever other folder has
+    it too.
     """
     roles = dict(listing.roles)
 
@@ -465,13 +466,11 @@ def folder_roles(
         if named and role not in roles.values():
             roles[session.dialect.normalize(named, listing)] = role
 
-    provided = session.provider.junk_folder
+    for folder in listing.folders:
+        alias = folder_alias(session, folder, listing.delimiter)
 
-    if provided:
-        folder = session.dialect.normalize(provided, listing)
-
-        if listing.exists(folder):
-            roles.setdefault(folder, "junk")
+        if alias:
+            roles.setdefault(folder, alias.role)
 
     return roles
 
