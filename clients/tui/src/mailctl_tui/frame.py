@@ -285,6 +285,11 @@ class Gated(Screen):
                 self.waited(wait)
                 self.refresh_bindings()
 
+        # The app is ending and its widgets may be gone: the answer is no
+        # one's, and the worker ends as quitting ends it.
+        if not self.app.is_running:
+            raise asyncio.CancelledError
+
         if wait.stopped.done():
             raise Stopped
 

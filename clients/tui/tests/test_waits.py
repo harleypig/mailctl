@@ -8,10 +8,11 @@ the held request as the API does: ``-32800``, nothing written, or, with
 already written.
 """
 
+import asyncio
 import time
 
 from conftest import FILTERS, LISTING, SIZE, digest, find, reach, settle
-from mailctl_tui.app import PasswordScreen, StoppedScreen
+from mailctl_tui.app import MailctlApp, PasswordScreen, StoppedScreen
 from mailctl_tui.screens import AddScreen, MailScreen
 from mailctl_tui.sections import AccountScreen, FiltersScreen
 from mailctl_tui.wait import INDICATOR
@@ -164,6 +165,35 @@ async def test_q_quits_while_a_message_opens_and_quickly(scene):
 
     assert app.return_code == 0
     assert took < 2.5, took
+
+
+# ----------------------------------------------------------------------------
+async def test_an_answer_that_comes_as_the_app_ends_is_no_ones(scene):
+    """An app that ends other than by ``q`` cancels no worker first, so an
+    answer can come once the screen's widgets are gone; it crashed the app
+    with ``NoMatches`` (#584). Break: take the check that the app is
+    running out of ``_ask_once`` and this goes red."""
+    late: list[bool] = []
+
+    class Ending(MailctlApp):
+        async def _close_all(self) -> None:
+            assert isinstance(self.screen, MailScreen)
+            wait = self.screen.wait
+            assert wait is not None
+            await self.screen.query("*").remove()
+            scene.release()
+            await asyncio.wait({wait.call.future}, timeout=10)
+            late.append(wait.call.future.done())
+            await asyncio.sleep(0.05)
+            await super()._close_all()
+
+    scene.flow(hold="mail.view")
+    app = scene.app(Ending)
+
+    async with app.run_test(size=SIZE) as pilot:
+        await held_message(pilot, app, scene)
+
+    assert late == [True]
 
 
 # ----------------------------------------------------------------------------
