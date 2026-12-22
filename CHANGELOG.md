@@ -90,6 +90,14 @@ FEATURES:
   moving, copying, flagging, deleting and keeping) is refused as
   `filter_not_modelled`, saying why. A webmail filter's `setflag` is
   read as adding its flags. The API's `filter.apply.plan` takes `name`.
+* **`mailctl version` says which mailctl this is and what it is built on**
+  ([#612]): its version, the version of Python, and that of each library
+  it depends on. Run from a source checkout, it names the commit too, as
+  `mailctl 1.1.0 (193c1ca)`; an installed release and the image have none
+  to name. `--json` prints the same as a document, with the whole hash,
+  and the API's new `version` method returns it, before `initialize` as
+  well as after. `mailctl --version` and `mailctl-api --version` stay,
+  and gain the commit.
 
 ENHANCEMENTS:
 
@@ -2394,6 +2402,7 @@ NOTES:
 [#547]: https://github.com/harleypig/mailctl/issues/547
 [#548]: https://github.com/harleypig/mailctl/issues/548
 [#584]: https://github.com/harleypig/mailctl/issues/584
+[#612]: https://github.com/harleypig/mailctl/issues/612
 [#551]: https://github.com/harleypig/mailctl/issues/551
 [#507]: https://github.com/harleypig/mailctl/issues/507
 [#508]: https://github.com/harleypig/mailctl/issues/508

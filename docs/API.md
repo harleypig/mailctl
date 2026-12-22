@@ -47,7 +47,7 @@ option is matched by its whole name, never by a prefix.
   waits its turn (see *Cancelling a request*).
 * Send `initialize` first. It reads the settings and connects nothing: each
   server is connected the first time a method needs it, so a bad setting is
-  reported before any login.
+  reported before any login. `version` needs no `initialize`.
 * The process exits 0 once it has answered `shutdown`, or when its input
   ends.
 
@@ -83,6 +83,7 @@ anything connects, as the command line refuses the option it hides.
 | `mail.senders` | `folder?`, `filter?`, `by?`, `top?`, `minimum?`, `max_messages?` | the `mail senders --json` document |
 | `server.test` | | `{"version", "test": {…}}` (below) |
 | `config.test` | | `{"version", "test": {…}}`, `server.test`'s cut short (below) |
+| `version` | | the `version --json` document (below) |
 | `server.probe` | `report?` | the `server probe --json` document, or with `report` `{"version", "report"}` |
 | `server.baseline.show` | | the saved baseline, as `server baseline show --json` prints it |
 | `server.baseline.check` | | the `server baseline check --json` document |
@@ -243,6 +244,13 @@ line, so theirs are the API's own:
   `{"connected": true}`. Where either server cannot be reached or refuses
   the login, the answer is an error, coded as `server.test`'s is, never a
   document with `connected: false`.
+* **`version`** is which mailctl is serving the client, for an About box or
+  a problem report: `mailctl` is its version, `commit` the whole hash where
+  it runs from a source checkout and `null` for an installed release,
+  `python` and `libraries` what it runs on, and `protocol` and
+  `json_version` as `initialize` gives them. It reads no settings and
+  connects nothing, so it is answered before `initialize`, and after
+  `initialize` was refused.
 * **`server.probe` with `report: true`** returns the redacted issue body
   `server probe --report` prints, as `{"title", "unrecognised", "body"}`,
   or `null` where mailctl recognises every server. Nothing is sent.

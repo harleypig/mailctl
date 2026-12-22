@@ -271,13 +271,16 @@ PROTOCOL_LOG = re.compile(
 )
 
 # Snapshots about a provider-only function, which name it as the provider
-# does, by what the command was given. Each is checked to still need it.
+# does, or about mailctl's libraries, by what the command was given. Each is
+# checked to still need it.
 PROVIDER_FUNCTIONS = {
     # The extensions capability and its --disable-extension setting.
     "extension": re.compile(r"extension"),
     # Actions MXroute refuses, or mailctl does not write for it.
     "--redirect": re.compile(r"'redirect' action"),
     "--vacation": re.compile(r"'vacation' action"),
+    # A library's own name and version, on a line of their own (#612).
+    "version": re.compile(r"^IMAPClient \d\S*$"),
 }
 
 

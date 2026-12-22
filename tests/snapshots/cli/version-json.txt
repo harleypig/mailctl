@@ -1,0 +1,26 @@
+$ mailctl version --json
+exit: 0
+--- stdout
+{
+  "version": 2,
+  "mailctl": "1.2.3",
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "python": "3.12.0",
+  "libraries": [
+    {
+      "name": "sievelib",
+      "version": "1.5.0"
+    },
+    {
+      "name": "IMAPClient",
+      "version": "4.1.0"
+    }
+  ],
+  "protocol": 1,
+  "json_version": 2
+}
+
+--- stderr
+
+--- sieve calls
+--- imap calls

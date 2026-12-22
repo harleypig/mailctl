@@ -24,13 +24,16 @@ from . import MailctlError
 from .config import CONNECTION_SETTINGS, Secret
 from .criteria import dump_filter
 from .utilities import events, migration, rules
+from .utilities.about import About
 from .utilities.reports import TIME_FORMAT
 
 __all__ = [
     "CHANNELS",
     "DRIFT_VERSION",
     "JSON_VERSION",
+    "PROTOCOL_VERSION",
     "STEP_KINDS",
+    "about",
     "actions",
     "activation",
     "add_plan",
@@ -79,9 +82,19 @@ __all__ = [
     "subscription_plan",
     "subscription_result",
     "switch_plan",
+    "version_line",
 ]
 
 JSON_VERSION = 2
+
+# The API's method set and envelope. Adding a method or a parameter is
+# compatible; renaming or removing one, or changing what it means, raises
+# this. Here rather than in the API because ``about`` reports it on either
+# interface.
+PROTOCOL_VERSION = 1
+
+# How much of a commit's hash a person is shown; a document has it whole.
+SHORT_COMMIT = 7
 
 # The version of ``server baseline check``'s document, which predates the
 # shared ``version`` and keeps its own.
@@ -404,6 +417,33 @@ def old_name(settings, pending) -> dict:
             "operation": "config migrate",
         },
     }
+
+
+# ----------------------------------------------------------------------------
+def about(record: About) -> dict:
+    """``version``: this mailctl and what it is built on. ``version`` is
+    this document's own, as everywhere, so mailctl's is ``mailctl``, as in
+    the API's ``initialize``."""
+    return _document(
+        mailctl=record.version,
+        commit=record.commit,
+        python=record.python,
+        libraries=[
+            {"name": library.name, "version": library.version}
+            for library in record.libraries
+        ],
+        protocol=PROTOCOL_VERSION,
+        json_version=JSON_VERSION,
+    )
+
+
+# ----------------------------------------------------------------------------
+def version_line(record: About) -> str:
+    """The line ``--version`` prints on either interface: the version, and
+    the commit in short where there is one."""
+    commit = f" ({record.commit[:SHORT_COMMIT]})" if record.commit else ""
+
+    return f"mailctl {record.version}{commit}"
 
 
 # ############################################################################
