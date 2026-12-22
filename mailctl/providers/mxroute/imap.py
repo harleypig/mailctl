@@ -10,7 +10,9 @@ The spam folder is the same naming trap on this host: on MXroute it is
 ``INBOX.spam`` in lower case, and filing into ``Junk`` would silently
 create a second folder next to the real one. Folder names are matched
 against the server's own list rather than taken on trust (the dialect's
-``normalize``), which is what catches it; nothing here names the folder.
+``normalize``), which is what catches it. The provider record names the
+folder (``provider.py``), only to say which existing folder holds junk mail
+where neither the server nor ``junk_folder`` does.
 
 It is the transport's side of the provider. What the server's advertised
 capabilities mean for mailctl is the dialect's (``dialect.py``).

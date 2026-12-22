@@ -77,7 +77,8 @@ junk mail, and drafts, as the server marks them (RFC 6154 special-use).
 Where the server marks no folder with one of those roles, `trash_folder`,
 `junk_folder`, or `drafts_folder` names it: `MAILCTL_TRASH_FOLDER` and its
 two siblings, then the config file, then none. A setting is not read for
-a role the server marks.
+a role the server marks. On MXroute, where neither names a junk folder, an
+existing `INBOX.spam` is it, unless it already has another role.
 
 `mail delete` moves mail to the trash folder: the one the server marks as
 holding deleted mail, or, where it marks none, the one `trash_folder`

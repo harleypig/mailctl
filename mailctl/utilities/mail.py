@@ -452,7 +452,11 @@ def folder_roles(
 ) -> dict[str, str]:
     """Each folder's role, as the server marks them; where it marks no
     folder with one of ``LEFT_OUT_ROLES``, the setting for that role names
-    it, whether or not that folder exists."""
+    it, whether or not that folder exists.
+
+    Where neither names a junk folder, the provider's own ``junk_folder``
+    is it, if the account has that folder and it has no other role.
+    """
     roles = dict(listing.roles)
 
     for role in LEFT_OUT_ROLES:
@@ -460,6 +464,14 @@ def folder_roles(
 
         if named and role not in roles.values():
             roles[session.dialect.normalize(named, listing)] = role
+
+    provided = session.provider.junk_folder
+
+    if provided and "junk" not in roles.values():
+        folder = session.dialect.normalize(provided, listing)
+
+        if listing.exists(folder):
+            roles.setdefault(folder, "junk")
 
     return roles
 
