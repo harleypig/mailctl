@@ -5,6 +5,7 @@ Most run at 80x24, the smallest terminal the TUI is held to; the tree's
 opening state is checked at a wide one too.
 """
 
+import re
 import tomllib
 
 import pytest
@@ -38,6 +39,7 @@ from mailctl_tui.popup import (
     SetChangedScreen,
 )
 from mailctl_tui.remove import DeleteLimitScreen, DeleteScreen, MoveScreen
+from mailctl_tui.render import header_block
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.sections import CantEditScreen, FiltersScreen
 from mailctl_tui.settings import SaveSettingsScreen
@@ -827,6 +829,8 @@ async def test_the_readable_view_shows_the_headers_the_preferences_name(
             "List-Id: <repo.github.com>",
         ]
         assert "From" not in shown(app, "#headers")
+        # List-Id is named, so the list is not said a second time.
+        assert "List:" not in shown(app, "#headers")
 
 
 # ----------------------------------------------------------------------------
@@ -844,7 +848,7 @@ def test_a_long_address_list_is_cut_to_three_lines_with_a_count():
     """A To with dozens of addresses takes three lines and says how many
     more there are; Date is shown in local time. Break: show the value
     whole and this goes red."""
-    from mailctl_tui.render import header_block, local_date
+    from mailctl_tui.render import local_date
 
     many = ", ".join(f"Person {n} <p{n}@example.com>" for n in range(40))
     message = {
@@ -861,6 +865,131 @@ def test_a_long_address_list_is_cut_to_three_lines_with_a_count():
     assert lines[3] == "Date: " + local_date("Wed, 17 Dec 2026 08:02:00 +0000")
     assert local_date("Wed, 17 Dec 2026 08:02:00 +0000")[:3] in ("Wed", "Thu")
     assert local_date("not a date") == "not a date"
+
+
+# ----------------------------------------------------------------------------
+def message_with(**headers: str) -> dict:
+    """A message with ``headers``, ``_`` standing for ``-``, From first as
+    mail often has it."""
+    named = {"From": "Stranger <s@example.net>", **headers}
+
+    return {
+        "headers": [
+            {"name": name.replace("_", "-"), "value": value}
+            for name, value in named.items()
+        ]
+    }
+
+
+# ----------------------------------------------------------------------------
+def test_cc_is_shown_under_to_only_where_the_message_has_one():
+    """Break: take Cc out of the default headers, or put it after From,
+    and this goes red."""
+    copied = message_with(
+        Cc="me@example.com", To="team@example.com", Subject="Lunch"
+    )
+
+    assert header_block(copied, list(prefs.HEADERS), 60).splitlines() == [
+        "To:      team@example.com",
+        "Cc:      me@example.com",
+        "From:    Stranger <s@example.net>",
+        "Subject: Lunch",
+    ]
+    assert "Cc" not in header_block(
+        message_with(To="me@example.com"), list(prefs.HEADERS), 60
+    )
+
+
+# ----------------------------------------------------------------------------
+def test_a_long_cc_list_is_cut_to_three_lines_with_a_count():
+    many = ", ".join(f"Person {n} <p{n}@example.com>" for n in range(40))
+    lines = header_block(message_with(Cc=many), ["Cc"], 60).splitlines()
+
+    assert len(lines) == 3
+    assert lines[0].startswith("Cc: Person 0 <p0@example.com>")
+    assert re.search(r"… and \d+ more$", lines[2])
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("headers", "words"),
+    [
+        (
+            {"List_Id": "Python Dev <python-dev.python.org>"},
+            "Python Dev <python-dev.python.org>",
+        ),
+        (
+            {"List_Id": '"Python Dev" <python-dev.python.org>'},
+            "Python Dev <python-dev.python.org>",
+        ),
+        ({"List_Id": "<python-dev.python.org>"}, "python-dev.python.org"),
+        ({"List_Id": "python-dev.python.org"}, "python-dev.python.org"),
+        (
+            {"List_Id": "<a.example>", "List_Post": "<mailto:b@example>"},
+            "a.example",
+        ),
+        ({"List_Post": "<mailto:dev@python.org>"}, "dev@python.org"),
+        (
+            {
+                "List_Post": "<https://example.org/post>, "
+                "<MAILTO:dev%2Bx@python.org?subject=hello>"
+            },
+            "dev+x@python.org",
+        ),
+        ({"List_Id": " ", "List_Post": "<mailto:a@b.org>"}, "a@b.org"),
+    ],
+)
+def test_a_mailing_list_is_named_after_the_headers(headers, words):
+    """The list's description and identifier from List-Id, or the address
+    to post to where there is no List-Id. Break: read List-Post first, or
+    keep its mailto, and this goes red."""
+    lines = header_block(message_with(**headers), ["From"], 60).splitlines()
+
+    assert lines == ["From: Stranger <s@example.net>", f"List: {words}"]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"List_Post": "NO"},
+        {"List_Post": "NO (posting not allowed on this list)"},
+        {"List_Post": "<https://example.org/post>"},
+        {"List_Id": "<>"},
+        {"List_Unsubscribe": "<mailto:leave@example.org>"},
+    ],
+)
+def test_mail_naming_no_list_has_no_list_line(headers):
+    """Break: show List-Post as it came, or read List-Unsubscribe, and
+    this goes red."""
+    assert "List" not in header_block(message_with(**headers), ["From"], 60)
+
+
+# ----------------------------------------------------------------------------
+def test_a_list_description_cannot_put_controls_on_the_screen():
+    block = header_block(
+        message_with(List_Id="Evil\x1b[2J\nFrom: boss <a.example>"), [], 60
+    )
+
+    assert block == "List: Evil\\x1b[2J From: boss <a.example>"
+
+
+# ----------------------------------------------------------------------------
+def test_the_old_default_headers_the_tui_wrote_get_the_new_default(tmp_path):
+    """An earlier TUI wrote its default headers into the settings file, so
+    that list is no choice of the user's; any other is, and stays. Break:
+    take the file's list as it is and Cc never reaches that install."""
+    where = tmp_path / "tui.toml"
+    where.write_text(
+        'headers = ["To", "From", "Subject", "Date"]\n', encoding="utf-8"
+    )
+
+    assert prefs.load(where).headers == ["To", "Cc", "From", "Subject", "Date"]
+
+    where.write_text('headers = ["From", "To"]\n', encoding="utf-8")
+
+    assert prefs.load(where).headers == ["From", "To"]
 
 
 # ############################################################################

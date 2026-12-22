@@ -10,9 +10,11 @@ The words follow CONVENTIONS *What the user sees is the same for every
 provider*: a filter and a filter set, never the host's own terms.
 """
 
+import re
 import textwrap
 from datetime import datetime
 from email.utils import getaddresses, parseaddr, parsedate_to_datetime
+from urllib.parse import unquote
 
 from rich.cells import cell_len
 
@@ -259,14 +261,18 @@ def header_block(message: dict, names: list[str], width: int) -> str:
     """The readable view's headers: those ``names`` gives, in its order,
     each as often as the message has it and not at all where it has
     none; the label as written, padded to the longest, and a value of
-    more than three lines cut. Then the message's other marks and its
-    attachments, where it has any (#584)."""
+    more than three lines cut. Then the mailing list it came through,
+    its other marks and its attachments, where it has any (#584)."""
     found = [
         (label, one_line(str(item.get("value", ""))))
         for label in names
         for item in message.get("headers", [])
         if str(item.get("name", "")).lower() == label.lower()
     ]
+
+    if words := list_words(message, names):
+        found.append(("List", words))
+
     pad = max((len(one_line(label)) + 1 for label, _ in found), default=0)
     room = max(10, width - pad - 1)
     lines = []
@@ -305,6 +311,51 @@ def header_block(message: dict, names: list[str], width: int) -> str:
         lines.append("Shown from the message's HTML; u shows the source.")
 
     return "\n".join(lines)
+
+
+# A List-Id's description, if any, and its identifier (RFC 2919); and the
+# address in a List-Post, which may also hold web links, or NO (RFC 2369).
+LIST_ID = re.compile(r"^(?P<phrase>.*)<(?P<id>[^<>]*)>")
+LIST_POST = re.compile(r"<\s*mailto:([^<>?]+)", re.IGNORECASE)
+
+
+# ----------------------------------------------------------------------------
+def list_words(message: dict, names: list[str]) -> str:
+    """The mailing list a message came through: its description and
+    identifier from List-Id, or else the address List-Post gives. Empty
+    where neither names one, and where ``names`` already shows the header
+    it would come from."""
+    values: dict[str, str] = {}
+
+    for item in message.get("headers", []):
+        name = str(item.get("name", "")).lower()
+        values.setdefault(name, one_line(str(item.get("value", ""))))
+
+    named = {name.lower() for name in names}
+
+    if value := values.get("list-id"):
+        if "list-id" in named:
+            return ""
+
+        parts = LIST_ID.match(value)
+
+        if parts is None:
+            return value
+
+        phrase = parts["phrase"].strip().strip('"').strip()
+        identifier = parts["id"].strip()
+
+        if phrase and identifier:
+            return f"{phrase} <{identifier}>"
+
+        return phrase or identifier
+
+    posting = LIST_POST.search(values.get("list-post", ""))
+
+    if posting is None or "list-post" in named:
+        return ""
+
+    return one_line(unquote(posting[1]))
 
 
 # ----------------------------------------------------------------------------

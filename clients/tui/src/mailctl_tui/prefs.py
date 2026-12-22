@@ -57,7 +57,12 @@ LAYOUTS = ("stacked", "side")
 TREE_STATES = ("shown", "hidden")
 
 # The headers the readable view shows, in this order.
-HEADERS = ("To", "From", "Subject", "Date")
+HEADERS = ("To", "Cc", "From", "Subject", "Date")
+
+# The default before Cc joined it. The TUI once wrote its default into the
+# settings file, so a file holding exactly this has the default, not a
+# choice of the user's.
+OLD_HEADERS = ["To", "From", "Subject", "Date"]
 
 # The folder column's width: as it is by default, and its limits.
 WIDTH = 10
@@ -270,6 +275,9 @@ def load(settings_at: Path, state_at: Path | None = None) -> Prefs:
                 f"{key.name} in {where} is {shown_briefly(value)}, not one "
                 f"the TUI offers ({key.allowed}), so it is not used."
             )
+
+    if prefs.headers == OLD_HEADERS:
+        prefs.headers = list(HEADERS)
 
     prefs.note = " ".join(notes)
 

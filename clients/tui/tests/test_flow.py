@@ -328,12 +328,14 @@ async def test_a_message_body_keeps_its_lines_and_loses_its_controls(scene):
         assert shown(app, "#body") == (
             "First line\nSecond [bold]line[/]\\x1b[2J\n\tindented"
         )
-        # The headers the preferences name, To, From, Subject and Date by
-        # default, the ones it lacks left out; then its attachments and
-        # a blank line before the body (#584).
+        # The headers the preferences name, To, Cc, From, Subject and Date
+        # by default, the ones it lacks left out; the mailing list it came
+        # through; then its attachments and a blank line before the body
+        # (#584).
         assert shown(app, "#headers").splitlines() == [
             "From:    GitHub <noreply@github.com>",
             "Subject: [repo] New issue",
+            "List:    repo.github.com",
             "Attached: 'log.txt' (12 bytes)",
         ]
         assert shown(app, "#place") == "INBOX.Lists  1 of 2"
