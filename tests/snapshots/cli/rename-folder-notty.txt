@@ -35,6 +35,7 @@ Filters in 'managesieve' that file into it:
 --- end diff ---
 
 --- stderr
+warning: 'Archive' is a name the mail server's documentation gives its archive folder, so the server may treat 'INBOX.Archive' as one. See https://docs.mxroute.com/docs/default-folders.html. Set folder_alias_notice to false to stop this warning.
 mailctl: Rename folder 'INBOX.Lists' to 'INBOX.Archive' and repoint 2 filing actions? -- refusing to continue without a terminal to ask. Re-run with --yes to confirm, or --dry-run to preview.
 
 --- sieve calls

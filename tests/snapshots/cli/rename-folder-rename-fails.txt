@@ -36,6 +36,7 @@ Filters in 'managesieve' that file into it:
 Backed up the current filter set to <TMP>/config/mailctl/backups/managesieve-<STAMP>.sieve
 
 --- stderr
+warning: 'Archive' is a name the mail server's documentation gives its archive folder, so the server may treat 'INBOX.Archive' as one. See https://docs.mxroute.com/docs/default-folders.html. Set folder_alias_notice to false to stop this warning.
 mailctl: could not rename folder 'INBOX.Lists' to 'INBOX.Archive' -- NO [INUSE]
   Nothing was renamed, and the filter set on the server is as it was. The filter set was backed up to <TMP>/config/mailctl/backups/managesieve-<STAMP>.sieve.
 

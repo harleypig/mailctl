@@ -9,7 +9,7 @@ exit: 0
     {
       "name": "Archive",
       "subscribed": true,
-      "role": null
+      "role": "archive"
     },
     {
       "name": "Drafts",

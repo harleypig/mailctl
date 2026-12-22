@@ -1,0 +1,24 @@
+$ mailctl folder rename Lists Archive --dry-run
+exit: 0
+--- stdout
+Folder 'Lists' resolves to 'INBOX.Lists' (delimiter '.')
+Folder 'Archive' resolves to 'INBOX.Archive' (delimiter '.')
+Rename folder 'INBOX.Lists' to 'INBOX.Archive' (0 messages)
+  Subscribed after the rename, as before: 'INBOX.Archive'
+
+No filter in 'managesieve' files into 'INBOX.Lists' or a folder under it; the filter set is left alone.
+
+[dry-run] nothing was renamed, and the filter set was NOT uploaded.
+
+--- stderr
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls
+('login', 'user@example.com')
+('folder_status', 'INBOX.Lists', ('MESSAGES',))
+('logout',)

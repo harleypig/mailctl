@@ -2083,7 +2083,12 @@ def cmd_create_folder(args) -> int:
         target = plan.target
 
         if args.json:
-            return emit_json(args, json_output.folder_creation_plan(plan))
+            return emit_json(
+                args,
+                json_output.folder_creation_plan(
+                    plan, config.folder_alias_notice
+                ),
+            )
 
         if target.requested != target.folder:
             print(
@@ -2095,6 +2100,8 @@ def cmd_create_folder(args) -> int:
             report_existing_folder(plan)
 
             return 0
+
+        warn_about_folder_alias(config, target.folder, plan.alias)
 
         if plan.missing_parents:
             count = len(plan.missing_parents)
@@ -2132,6 +2139,21 @@ def cmd_create_folder(args) -> int:
         report_folder_creation(result)
 
     return 0
+
+
+# ----------------------------------------------------------------------------
+def warn_about_folder_alias(config, folder: str, alias) -> None:
+    """Say that a folder is being given a name the host documents for one
+    of its special folders, unless ``folder_alias_notice`` is false."""
+    if alias is None or not config.folder_alias_notice:
+        return
+
+    warn(
+        f"{alias.name!r} is a name the mail server's documentation gives its "
+        f"{alias.role} folder, so the server may treat {folder!r} as one. "
+        f"See {alias.reference}. Set folder_alias_notice to false to stop "
+        f"this warning."
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -2188,8 +2210,14 @@ def cmd_rename_folder(args) -> int:
         )
 
         if args.json:
-            return emit_json(args, json_output.folder_rename_plan(plan))
+            return emit_json(
+                args,
+                json_output.folder_rename_plan(
+                    plan, config.folder_alias_notice
+                ),
+            )
 
+        warn_about_folder_alias(config, plan.new, plan.alias)
         print_folder_rename(plan)
 
         if args.dry_run:

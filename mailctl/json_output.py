@@ -1168,10 +1168,11 @@ def migration_plan(record) -> dict:
 
 
 # ----------------------------------------------------------------------------
-def folder_rename_plan(record) -> dict:
+def folder_rename_plan(record, alias_notice: bool) -> dict:
     """``rename-folder``: every folder that moves, whether each is
-    subscribed now, the messages the folder holds, and each rule's filing
-    action that would be repointed. A rename always changes something;
+    subscribed now, the messages the folder holds, each rule's filing
+    action that would be repointed, and the host's alias the new name is
+    (:func:`folder_alias`). A rename always changes something;
     ``diff`` is null where no rule does, and the script is left alone."""
     return plan(
         "folder rename",
@@ -1191,6 +1192,7 @@ def folder_rename_plan(record) -> dict:
             {"filter": item.rule, "old": item.old, "new": item.new}
             for item in record.retargets
         ],
+        alias=folder_alias(record.alias, alias_notice),
         **activation(record),
     )
 
@@ -1256,15 +1258,32 @@ def subscription_plan(command: str, record) -> dict:
 
 
 # ----------------------------------------------------------------------------
-def folder_creation_plan(record) -> dict:
-    """``folder create``: the folder, how it comes to exist, and the
-    levels above it the server is expected to make with it."""
+def folder_alias(alias, notice: bool) -> dict | None:
+    """The host's alias a folder is being named as, or null. ``notice`` is
+    the ``folder_alias_notice`` setting: whether the user wants telling."""
+    if alias is None:
+        return None
+
+    return {
+        "name": alias.name,
+        "role": alias.role,
+        "reference": alias.reference,
+        "notice": notice,
+    }
+
+
+# ----------------------------------------------------------------------------
+def folder_creation_plan(record, alias_notice: bool) -> dict:
+    """``folder create``: the folder, how it comes to exist, the levels
+    above it the server is expected to make with it, and the host's alias
+    it is named as (:func:`folder_alias`)."""
     return plan(
         "folder create",
         changes=record.changes,
         folder=folder_plan(record.target),
         subscribed_now=record.subscribed_now,
         missing_parents=list(record.missing_parents),
+        alias=folder_alias(record.alias, alias_notice),
     )
 
 

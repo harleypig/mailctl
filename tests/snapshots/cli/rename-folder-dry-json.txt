@@ -44,6 +44,12 @@ exit: 0
         "new": "INBOX.Archive.GitHub"
       }
     ],
+    "alias": {
+      "name": "Archive",
+      "role": "archive",
+      "reference": "https://docs.mxroute.com/docs/default-folders.html",
+      "notice": true
+    },
     "filterset": "managesieve",
     "active": "managesieve",
     "activate": true
