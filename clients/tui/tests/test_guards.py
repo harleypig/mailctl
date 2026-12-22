@@ -26,7 +26,9 @@ from mailctl_tui import frame as frame_module
 from mailctl_tui.app import MailctlApp, PasswordScreen, StoppedScreen
 from mailctl_tui.apply import ApplyScreen, FiltersApplyScreen
 from mailctl_tui.filterview import FilterText
+from mailctl_tui.find import FindField, FindName, FindScreen, FindValue
 from mailctl_tui.frame import GatedCommands, KeyMapScreen, MenuScreen
+from mailctl_tui.matches import HeaderName, MatchValue
 from mailctl_tui.offer import (
     ANYWHERE,
     COMMANDS,
@@ -50,7 +52,6 @@ from mailctl_tui.screens import (
     MessageList,
     PlanScreen,
     Reader,
-    SearchField,
 )
 from mailctl_tui.sections import (
     AccountScreen,
@@ -198,19 +199,24 @@ SCREENS = (
     SetChangedScreen,
     ErrorScreen,
     ResetScreen,
+    FindScreen,
 )
 
 # The widgets that bind keys to their own actions, and the screen each is
 # on: Enter (offer.ENTER), and the keys a widget lists as its own
 # (``OWN_KEYS``: the tree's, a list's, the message's).
 ENTER_WIDGETS = {
-    SearchField: "mail",
     MessageList: "mail",
     FolderTree: "mail",
     Reader: "mail",
     FilterList: "filters",
     FilterText: "filters",
     FormField: "add",
+    HeaderName: "add",
+    MatchValue: "add",
+    FindField: "find",
+    FindName: "find",
+    FindValue: "find",
 }
 
 
@@ -264,13 +270,13 @@ def test_the_enter_guard_catches_a_widgets_stray_binding():
     """A field binding another key than its Enter is stray. Break: skip
     the widgets in the walk and this goes red."""
 
-    class Planted(SearchField):
+    class Planted(FormField):
         BINDINGS = [  # noqa: RUF012 -- a class built to break the guard
-            *SearchField.BINDINGS,
+            *FormField.BINDINGS,
             Binding("ctrl+d", "delete", "Delete"),
         ]
 
-    ENTER_WIDGETS[Planted] = "mail"
+    ENTER_WIDGETS[Planted] = "add"
 
     try:
         assert stray_bindings(Planted) == ["Planted: ctrl+d"]

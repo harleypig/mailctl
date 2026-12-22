@@ -10,7 +10,7 @@ already written.
 
 import time
 
-from conftest import FILTERS, LISTING, SIZE, digest, reach, settle
+from conftest import FILTERS, LISTING, SIZE, digest, find, reach, settle
 from mailctl_tui.app import PasswordScreen, StoppedScreen
 from mailctl_tui.screens import AddScreen, MailScreen
 from mailctl_tui.sections import AccountScreen, FiltersScreen
@@ -176,9 +176,7 @@ async def test_escape_on_a_held_search_cancels_before_the_next(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        app.screen.query_one("#folder", Input).value = "Lists"
-        app.screen.query_one("#folder", Input).focus()
-        await pilot.press("enter")
+        await find(pilot, app, "Lists")
         await settle(pilot, lambda: scene.seen().get("held") == "mail.search")
         await pilot.press("escape")
         await settle(pilot, lambda: bool(cancel_ids(scene)))
@@ -204,8 +202,7 @@ async def test_leaving_mail_while_it_searches_cancels_the_search(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        app.screen.query_one("#folder", Input).focus()
-        await pilot.press("enter")
+        await find(pilot, app)
         await settle(pilot, lambda: scene.seen().get("held") == "mail.search")
         await pilot.press("escape")  # out of the field: Stop, not Back
         await settle(pilot, lambda: bool(cancel_ids(scene)))
@@ -400,8 +397,7 @@ async def test_a_later_login_reads_again_what_a_refused_one_left(scene):
         await pilot.press("escape")
         await settle(pilot, lambda: "No password" in app.filters_words)
         await reach(pilot, app, MailScreen)
-        app.screen.query_one("#folder", Input).focus()
-        await pilot.press("enter")
+        await find(pilot, app)
         await reach(pilot, app, PasswordScreen)
         await pilot.press(*"right", "enter")
         await settle(pilot, lambda: bool(rows(app)))
@@ -445,8 +441,7 @@ async def test_the_api_stopping_shows_mailctl_stopped(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        app.screen.query_one("#folder", Input).focus()
-        await pilot.press("enter")
+        await find(pilot, app)
         await reach(pilot, app, StoppedScreen)
 
         assert "exit 3" in shown(app, "#cause")
@@ -468,9 +463,6 @@ async def test_the_api_stopping_shows_mailctl_stopped(scene):
         assert app.client.running
         assert app.stopped is None
 
-        # Out of the folder field the search left the focus in, where q is
-        # a letter.
-        app.screen.query_one("#messages").focus()
         await pilot.press("q")
         await settle(pilot, lambda: app.return_code is not None)
 
@@ -522,9 +514,7 @@ async def test_a_search_matching_nothing_names_the_next_step(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        app.screen.query_one("#search-from", Input).value = "nobody"
-        app.screen.query_one("#folder", Input).focus()
-        await pilot.press("enter")
+        await find(pilot, app, sender="nobody")
         await settle(pilot, lambda: "matches" in shown(app, "#body"))
 
         # In the pane, where the messages would be; not again on the

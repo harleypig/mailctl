@@ -27,6 +27,7 @@ __all__ = [
     "FILTERS",
     "FILTER_KEYS",
     "FILTER_STEPS",
+    "FIND",
     "FOLDERS",
     "KEYS",
     "LIST_KEYS",
@@ -70,6 +71,7 @@ CEILING = "ceiling"
 SET_CHANGED = "set-changed"
 RESET = "reset"
 ERROR = "error"
+FIND = "find"
 STOPPED = "stopped"
 MENU = "menu"
 ANYWHERE = "anywhere"
@@ -493,6 +495,13 @@ COMMANDS: tuple[Command, ...] = (
     Command(RESET, "y", "reset", "Reset the form"),
     # A request that failed where only the user can go on (#584).
     Command(ERROR, "escape", "back", "Close"),
+    # Mail's search form, on the filter form's keys where they do the same;
+    # clearing lists the folder whole (#584).
+    Command(FIND, "escape", "back", "Close"),
+    Command(FIND, "ctrl+s", "search", "Search"),
+    Command(FIND, "ctrl+l", "clear", "Clear the search"),
+    Command(FIND, "ctrl+n", "add_match", "Add a match"),
+    Command(FIND, "ctrl+y", "remove_match", "Remove this match"),
     Command(STOPPED, "ctrl+r", "restart", "Start it again"),
     # An open menu's own keys; Up, Down, Enter and Escape act in it, Left
     # and Right go to the menu beside it.
@@ -571,7 +580,7 @@ COMMANDS: tuple[Command, ...] = (
 # the footer and the key map (R2). Bound on the widget, so a field or a
 # list keeps Enter while it has the focus.
 ENTER: tuple[Command, ...] = (
-    Command(MAIL, "enter", "submit", "Search"),
+    Command(FIND, "enter", "submit", "Search"),
     Command(MAIL, "enter", "select_cursor", "Open"),
     Command(ADD, "enter", "submit", "Save filter..."),
 )

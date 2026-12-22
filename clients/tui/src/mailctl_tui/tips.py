@@ -61,8 +61,7 @@ TIPS: tuple[Tip, ...] = (
     ),
     Tip("Tip: {} shows every key this screen offers.", ((ANYWHERE, "keys"),)),
     Tip(
-        "Tip: {} finds mail by sender or subject; {} runs the same search "
-        "again.",
+        "Tip: {} finds mail by any header or by its text; {} searches again.",
         ((MAIL, "find"), (MAIL, "search_again")),
     ),
     Tip("Tip: Space opens or closes a folder in the tree; + and - do too."),

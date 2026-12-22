@@ -671,6 +671,12 @@ class Framed(Gated):
         """Show the wait on the status line once it has lasted a moment,
         moving, its seconds counting (R15)."""
         self.tick = 0
+
+        # A search asked while the folders are still being read takes the
+        # line from that wait, whose ticker nothing else would stop.
+        if self.ticker is not None:
+            self.ticker.stop()
+
         self.ticker = self.set_interval(0.1, self.show_wait)
 
     # ------------------------------------------------------------------------

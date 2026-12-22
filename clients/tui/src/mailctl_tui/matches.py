@@ -1,5 +1,7 @@
-"""The add form's match rows: each a header, or the message's text, and
-the value to look for in it (#584, the operator's third layer).
+"""The match rows of the filter form and the search form: each a header,
+or the message's text, and the value to look for in it (#584, the
+operator's third layer); and :class:`When`, the half of a form that holds
+them, which both forms share.
 
 A row's header is chosen from one drop-down: the common headers first,
 then, where the form came from a message, a divider and that message's
@@ -13,21 +15,27 @@ from typing import Any, ClassVar
 
 from rich.text import Text
 from textual.app import ComposeResult
-from textual.containers import Horizontal
-from textual.widgets import Button, Input, Select
+from textual.containers import Horizontal, Vertical
+from textual.dom import DOMNode
+from textual.message import Message
+from textual.widget import Widget
+from textual.widgets import Button, Input, Label, Select, Static
 from textual.widgets._select import SelectOverlay
 from textual.widgets.option_list import Option
 
-from .offer import ADD, enter_binding
+from . import render
+from .offer import ADD, enter_binding, key_words
 from .text import one_line
 
 __all__ = [
     "BODY",
     "COMMON",
     "DIVIDER",
+    "FILTER_VERSION",
     "NEW_FOLDER",
     "NO_FOLDER",
     "OTHER",
+    "OTHER_FOLDER",
     "Choice",
     "FolderSelect",
     "HeaderName",
@@ -35,10 +43,23 @@ __all__ = [
     "ListSelect",
     "MatchRow",
     "MatchValue",
+    "SearchFolder",
+    "When",
     "choices",
     "folder_choices",
+    "go_to",
+    "row",
+    "row_css",
+    "search_folders",
+    "split_criteria",
     "valid_name",
+    "value_in",
 ]
+
+# The filter document's format, as the API reads ``filter`` (mailctl's
+# filter document, version 1). The TUI writes one for a search or a filter
+# the user fills in; one the API hands back keeps its own version.
+FILTER_VERSION = 1
 
 # The headers most filters are made on, first in every drop-down, in the
 # CLI's spelling of them.
@@ -57,9 +78,11 @@ OTHER_WORDS = "Other header..."
 # NUL, which no folder's name can hold, so none is ever taken for one.
 NO_FOLDER = "\x00 none"
 NEW_FOLDER = "\x00 new"
+OTHER_FOLDER = "\x00 other"
 
 NO_FOLDER_WORDS = "Don't move it"
 NEW_FOLDER_WORDS = "New folder..."
+OTHER_FOLDER_WORDS = "Other folder..."
 
 # The overlay's width, and the column its values start in, inside its
 # border and padding.
@@ -124,6 +147,16 @@ def folder_choices(folders: list[str]) -> list[Choice]:
         (NO_FOLDER, NO_FOLDER_WORDS, ""),
         *((name, one_line(name), "") for name in folders),
         (NEW_FOLDER, NEW_FOLDER_WORDS, "a name you type"),
+    ]
+
+
+# ----------------------------------------------------------------------------
+def search_folders(folders: list[str]) -> list[Choice]:
+    """The search's folder drop-down's entries: every folder by its full
+    name in the order given, and one not listed, typed."""
+    return [
+        *((name, one_line(name), "") for name in folders),
+        (OTHER_FOLDER, OTHER_FOLDER_WORDS, "a name you type"),
     ]
 
 
@@ -224,6 +257,14 @@ class FolderSelect(ListSelect):
     NAME_WIDTH = 40
 
 
+class SearchFolder(ListSelect):
+    """The folder to search: every folder the account has, by its full
+    name, and ``Other folder...`` to type one."""
+
+    PROMPT = "your default folder"
+    NAME_WIDTH = 40
+
+
 class HeaderName(Input):
     """The header cell once ``Other header...`` is chosen: a name typed;
     its Enter saves, as every field's does."""
@@ -241,7 +282,12 @@ class MatchRow(Horizontal):
     """One match: the header cell, the value, and ``Remove``.
 
     ``filled`` is the value the form last put in, so choosing a header
-    fills the message's value in only while the user has typed none."""
+    fills the message's value in only while the user has typed none.
+    ``NAME`` and ``VALUE`` are the fields it is made of, whose Enter is
+    the form's."""
+
+    NAME: ClassVar[type[HeaderName]] = HeaderName
+    VALUE: ClassVar[type[MatchValue]] = MatchValue
 
     DEFAULT_CSS = """
     MatchRow {
@@ -281,7 +327,7 @@ class MatchRow(Horizontal):
     # ------------------------------------------------------------------------
     def compose(self) -> ComposeResult:
         if self.typed:
-            yield HeaderName(
+            yield self.NAME(
                 value=self.header or "",
                 placeholder="header name",
                 classes="header",
@@ -290,7 +336,7 @@ class MatchRow(Horizontal):
         else:
             yield HeaderSelect(self.entries, self.header, classes="header")
 
-        yield MatchValue(
+        yield self.VALUE(
             value=self.value, placeholder="text to look for", classes="value"
         )
         yield Button("Remove", classes="remove", compact=True)
@@ -323,7 +369,7 @@ class MatchRow(Horizontal):
         """``Other header...`` chosen: the cell becomes a field to type the
         name in, with the focus. Back to the list is by a new row (D9)."""
         cell = self.query_one(HeaderSelect)
-        field = HeaderName(placeholder="header name", classes="header")
+        field = self.NAME(placeholder="header name", classes="header")
         await self.mount(field, before=cell)
         await cell.remove()
         self.typed = True
@@ -344,3 +390,423 @@ class MatchRow(Horizontal):
         if found and field.value == self.filled:
             field.value = found
             self.filled = found
+
+
+# ############################################################################
+# The half of a form that says which mail
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def row_css(screen: str) -> str:
+    """How ``screen`` lays out the rows :func:`row` makes: the label
+    beside its field, or above it while the screen is ``-narrow``."""
+    return f"""
+    {screen} .row {{
+        height: auto;
+        margin-left: 2;
+    }}
+    {screen} .row > Label {{
+        width: 14;
+        padding: 0 1 0 0;
+    }}
+    {screen} .row > Input, {screen} .row > Select, {screen} .carried {{
+        width: 1fr;
+    }}
+    {screen}.-narrow .row {{
+        layout: vertical;
+    }}
+    {screen}.-narrow .row > Label {{
+        width: 100%;
+    }}
+    """
+
+
+# ----------------------------------------------------------------------------
+def row(label: str, widget, ident: str | None = None) -> ComposeResult:
+    """A form row: the label, then the field it names."""
+    with Horizontal(classes="row", id=ident):
+        yield Label(label)
+        yield widget
+
+
+# ----------------------------------------------------------------------------
+def value_in(node: DOMNode, selector: str) -> object:
+    """The value of the control ``selector`` finds in ``node``, or None
+    where it is not there or nothing is chosen."""
+    found = node.query(selector)
+
+    if not found:
+        return None
+
+    widget = found.first()
+
+    if isinstance(widget, Select):
+        return None if widget.value is Select.NULL else widget.value
+
+    return getattr(widget, "value", None)
+
+
+# ----------------------------------------------------------------------------
+def go_to(widget: Widget) -> None:
+    """Focus ``widget`` and bring it into view."""
+    widget.focus(scroll_visible=False)
+    widget.call_after_refresh(widget.scroll_visible, animate=False)
+
+
+# ----------------------------------------------------------------------------
+def split_criteria(
+    terms: list, body: list, entries: list[Choice]
+) -> tuple[list[tuple[str | None, str, bool]], list[dict], list]:
+    """A filter document's terms and body values, as rows of the form, in
+    the order they came, and what no row can hold, carried unchanged: a
+    value that would not show as itself, or a name no header has (4.3).
+
+    A row is ``(header, value, typed)``: ``header`` the drop-down's value,
+    or the name typed where the list does not hold it."""
+    rows: list[tuple[str | None, str, bool]] = []
+    carried: list[dict] = []
+    carried_body: list = []
+    listed = {
+        key.lower(): key
+        for key, _, _ in entries
+        if key not in (BODY, OTHER, DIVIDER)
+    }
+
+    for term in terms:
+        header = term.get("header") if isinstance(term, dict) else None
+        value = term.get("value") if isinstance(term, dict) else None
+
+        if (
+            not isinstance(header, str)
+            or not valid_name(header)
+            or not isinstance(value, str)
+            or one_line(value) != value
+        ):
+            carried.append(term)
+
+        elif header.lower() in listed:
+            rows.append((listed[header.lower()], value, False))
+
+        else:
+            rows.append((header, value, True))
+
+    for value in body:
+        if isinstance(value, str) and one_line(value) == value:
+            rows.append((BODY, value, False))
+
+        else:
+            carried_body.append(value)
+
+    return rows, carried, carried_body
+
+
+class When(Vertical):
+    """Which mail a form is about: whether any match will do or every one
+    must, how each value is compared, and the matches, which can be added
+    and removed. What no match can show is carried as it came and shown.
+
+    With ``blank_rows``, a match with no value is left out rather than
+    wanted: a search's. ``made_of`` is the row the form's matches are."""
+
+    class Changed(Message):
+        """A match was added or removed; ``said``, what was done, where
+        the form should say so."""
+
+        # --------------------------------------------------------------------
+        def __init__(self, said: str = ""):
+            super().__init__()
+            self.said = said
+
+    DEFAULT_CSS = """
+    When {
+        height: auto;
+    }
+    When #matches {
+        height: auto;
+    }
+    When.-single .remove {
+        display: none;
+    }
+    When #add-match {
+        margin-left: 1;
+    }
+    """
+
+    # ------------------------------------------------------------------------
+    def __init__(
+        self,
+        criteria: dict,
+        headers: list[dict] | None = None,
+        *,
+        blank_rows: bool = False,
+        made_of: type[MatchRow] = MatchRow,
+    ):
+        super().__init__()
+        self.blank_rows = blank_rows
+        self.made_of = made_of
+        given = dict(criteria)
+        self.match = given.pop("match", "any")
+        self.compare = given.pop("compare", "contains")
+        self.entries = choices(headers)
+        self.given, self.carried, self.carried_body = split_criteria(
+            given.pop("terms", []), given.pop("body", []), self.entries
+        )
+        # Anything else in the criteria goes back as it came.
+        self.carried_rest = given
+
+    # ------------------------------------------------------------------------
+    def compose(self) -> ComposeResult:
+        yield from row(
+            "Mail matches",
+            Select(
+                [
+                    ("when any row below matches", "any"),
+                    ("when every row below matches", "all"),
+                ],
+                value=self.match if self.match in ("any", "all") else "any",
+                allow_blank=False,
+                id="match",
+            ),
+        )
+        yield from row(
+            "In every row",
+            Select(
+                [
+                    ("the value appears anywhere in it", "contains"),
+                    ("the value is the whole of it", "is"),
+                    (
+                        "the value is a pattern (* and ?) for all of it",
+                        "matches",
+                    ),
+                ],
+                value=self.compare
+                if self.compare in ("contains", "is", "matches")
+                else "contains",
+                allow_blank=False,
+                id="compare",
+            ),
+        )
+
+        with Vertical(id="matches"):
+            for header, value, typed in self.given or [(None, "", False)]:
+                yield self.made_of(self.entries, header, value, typed)
+
+        yield Button(
+            f"Add a match  {key_words('ctrl+n')}",
+            id="add-match",
+            compact=True,
+        )
+
+        if self.carried or self.carried_body or self.carried_rest:
+            yield from row(
+                "Also, as sent",
+                Static(
+                    Text(self.carried_words()),
+                    id="carried",
+                    classes="carried",
+                    markup=False,
+                ),
+            )
+
+    # ------------------------------------------------------------------------
+    def on_mount(self) -> None:
+        self.mark_single()
+
+    # ------------------------------------------------------------------------
+    def mark_single(self) -> None:
+        """The only match offers no Remove."""
+        self.set_class(len(self.query(MatchRow)) == 1, "-single")
+
+    # ------------------------------------------------------------------------
+    def carried_words(self) -> str:
+        """What no row holds: the tests it carries, then each criterion
+        that is no header or body test, as it came."""
+        words = []
+
+        if self.carried or self.carried_body:
+            words.append(
+                render.criteria(
+                    {
+                        "match": self.match,
+                        "compare": self.compare,
+                        "terms": self.carried,
+                        "body": self.carried_body,
+                    }
+                )
+            )
+
+        words += [
+            f"{one_line(str(key))}: {render.quoted(value)}"
+            for key, value in self.carried_rest.items()
+        ]
+
+        return "; ".join(words)
+
+    # ------------------------------------------------------------------------
+    def rows(self) -> list[MatchRow]:
+        """The matches, but for one just added whose fields are not made
+        yet, which its own change follows."""
+        return [
+            match
+            for match in self.query(MatchRow).results(MatchRow)
+            if match.query(".header")
+        ]
+
+    # ------------------------------------------------------------------------
+    def used_rows(self) -> list[tuple[int, MatchRow]]:
+        """The matches that count, each with its number from the top."""
+        return [
+            (number, match)
+            for number, match in enumerate(self.rows(), 1)
+            if match.text().strip() or not self.blank_rows
+        ]
+
+    # ------------------------------------------------------------------------
+    def gaps(self) -> list[tuple[str, Widget]]:
+        """What the matches still need, top to bottom: the words that say
+        so, and the field to go to (#584 6)."""
+        found: list[tuple[str, Widget]] = []
+        body = False
+
+        for match in self.rows():
+            kind, header = match.chosen()
+            match.query_one(".header").set_class(
+                kind == "typed" and not valid_name(header), "-invalid"
+            )
+
+        for number, match in self.used_rows():
+            kind, header = match.chosen()
+            cell = match.query_one(".header")
+            body = body or kind == "body"
+            known = kind in ("header", "body") or valid_name(header)
+
+            if kind == "none" or (kind == "typed" and not header):
+                found.append((f"Needs a header on row {number}.", cell))
+
+            elif not known:
+                found.append(
+                    (
+                        f"Row {number}'s header name can't hold spaces or "
+                        "':'.",
+                        cell,
+                    )
+                )
+
+            if not match.text().strip():
+                found.append(
+                    (
+                        f"Needs a value for {header}."
+                        if known and header
+                        else f"Needs a value on row {number}.",
+                        match.query_one(MatchValue),
+                    )
+                )
+
+        if body and value_in(self, "#compare") != "contains":
+            found.append(
+                (
+                    "A body row needs 'appears anywhere in it'.",
+                    self.query_one("#compare"),
+                )
+            )
+
+        return found
+
+    # ------------------------------------------------------------------------
+    def criteria(self) -> dict:
+        """The criteria: a term for each header row and a ``body`` value
+        for each body row, in row order, then what was carried."""
+        terms: list[dict] = []
+        body: list[str] = []
+
+        for _number, match in self.used_rows():
+            kind, header = match.chosen()
+
+            if kind == "body":
+                body.append(match.text())
+
+            else:
+                terms.append({"header": header, "value": match.text()})
+
+        criteria = {
+            **self.carried_rest,
+            "match": value_in(self, "#match"),
+            "compare": value_in(self, "#compare"),
+        }
+
+        if terms := terms + self.carried:
+            criteria["terms"] = terms
+
+        if body := body + self.carried_body:
+            criteria["body"] = body
+
+        return criteria
+
+    # ------------------------------------------------------------------------
+    def on_select_changed(self, event: Select.Changed) -> None:
+        select = event.select
+
+        if isinstance(select, HeaderSelect) and isinstance(
+            match := select.parent, MatchRow
+        ):
+            if event.value == OTHER:
+                self.run_worker(match.type_name())
+
+            elif isinstance(event.value, str):
+                match.chose(event.value)
+
+    # ------------------------------------------------------------------------
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+
+        if event.button.id == "add-match":
+            self.run_worker(self.add_row())
+
+        elif isinstance(match := event.button.parent, MatchRow):
+            self.remove_row(match)
+
+    # ------------------------------------------------------------------------
+    def focused_row(self) -> MatchRow | None:
+        node: DOMNode | None = self.screen.focused
+
+        while node is not None and node is not self:
+            if isinstance(node, MatchRow):
+                return node
+
+            node = node.parent
+
+        return None
+
+    # ------------------------------------------------------------------------
+    async def add_row(self) -> None:
+        """One more match, empty, its header cell focused and in view."""
+        match = self.made_of(self.entries)
+        await self.query_one("#matches").mount(match)
+        self.mark_single()
+        go_to(match.query_one(".header"))
+        self.post_message(self.Changed())
+
+    # ------------------------------------------------------------------------
+    def remove_row(self, match: MatchRow) -> None:
+        """Remove a match, the focus going to the next row's header, or
+        the previous one's where it was the last (D11, D12)."""
+        rows = self.rows()
+
+        if len(rows) <= 1 or match not in rows:
+            return
+
+        index = rows.index(match)
+        rest = rows[index + 1 :] or rows[:index][-1:]
+        kind, header = match.chosen()
+        named = header if kind != "none" and header else "empty"
+        said = f"Removed the {one_line(named)} match."
+
+        match.remove()
+        go_to(rest[0].query_one(".header"))
+        self.call_after_refresh(self.removed, said)
+
+    # ------------------------------------------------------------------------
+    def removed(self, said: str) -> None:
+        self.mark_single()
+        self.post_message(self.Changed(said))

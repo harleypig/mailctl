@@ -10,7 +10,7 @@ last, a popup.
 """
 
 import pytest
-from conftest import SIZE, reach, settle
+from conftest import SIZE, find, reach, settle
 from mailctl_tui import retry
 from mailctl_tui.apply import ApplyScreen
 from mailctl_tui.frame import Framed
@@ -149,9 +149,7 @@ async def test_a_failure_stands_on_the_tip_row_in_place_of_the_tip(scene):
         await ready(pilot, app)
         assert app.notice_is_tip
 
-        app.screen.query_one("#folder").value = "Nowhere"
-        app.screen.query_one("#folder").focus()
-        await pilot.press("enter")
+        await find(pilot, app, "Nowhere")
         await error_popup(pilot, app)
         await pilot.press("escape")
         await reach(pilot, app, MailScreen)
@@ -177,9 +175,7 @@ async def test_a_failure_stands_on_the_tip_row_in_place_of_the_tip(scene):
 # ----------------------------------------------------------------------------
 async def to_search(pilot, app, scene) -> None:
     await ready(pilot, app)
-    app.screen.query_one("#folder").value = "Lists"
-    app.screen.query_one("#folder").focus()
-    await pilot.press("enter")
+    await find(pilot, app, "Lists")
 
 
 # ----------------------------------------------------------------------------

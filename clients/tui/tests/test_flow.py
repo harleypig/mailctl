@@ -20,6 +20,7 @@ from conftest import (
     PLAN,
     RESULT,
     SIZE,
+    find,
     name_it,
     opened,
     reach,
@@ -96,10 +97,7 @@ async def ready(pilot, app) -> None:
 # ----------------------------------------------------------------------------
 async def search(pilot, app, folder: str = "Lists", sender: str = "") -> None:
     await ready(pilot, app)
-    app.screen.query_one("#folder", Input).value = folder
-    app.screen.query_one("#search-from", Input).value = sender
-    app.screen.query_one("#folder", Input).focus()
-    await pilot.press("enter")
+    await find(pilot, app, folder, sender)
     await settle(pilot, lambda: bool(rows(app)))
 
 
@@ -202,9 +200,7 @@ async def test_an_empty_search_leaves_the_folder_to_the_api(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        await pilot.press("slash")
-        await reach(pilot, app, MailScreen)
-        await pilot.press("enter")
+        await find(pilot, app)
         await settle(pilot, lambda: "empty" in shown(app, "#body"))
 
         assert shown(app, "#body") == (
@@ -426,8 +422,9 @@ async def test_keys_while_the_like_request_waits_reach_nothing(scene):
 
         assert app.screen is message
         # Enter on the list is refused while the view waits
-        # (``on_data_table_row_selected``); every key here is.
-        assert footer_keys(app) - {"enter"} == {"escape"}
+        # (``on_data_table_row_selected``); every key here is, but the
+        # two that only change the view.
+        assert footer_keys(app) - {"enter"} == {"escape", "t", "v"}
 
         scene.release()
         await reach(pilot, app, AddScreen)

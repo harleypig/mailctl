@@ -449,6 +449,48 @@ async def put_folder(pilot, app, folder: str) -> None:
 
 
 # ----------------------------------------------------------------------------
+async def open_find(pilot, app):
+    """Open Mail's search form, and return it."""
+    from mailctl_tui.find import FindScreen
+
+    await pilot.press("slash")
+    await reach(pilot, app, FindScreen)
+
+    return app.screen
+
+
+# ----------------------------------------------------------------------------
+async def find(pilot, app, folder: str = "", sender: str = "") -> None:
+    """Search from the form, in ``folder``, typed where the list has it
+    not, or the one it opens on; its first value ``sender``."""
+    from mailctl_tui.find import FindField
+    from mailctl_tui.matches import OTHER_FOLDER, MatchValue
+
+    form = await open_find(pilot, app)
+    cell = form.query_one("#find-folder")
+
+    if (
+        folder
+        and not isinstance(cell, FindField)
+        and folder not in cell._legal_values
+    ):
+        cell.value = OTHER_FOLDER
+        await settle(
+            pilot,
+            lambda: isinstance(form.query_one("#find-folder"), FindField),
+        )
+        cell = form.query_one("#find-folder")
+
+    if folder:
+        cell.value = folder
+
+    form.query(MatchValue).first().value = sender
+    await pilot.pause()
+    await pilot.press("ctrl+s")
+    await settle(pilot, lambda: not form.is_attached)
+
+
+# ----------------------------------------------------------------------------
 async def opened(pilot, app) -> None:
     """Let the app work until Mail shows a message in its reader."""
     from mailctl_tui.screens import MailScreen

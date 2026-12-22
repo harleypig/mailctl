@@ -7,7 +7,8 @@ shape; a filter that can't be edited (``sections.CantEditScreen``), an
 apply over the message limit, a save refused because the filter set
 changed, and any other request that failed where only the user can go on
 (:class:`ErrorScreen`) are its four. The form's reset asks in the same
-shape before it throws changes away (:class:`ResetScreen`).
+shape before it throws changes away (:class:`ResetScreen`), and Mail's
+search form is one too (``find.FindScreen``).
 """
 
 from typing import ClassVar
@@ -17,6 +18,7 @@ from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
+from textual.widget import Widget
 from textual.widgets import Button, Static
 
 from . import render, retry
@@ -83,11 +85,11 @@ class Popup(Gated, ModalScreen[str | None]):
     Popup > Vertical > Static {
         margin: 1 0 0 0;
     }
-    Popup Horizontal {
+    Popup > Vertical > Horizontal {
         height: auto;
         margin: 1 0 0 0;
     }
-    Popup Horizontal Button {
+    Popup > Vertical > Horizontal > Button {
         margin-right: 2;
     }
     """
@@ -110,8 +112,7 @@ class Popup(Gated, ModalScreen[str | None]):
         box.border_title = self.heading
 
         with box:
-            for ident, words in self.lines:
-                yield Static(Text(words), id=ident, markup=False)
+            yield from self.compose_lines()
 
             with Horizontal():
                 yield Button("Close  Esc", id="close", compact=True)
@@ -120,13 +121,29 @@ class Popup(Gated, ModalScreen[str | None]):
                     yield Button(label, id=ident, compact=True)
 
     # ------------------------------------------------------------------------
+    def compose_lines(self) -> ComposeResult:
+        """What the popup holds over its buttons."""
+        for ident, words in self.lines:
+            yield Static(Text(words), id=ident, markup=False)
+
+    # ------------------------------------------------------------------------
     def on_mount(self) -> None:
-        self.query_one("#close", Button).focus()
+        self.start().focus()
+
+    # ------------------------------------------------------------------------
+    def start(self) -> Widget:
+        """What has the focus as the popup opens."""
+        return self.query_one("#close", Button)
 
     # ------------------------------------------------------------------------
     def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()
-        self.dismiss(None if event.button.id == "close" else event.button.id)
+        self.pressed(event.button.id)
+
+    # ------------------------------------------------------------------------
+    def pressed(self, ident: str | None) -> None:
+        """The button ``ident`` was pressed."""
+        self.dismiss(None if ident == "close" else ident)
 
 
 class CeilingScreen(Popup):

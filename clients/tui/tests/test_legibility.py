@@ -20,6 +20,7 @@ from conftest import (
     digest,
     keep_settings,
     name_it,
+    open_find,
     opened,
     put_folder,
     reach,
@@ -208,10 +209,15 @@ async def every_screen(pilot, app, scene, check) -> dict[str, list[str]]:
     look("menu")
     await pilot.press("escape")
     await reach(pilot, app, MailScreen)
-    await pilot.press("slash")
+    form = await open_find(pilot, app)
     await pilot.pause(0.1)
-    look("search field")
-    await pilot.press("escape", "2")
+    look("search form")
+    form.query_one("#match").focus()
+    await pilot.pause(0.1)
+    look("search form, a list")
+    await pilot.press("escape")
+    await reach(pilot, app, MailScreen)
+    await pilot.press("2")
     await reach(pilot, app, FiltersScreen)
     look("filters")
     # One filter read whole under the list, its finding and its stop in
@@ -381,13 +387,15 @@ async def test_the_focus_reads_by_its_shape(scene, monkeypatch):
         )
         assert any("GitHub" in segment.text for segment in cursor_row)
 
-        await pilot.press("slash")
+        await open_find(pilot, app)
         await pilot.pause(0.1)
-        # Right of the folder tree and its divider.
-        line = text(app).splitlines()[1][11:]
+        line = next(
+            line for line in text(app).splitlines() if "text to" in line
+        )
 
+        # The value has the focus; the header beside it has not.
         assert line.count("║") == 2, line
-        assert line.count("│") == 4, line
+        assert line.index("From") < line.index("║"), line
 
 
 # ----------------------------------------------------------------------------
@@ -446,13 +454,14 @@ async def test_every_search_field_keeps_its_label(scene):
 
     async with app.run_test(size=SMALL) as pilot:
         await search(pilot, app, folder="Lists", sender="GitHub")
-        await pilot.press("slash")
-        app.screen.query_one("#search-subject", Input).value = "issue"
+        await open_find(pilot, app)
         await pilot.pause(0.1)
-        line = text(app).splitlines()[1]
+        drawn = text(app)
 
-        for label in ("Folder", "From has", "Subject has"):
-            assert label in line, line
+        for label in ("Mail matches", "In every row", "Folder", "List"):
+            assert label in drawn, drawn
+
+        assert "GitHub" in drawn
 
 
 # ############################################################################

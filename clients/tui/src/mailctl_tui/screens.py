@@ -30,7 +30,6 @@ from textual.widgets import (
     Button,
     DataTable,
     Input,
-    Label,
     Rule,
     Select,
     Static,
@@ -41,22 +40,21 @@ from textual.worker import Worker
 from . import popup, render, retry
 from .apply import ApplyScreen
 from .client import ApiError, ApiGone
+from .find import FindScreen
 from .fit import fill
 from .frame import Framed, Gated
 from .matches import (
-    BODY,
-    DIVIDER,
+    FILTER_VERSION,
     NEW_FOLDER,
     NO_FOLDER,
-    OTHER,
-    Choice,
     FolderSelect,
-    HeaderSelect,
-    MatchRow,
     MatchValue,
-    choices,
+    When,
     folder_choices,
-    valid_name,
+    go_to,
+    row,
+    row_css,
+    value_in,
 )
 from .offer import (
     ADD,
@@ -96,14 +94,6 @@ __all__ = [
     "like_filter",
 ]
 
-# The filter document's format, as the API reads ``filter`` (mailctl's
-# filter document, version 1). The TUI writes one for a search or a filter
-# the user fills in; one the API hands back keeps its own version.
-FILTER_VERSION = 1
-
-# The headers the search takes as fields, in the CLI's spelling of them.
-SEARCH_HEADERS = ("From", "Subject")
-
 # The API's code for parameters it refuses (JSON-RPC's own), and how its
 # refusal of a parameter it does not know begins (mailctl/api/server.py,
 # ``Params.done``). Only that refusal, naming a ``like`` parameter, means
@@ -126,33 +116,9 @@ FOLLOW_AFTER = 0.2
 COUNTS_REFUSED = ("unsupported", "server_capability_missing")
 
 
-# ----------------------------------------------------------------------------
-def criteria_document(terms: list[dict], match: str, compare: str) -> dict:
-    return {
-        "version": FILTER_VERSION,
-        "criteria": {"match": match, "compare": compare, "terms": terms},
-    }
-
-
 # ############################################################################
 # Mail: the folders, the list, and the message
 # ############################################################################
-
-
-class SearchField(Input):
-    """A search field, whose Enter searches."""
-
-    BINDINGS: ClassVar[list[BindingType]] = [*enter_binding(MAIL, "submit")]
-
-    # ------------------------------------------------------------------------
-    def check_consume_key(self, key: str, character: str | None) -> bool:
-        # Textual finds no character for some keys it names, "slash" among
-        # them, and so offers the screen's "/" as a key while the field
-        # would type it; the field types it, so it is the field's (#584).
-        if character is None and len(words := key_words(key)) == 1:
-            character = words
-
-        return super().check_consume_key(key, character)
 
 
 class MessageList(DataTable):
@@ -297,22 +263,6 @@ class MailScreen(Framed):
     MailScreen.-side #reader-pane:focus-within {
         border-left: heavy $border;
     }
-    MailScreen #search {
-        height: auto;
-        padding: 0 1;
-        display: none;
-    }
-    MailScreen #search.shown {
-        display: block;
-    }
-    MailScreen #search > Label {
-        width: auto;
-        padding: 0 1 0 0;
-    }
-    MailScreen #search > Input {
-        width: 1fr;
-        margin-right: 1;
-    }
     MailScreen #messages {
         height: 1fr;
     }
@@ -393,18 +343,6 @@ class MailScreen(Framed):
 
             with Container(id="panes"):
                 with Vertical(id="list-pane"):
-                    # Each field's label stays beside it once it has a
-                    # value (R20).
-                    with Horizontal(id="search"):
-                        yield Label("Folder")
-                        yield SearchField(
-                            placeholder="the one listed", id="folder"
-                        )
-
-                        for header in SEARCH_HEADERS:
-                            yield Label(f"{header} has")
-                            yield SearchField(id=f"search-{header.lower()}")
-
                     yield MessageList(
                         id="messages", cursor_type="row", zebra_stripes=True
                     )
@@ -664,10 +602,6 @@ class MailScreen(Framed):
         fill(table, self.HEADINGS, rows, self.WEIGHTS, self.CAPS, styles)
 
     # ------------------------------------------------------------------------
-    def in_field(self) -> bool:
-        return isinstance(self.focused, Input)
-
-    # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
         # While an answer is on its way, a key that asks again or opens
         # something would act on what is about to change (#401); Escape
@@ -678,8 +612,15 @@ class MailScreen(Framed):
         if action in ("wider", "narrower", "usual_width"):
             return self.tree_shown
 
-        if action in ("tree", "flip", "find", "find_moved"):
+        if action in ("tree", "flip", "find_moved"):
             return True
+
+        if action == "find":
+            # The filter form about to open would land on the search form.
+            return not any(
+                worker.group == "like" and not worker.is_finished
+                for worker in self.workers
+            )
 
         if action in ("toggle_folder", "open_all", "close_all"):
             return self.folders_read
@@ -688,7 +629,7 @@ class MailScreen(Framed):
             return False
 
         if action == "back":
-            return self.in_field() or self.pane_with_focus() == "reader-pane"
+            return self.pane_with_focus() == "reader-pane"
 
         if action in ("add_like", "source"):
             return bool(self.message)
@@ -743,11 +684,21 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def action_find(self) -> None:
-        """The search fields, the cursor in the first header's: the folder
-        is already the one listed, and a vim user types the pattern after
-        / (#584)."""
-        self.query_one("#search").add_class("shown")
-        self.query_one(f"#search-{SEARCH_HEADERS[0].lower()}", Input).focus()
+        """The search form over Mail, holding the search in force, one
+        refused or stopped too, in the folder listed (#584)."""
+        searched = self.searched or {}
+        document = self.mailctl.folders
+        form = FindScreen(
+            {"folder": self.listing.get("folder"), **searched},
+            folder_names(document) if isinstance(document, dict) else None,
+        )
+        self.app.push_screen(form, lambda answer: self.found(form, answer))
+
+    # ------------------------------------------------------------------------
+    def found(self, form: FindScreen, answer: str | None) -> None:
+        """The search form closed: run what it asks, if anything."""
+        if answer is not None:
+            self.search(form.asked)
 
     # ------------------------------------------------------------------------
     def action_find_moved(self) -> None:
@@ -785,9 +736,8 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def action_back(self) -> None:
-        """Call off a drag of the divider; from the message, back to the
-        list, as on Filters; or leave the search field, the fields going
-        when they are empty."""
+        """Call off a drag of the divider; or from the message, back to
+        the list, as on Filters."""
         if self.drag_from is not None:
             self.cancel_drag()
 
@@ -795,19 +745,6 @@ class MailScreen(Framed):
 
         if self.pane_with_focus() == "reader-pane":
             self.query_one("#messages", DataTable).focus()
-
-            return
-
-        if not self.in_field():
-            return
-
-        if not any(
-            field.value for field in self.query("#search Input").results(Input)
-        ):
-            self.query_one("#search").remove_class("shown")
-
-        self.query_one("#messages", DataTable).focus()
-        self.refresh_bindings()
 
     # ------------------------------------------------------------------------
     def action_open(self) -> None:
@@ -1028,39 +965,6 @@ class MailScreen(Framed):
             return
 
         self.search({"folder": folder})
-
-    # ------------------------------------------------------------------------
-    def on_input_submitted(self, event: Input.Submitted) -> None:
-        event.stop()
-
-        if not self.busy:
-            self.search(self.params())
-
-    # ------------------------------------------------------------------------
-    def params(self) -> dict:
-        """A search by what the fields hold, of the folder typed, or else
-        the one listed."""
-        folder = self.query_one(
-            "#folder", Input
-        ).value.strip() or self.listing.get("folder")
-        terms = [
-            {"header": header, "value": value}
-            for header in SEARCH_HEADERS
-            if (
-                value := self.query_one(
-                    f"#search-{header.lower()}", Input
-                ).value
-            )
-        ]
-        params: dict = {}
-
-        if folder:
-            params["folder"] = folder
-
-        if terms:
-            params["filter"] = criteria_document(terms, "all", "contains")
-
-        return params
 
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="search")
@@ -1655,7 +1559,9 @@ class AddScreen(Framed):
     # sideways (R19).
     NARROW = 70
 
-    DEFAULT_CSS = """
+    DEFAULT_CSS = (
+        row_css("AddScreen")
+        + """
     AddScreen VerticalScroll {
         padding: 0 1;
     }
@@ -1667,28 +1573,11 @@ class AddScreen(Framed):
     AddScreen #add-note {
         margin-top: 1;
     }
-    AddScreen .row {
-        height: auto;
-        margin-left: 2;
-    }
-    AddScreen .row > Label {
-        width: 14;
-        padding: 0 1 0 0;
-    }
     AddScreen #name-row {
         margin: 1 0 0 0;
     }
     AddScreen #name-row > Label {
         width: 16;
-    }
-    AddScreen .row > Input, AddScreen .row > Select, AddScreen .carried {
-        width: 1fr;
-    }
-    AddScreen.-narrow .row {
-        layout: vertical;
-    }
-    AddScreen.-narrow .row > Label {
-        width: 100%;
     }
     AddScreen .note {
         color: $text-muted;
@@ -1696,15 +1585,6 @@ class AddScreen(Framed):
     AddScreen .part {
         text-style: bold;
         margin-top: 1;
-    }
-    AddScreen #matches {
-        height: auto;
-    }
-    AddScreen.-single .remove {
-        display: none;
-    }
-    AddScreen #add-match {
-        margin-left: 1;
     }
     AddScreen Toggle {
         margin-left: 15;
@@ -1735,6 +1615,7 @@ class AddScreen(Framed):
         content-align: left middle;
     }
     """
+    )
 
     # What the action row says while nothing is still needed.
     NOT_SAVED = "Not saved yet."
@@ -1763,15 +1644,7 @@ class AddScreen(Framed):
         self.original_actions = dict(actions or {})
         self.refusal = ""
         self.version = (document or {}).get("version", FILTER_VERSION)
-        given = dict((document or {}).get("criteria", {}))
-        self.match = given.pop("match", "any")
-        self.compare = given.pop("compare", "contains")
-        self.entries = choices(headers)
-        self.rows, self.carried, self.carried_body = split_criteria(
-            given.pop("terms", []), given.pop("body", []), self.entries
-        )
-        # Anything else in the criteria goes back as it came.
-        self.carried_rest = given
+        self.when = When((document or {}).get("criteria", {}), headers)
 
     # ------------------------------------------------------------------------
     def heading(self) -> str:
@@ -1806,60 +1679,7 @@ class AddScreen(Framed):
                 ident="name-row",
             )
             yield Static("When", classes="part", markup=False)
-            yield from row(
-                "Mail matches",
-                Select(
-                    [
-                        ("when any row below matches", "any"),
-                        ("when every row below matches", "all"),
-                    ],
-                    value=self.match
-                    if self.match in ("any", "all")
-                    else "any",
-                    allow_blank=False,
-                    id="match",
-                ),
-            )
-            yield from row(
-                "In every row",
-                Select(
-                    [
-                        ("the value appears anywhere in it", "contains"),
-                        ("the value is the whole of it", "is"),
-                        (
-                            "the value is a pattern (* and ?) for all of it",
-                            "matches",
-                        ),
-                    ],
-                    value=self.compare
-                    if self.compare in ("contains", "is", "matches")
-                    else "contains",
-                    allow_blank=False,
-                    id="compare",
-                ),
-            )
-
-            with Vertical(id="matches"):
-                for header, value, typed in self.rows or [(None, "", False)]:
-                    yield MatchRow(self.entries, header, value, typed)
-
-            yield Button(
-                f"Add a match  {key_words('ctrl+n')}",
-                id="add-match",
-                compact=True,
-            )
-
-            if self.carried or self.carried_body or self.carried_rest:
-                yield from row(
-                    "Also, as sent",
-                    Static(
-                        Text(self.carried_words()),
-                        id="carried",
-                        classes="carried",
-                        markup=False,
-                    ),
-                )
-
+            yield self.when
             yield Static("Then", classes="part", markup=False)
             yield from self.compose_actions()
 
@@ -1919,7 +1739,7 @@ class AddScreen(Framed):
         type in does not."""
         return {
             "name": self.value("#name"),
-            "criteria": self.criteria(),
+            "criteria": self.when.criteria(),
             "folder": self.folder(),
             "toggles": [
                 (toggle.id, toggle.value)
@@ -2079,31 +1899,6 @@ class AddScreen(Framed):
         )
 
     # ------------------------------------------------------------------------
-    def carried_words(self) -> str:
-        """What no row holds: the tests it carries, then each criterion
-        that is no header or body test, as it came."""
-        words = []
-
-        if self.carried or self.carried_body:
-            words.append(
-                render.criteria(
-                    {
-                        "match": self.match,
-                        "compare": self.compare,
-                        "terms": self.carried,
-                        "body": self.carried_body,
-                    }
-                )
-            )
-
-        words += [
-            f"{one_line(str(key))}: {render.quoted(value)}"
-            for key, value in self.carried_rest.items()
-        ]
-
-        return "; ".join(words)
-
-    # ------------------------------------------------------------------------
     def also_set(self) -> str:
         """What the filter does that the form has no toggle for, kept and
         sent back as it came (D26)."""
@@ -2130,10 +1925,6 @@ class AddScreen(Framed):
         return "; ".join(words)
 
     # ------------------------------------------------------------------------
-    def match_rows(self) -> list[MatchRow]:
-        return list(self.query(MatchRow).results(MatchRow))
-
-    # ------------------------------------------------------------------------
     def gaps(self) -> list[tuple[str, Widget]]:
         """What is still needed before the filter can be saved, top to
         bottom: the words that say so, and the field to go to (#584 6)."""
@@ -2147,45 +1938,7 @@ class AddScreen(Framed):
         elif name != self.editing and name in self.mailctl.filter_names:
             found.append(("Another filter has that name.", name_field))
 
-        body = False
-
-        for number, match in enumerate(self.match_rows(), 1):
-            kind, header = match.chosen()
-            cell = match.query_one(".header")
-            body = body or kind == "body"
-            known = kind in ("header", "body") or valid_name(header)
-            cell.set_class(kind == "typed" and not known, "-invalid")
-
-            if kind == "none" or (kind == "typed" and not header):
-                found.append((f"Needs a header on row {number}.", cell))
-
-            elif not known:
-                found.append(
-                    (
-                        f"Row {number}'s header name can't hold spaces or "
-                        "':'.",
-                        cell,
-                    )
-                )
-
-            if not match.text().strip():
-                found.append(
-                    (
-                        f"Needs a value for {header}."
-                        if known and header
-                        else f"Needs a value on row {number}.",
-                        match.query_one(MatchValue),
-                    )
-                )
-
-        if body and self.value("#compare") != "contains":
-            found.append(
-                (
-                    "A body row needs 'appears anywhere in it'.",
-                    self.query_one("#compare"),
-                )
-            )
-
+        found += self.when.gaps()
         where = self.value("#where")
 
         if where in ("before", "after") and not self.value("#anchor"):
@@ -2201,7 +1954,6 @@ class AddScreen(Framed):
         action row names the first thing that is (D15)."""
         gaps = self.gaps()
         self.query_one("#add-save", Button).disabled = bool(gaps)
-        self.set_class(len(self.match_rows()) == 1, "-single")
         self.say(self.refusal, gaps)
         self.refresh_bindings()
 
@@ -2243,16 +1995,7 @@ class AddScreen(Framed):
     def on_select_changed(self, event: Select.Changed) -> None:
         select = event.select
 
-        if isinstance(select, HeaderSelect) and isinstance(
-            match := select.parent, MatchRow
-        ):
-            if event.value == OTHER:
-                self.run_worker(match.type_name())
-
-            elif isinstance(event.value, str):
-                match.chose(event.value)
-
-        elif isinstance(select, FolderSelect) and event.value == NEW_FOLDER:
+        if isinstance(select, FolderSelect) and event.value == NEW_FOLDER:
             # A folder new to the account is one to create: ticked for
             # the person, who can untick it; nothing after changes it.
             for toggle in self.query("#create_folder").results(Toggle):
@@ -2274,14 +2017,6 @@ class AddScreen(Framed):
         if button.id == "add-save":
             self.action_plan()
 
-        elif button.id == "add-match":
-            self.run_worker(self.action_add_match())
-
-        elif button.has_class("remove") and isinstance(
-            button.parent, MatchRow
-        ):
-            self.remove_match(button.parent)
-
         else:
             self.action_back()
 
@@ -2292,7 +2027,8 @@ class AddScreen(Framed):
 
         if action == "remove_match":
             return (
-                self.focused_row() is not None and len(self.match_rows()) > 1
+                self.when.focused_row() is not None
+                and len(self.when.rows()) > 1
             )
 
         if action == "reset":
@@ -2305,12 +2041,12 @@ class AddScreen(Framed):
         """Why Save or Remove cannot be used now. Save, pressed or chosen
         while something is still needed, goes to it (#584 6)."""
         if action == "plan" and (gaps := self.gaps()):
-            self.go_to(gaps[0][1])
+            go_to(gaps[0][1])
 
             return gaps[0][0]
 
         if action == "remove_match":
-            if len(self.match_rows()) <= 1:
+            if len(self.when.rows()) <= 1:
                 return "A filter needs at least one match."
 
             return "the focus is not in a match."
@@ -2327,53 +2063,23 @@ class AddScreen(Framed):
         return None
 
     # ------------------------------------------------------------------------
-    def go_to(self, widget: Widget) -> None:
-        widget.focus(scroll_visible=False)
-        self.call_after_refresh(widget.scroll_visible, animate=False)
-
-    # ------------------------------------------------------------------------
-    def focused_row(self) -> MatchRow | None:
-        node = self.focused
-
-        while node is not None and node is not self:
-            if isinstance(node, MatchRow):
-                return node
-
-            node = node.parent
-
-        return None
-
-    # ------------------------------------------------------------------------
     async def action_add_match(self) -> None:
-        """One more match, empty, its header cell focused and in view."""
-        match = MatchRow(self.entries)
-        await self.query_one("#matches").mount(match)
-        self.go_to(match.query_one(".header"))
-        self.changed()
+        await self.when.add_row()
 
     # ------------------------------------------------------------------------
     def action_remove_match(self) -> None:
-        if (match := self.focused_row()) is not None:
-            self.remove_match(match)
+        if (match := self.when.focused_row()) is not None:
+            self.when.remove_row(match)
 
     # ------------------------------------------------------------------------
-    def remove_match(self, match: MatchRow) -> None:
-        """Remove a match, the focus going to the next row's header, or
-        the previous one's where it was the last (D11, D12)."""
-        rows = self.match_rows()
+    def on_when_changed(self, event: When.Changed) -> None:
+        """A match added or removed."""
+        event.stop()
 
-        if len(rows) <= 1 or match not in rows:
-            return
+        if event.said:
+            self.show_status(event.said)
 
-        index = rows.index(match)
-        rest = rows[index + 1 :] or rows[:index][-1:]
-        kind, header = match.chosen()
-        named = header if kind != "none" and header else "empty"
-
-        match.remove()
-        self.go_to(rest[0].query_one(".header"))
-        self.show_status(f"Removed the {one_line(named)} match.")
-        self.call_after_refresh(self.changed)
+        self.changed()
 
     # ------------------------------------------------------------------------
     def action_reset(self) -> None:
@@ -2409,7 +2115,7 @@ class AddScreen(Framed):
     # ------------------------------------------------------------------------
     def action_plan(self) -> None:
         if gaps := self.gaps():
-            self.go_to(gaps[0][1])
+            go_to(gaps[0][1])
             self.say(self.refusal, gaps)
 
             return
@@ -2419,17 +2125,7 @@ class AddScreen(Framed):
     # ------------------------------------------------------------------------
     def value(self, selector: str) -> object:
         """A form control's value, or None where it is not on the form."""
-        found = self.query(selector)
-
-        if not found:
-            return None
-
-        widget = found.first()
-
-        if isinstance(widget, Select):
-            return None if widget.value is Select.NULL else widget.value
-
-        return getattr(widget, "value", None)
+        return value_in(self, selector)
 
     # ------------------------------------------------------------------------
     def folder(self) -> str:
@@ -2440,36 +2136,6 @@ class AddScreen(Framed):
             return ""
 
         return str(value).strip()
-
-    # ------------------------------------------------------------------------
-    def criteria(self) -> dict:
-        """The criteria: a term for each header row and a ``body`` value
-        for each body row, in row order, then what was carried."""
-        terms: list[dict] = []
-        body: list[str] = []
-
-        for match in self.match_rows():
-            kind, header = match.chosen()
-
-            if kind == "body":
-                body.append(match.text())
-
-            else:
-                terms.append({"header": header, "value": match.text()})
-
-        criteria = {
-            **self.carried_rest,
-            "match": self.value("#match"),
-            "compare": self.value("#compare"),
-        }
-
-        if terms := terms + self.carried:
-            criteria["terms"] = terms
-
-        if body := body + self.carried_body:
-            criteria["body"] = body
-
-        return criteria
 
     # ------------------------------------------------------------------------
     def added_actions(self) -> dict:
@@ -2545,7 +2211,10 @@ class AddScreen(Framed):
         under ``name`` where given. An edit replaces the filter and sends
         no placement, so it stays where it is (D23)."""
         params: dict = {
-            "filter": {"version": self.version, "criteria": self.criteria()},
+            "filter": {
+                "version": self.version,
+                "criteria": self.when.criteria(),
+            },
             "actions": self.edited_actions()
             if self.editing is not None
             else self.added_actions(),
@@ -2688,61 +2357,6 @@ class FiltersAddScreen(AddScreen):
         self, plan_id: str, document: dict, edit: Edit | None
     ) -> "PlanScreen":
         return FiltersPlanScreen(plan_id, document, edit)
-
-
-# ----------------------------------------------------------------------------
-def row(label: str, widget, ident: str | None = None) -> ComposeResult:
-    """A form row: the label, then the field it names."""
-    with Horizontal(classes="row", id=ident):
-        yield Label(label)
-        yield widget
-
-
-# ----------------------------------------------------------------------------
-def split_criteria(
-    terms: list, body: list, entries: list[Choice]
-) -> tuple[list[tuple[str | None, str, bool]], list[dict], list]:
-    """A filter document's terms and body values, as rows of the form, in
-    the order they came, and what no row can hold, carried unchanged: a
-    value that would not show as itself, or a name no header has (4.3).
-
-    A row is ``(header, value, typed)``: ``header`` the drop-down's value,
-    or the name typed where the list does not hold it."""
-    rows: list[tuple[str | None, str, bool]] = []
-    carried: list[dict] = []
-    carried_body: list = []
-    listed = {
-        key.lower(): key
-        for key, _, _ in entries
-        if key not in (BODY, OTHER, DIVIDER)
-    }
-
-    for term in terms:
-        header = term.get("header") if isinstance(term, dict) else None
-        value = term.get("value") if isinstance(term, dict) else None
-
-        if (
-            not isinstance(header, str)
-            or not valid_name(header)
-            or not isinstance(value, str)
-            or one_line(value) != value
-        ):
-            carried.append(term)
-
-        elif header.lower() in listed:
-            rows.append((listed[header.lower()], value, False))
-
-        else:
-            rows.append((header, value, True))
-
-    for value in body:
-        if isinstance(value, str) and one_line(value) == value:
-            rows.append((BODY, value, False))
-
-        else:
-            carried_body.append(value)
-
-    return rows, carried, carried_body
 
 
 # ----------------------------------------------------------------------------

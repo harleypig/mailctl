@@ -19,6 +19,7 @@ from conftest import FILTERS, SIZE, digest, reach, settle
 from mailctl_tui import render
 from mailctl_tui.app import PasswordScreen, StoppedScreen
 from mailctl_tui.client import ApiError
+from mailctl_tui.find import FindScreen
 from mailctl_tui.frame import KeyMapScreen, MenuBar, menu_entries, menus_shown
 from mailctl_tui.popup import (
     CeilingScreen,
@@ -130,6 +131,7 @@ def popups() -> dict:
         "reset an edit": ResetScreen("github"),
         "reset a new filter": ResetScreen(None),
         "refused": ErrorScreen("Read the folders", *error_words(refused)),
+        "find": FindScreen({}, ["INBOX", "Lists"]),
         "no connection": ErrorScreen(
             "Read the folders", *error_words(lost, "Ctrl+R")
         ),
@@ -339,8 +341,12 @@ async def test_the_walk_reaches_every_kind_of_text(scene):
     assert "Reload" in joined["commands"]
     assert "Theme: dark" in joined["commands"]
     assert "Subject" in joined["search"]
-    assert "Folder" in joined["search"]
-    assert "the one listed" in joined["search"]
+    assert "Find..." in joined["search"]
+    assert "Folder" in joined["find"]
+    assert "Other folder..." in joined["find"]
+    assert "every one that matches" in joined["find"]
+    assert "Clear the search" in joined["find"]
+    assert "Empty rows are left out" in joined["find"]
     assert "Filter mail like this message" in joined["search"]
     assert "F10 menus" in joined["search"]
     assert "Mark it read" in joined["add"]

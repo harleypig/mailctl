@@ -7,7 +7,9 @@ The acceptance checks are the design input's, numbered as there.
 """
 
 from conftest import FILTERS, keep_settings, reach, settle
+from mailctl_tui.find import FindScreen
 from mailctl_tui.frame import KeyMapScreen, MenuList, MenuScreen, key_map
+from mailctl_tui.matches import MatchValue
 from mailctl_tui.offer import COMMANDS, key_words
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.sections import FiltersScreen
@@ -313,8 +315,8 @@ def test_every_command_with_a_menu_is_in_it_on_its_own_screen():
 
 
 # ----------------------------------------------------------------------------
-async def test_slash_finds_from_the_sender_field_and_n_asks_again(scene):
-    """Check 37. Break: put the cursor in the folder field, or have ``n``
+async def test_slash_finds_from_the_first_value_and_n_asks_again(scene):
+    """Check 37. Break: start on a header, or have ``n``
     send other parameters, and this goes red."""
     scene.flow(folders=FOLDERS)
     app = scene.app()
@@ -322,13 +324,13 @@ async def test_slash_finds_from_the_sender_field_and_n_asks_again(scene):
     async with app.run_test(size=SMALL) as pilot:
         await ready(pilot, app)
         await pilot.press("slash")
-        await settle(pilot, lambda: isinstance(app.focused, Input))
+        await reach(pilot, app, FindScreen)
 
-        assert app.focused is app.screen.query_one("#search-from")
+        assert app.focused is app.screen.query(MatchValue).first()
 
         await pilot.press(*"amazon", "enter")
         await settle(pilot, lambda: len(scene.params("mail.search")) == 2)
-        await pilot.press("escape", "n")
+        await pilot.press("n")
         await settle(pilot, lambda: len(scene.params("mail.search")) == 3)
 
     first, second = scene.params("mail.search")[1:]
@@ -406,7 +408,7 @@ async def test_vim_keys_move_the_list_and_type_in_a_field(scene):
         await pilot.press("slash", "j", "slash", "n", "G")
         await pilot.pause()
 
-        assert mail.query_one("#search-from", Input).value == "j/nG"
+        assert app.screen.query(MatchValue).first().value == "j/nG"
 
 
 # ----------------------------------------------------------------------------

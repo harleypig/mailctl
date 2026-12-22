@@ -11,6 +11,7 @@ import asyncio
 import pytest
 from conftest import CAPABILITIES, SIZE, name_it, opened, reach, settle
 from mailctl_tui.frame import KeyMapScreen, MenuBar, MenuScreen
+from mailctl_tui.matches import MatchValue
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from mailctl_tui.sections import AccountScreen, FiltersScreen, FoldersScreen
@@ -497,7 +498,7 @@ async def test_q_and_the_numbers_type_in_a_text_field(scene):
         await pilot.press("slash", "q", "2")
         await pilot.pause()
 
-        assert app.screen.query_one("#search-from", Input).value == "q2"
+        assert app.screen.query(MatchValue).first().value == "q2"
         assert app.current_mode == "mail"
 
         await pilot.press("escape")
@@ -673,7 +674,7 @@ async def test_the_frame_and_todays_work_by_keyboard_alone(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        await pilot.press("slash", "shift+tab", *"Lists", "enter")
+        await pilot.press("slash", *"github", "enter")
         await settle(pilot, lambda: bool(rows(app)))
         await pilot.press("enter")
         await opened(pilot, app)
