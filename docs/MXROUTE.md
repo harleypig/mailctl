@@ -97,15 +97,18 @@ spam to the recipient's spam folder. MXroute took it out and [explained why
 on 2026-02-18][blog-spam]:
 
 * **It did not work well.** MXroute refuses much of its spam before accepting
-  it, and what does get through often scores the same as real mail. A limit
-  low enough to fill a spam folder catches real mail too.
-* **It could hide mail.** Spam sent to a forwarding address with no mailbox of
-  its own went to a spam folder on the hosting account, not to the mailbox the
-  address forwards to, so the person it was meant for never saw it.
+  it. What does get through is given a spam score, and that score is often the
+  same as real mail's. A cutoff low enough to fill a spam folder catches real
+  mail too.
+* **It could hide mail.** Some addresses only forward and have no mailbox of
+  their own. Spam sent to one went to a spam folder on the hosting account,
+  not to the mailbox it forwards to, so the person it was meant for never saw
+  it.
 
-The option is still in DirectAdmin, for accounts that use it. MXroute says it
-may come back once the old code behind it is rewritten, and lists a spam
-folder you choose yourself as [in development][cl-41].
+The option is still in DirectAdmin, the older control panel MXroute is phasing
+out, for accounts that use it. MXroute says it may come back once the old code
+behind it is rewritten, and lists a spam folder you choose yourself as [in
+development][cl-41].
 
 **What this means for your account.** `INBOX.spam` is the folder that post
 names, and it is not one of the five MXroute makes at every login. So if your

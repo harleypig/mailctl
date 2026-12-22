@@ -155,8 +155,8 @@ is what makes them facts for your account. Check both:
   examples in [USAGE.md][usage] need reading with that substitution.
 * **Is there an `INBOX.spam`, and is it lowercase?** It may be `INBOX.Spam`,
   `INBOX.Junk`, or absent entirely. MXroute [removed the panel
-  option][blog-spam] that delivered spam to it, so a newer account may never
-  have had one; [MXroute specifics][spam-option] has the short version.
+  option][blog-spam] that delivered spam to `INBOX.spam`, so a newer account
+  may never have had one; [MXroute specifics][spam-option] summarizes why.
   **Whatever appears here is the truth for your account.** Copy the spelling
   exactly if you ever file into it.
 

@@ -491,10 +491,10 @@ before mailctl gave roles to the documented aliases:
 | `Trash` | `trash` |
 | `INBOX`, `INBOX.spam`, and the account's own folders | none |
 
-So the server marks `Junk` and not `INBOX.spam`. The listing gives each
-folder's role, not the raw `LIST` attributes behind it, which are still
+So the server appears to mark `Junk` and not `INBOX.spam`. The listing gives
+each folder's role, not the raw `LIST` attributes behind it, which are still
 unrecorded. Every folder was subscribed, `Junk` included; on 2026-08-14 `Junk`
-was not (*Folder subscription*, below), and what subscribed it is not recorded.
+was not (*Folder subscription*, below). What subscribed it is not known.
 
 ### Folder subscription, 2026-08-14
 
@@ -555,8 +555,7 @@ Say so plainly rather than filling the gap:
   threshold and sender lists (*Spam filtering settings*), and does not say
   what applies them.
 - **Whether port 143 with STARTTLS works.** It is documented (*Connecting to
-  IMAP*), and no probe has used it:
-  the 2026-12-22 one used 993.
+  IMAP*), and no probe has used it: the 2026-12-22 one used 993.
 - **Whether MXroute's Roundcube writes a disabled rule the way upstream
   does** (*Roundcube's disabled rule*). Settle it by switching one rule
   off in the webmail and reading the script with `mailctl show`.
@@ -815,15 +814,15 @@ serve mailctl. Each line says what it might do, not what will be built:
 | 2026-12-21 | *Observed*: `INBOX.spam` exists, reported as provided by the server, and appears to have no role | The account owner's report (#584); no probe run |
 | 2026-12-22 | *Documented*: the default folders, their aliases, and the empty IMAP path prefix | The two pages fetched (#616); no probe run |
 | 2026-12-22 | *Unknown*: what makes `INBOX.spam`, and where spam is delivered | The account owner's report that its messages were copied there by hand (#616); no probe run |
-| 2026-12-22 | *Documented*: every MXroute source re-fetched; the removed spam-folder option, the spam settings, port 143, and the 4.1 items added; the branding guide found and the 2023 webmail post read. *Unknown*: the likely origin of `INBOX.spam` | Each URL fetched and its quotes checked; OpenAPI paths counted (still 26); the text of all 77 pages in the documentation's sidebar searched for Sieve (#616). The IANA, RFC, and Roundcube sources were not re-read |
+| 2026-12-22 | *Documented*: every public MXroute source re-fetched; the removed spam-folder option, the spam settings, port 143, and the 4.1 items added; the branding guide found and the 2023 webmail post read. *Unknown*: the likely origin of `INBOX.spam` | Each URL fetched and its quotes checked; OpenAPI paths counted (still 26); the text of all 77 pages in the documentation's sidebar searched for Sieve (#616). The IANA, RFC, and Roundcube sources were not re-read |
 | 2026-12-22 | *Observed*: identity, capability lists, Sieve extensions, active script, delimiter, and namespace, all unchanged; which folders have a role | `mailctl server probe --json` and `mailctl folder list --json`, read-only, run by the account's owner; server `heracles.mxrouting.net` (#616) |
 
 **Due next:** a probe, by 2027-03-22 on the quarterly cadence. It should also
 record each folder's `LIST` attributes, which no probe has. The in-house
-webmail does not bring it forward; see *Known condition* above.
-Separately, what the in-house webmail does with filters and folders is an
-*Unknown*. The only way to settle it is to use it: create one filter there and
-read the script back with `mailctl filterset show`.
+webmail does not bring it forward; see *Known condition* above. Separately,
+what the in-house webmail does with filters and folders is an *Unknown*. The
+only way to settle it is to use it: create one filter there and read the
+script back with `mailctl filterset show`.
 
 [adr1]: ../../../adr/0001-standalone-cli-over-provider-resource.md
 [adr2]: ../../../adr/0002-non-destructive-script-merge.md
