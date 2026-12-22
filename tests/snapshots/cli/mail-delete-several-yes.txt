@@ -1,0 +1,18 @@
+$ mailctl mail delete 3 1 --yes
+exit: 0
+--- stdout
+Moving from 'INBOX' to the trash folder 'Bin':
+  uid 3        2026-02-03 04:05:06  Someone <list@lists.example.c… Digest
+  uid 1        2026-02-03 04:05:06  Someone <noreply@github.com>   PR opened
+Moved 2 messages from 'INBOX' to 'Bin'.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (3, 1))
+('select_folder', 'INBOX', False)
+('move', (3, 1), 'Bin')
+('logout',)

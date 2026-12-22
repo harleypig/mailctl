@@ -1,4 +1,4 @@
-"""Moving and deleting one message against a real Dovecot (#547).
+"""Moving and deleting messages against a real Dovecot (#547, #548).
 
 The oracle is IMAPClient, logged in beside mailctl: which folder holds
 each message, found by its Message-ID, never by the UID mailctl was given.
@@ -15,6 +15,7 @@ from api_support import Client
 pytestmark = pytest.mark.container
 
 ARCHIVE = "Archive"
+TRASH = "Trash"
 RENUMBERED = "INBOX.Renumbered"
 
 
@@ -58,10 +59,11 @@ def held(account, folder: str) -> set[str]:
 # ----------------------------------------------------------------------------
 @pytest.fixture
 def three(account):
-    """Three messages in INBOX and an empty Archive; their Message-IDs, and
-    their UIDs, in order."""
+    """Three messages in INBOX, an empty Archive, and an empty Trash, which
+    the server marks; their Message-IDs, and their UIDs, in order."""
     with account.imap() as client:
         client.create_folder(ARCHIVE)
+        client.create_folder(TRASH)
 
     ids, uids = [], []
 
@@ -82,6 +84,7 @@ def renumbered(account):
     with account.imap() as client:
         client.create_folder(RENUMBERED)
         client.create_folder(ARCHIVE)
+        client.create_folder(TRASH)
 
     account.append(RENUMBERED, message("before")[0])
 
@@ -125,16 +128,32 @@ def test_move_puts_the_one_message_in_the_folder(account, three):
 
 
 # ----------------------------------------------------------------------------
-def test_delete_removes_the_one_message_from_the_server(account, three):
+def test_delete_leaves_the_messages_in_trash_and_gone_from_inbox(
+    account, three
+):
+    """Red if a message is expunged, copied and left, or only flagged
+    \\Deleted, or if the third goes with them."""
+    ids, uids = three
+
+    result = account.run("mail", "delete", str(uids[0]), str(uids[2]), "--yes")
+
+    assert result.code == 0, result.err
+    assert held(account, "INBOX") == {ids[1]}
+    assert held(account, TRASH) == {ids[0], ids[2]}
+
+
+# ----------------------------------------------------------------------------
+def test_delete_discard_leaves_the_message_nowhere(account, three):
     """Red if the message is only flagged \\Deleted and left, if another
     goes with it, or if it is filed somewhere instead of deleted."""
     ids, uids = three
 
-    result = account.run("mail", "delete", str(uids[0]), "--yes")
+    result = account.run("mail", "delete", str(uids[0]), "--discard", "--yes")
 
     assert result.code == 0, result.err
     assert held(account, "INBOX") == {ids[1], ids[2]}
     assert held(account, ARCHIVE) == set()
+    assert held(account, TRASH) == set()
 
     with account.imap() as client:
         client.select_folder("INBOX", readonly=True)
@@ -143,10 +162,50 @@ def test_delete_removes_the_one_message_from_the_server(account, three):
 
 
 # ----------------------------------------------------------------------------
+def test_delete_from_trash_is_for_good(account, three):
+    """Red if a message in Trash is moved onto itself, and so kept."""
+    ids, uids = three
+
+    assert account.run("mail", "delete", str(uids[0]), "--yes").code == 0
+
+    with account.imap() as client:
+        client.select_folder(TRASH, readonly=True)
+        (uid,) = client.search("ALL")
+
+    result = account.run(
+        "mail", "delete", str(uid), "--folder", TRASH, "--yes"
+    )
+
+    assert result.code == 0, result.err
+    assert held(account, TRASH) == set()
+    assert held(account, "INBOX") == {ids[1], ids[2]}
+
+
+# ----------------------------------------------------------------------------
+def test_delete_with_no_trash_folder_deletes_and_creates_nothing(account):
+    """Red if a folder is made for it, or the message expunged instead."""
+    raw, ident = message("kept")
+    uid = account.append("INBOX", raw)
+
+    result = account.run("mail", "delete", str(uid), "--yes")
+
+    assert result.code == 1
+    assert "trash_folder" in result.err
+    assert held(account, "INBOX") == {ident}
+
+    with account.imap() as client:
+        assert not client.folder_exists(TRASH)
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
     "argv",
-    [("move", "1", "Archive"), ("delete", "1")],
-    ids=["move", "delete"],
+    [
+        ("move", "1", "Archive"),
+        ("delete", "1"),
+        ("delete", "1", "--discard"),
+    ],
+    ids=["move", "delete", "discard"],
 )
 def test_a_stale_uidvalidity_is_refused_and_nothing_moves(
     account, renumbered, argv
@@ -170,6 +229,7 @@ def test_a_stale_uidvalidity_is_refused_and_nothing_moves(
     assert "renumbered" in result.err
     assert held(account, RENUMBERED) == {ident}
     assert held(account, ARCHIVE) == set()
+    assert held(account, TRASH) == set()
 
 
 # ----------------------------------------------------------------------------
@@ -212,7 +272,7 @@ def api(account, tmp_path):
 
 
 # ----------------------------------------------------------------------------
-def test_the_api_moves_then_deletes_one_message(account, three, api):
+def test_the_api_moves_one_message_then_deletes_another(account, three, api):
     """Red if a plan writes, or an execute moves or deletes anything but
     the message its plan showed."""
     ids, uids = three
@@ -231,7 +291,7 @@ def test_the_api_moves_then_deletes_one_message(account, three, api):
     assert moved["result"]["result"]["moved"] == 1
     assert held(account, ARCHIVE) == {ids[2]}
 
-    deleting = api.request("mail.delete.plan", {"uid": uids[0]})["result"]
+    deleting = api.request("mail.delete.plan", {"uids": [uids[0]]})["result"]
 
     assert held(account, "INBOX") == {ids[0], ids[1]}
 
@@ -239,7 +299,8 @@ def test_the_api_moves_then_deletes_one_message(account, three, api):
         "mail.delete.execute", {"plan_id": deleting["plan_id"]}
     )
 
-    assert deleted["result"]["result"]["deleted"] == 1
+    assert deleted["result"]["result"]["moved"] == 1
+    assert held(account, TRASH) == {ids[0]}
     assert held(account, "INBOX") == {ids[1]}
     assert api.request("shutdown")["result"] is None
     assert api.close()[0] == 0

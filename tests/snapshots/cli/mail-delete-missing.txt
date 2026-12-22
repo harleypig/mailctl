@@ -1,4 +1,4 @@
-$ mailctl mail delete 99 --yes
+$ mailctl mail delete 2 99 --yes
 exit: 1
 --- stdout
 
@@ -9,5 +9,5 @@ mailctl: no message with uid 99 in 'INBOX'; nothing was changed
 --- imap calls
 ('login', 'user@example.com')
 ('select_folder', 'INBOX', True)
-('fetch', (99,))
+('fetch', (2, 99))
 ('logout',)

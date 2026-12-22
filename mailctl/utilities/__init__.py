@@ -30,7 +30,7 @@ stores (ADR 0007). One module per subject:
 ``folders``    listing, subscribing, and planning a rule's target folder
 ``folder_rename`` renaming a folder and repointing the rules filing into it
 ``mail``       the existing-mail pass, and criteria from a message
-``move_delete`` moving one message to another folder, or deleting it
+``move_delete`` moving one message to another folder, or deleting some
 ``messages``   finding and reading messages
 ``optimize``   proposing a better arrangement of the rules, and applying it
 ``migration``  what the rename from ``mxfilter`` left behind

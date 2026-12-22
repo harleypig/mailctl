@@ -8,16 +8,22 @@ exit: 0
     "changes": true,
     "folder": "INBOX",
     "uidvalidity": 1727000000,
-    "message": {
-      "uid": 2,
-      "received": "2026-02-03T04:05:06",
-      "size": 121,
-      "flags": [],
-      "has_attachments": false,
-      "from": "Someone <noreply@github.com>",
-      "subject": "Issue closed",
-      "folder": "INBOX"
-    }
+    "destination": "Bin",
+    "discard": false,
+    "in_trash": false,
+    "count": 1,
+    "messages": [
+      {
+        "uid": 2,
+        "received": "2026-02-03T04:05:06",
+        "size": 121,
+        "flags": [],
+        "has_attachments": false,
+        "from": "Someone <noreply@github.com>",
+        "subject": "Issue closed",
+        "folder": "INBOX"
+      }
+    ]
   }
 }
 

@@ -1581,6 +1581,31 @@ def test_a_missing_env_file_named_by_the_flag_is_an_error(
 
 
 # ----------------------------------------------------------------------------
+def test_delete_mode_is_trash_unless_a_setting_says_discard(monkeypatch):
+    assert load_config(argparse.Namespace()).delete_mode == "trash"
+
+    write_config_file('delete_mode = "discard"\n')
+
+    assert load_config(argparse.Namespace()).delete_mode == "discard"
+
+    monkeypatch.setenv("MAILCTL_DELETE_MODE", "trash")
+
+    assert load_config(argparse.Namespace()).delete_mode == "trash"
+
+
+# ----------------------------------------------------------------------------
+def test_a_delete_mode_it_does_not_know_is_refused():
+    """Red if a misspelt mode falls through to one of the two."""
+    write_config_file('delete_mode = "Discard"\n')
+
+    with pytest.raises(MailctlError, match="not one of") as caught:
+        load_config(argparse.Namespace())
+
+    assert caught.value.code == "setting_invalid"
+    assert caught.value.fields == {"setting": "delete_mode"}
+
+
+# ----------------------------------------------------------------------------
 def test_a_bad_sieve_tls_mode_names_where_it_came_from(tmp_path):
     path = write_env_file(tmp_path / ".env", "MAILCTL_SIEVE_TLS=maybe\n")
 
@@ -1648,6 +1673,7 @@ def test_every_setting_records_a_source():
         "trash_folder",
         "junk_folder",
         "drafts_folder",
+        "delete_mode",
         "disabled_extensions",
     }
 

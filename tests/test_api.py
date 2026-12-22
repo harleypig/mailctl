@@ -2304,11 +2304,35 @@ def test_folder_list_lists_every_folder_and_opens_no_filter_set(start):
 
     assert listed["delimiter"] == "."
     assert listed["folders"] == [
-        {"name": "INBOX", "subscribed": True},
-        {"name": "INBOX.Lists", "subscribed": True},
-        {"name": "INBOX.spam", "subscribed": False},
+        {"name": "INBOX", "subscribed": True, "role": None},
+        {"name": "INBOX.Lists", "subscribed": True, "role": None},
+        {"name": "INBOX.spam", "subscribed": False, "role": None},
     ]
     assert "sieve_connects" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("counts", [False, True])
+def test_folder_list_says_each_folders_role(start, monkeypatch, counts):
+    """#584: red if a marked folder's role is dropped, with counts or
+    without, if a setting's folder has none, or if a setting is read for a
+    role the server marks."""
+    monkeypatch.setenv("MAILCTL_JUNK_FOLDER", "spam")
+    monkeypatch.setenv("MAILCTL_TRASH_FOLDER", "Lists")
+    client = initialized(
+        start,
+        marked={"Bin": "\\Trash", "Outbox": "\\Sent"},
+        imap_caps=["LIST-STATUS", "STATUS=SIZE"],
+    )
+    listed = client.request("folder.list", {"counts": counts})["result"]
+
+    assert {item["name"]: item["role"] for item in listed["folders"]} == {
+        "Bin": "trash",
+        "INBOX": None,
+        "INBOX.Lists": None,
+        "INBOX.spam": "junk",
+        "Outbox": "sent",
+    }
 
 
 # ----------------------------------------------------------------------------
@@ -2320,6 +2344,7 @@ def test_folder_list_counts_each_folder_from_one_request(start):
     assert spam == {
         "name": "INBOX.spam",
         "subscribed": False,
+        "role": None,
         "messages": 12,
         "unseen": 12,
         "size": 30822,
@@ -2768,8 +2793,11 @@ def test_group_parameters_are_refused_as_parameters(start):
         ("mail.move.plan", {"uid": "1", "destination": "INBOX.Lists"}),
         ("mail.move.plan", {"uid": 1, "destination": "INBOX.Lists", "yes": 1}),
         ("mail.delete.plan", {}),
-        ("mail.delete.plan", {"uid": [1]}),
-        ("mail.delete.plan", {"uid": 1, "dry_run": True}),
+        ("mail.delete.plan", {"uids": 1}),
+        ("mail.delete.plan", {"uids": ["1"]}),
+        ("mail.delete.plan", {"uids": [1], "discard": "yes"}),
+        ("mail.delete.plan", {"uids": [1], "max_messages": -1}),
+        ("mail.delete.plan", {"uids": [1], "dry_run": True}),
         ("mail.senders", {"top": "all"}),
         ("mail.senders", {"by": 1}),
         ("server.test", {"verbose": True}),
@@ -2800,7 +2828,7 @@ GROUP_EXECUTES = {
     "filterset.deactivate": {},
     "mail.mark": {"uids": [1], "read": True},
     "mail.move": {"uid": 1, "destination": "INBOX.Lists"},
-    "mail.delete": {"uid": 1},
+    "mail.delete": {"uids": [1], "discard": True},
     "server.baseline.save": {},
 }
 
@@ -3296,27 +3324,65 @@ def test_mail_move_plans_then_moves_the_one_message_once(start):
     assert "sieve_connects" not in client.read_state()
 
 
+# A folder the server marks as holding deleted mail.
+TRASH = {"Bin": "\\Trash"}
+
+
 # ----------------------------------------------------------------------------
-def test_mail_delete_plans_then_deletes_the_one_message_once(start):
-    client = initialized(start)
-    planned = client.request("mail.delete.plan", {"uid": 2})["result"]
+def test_mail_delete_plans_then_moves_the_messages_to_trash_once(start):
+    """#548: red if the plan writes, if execute sends more than the one
+    MOVE or an expunge, or if the id runs twice."""
+    client = initialized(start, marked=TRASH)
+    planned = client.request("mail.delete.plan", {"uids": [2, 1]})["result"]
     plan = planned["document"]["plan"]
 
     assert plan["command"] == "mail delete"
-    assert (plan["folder"], plan["message"]["uid"]) == ("INBOX", 2)
-    assert "destination" not in plan
+    assert (plan["folder"], plan["destination"]) == ("INBOX", "Bin")
+    assert (plan["discard"], plan["in_trash"]) == (False, False)
+    assert plan["count"] == 2
+    assert [item["uid"] for item in plan["messages"]] == [2, 1]
     assert "imap_writes" not in client.read_state()
+
+    execute = ("mail.delete.execute", {"plan_id": planned["plan_id"]})
+    done = client.request(*execute)["result"]["result"]
+
+    assert done == {
+        "command": "mail delete",
+        "folder": "INBOX",
+        "destination": "Bin",
+        "uids": [2, 1],
+        "moved": 2,
+        "deleted": 0,
+    }
+    assert client.read_state()["imap_writes"] == [["move", [2, 1], "Bin"]]
+    assert refusal(client.request(*execute))["code"] == "plan_unknown"
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("params", "in_trash"),
+    [
+        pytest.param({"discard": True}, False, id="asked"),
+        pytest.param({"folder": "Bin"}, True, id="in-trash"),
+    ],
+)
+def test_mail_delete_for_good_expunges_only_the_messages_named(
+    start, params, in_trash
+):
+    client = initialized(start, marked=TRASH)
+    planned = client.request("mail.delete.plan", {"uids": [2], **params})[
+        "result"
+    ]
+    plan = planned["document"]["plan"]
+
+    assert (plan["discard"], plan["destination"]) == (True, "")
+    assert plan["in_trash"] is in_trash
 
     done = client.request(
         "mail.delete.execute", {"plan_id": planned["plan_id"]}
     )["result"]["result"]
 
-    assert done == {
-        "command": "mail delete",
-        "folder": "INBOX",
-        "uid": 2,
-        "deleted": 1,
-    }
+    assert (done["moved"], done["deleted"]) == (0, 1)
     assert client.read_state()["imap_writes"] == [
         ["add_flags", [2], [repr(b"\\Deleted")]],
         ["uid_expunge", [2]],
@@ -3325,10 +3391,41 @@ def test_mail_delete_plans_then_deletes_the_one_message_once(start):
 
 # ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
+    ("marked", "params", "code"),
+    [
+        pytest.param({}, {"uids": [1]}, "no_trash_folder", id="no-trash"),
+        pytest.param(
+            TRASH,
+            {"uids": [1], "folder": "Bin", "discard": False},
+            "move_same_folder",
+            id="trash-in-trash",
+        ),
+        pytest.param(
+            TRASH, {"uids": [1, 99]}, "no_such_message", id="one-missing"
+        ),
+        pytest.param(
+            TRASH,
+            {"uids": [1, 2], "max_messages": 1},
+            "max_messages",
+            id="over-ceiling",
+        ),
+        pytest.param(TRASH, {"uids": []}, "no_uids", id="none"),
+    ],
+)
+def test_mail_delete_refuses_the_whole_plan(start, marked, params, code):
+    client = initialized(start, marked=marked)
+
+    assert refusal(client.request("mail.delete.plan", params))["code"] == code
+    assert "imap_writes" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
     ("method", "params"),
     [
         ("mail.move", {"uid": 1, "destination": "INBOX.Lists"}),
-        ("mail.delete", {"uid": 1}),
+        ("mail.delete", {"uids": [1]}),
+        ("mail.delete", {"uids": [1], "discard": True}),
     ],
 )
 def test_mail_move_and_delete_refuse_a_folder_renumbered_since_the_plan(
@@ -3336,7 +3433,7 @@ def test_mail_move_and_delete_refuse_a_folder_renumbered_since_the_plan(
 ):
     """#547 at execute: red if the message is moved or deleted after the
     folder's UIDVALIDITY changed, whatever the plan read."""
-    client = initialized(start)
+    client = initialized(start, marked=TRASH)
     plan_id = client.request(f"{method}.plan", params)["result"]["plan_id"]
 
     state = client.read_state()
@@ -3358,13 +3455,13 @@ def test_mail_move_and_delete_refuse_a_folder_renumbered_since_the_plan(
     ("method", "params"),
     [
         ("mail.move.plan", {"uid": 1, "destination": "INBOX.Lists"}),
-        ("mail.delete.plan", {"uid": 1}),
+        ("mail.delete.plan", {"uids": [1]}),
     ],
 )
 def test_mail_move_and_delete_refuse_a_pin_the_folder_no_longer_has(
     start, method, params
 ):
-    client = initialized(start)
+    client = initialized(start, marked=TRASH)
     error = refusal(client.request(method, {**params, "uidvalidity": 9}))
 
     assert error["code"] == "uidvalidity_changed"

@@ -1913,7 +1913,9 @@ def cmd_folders(args) -> int:
             return emit_json(
                 args,
                 json_output.folder_listing(
-                    listing, counts.statuses if counts else None
+                    listing,
+                    utilities.mail.folder_roles(sessions, config, listing),
+                    counts.statuses if counts else None,
                 ),
             )
 
@@ -4081,39 +4083,73 @@ def cmd_move(args) -> int:
 
 # ----------------------------------------------------------------------------
 def cmd_delete(args) -> int:
-    """Delete one message, by UID, permanently."""
+    """Delete messages, by UID: to the trash folder, or for good."""
     config = configure(args)
 
     with connect(config, args, rules=False, mail=True) as sessions:
         plan = utilities.move_delete.plan_delete(
-            sessions, config.source_folder, args.uid, args.uidvalidity
+            sessions,
+            config,
+            config.source_folder,
+            args.uids,
+            args.uidvalidity,
+            args.discard,
+            args.max_messages,
         )
 
         if args.json:
             return emit_json(args, json_output.message_delete_plan(plan))
 
-        source = safe_line(plan.source)
+        mail = plan.mail
+        source, trash = safe_line(mail.source), safe_line(mail.destination)
+        what = (
+            f"message {mail.uids[0]}"
+            if mail.count == 1
+            else f"{mail.count} messages"
+        )
 
-        print(f"Deleting from {source!r}:")
-        print(format_summary(plan.messages[0]))
+        if mail.discard:
+            print(f"Deleting from {source!r}, for good:")
+
+        else:
+            print(f"Moving from {source!r} to the trash folder {trash!r}:")
+
+        print_preview(mail.messages)
+
+        if plan.in_trash and args.discard is None:
+            print(
+                f"{source!r} is the trash folder, so deleting from it is for "
+                f"good."
+            )
 
         if args.dry_run:
-            print("[dry-run] would delete 1 message; nothing was deleted.")
+            action = (
+                f"PERMANENTLY DELETE {what} from {source!r}"
+                if mail.discard
+                else f"move {what} to {trash!r}"
+            )
+            print(f"[dry-run] would {action}; nothing was changed.")
 
             return 0
 
-        if not confirm(
-            f"PERMANENTLY DELETE message {args.uid} from {source!r}? This "
-            f"cannot be undone",
-            args.yes,
-        ):
-            print("Aborted; nothing was deleted.")
+        question = (
+            f"PERMANENTLY DELETE {what} from {source!r}? This cannot be undone"
+            if mail.discard
+            else f"Move {what} from {source!r} to the trash folder {trash!r}?"
+        )
+
+        if not confirm(question, args.yes):
+            print("Aborted; nothing was changed.")
 
             return 0
 
-        utilities.move_delete.execute_message(sessions, plan)
+        utilities.move_delete.execute_delete(sessions, plan)
 
-    print(f"Deleted message {args.uid} from {source!r}.")
+    if mail.discard:
+        print(f"Deleted {what} from {source!r}, for good.")
+
+    else:
+        print(f"Moved {what} from {source!r} to {trash!r}.")
 
     return 0
 
@@ -4911,20 +4947,48 @@ def build_parser(
     delete = command(
         "mail delete",
         parents=[common, connection, safety],
-        help="delete one message, permanently",
-        description="Delete one message, by UID ('mail search' lists "
-        "them), from --folder. It is removed from the server, not moved to "
-        "a trash folder, and cannot be undone; 'mail move' moves it to "
-        "one instead. The message is shown first, then --dry-run stops, "
-        "or you are asked to confirm (--yes skips the question).",
+        help="delete messages: to the trash folder, or for good",
+        description="Delete messages, by UID ('mail search' lists them), "
+        "from --folder. They are moved to the trash folder: the one the "
+        "server marks as holding deleted mail, else the one trash_folder "
+        "names. --discard, or deleting from the trash folder itself, "
+        "removes them from the server instead, which cannot be undone. "
+        "The messages are shown first, then --dry-run stops, or "
+        "you are asked to confirm (--yes skips the question). A UID the "
+        "folder does not hold refuses the whole command, naming it; "
+        "nothing is deleted.",
     )
     delete.add_argument(
-        "uid", type=int, help="the message UID ('mail search')"
+        "uids", nargs="+", type=int, metavar="UID", help="the message UIDs"
     )
     delete.add_argument(
-        "--folder", help=f"folder holding it; {FOLDER_DEFAULT_HELP}"
+        "--folder", help=f"folder holding them; {FOLDER_DEFAULT_HELP}"
     )
-    add_uidvalidity(delete, offer, "the UID")
+    add_uidvalidity(delete, offer, "the UIDs", verb="were")
+    how = delete.add_mutually_exclusive_group()
+    how.add_argument(
+        "--discard",
+        dest="discard",
+        action="store_const",
+        const=True,
+        help="delete them for good, not to the trash folder",
+    )
+    how.add_argument(
+        "--trash",
+        dest="discard",
+        action="store_const",
+        const=False,
+        help="move them to the trash folder, the default unless "
+        "delete_mode is discard",
+    )
+    delete.add_argument(
+        "--max-messages",
+        dest="max_messages",
+        type=int,
+        default=DEFAULT_MAX_MESSAGES,
+        help=f"refuse to delete more than N messages at once "
+        f"(default {DEFAULT_MAX_MESSAGES})",
+    )
     delete.set_defaults(handler=cmd_delete)
 
     senders = command(
@@ -6488,9 +6552,9 @@ ERROR_TEXT = {
         f"{fields['folder']!r} cannot be created"
     ),
     "max_messages": lambda _, fields: (
-        f"{fields['count']} message(s) match but --max-messages is "
+        f"{fields['count']} message(s) selected but --max-messages is "
         f"{fields['limit']}. {fields['why']} Re-run with --max-messages "
-        f"{fields['count']} (or higher) to process every match. Note that "
+        f"{fields['count']} (or higher) to process them all. Note that "
         f"--yes does NOT lift this cap: it skips the confirmation prompt, "
         f"whereas the cap is a ceiling you set deliberately."
     ),
@@ -6544,6 +6608,10 @@ ERROR_TEXT = {
     ),
     "no_such_folder": lambda message, fields: (
         f"{message} '{command_for(fields['operation'])}' lists what exists."
+    ),
+    "no_trash_folder": lambda message, fields: (
+        f"{message} '{command_for(fields['operation'])}' lists the folders, "
+        f"and --discard deletes for good instead."
     ),
     "no_such_filterset": lambda message, fields: (
         f"{message} '{command_for(fields['operation'])}' lists what the "

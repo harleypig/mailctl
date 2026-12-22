@@ -1,0 +1,52 @@
+$ mailctl folder list --json
+exit: 0
+--- stdout
+{
+  "version": 2,
+  "delimiter": ".",
+  "prefix": null,
+  "folders": [
+    {
+      "name": "Archive",
+      "subscribed": true,
+      "role": null
+    },
+    {
+      "name": "Drafts",
+      "subscribed": true,
+      "role": "drafts"
+    },
+    {
+      "name": "INBOX",
+      "subscribed": true,
+      "role": null
+    },
+    {
+      "name": "INBOX.Lists",
+      "subscribed": true,
+      "role": null
+    },
+    {
+      "name": "INBOX.spam",
+      "subscribed": false,
+      "role": null
+    },
+    {
+      "name": "Junk",
+      "subscribed": true,
+      "role": "junk"
+    },
+    {
+      "name": "Trash",
+      "subscribed": true,
+      "role": "trash"
+    }
+  ]
+}
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('logout',)

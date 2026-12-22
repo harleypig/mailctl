@@ -1,9 +1,9 @@
 $ mailctl mail delete 2 --yes
 exit: 0
 --- stdout
-Deleting from 'INBOX':
+Moving from 'INBOX' to the trash folder 'Bin':
   uid 2        2026-02-03 04:05:06  Someone <noreply@github.com>   Issue closed
-Deleted message 2 from 'INBOX'.
+Moved message 2 from 'INBOX' to 'Bin'.
 
 --- stderr
 
@@ -13,6 +13,5 @@ Deleted message 2 from 'INBOX'.
 ('select_folder', 'INBOX', True)
 ('fetch', (2,))
 ('select_folder', 'INBOX', False)
-('add_flags', (2,), (b'\\Deleted',))
-('uid_expunge', (2,))
+('move', (2,), 'Bin')
 ('logout',)
