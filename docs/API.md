@@ -131,12 +131,14 @@ line, so theirs are the API's own:
   `config.toml` path pointed at the new directory). With no old
   directory, `changes` is `false` and `old` and `new` are `null`.
 
-A `folder.create` or `folder.rename` plan's `alias` says that the new folder,
-at the top level or directly under the inbox, has a name the mail host
-documents as standing for a special folder (see [*Output for
-scripts*][scripting]). It is for the client to show before it sends the
-`.execute`, which nothing refuses. Where its `notice` is `false`, the user has
-set `folder_alias_notice` to `false`, so show nothing.
+A `folder.create`, `folder.rename`, `filter.add`, or `filter.apply` plan's
+`alias` says that the new folder, at the top level or directly under the
+inbox, has a name the mail host documents as standing for a special folder
+(see [*Output for scripts*][scripting]). The two filter plans have one only
+where `create_folder` is `true` and the folder is not there yet. It is for the
+client to show before it sends the `.execute`, which nothing refuses. Where
+its `notice` is `false`, the user has set `folder_alias_notice` to `false`, so
+show nothing.
 
 ### The reads
 

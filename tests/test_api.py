@@ -2422,6 +2422,50 @@ def test_a_plan_naming_a_folder_as_an_alias_says_so(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("notice", [True, False])
+@pytest.mark.parametrize(
+    ("method", "extra"),
+    [
+        ("filter.add.plan", {"name": "github"}),
+        ("filter.apply.plan", {}),
+        ("filter.apply.plan", {"folders": ["INBOX", "spam"]}),
+    ],
+)
+def test_a_filter_plan_creating_a_folder_named_as_an_alias_says_so(
+    start, monkeypatch, method, extra, notice
+):
+    """#616. Red if the plan drops the finding, or 'notice' does not follow
+    the setting, or a nested or existing folder has one."""
+    monkeypatch.setenv("MAILCTL_FOLDER_ALIAS_NOTICE", str(notice).lower())
+    client = initialized(start)
+
+    found = {}
+
+    for target in ("Archives", "Lists/Archives", "spam"):
+        result = client.request(
+            method,
+            {
+                "filter": GITHUB_FILTER,
+                "actions": {"move_to": target},
+                "create_folder": True,
+                **extra,
+            },
+        )["result"]
+        found[target] = result["document"]["plan"]["alias"]
+
+    assert found == {
+        "Archives": {
+            "name": "Archives",
+            "role": "archive",
+            "reference": "https://docs.mxroute.com/docs/default-folders.html",
+            "notice": notice,
+        },
+        "Lists/Archives": None,
+        "spam": None,
+    }
+
+
+# ----------------------------------------------------------------------------
 def test_folder_create_unsubscribed_creates_and_subscribes_nothing(start):
     client = initialized(start)
     result = client.request(

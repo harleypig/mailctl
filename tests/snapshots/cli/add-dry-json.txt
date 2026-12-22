@@ -39,6 +39,7 @@ exit: 0
       "case_variants": [],
       "mailbox_disabled_by": null
     },
+    "alias": null,
     "missing_extensions": [],
     "placement": {
       "dead_on_arrival": [],

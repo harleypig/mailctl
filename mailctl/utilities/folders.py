@@ -318,6 +318,10 @@ class FolderPlan:
     ``by_subscription`` false means the host does not show folders by
     subscription, so ``subscribe`` is false without the folder being
     hidden: nothing is subscribed because subscribing would show nothing.
+
+    ``alias`` is set where the folder is to be created, by mailctl or by
+    the rule, and is named as one of the host's aliases. It is a finding,
+    never a refusal.
     """
 
     requested: str
@@ -329,6 +333,7 @@ class FolderPlan:
     case_variants: tuple[str, ...] = ()
     mailbox_disabled_by: Source | None = None
     by_subscription: bool = True
+    alias: FolderAlias | None = None
 
     # ------------------------------------------------------------------------
     @property
@@ -442,6 +447,9 @@ def plan_folder(
 
     else:
         status = FOLDER_BOTH_CREATE if has_mailbox else FOLDER_IMAP_CREATE
+
+    if status != FOLDER_UNCREATABLE:
+        shape["alias"] = folder_alias(session, folder, assumed)
 
     return FolderPlan(status=status, **shape)
 
@@ -557,21 +565,23 @@ class FolderCreationPlan:
     either, outermost first. IMAP CREATE is expected to make them too
     (RFC 3501 section 6.3.3, a SHOULD); only the folder itself is
     subscribed.
-
-    ``alias`` is set where the folder to create is named as one of the
-    host's aliases. It is a finding, never a refusal.
     """
 
     target: FolderPlan
     subscribed_now: bool = False
     missing_parents: tuple[str, ...] = ()
-    alias: FolderAlias | None = None
 
     # ------------------------------------------------------------------------
     @property
     def exists(self) -> bool:
         """Whether the folder is already there, so nothing is created."""
         return self.target.status == FOLDER_EXISTS
+
+    # ------------------------------------------------------------------------
+    @property
+    def alias(self) -> FolderAlias | None:
+        """The host's alias the folder to create is named as, if any."""
+        return self.target.alias
 
     # ------------------------------------------------------------------------
     @property
@@ -631,11 +641,14 @@ def plan_folder_creation(
     parents = [delimiter.join(parts[:depth]) for depth in range(1, len(parts))]
 
     return FolderCreationPlan(
-        FolderPlan(status=FOLDER_IMAP_CREATE, **shape),
+        FolderPlan(
+            status=FOLDER_IMAP_CREATE,
+            alias=folder_alias(session, folder, delimiter),
+            **shape,
+        ),
         missing_parents=tuple(
             parent for parent in parents if not listing.exists(parent)
         ),
-        alias=folder_alias(session, folder, delimiter),
     )
 
 

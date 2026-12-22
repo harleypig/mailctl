@@ -1,0 +1,48 @@
+$ mailctl filter add --from noreply@github.com --move-to Lists/Spam --create-folder --dry-run
+exit: 0
+--- stdout
+Folder 'Lists/Spam' resolves to 'INBOX.Lists.Spam' (delimiter '.')
+[dry-run] would create folder 'INBOX.Lists.Spam' and subscribe to it
+  The filter also creates the folder as mail arrives, so it is made again if it is ever deleted.
+
+Filter 'from-noreply-github-com' in filter set 'managesieve':
+  when:  From contains 'noreply@github.com'
+  then:  files the message into 'INBOX.Lists.Spam', creating it if it is missing; stops
+  later: filters after it do not see the message -- usual for this server after a move
+
+Note: the filter set on the server is not in mailctl's formatting, so uploading re-indents the whole file. The diff below shows only the filter change; no filter body is altered.
+
+--- diff ---
+--- managesieve (current)
++++ managesieve (proposed)
+@@ -1,4 +1,4 @@
+-require ["fileinto", "imap4flags"];
++require ["fileinto", "imap4flags", "mailbox"];
+ 
+ # rule:[keep-boss]
+ if header :contains "from" "boss@example.com" {
+@@ -11,3 +11,8 @@
+     fileinto "INBOX.Noise";
+     stop;
+ }
++# rule:[from-noreply-github-com]
++if anyof (header :contains "From" "noreply@github.com") {
++    fileinto :create "INBOX.Lists.Spam";
++    stop;
++}
+
+--- end diff ---
+
+[dry-run] the filter set was NOT uploaded.
+
+--- stderr
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls
+('login', 'user@example.com')
+('logout',)

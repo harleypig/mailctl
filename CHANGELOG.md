@@ -44,10 +44,11 @@ FEATURES:
   leaves out `Spam` as well as `INBOX.spam`; `--folder` still reads one. A
   folder nested anywhere else, such as `Work.Archive`, is an ordinary folder.
   `folder create` and `folder rename` warn when the new folder is one of
-  them, name MXroute's page, and go on. The new setting `folder_alias_notice`
-  (`MAILCTL_FOLDER_ALIAS_NOTICE`), set to `false`, stops the warning. Both
-  commands' `--json` plans, and the API's, gain `alias`, which is there
-  whatever the setting says.
+  them, name MXroute's page, and go on; so do `filter add` and `filter
+  apply` when `--create-folder` makes the folder. The new setting
+  `folder_alias_notice` (`MAILCTL_FOLDER_ALIAS_NOTICE`), set to `false`,
+  stops the warning. The four commands' `--json` plans, and the API's, gain
+  `alias`, which is there whatever the setting says.
 * **`mailctl filterset backups` lists the backups, newest first**
   ([#507]). Each line says when the backup was taken, the filter set it
   was taken of, how many filters it holds, and its file, which `filterset
