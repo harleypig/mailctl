@@ -5940,7 +5940,8 @@ def provider_offer(
     same ladder as every other setting. Anything that stops it -- an
     unknown provider, an unreadable env file -- is the run's to report,
     not help's, so this falls back to None and the default provider's
-    offer, and the real parse and run say what went wrong.
+    offer, and the real parse and run say what went wrong. 'version' takes
+    the same fallback with nothing read, since it reads no settings.
     """
     first = argparse.ArgumentParser(
         add_help=False, allow_abbrev=False, exit_on_error=False
@@ -5949,7 +5950,13 @@ def provider_offer(
     first.add_argument("--env-file", dest="env_file", nargs="?", const=".env")
 
     try:
-        known, _rest = first.parse_known_args(argv)
+        known, rest = first.parse_known_args(argv)
+
+        # No other option before the command takes a value, so the first
+        # word left is the command.
+        if next((w for w in rest if not w.startswith("-")), "") == "version":
+            return None
+
         config = load_config(known)
 
         return (
@@ -6054,8 +6061,12 @@ def parse_command_line(
 
     # Only a value given before the command's last word can reach one that
     # has no use for it; after it, argparse refuses it as unrecognized.
-    if not args.reads_settings and (
-        args.provider is not None or args.env_file is not None
+    # 'version' ignores one instead, as --version does (#612 - version
+    # ignores them): what it prints is the same whatever they say.
+    if (
+        not args.reads_settings
+        and args.command != "version"
+        and (args.provider is not None or args.env_file is not None)
     ):
         parser.refuse(
             f"'{args.command}' reads no settings, so it takes neither "

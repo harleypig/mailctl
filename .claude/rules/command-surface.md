@@ -40,7 +40,8 @@ group and its action, or after it** ([#243][i243], [#265][i265]); given
 more than once, the later wins. Before the command or its action,
 `--env-file` needs its PATH: a bare one would take the next word of the
 command as its file, so that is refused, naming it. `config migrate` and
-`version` read no settings, and refuse either given anywhere before them.
+`version` read no settings: `config migrate` refuses either given anywhere
+before it, and `version` ignores both, opening no env file ([#612][i612]).
 
 **`filter add` saves a filter; `filter apply` acts on mail already
 delivered.** `filter add` writes the rule into the active script and touches
@@ -158,3 +159,4 @@ stands, exit 2's usage block and error line end with a coded JSON line
 [i160]: https://github.com/harleypig/mailctl/issues/160
 [i151]: https://github.com/harleypig/mailctl/issues/151
 [i374]: https://github.com/harleypig/mailctl/issues/374
+[i612]: https://github.com/harleypig/mailctl/issues/612

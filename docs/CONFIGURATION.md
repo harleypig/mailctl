@@ -61,7 +61,8 @@ action, as in `mailctl filterset --env-file .env backup`. Given more than
 once, the later one wins. Before the command or its action, `--env-file`
 needs its PATH: a bare `--env-file` there would take the next word of the
 command as the file, so mailctl refuses it, saying the word is a command,
-not a file. `config migrate` reads no settings and takes neither option.
+not a file. `config migrate` reads no settings and takes neither option;
+`version` reads none either, and ignores both when they come before it.
 
 ## Folder and provider
 
