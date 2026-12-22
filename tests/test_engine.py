@@ -465,7 +465,7 @@ def test_a_lost_connection_is_told_from_a_refusal():
 
 
 # ############################################################################
-# A write on an idle half is preceded by a read
+# An operation on an idle half is preceded by its probe
 # ############################################################################
 
 
@@ -518,6 +518,81 @@ def test_a_write_on_an_idle_mail_half_sends_a_noop_first(
 
     assert names.index("noop") == names.index("create_folder") - 1
     assert names.count("noop") == 1
+
+
+# ----------------------------------------------------------------------------
+def test_a_read_on_an_idle_mail_half_sends_a_noop_first(
+    fake_imap, imap_config
+):
+    """Red if only a write is checked for: a read on a connection that died
+    while idle would wait out the whole read timeout (#609)."""
+    clock = Clock()
+    live = clocked_session(imap_config, clock, rules=False)
+
+    utilities.folders.list_folders(live)
+    clock.now += engine.IDLE_PROBE_AFTER
+
+    live.transport.search("INBOX", criteria())
+    live.close()
+
+    names = fake_imap.names()
+
+    assert names.index("noop") < names.index("search")
+    assert names.count("noop") == 1
+
+
+# ----------------------------------------------------------------------------
+def test_a_read_soon_after_an_exchange_sends_no_probe(fake_imap, imap_config):
+    """Red if every read is preceded by a probe, a round trip for nothing."""
+    clock = Clock()
+    live = clocked_session(imap_config, clock, rules=False)
+
+    utilities.folders.list_folders(live)
+    clock.now += engine.IDLE_PROBE_AFTER - 1
+
+    live.transport.search("INBOX", criteria())
+    live.close()
+
+    assert "search" in fake_imap.names()
+    assert "noop" not in fake_imap.names()
+
+
+# ----------------------------------------------------------------------------
+def test_an_idle_half_the_server_dropped_reconnects_before_the_read(
+    fake_imap, imap_config, monkeypatch
+):
+    healthy_on_login(fake_imap, monkeypatch)
+    searches = attempts(fake_imap, monkeypatch, "search")
+    clock = Clock()
+    live = clocked_session(imap_config, clock, rules=False)
+
+    utilities.folders.list_folders(live)
+    clock.now += engine.IDLE_PROBE_AFTER
+    fake_imap.failures["noop"] = DROP
+
+    live.transport.search("INBOX", criteria())
+    live.close()
+
+    assert len(searches) == 1
+    assert fake_imap.names().count("login") == 2
+
+
+# ----------------------------------------------------------------------------
+def test_a_probe_asked_for_on_an_idle_half_is_sent_once(
+    imap_config, fake_sieve_client
+):
+    """A probe is itself the check, so it needs none before it."""
+    clock = Clock()
+    live = clocked_session(imap_config, clock, mail=False)
+
+    live.transport.active_rule_set()
+    clock.now += engine.IDLE_PROBE_AFTER
+    fake_sieve_client.calls.clear()
+
+    live.transport.list_rule_sets()
+    live.close()
+
+    assert fake_sieve_client.calls == ["listscripts", "logout"]
 
 
 # ----------------------------------------------------------------------------
