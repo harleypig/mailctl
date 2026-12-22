@@ -246,7 +246,7 @@ class FakeIMAPClient:
         self.calls: list[tuple] = []
         self.connected_to: tuple | None = None
         self.starttls_called = False
-        self.listing = [
+        self.listing: list[tuple] = [
             ((), b".", b"INBOX"),
             ((), b".", b"INBOX.Lists"),
             ((), b".", b"INBOX.spam"),

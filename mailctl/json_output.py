@@ -434,15 +434,20 @@ def filterset_source(
 
 
 # ----------------------------------------------------------------------------
-def folder_listing(listing, statuses=None) -> dict:
-    """``folders``: every folder, and whether webmail shows it.
+def folder_listing(listing, roles, statuses=None) -> dict:
+    """``folders``: every folder, whether webmail shows it, and its role
+    in ``roles`` (``utilities.mail.folder_roles``), null for none.
 
     With ``--counts``, ``statuses`` holds one record per folder, in the
     listing's order, and each folder gains ``messages``, ``unseen``, and
     ``size`` (bytes); a count the host did not report is null.
     """
     folders = [
-        {"name": name, "subscribed": listing.is_subscribed(name)}
+        {
+            "name": name,
+            "subscribed": listing.is_subscribed(name),
+            "role": roles.get(name),
+        }
         for name in listing.folders
     ]
 
@@ -1044,13 +1049,22 @@ def message_move_plan(record) -> dict:
 
 # ----------------------------------------------------------------------------
 def message_delete_plan(record) -> dict:
-    """``mail delete``: the one message, deleted from ``folder`` for good."""
+    """``mail delete``: the messages leaving ``folder``, for
+    ``destination``, the folder holding deleted mail, or for good where
+    ``discard``, which leaves ``destination`` empty. ``in_trash`` is
+    whether ``folder`` is that folder."""
+    mail = record.mail
+
     return plan(
         "mail delete",
         changes=True,
-        folder=record.source,
-        uidvalidity=record.uidvalidity,
-        message=_summary(record.messages[0]),
+        folder=mail.source,
+        uidvalidity=mail.uidvalidity,
+        destination=mail.destination,
+        discard=mail.discard,
+        in_trash=record.in_trash,
+        count=mail.count,
+        messages=[_summary(message) for message in mail.messages],
     )
 
 
@@ -1351,13 +1365,15 @@ def message_move_result(record, result) -> dict:
 
 # ----------------------------------------------------------------------------
 def message_delete_result(record, result) -> dict:
-    """What ``mail delete`` did: ``deleted`` is 1 once the message is
-    gone from ``folder``."""
+    """What ``mail delete`` did: how many messages were ``moved`` to
+    ``destination``, or ``deleted`` for good."""
     return _document(
         result={
             "command": "mail delete",
-            "folder": record.source,
-            "uid": record.uids[0],
+            "folder": record.mail.source,
+            "destination": record.mail.destination,
+            "uids": record.mail.uids,
+            "moved": result.moved,
             "deleted": result.deleted,
         }
     )

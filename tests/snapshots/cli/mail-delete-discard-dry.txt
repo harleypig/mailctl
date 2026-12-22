@@ -1,0 +1,16 @@
+$ mailctl mail delete 1 2 --discard --dry-run
+exit: 0
+--- stdout
+Deleting from 'INBOX', for good:
+  uid 1        2026-02-03 04:05:06  Someone <noreply@github.com>   PR opened
+  uid 2        2026-02-03 04:05:06  Someone <noreply@github.com>   Issue closed
+[dry-run] would PERMANENTLY DELETE 2 messages from 'INBOX'; nothing was changed.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (1, 2))
+('logout',)

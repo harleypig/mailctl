@@ -54,7 +54,7 @@ Searching 2 folder(s) for existing matches: 'INBOX', 'INBOX.Lists'
   ... and 10 more
 
 --- stderr
-mailctl: 60 message(s) match but --max-messages is 50. NO existing message was touched -- a partial batch is never processed, because handling the first 50 and reporting success would read as having handled them all. Re-run with --max-messages 60 (or higher) to process every match. Note that --yes does NOT lift this cap: it skips the confirmation prompt, whereas the cap is a ceiling you set deliberately.
+mailctl: 60 message(s) selected but --max-messages is 50. NO existing message was touched -- a partial batch is never processed, because handling the first 50 and reporting success would read as having handled them all. Re-run with --max-messages 60 (or higher) to process them all. Note that --yes does NOT lift this cap: it skips the confirmation prompt, whereas the cap is a ceiling you set deliberately.
 
 --- sieve calls
 --- imap calls

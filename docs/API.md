@@ -77,7 +77,7 @@ anything connects, as the command line refuses the option it hides.
 | `filterset.show` | `name?` | `{"version", "filterset": {"name", "source", "filters"}}` |
 | `filterset.backup` | `output?`, `dry_run?` | `{"version", "result": {"command", "filterset", "path", "filters", "written"}}` |
 | `filterset.backups` | | the `filterset backups --json` document |
-| `folder.list` | `counts?` | the `folder list --json` document, with `counts` as `--counts` gives it |
+| `folder.list` | `counts?` | the `folder list --json` document, each folder's `role` included, with `counts` as `--counts` gives it |
 | `mail.search` | `folder?`, `filter?`, `raw?`, `limit?`, `sort?`, `like?`, `build_filter?` | the `mail search --json` document, each message with its `preview`, or with `build_filter` a filter document |
 | `mail.view` | `uid`, `folder?`, `uidvalidity?`, `raw?`, `max_bytes?` | the `mail view --json` document, or with `raw` `{"version", "source"}` (below) |
 | `mail.senders` | `folder?`, `filter?`, `by?`, `top?`, `minimum?`, `max_messages?` | the `mail senders --json` document |
@@ -107,7 +107,7 @@ The pairs. Every `.plan` returns `{"plan_id", "document"}`, and every
 | `folder.subscribe`, `folder.unsubscribe` | `folder` | `{"command", "folder", "subscribed"}` |
 | `mail.mark` | `uids`, `folder?`, `uidvalidity?`, `read?`, `flagged?`, `keywords?`, `no_keywords?` | `{"command", "folder", "added", "removed"}` |
 | `mail.move` | `uid`, `destination`, `folder?`, `uidvalidity?` | `{"command", "folder", "destination", "uid", "moved"}` |
-| `mail.delete` | `uid`, `folder?`, `uidvalidity?` | `{"command", "folder", "uid", "deleted"}` |
+| `mail.delete` | `uids`, `folder?`, `uidvalidity?`, `discard?`, `max_messages?` | `{"command", "folder", "destination", "uids", "moved", "deleted"}` |
 | `server.baseline.save` | | `{"command", "host", "path", "taken"}` |
 | `config.migrate` | | `{"command", "old", "new", "restart"}` |
 
@@ -278,10 +278,10 @@ was shown is what runs.
   `folder.rename.execute` with no filter to repoint uploads nothing and is
   refused the same way, before the folder is touched.
   Make a new plan.
-* `filter.apply.execute` holds the plan to its own ceiling again, and it,
-  `mail.mark.execute`, `mail.move.execute`, and `mail.delete.execute`
-  check the folder's UIDVALIDITY again, refusing with `max_messages` or
-  `uidvalidity_changed` and touching nothing.
+* `filter.apply.execute` and `mail.delete.execute` hold the plan to its
+  own ceiling again. Those two, `mail.mark.execute`, and
+  `mail.move.execute` also check the folder's UIDVALIDITY again. A refusal
+  is `max_messages` or `uidvalidity_changed`, and touches nothing.
 * **`filter.add.plan`** takes `filter`, a filter document, and `actions`,
   both required; then `name?`, `filterset?`, `replace?`, `activate?`,
   `create_folder?`, and `subscribe?` (true unless given, and false only
@@ -355,12 +355,24 @@ was shown is what runs.
   `no_keywords` cleared. With none of them it is refused with `no_marks`,
   and a `uid` the folder does not hold with `no_such_message`, marking
   nothing.
-* **`mail.move.plan`** and **`mail.delete.plan`** take one `uid`. A `uid`
-  the folder does not hold is refused with `no_such_message`, a
-  `destination` that does not exist with `no_such_folder`, and the folder
-  the message is already in with `move_same_folder`, each before anything
-  is sent. `mail.delete` removes the message from the server, as a
-  filter's `discard` does; it is not moved to a trash folder.
+* **`mail.move.plan`** takes one `uid`. A `uid` the folder does not hold
+  is refused with `no_such_message`, a `destination` that does not exist
+  with `no_such_folder`, and the folder the message is already in with
+  `move_same_folder`, each before anything is sent.
+* **`mail.delete.plan`** takes `uids`, a list. `discard` is `true` to
+  delete for good, `false` to move to the trash folder, and absent for
+  what `delete_mode` says. When `discard` is absent, messages already in
+  the trash folder are deleted for good. The plan's `in_trash` says
+  whether `folder` is the trash folder, and its `discard` whether the
+  delete is for good; `destination` names the trash folder, or is `""`
+  when it is for good. A client should ask before executing a plan that is
+  for good. The plan is refused whole with `no_such_message`, its `fields`
+  naming the missing `uids`; with `no_uids` for an empty list; with the
+  code `max_messages` for more `uids` than the `max_messages` parameter
+  allows, 500 unless given; with `no_trash_folder` where there is no
+  folder to move to; and with `move_same_folder` where `discard` is
+  `false` in the trash folder itself. The result counts the messages
+  `moved` or `deleted`.
 * **`server.baseline.save.execute`** writes the configured host's file
   under the config directory, never a path the client gave. It is refused
   with `baseline_changed`, writing nothing, where the file changed after

@@ -1,0 +1,13 @@
+$ mailctl mail delete 2 --trash --discard
+exit: SystemExit(2)
+--- stdout
+
+--- stderr
+usage: mailctl mail delete [-h] [--verbose] [--debug] [--dry-run] [--yes]
+                           [--json] [--folder FOLDER] [--uidvalidity N]
+                           [--discard | --trash] [--max-messages MAX_MESSAGES]
+                           UID [UID ...]
+mailctl mail delete: error: argument --discard: not allowed with argument --trash
+
+--- sieve calls
+--- imap calls

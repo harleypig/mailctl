@@ -1,0 +1,11 @@
+$ mailctl mail delete 2 --yes
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: the server marks no folder as the one holding deleted mail, and trash_folder names none. Nothing was deleted. Set trash_folder to the folder deleted mail goes to. 'mailctl folder list' lists the folders, and --discard deletes for good instead.
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('logout',)

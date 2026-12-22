@@ -22,6 +22,7 @@ from ..engine import Session
 from ..providers.base import (
     ActionSpec,
     FetchedMessage,
+    FolderListing,
     MailActionPlan,
     MailActionResult,
     MessageSummary,
@@ -289,7 +290,14 @@ def check_message_cap(
     Processing the first N and reporting success would read as "it handled
     everything", so a partial batch is never processed.
     """
-    if plan.count <= max_messages:
+    check_message_count(plan.count, max_messages)
+
+
+# ----------------------------------------------------------------------------
+def check_message_count(count: int, max_messages: int) -> None:
+    """:func:`check_message_cap` for ``count`` messages, before there is a
+    plan to hold them."""
+    if count <= max_messages:
         return
 
     why = (
@@ -298,13 +306,13 @@ def check_message_cap(
         f"reporting success would read as having handled them all."
     )
     raise MailctlError(
-        f"{plan.count} message(s) match but the ceiling is {max_messages}. "
-        f"{why} A ceiling of {plan.count} (or higher) processes every "
-        f"match; confirming does not lift it, since the ceiling is set "
+        f"{count} message(s) selected but the ceiling is {max_messages}. "
+        f"{why} A ceiling of {count} (or higher) processes them all; "
+        f"confirming does not lift it, since the ceiling is set "
         f"deliberately.",
         code="max_messages",
         fields={
-            "count": plan.count,
+            "count": count,
             "limit": max_messages,
             "why": why,
         },
@@ -439,16 +447,12 @@ def source_folders(session: Session, names: Iterable[str]) -> list[str]:
 
 
 # ----------------------------------------------------------------------------
-def every_folder(
-    session: Session, config: Config, destination: str
-) -> tuple[list[str], list[LeftOut]]:
-    """Every folder that can hold mail, and the ones a pass leaves out.
-
-    Left out are the destination and the folders whose role is one of
-    ``LEFT_OUT_ROLES``, as the server marks them; where it marks no folder
-    with a role, the setting for that role names it.
-    """
-    listing = session.transport.list_folders()
+def folder_roles(
+    session: Session, config: Config, listing: FolderListing
+) -> dict[str, str]:
+    """Each folder's role, as the server marks them; where it marks no
+    folder with one of ``LEFT_OUT_ROLES``, the setting for that role names
+    it, whether or not that folder exists."""
     roles = dict(listing.roles)
 
     for role in LEFT_OUT_ROLES:
@@ -456,6 +460,21 @@ def every_folder(
 
         if named and role not in roles.values():
             roles[session.dialect.normalize(named, listing)] = role
+
+    return roles
+
+
+# ----------------------------------------------------------------------------
+def every_folder(
+    session: Session, config: Config, destination: str
+) -> tuple[list[str], list[LeftOut]]:
+    """Every folder that can hold mail, and the ones a pass leaves out.
+
+    Left out are the destination and the folders whose role is one of
+    ``LEFT_OUT_ROLES`` (:func:`folder_roles`).
+    """
+    listing = session.transport.list_folders()
+    roles = folder_roles(session, config, listing)
 
     sources: list[str] = []
     left_out: list[LeftOut] = []

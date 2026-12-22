@@ -1,0 +1,19 @@
+$ mailctl mail delete 5 --folder Bin --yes
+exit: 0
+--- stdout
+Deleting from 'Bin', for good:
+  uid 5        2026-02-03 04:05:06  Someone <noreply@github.com>   Old news
+'Bin' is the trash folder, so deleting from it is for good.
+Deleted message 5 from 'Bin', for good.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'Bin', True)
+('fetch', (5,))
+('select_folder', 'Bin', False)
+('add_flags', (5,), (b'\\Deleted',))
+('uid_expunge', (5,))
+('logout',)

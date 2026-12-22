@@ -18,7 +18,7 @@ exit status. `server probe --json` prints its own versioned document (see
 |---------|----------|
 | `filterset list` | `{"version", "filtersets": [{"name", "active"}]}` |
 | `filterset backups` | `{"version", "backups": [{"path", "taken", "filterset", "filters"}]}` — newest first; `taken` is UTC, as `2026-12-17T09:40:00.250Z`; `filters` is `null` where the file will not parse |
-| `folder list` | `{"version", "delimiter", "prefix", "folders": [{"name", "subscribed"}]}`; with `--counts`, each folder also has `"messages", "unseen", "size"` (`null` where the server gave none) |
+| `folder list` | `{"version", "delimiter", "prefix", "folders": [{"name", "subscribed", "role"}]}`; `role` is what the folder is for (below); with `--counts`, each folder also has `"messages", "unseen", "size"` (`null` where the server gave none) |
 | `mail search` | `{"version", "folder", "uidvalidity", "more", "sort", "messages": [{"uid", "received", "size", "flags", "has_attachments", "from", "subject", "folder", "preview"}]}`; `preview` is the message's opening line of text, `""` where it has none |
 | `mail senders` | `{"version", "folder", "by", "messages", "unread", "groups", "senders": [{"key", "name", "total", "unread", "unread_percent"}]}` — busiest first; `messages`, `unread`, and `groups` count everything matched, rows `--top` and `--min` left out included; `key` is `null` for mail with no address or no List-Id |
 | `mail view` | `{"version", "message": {"uid", "folder", "uidvalidity", "size", "flags", "headers": [{"name", "value"}], "body", "body_from_html", "attachments": [{"name", "content_type", "size"}]}}` |
@@ -34,6 +34,12 @@ exit status. `server probe --json` prints its own versioned document (see
   and text outside printable ASCII is escaped as `\uXXXX`.
 * `received` is ISO 8601 in local time, with no offset, because the
   server's date reaches mailctl without one.
+* A folder's `role` is `trash`, `junk`, `drafts`, `sent`, `archive`,
+  `all`, or `flagged`, as the server marks it. Where the server marks no
+  folder with one of the roles `trash`, `junk`, or `drafts`, the folder
+  named by that role's setting (`trash_folder`, `junk_folder`, or
+  `drafts_folder`) has it. Every other folder's `role` is `null`, the
+  inbox's included: know it by its name, `INBOX`.
 * A plan's `changes` is `false` where the command would do nothing; its
   `diff`, on a filter set change, is then `null`. A `folder rename` plan
   always changes something; its `diff` is `null` when no filter files into
@@ -52,8 +58,12 @@ exit status. `server probe --json` prints its own versioned document (see
   `uncreatable`. `diff.label` names the language the diff's text is in
   (`sieve` on MXroute).
 * A `mail move` plan holds `folder`, `uidvalidity`, `destination`, and
-  `message`, the one message, as in `search`; a `mail delete` plan holds
-  the same without `destination`. Each always changes something.
+  `message`, the one message, as in `search`. A `mail delete` plan holds
+  `folder`, `uidvalidity`, `count`, and `messages`, each as in `search`;
+  `discard`, whether they are deleted for good; `destination`, the trash
+  folder they are moved to, `""` where `discard` is `true`; and
+  `in_trash`, whether `folder` is the trash folder, where a plain delete
+  is for good. Both plans always change something.
 * A `filter optimize` plan lists `removals` (`{"filter", "covered_by"}`),
   `reorders` (`{"filter", "before"}`), `merges` (`{"into", "absorbed",
   "header", "match_type", "keys"}`), and `uncertain` (`{"kind", "filters",

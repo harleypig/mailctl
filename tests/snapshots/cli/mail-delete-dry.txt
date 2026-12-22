@@ -1,9 +1,9 @@
 $ mailctl mail delete 2 --dry-run
 exit: 0
 --- stdout
-Deleting from 'INBOX':
+Moving from 'INBOX' to the trash folder 'Bin':
   uid 2        2026-02-03 04:05:06  Someone <noreply@github.com>   Issue closed
-[dry-run] would delete 1 message; nothing was deleted.
+[dry-run] would move message 2 to 'Bin'; nothing was changed.
 
 --- stderr
 

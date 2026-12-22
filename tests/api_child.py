@@ -229,6 +229,10 @@ def imap_double() -> FakeIMAPClient:
         int(uid): raw.encode("utf-8") for uid, raw in state["messages"].items()
     }
     client.uidvalidity.update(state.get("uidvalidity", {}))
+
+    for folder, mark in state.get("marked", {}).items():
+        client.listing.append(((mark.encode(),), b".", folder.encode()))
+
     client.caps.update(state.get("imap_caps", []))
 
     def login(user, password):
