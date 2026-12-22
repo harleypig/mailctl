@@ -14,6 +14,7 @@ line.
 """
 
 import imaplib
+from types import SimpleNamespace
 
 import pytest
 from imapclient import IMAPClient
@@ -236,6 +237,9 @@ class ScriptedServer(imaplib.IMAP4):
         self.host = host
         self.port = port
         self.inbound = bytearray(self.greeting + b"\r\n")
+        # A stand-in with all the session asks of a socket.
+        sock = SimpleNamespace(settimeout=lambda seconds: None)
+        self.sock = sock  # type: ignore[assignment]
 
     # ------------------------------------------------------------------------
     def send(self, data):

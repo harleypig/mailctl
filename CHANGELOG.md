@@ -206,6 +206,16 @@ BUG FIXES:
   read *the client declined to give a password*, which a person reads as
   something they did. It now reads *no password was supplied for this
   request*. The code is still `password_declined`.
+* **A mail server that stops answering no longer leaves a command waiting
+  for ever** ([#609]). The mail connection had no timeout. Now mailctl
+  gives up when the server sends nothing for 15 seconds while connecting,
+  for 60 seconds during a read, or for 300 seconds during a change. A read
+  is sent once more on a fresh connection, and fails with its usual code if
+  the server goes silent again. A change is never sent again, and its error
+  says the change may have reached the server. After a minute without use,
+  the connection is checked before a read as well as before a change. That
+  check waits 10 seconds at most, so an open TUI or API client recovers
+  quickly.
 
 NOTES:
 
@@ -2394,6 +2404,7 @@ NOTES:
 [#547]: https://github.com/harleypig/mailctl/issues/547
 [#548]: https://github.com/harleypig/mailctl/issues/548
 [#584]: https://github.com/harleypig/mailctl/issues/584
+[#609]: https://github.com/harleypig/mailctl/issues/609
 [#551]: https://github.com/harleypig/mailctl/issues/551
 [#507]: https://github.com/harleypig/mailctl/issues/507
 [#508]: https://github.com/harleypig/mailctl/issues/508

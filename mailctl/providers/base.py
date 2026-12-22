@@ -702,9 +702,9 @@ class Operation:
     kind: str
     half: str | None = None
 
-    # The one read per half the session sends before a write on a half
+    # The one read per half the session sends before an operation on a half
     # left idle, to find a dropped connection by a read it may retry
-    # rather than by the write (ADR 0008). It must be a real exchange with
+    # rather than by a write (ADR 0008). It must be a real exchange with
     # the server, never an answer cached at login.
     probe: bool = False
 
