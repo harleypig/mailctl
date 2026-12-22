@@ -454,8 +454,8 @@ def folder_roles(
     folder with one of ``LEFT_OUT_ROLES``, the setting for that role names
     it, whether or not that folder exists.
 
-    Where neither names a junk folder, the provider's own ``junk_folder``
-    gets the role, if the account has that folder and it has no other role.
+    The provider's own ``junk_folder`` is junk too, whichever other folder
+    is, if the account has that folder and it has no other role.
     """
     roles = dict(listing.roles)
 
@@ -467,7 +467,7 @@ def folder_roles(
 
     provided = session.provider.junk_folder
 
-    if provided and "junk" not in roles.values():
+    if provided:
         folder = session.dialect.normalize(provided, listing)
 
         if listing.exists(folder):

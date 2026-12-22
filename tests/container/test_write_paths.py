@@ -1281,10 +1281,12 @@ def test_apply_over_all_folders_leaves_out_an_unmarked_spam_folder(account):
 def test_apply_over_all_folders_leaves_out_trash_junk_and_drafts(account):
     """#511. The server marks Trash, Junk, and Drafts by their role. Red if
     mail moves out of any of them or out of the destination, or if a folder
-    that is not one of them is left behind."""
-    create_folders(account, "Old", "Trash", "Junk", "Drafts", "Lists")
+    that is not one of them is left behind. INBOX.spam, which the server
+    marks with no role, is left out beside the marked Junk (#584)."""
+    kept = ("Trash", "Junk", "INBOX.spam", "Drafts")
+    create_folders(account, "Old", *kept, "Lists")
 
-    for folder in ("INBOX", "Old", "Trash", "Junk", "Drafts", "Lists"):
+    for folder in ("INBOX", "Old", *kept, "Lists"):
         account.append(folder, message(GITHUB, f"from {folder}"))
 
     planned = account.run(
@@ -1304,6 +1306,7 @@ def test_apply_over_all_folders_leaves_out_trash_junk_and_drafts(account):
         "Left out: 'Lists' (the destination)",
         "Left out: 'Trash' (deleted mail)",
         "Left out: 'Junk' (junk mail)",
+        "Left out: 'INBOX.spam' (junk mail)",
         "Left out: 'Drafts' (drafts)",
         "2 message(s) match in 2 folder(s)",
     ):
@@ -1327,7 +1330,7 @@ def test_apply_over_all_folders_leaves_out_trash_junk_and_drafts(account):
         "from Old",
     ]
 
-    for folder in ("Trash", "Junk", "Drafts"):
+    for folder in kept:
         assert len(mail_in(account, folder)) == 1
 
 
