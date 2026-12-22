@@ -33,8 +33,8 @@ that day, not MXroute.
   `--sieve-tls` exist because of that, and a connection failure says so
   rather than implying you mistyped.
 * **The folder delimiter was `.`** (Maildir++, so `INBOX.Lists.News`), and an
-  `INBOX.spam` folder existed — lowercase, not `INBOX.Junk`. Neither is
-  assumed to be there. An `INBOX.spam` your account does have is taken as
+  `INBOX.spam` folder existed — lowercase, not `INBOX.Junk`. mailctl
+  assumes neither. An `INBOX.spam` your account does have is taken as
   its junk folder, unless the server marks another or `junk_folder` names
   one. The delimiter is **detected at runtime** from the server's folder
   list, and folder names are matched against that list — type `Lists/News`

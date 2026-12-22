@@ -455,7 +455,7 @@ def folder_roles(
     it, whether or not that folder exists.
 
     Where neither names a junk folder, the provider's own ``junk_folder``
-    is it, if the account has that folder and it has no other role.
+    gets the role, if the account has that folder and it has no other role.
     """
     roles = dict(listing.roles)
 

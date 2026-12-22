@@ -1031,8 +1031,8 @@ class Provider:
     halves carry the same name, for their refusals. ``dialect`` needs no
     connection; ``transport`` is opened by the session.
 
-    ``junk_folder`` is the folder the host itself provides for junk mail,
-    for a host that marks it with no role; empty for none. It is written
+    ``junk_folder`` is the junk-mail folder the host itself provides but
+    marks with no role; empty where there is none. It is written
     as a user would write it, with ``/``, and an account may lack it.
     """
 

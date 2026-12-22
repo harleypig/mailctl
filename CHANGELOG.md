@@ -69,9 +69,10 @@ FEATURES:
   Give `--folder` once for each folder, or `--all-folders` for every
   folder but the destination and those holding deleted mail, junk mail,
   or drafts, as the server marks them; `trash_folder`, `junk_folder`, and
-  `drafts_folder` name them where it does not, and MXroute's `INBOX.spam`
-  is junk mail where neither says. The preview counts each
-  folder and the total, and says which folders were left out.
+  `drafts_folder` name them where it does not. On MXroute, `INBOX.spam`
+  counts as the junk folder where neither the server nor `junk_folder`
+  names one. The preview counts each folder and the total, and says which
+  folders were left out.
   `--max-messages` holds over the total, so thirty matches in each of two
   folders under a ceiling of 50 refuse the whole pass; the folders are
   then done one at a time, and one that fails stops the pass, naming

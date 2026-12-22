@@ -131,8 +131,8 @@ password_cmd = "pass show email/you@yourdomain.com"
 # trash folder. Each is read only where the server marks no folder with
 # that role (RFC 6154 special-use); most do, and then nothing here is
 # needed. MAILCTL_TRASH_FOLDER, MAILCTL_JUNK_FOLDER and
-# MAILCTL_DRAFTS_FOLDER override them. Default: none, but for junk mail
-# MXroute's INBOX.spam where it exists.
+# MAILCTL_DRAFTS_FOLDER override them. Default: none, except that on
+# MXroute the junk folder is INBOX.spam where it exists.
 #trash_folder = "Trash"
 #junk_folder = "Junk"
 #drafts_folder = "Drafts"

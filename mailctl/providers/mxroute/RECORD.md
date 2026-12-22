@@ -343,13 +343,13 @@ one server.
 
 **The server provides `INBOX.spam`**, as the account's owner reports it for
 their own account. **It appears to mark the folder with no role**: a client
-reading mailctl's folder list showed it as one with none. No probe has
-recorded the folder's `LIST` attributes. `SPECIAL-USE` is advertised
-(*Identity and the IMAP capability list, 2026-09-28*), so a server may mark
-one. So the provider names the folder (`junk_folder` in
-`provider.py`), and it is read last: a folder the server marks `\Junk`
-wins, then the `junk_folder` setting, and an account without the folder
-gets no junk folder from it ([#584][i584]).
+reading mailctl's folder list showed it with no role. No probe has recorded
+the folder's `LIST` attributes. `SPECIAL-USE` is advertised (*Identity and
+the IMAP capability list, 2026-09-28*), so a server may mark a junk folder.
+The provider therefore names the folder (`junk_folder` in `provider.py`),
+and it is read last: a folder the server marks `\Junk` wins, then the
+`junk_folder` setting, and an account without the folder gets no junk
+folder this way ([#584][i584]).
 
 ### Folder subscription, 2026-08-14
 
