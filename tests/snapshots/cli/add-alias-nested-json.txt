@@ -1,0 +1,69 @@
+$ mailctl filter add --from noreply@github.com --move-to Lists/Spam --create-folder --dry-run --json
+exit: 0
+--- stdout
+{
+  "version": 2,
+  "plan": {
+    "command": "filter add",
+    "changes": true,
+    "diff": {
+      "label": "sieve",
+      "text": "--- managesieve (current)\n+++ managesieve (proposed)\n@@ -1,4 +1,4 @@\n-require [\"fileinto\", \"imap4flags\"];\n+require [\"fileinto\", \"imap4flags\", \"mailbox\"];\n \n # rule:[keep-boss]\n if header :contains \"from\" \"boss@example.com\" {\n@@ -11,3 +11,8 @@\n     fileinto \"INBOX.Noise\";\n     stop;\n }\n+# rule:[from-noreply-github-com]\n+if anyof (header :contains \"From\" \"noreply@github.com\") {\n+    fileinto :create \"INBOX.Lists.Spam\";\n+    stop;\n+}\n",
+      "reformats": true
+    },
+    "filter": "from-noreply-github-com",
+    "criteria": {
+      "match": "any",
+      "compare": "contains",
+      "terms": [
+        {
+          "header": "From",
+          "value": "noreply@github.com"
+        }
+      ]
+    },
+    "actions": {
+      "fileinto": "Lists/Spam",
+      "discard": false,
+      "flags": [],
+      "keep": false,
+      "stop": null
+    },
+    "folder": {
+      "requested": "Lists/Spam",
+      "folder": "INBOX.Lists.Spam",
+      "delimiter": ".",
+      "delimiter_assumed": false,
+      "status": "create-and-on-delivery",
+      "subscribe": true,
+      "case_variants": [],
+      "mailbox_disabled_by": null
+    },
+    "alias": null,
+    "missing_extensions": [],
+    "placement": {
+      "dead_on_arrival": [],
+      "starves": []
+    },
+    "filterset": "managesieve",
+    "active": "managesieve",
+    "activate": true,
+    "stops": true,
+    "usual_stop": true
+  }
+}
+
+--- stderr
+Folder 'Lists/Spam' resolves to 'INBOX.Lists.Spam' (delimiter '.')
+[dry-run] would create folder 'INBOX.Lists.Spam' and subscribe to it
+  The filter also creates the folder as mail arrives, so it is made again if it is ever deleted.
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls
+('login', 'user@example.com')
+('logout',)

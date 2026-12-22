@@ -554,6 +554,93 @@ def test_a_folder_created_under_an_alias_carries_the_finding(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("delivery_route", [True, False])
+@pytest.mark.parametrize("prefix", ["INBOX.", ""])
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("Sent Items", ("Sent Items", "sent")),
+        ("Archives", ("Archives", "archive")),
+        ("Spammy", None),
+        ("Lists/Spam", None),
+    ],
+)
+def test_a_target_folder_to_create_under_an_alias_carries_the_finding(
+    fake_imap,
+    fake_sieve,
+    imap_config,
+    name,
+    expected,
+    prefix,
+    delivery_route,
+):
+    """#616, for 'filter add' and, with no delivery route, 'filter apply'.
+    Red if the finding is missing at the top level or directly under the
+    inbox, or is made for a nested folder."""
+    fake_imap.caps.add("NAMESPACE")
+    fake_imap.namespace_response = (((prefix, "."),), None, None)
+    session = new_imap_session(imap_config)
+    session.open()
+    live = mxroute(sieve=fake_sieve, imap=session)
+
+    plan = utilities.folders.plan_folder(
+        live, imap_config, name, create=True, delivery_route=delivery_route
+    )
+
+    assert plan.folder == prefix + name.replace("/", ".")
+    assert plan.imap_creates
+    assert (plan.alias and (plan.alias.name, plan.alias.role)) == expected
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("name", "create", "status"),
+    [
+        ("INBOX.spam", True, utilities.folders.FOLDER_EXISTS),
+        ("Sent Items", False, utilities.folders.FOLDER_MISSING),
+    ],
+)
+def test_a_target_folder_not_created_carries_no_alias(
+    sessions, imap_config, name, create, status
+):
+    """#616: the finding is about giving a folder the name, so a folder
+    already there, or one nobody asked to create, brings none."""
+    plan = utilities.folders.plan_folder(
+        sessions, imap_config, name, create=create
+    )
+
+    assert plan.status == status
+    assert plan.alias is None
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("capabilities", "status", "found"),
+    [
+        (None, utilities.folders.FOLDER_SIEVE_CREATES, True),
+        (NO_MAILBOX, utilities.folders.FOLDER_UNCREATABLE, False),
+    ],
+)
+def test_a_folder_the_filter_creates_carries_the_alias(
+    imap_config, capabilities, status, found
+):
+    """#616: with no mail connection the filter makes the folder, under the
+    same name; one that cannot be created is refused, so has no finding."""
+    sieve = (
+        FakeSieveSession()
+        if capabilities is None
+        else FakeSieveSession(caps=capabilities)
+    )
+
+    plan = utilities.folders.plan_folder(
+        mxroute(sieve=sieve), imap_config, "Sent Items", create=True
+    )
+
+    assert plan.status == status
+    assert (plan.alias is not None) is found
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("name", "subscribed"), [("Lists", True), ("INBOX.spam", False)]
 )
