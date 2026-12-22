@@ -131,8 +131,10 @@ jobs:
   tui:
     name: TUI (${{ matrix.python }})
     runs-on: ubuntu-24.04
-    # Measured 2026-12-18: 1.50 minutes at worst over 15 runs.
-    timeout-minutes: 5
+    # Measured 2026-12-22: 9.88 minutes at worst over 2 local runs of the
+    # suite, 615 tests where there were 160 (#584). No single test explains
+    # it: the slowest takes 22 seconds, and CI ran at the same pace.
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
