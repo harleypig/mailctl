@@ -162,7 +162,9 @@ FEATURES:
   first and keeps your comments. The settings cover the theme, the
   layout, the headers a message shows, and what a double click does. What
   it remembers between runs, such as the layout and the open folders, is
-  in `~/.local/state/mailctl/tui-state.toml`.
+  in `~/.local/state/mailctl/tui-state.toml`. In the published image
+  that file cannot be written, so there only what you save to the
+  settings file is kept.
 * **The TUI says which version it is** ([#612]). Help, About shows the
   TUI's version and the mailctl it talks to, each with its libraries, and
   the licence and project address. `mailctl-tui version` prints the
