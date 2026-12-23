@@ -10,8 +10,9 @@ from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.remove import DeleteScreen, MoveFolder, MoveScreen
 from mailctl_tui.screens import MailScreen
 from test_delete import SMALL, idle, scenery, sent, start, uids
-from test_flow import shown
+from test_flow import error_popup, shown
 from test_follow import listing, shows
+from test_guards import listed
 from test_keys_menus import entries, entry
 from test_menus import closed, line_of, open_menu, screen_text
 from textual.widgets import DataTable
@@ -22,7 +23,8 @@ NOTHING = "Nothing in 'INBOX.Lists' matches this search."
 EMPTY = "'INBOX.Lists' is empty. Choose another folder in the tree."
 SHOW = "Show the whole folder  Esc"
 CHANGE = "Change the search  /"
-RESULTS = "Search results; Esc leaves the search."
+RESULTS = "Search; Esc leaves it."
+LONG = "INBOX.Customers.Northern-Region.Correspondence.20"
 FOLDER_ONLY = {"folder": "INBOX.Lists"}
 
 
@@ -261,8 +263,8 @@ async def test_each_button_does_what_its_key_does(scene):
 
 # ----------------------------------------------------------------------------
 async def test_the_menu_leaves_a_search_only_while_results_are_listed(scene):
-    """Check 8, and the command list the same. Break: list the entry over
-    a plain folder, and this goes red."""
+    """Check 8. Break: list the entry over a plain folder, and this goes
+    red."""
     scenery(scene, found=[41])
     app = scene.app()
 
@@ -293,6 +295,42 @@ async def test_the_menu_leaves_a_search_only_while_results_are_listed(scene):
         await leaves(pilot, app, scene, [41, 40, 39, 38])
 
         assert mail.check_action("leave_search", ()) is False
+
+
+# ----------------------------------------------------------------------------
+async def test_the_command_list_leaves_a_search_only_while_in_one(scene):
+    """Check 8's other half: ``Ctrl+P`` lists it with its key while
+    results are listed, and not over a plain folder; no other command
+    without a key joins it. Break: leave the entry to the commands with a
+    key, or let every one without into the list, and this goes red."""
+    scenery(scene, found=[41])
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await start(pilot, app)
+
+        assert "Leave the search" not in await listed(pilot, app)
+
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
+        await find(pilot, app, sender="github")
+        await settle(pilot, lambda: uids(app) == [41])
+        await idle(pilot, app)
+        await shows(pilot, app, 41)
+        offered = await listed(pilot, app)
+
+        assert "Leave the search" in offered
+        assert "Open folder" not in offered
+        assert "Previous message" not in offered
+
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
+        await listed(pilot, app, "leave the search")
+
+        assert "Key: Esc" in screen_text(app)
+
+        await pilot.press("enter")
+        await leaves(pilot, app, scene, [41, 40, 39, 38])
 
 
 # ----------------------------------------------------------------------------
@@ -335,9 +373,10 @@ async def test_a_search_not_left_is_still_there(scene, found):
         mail = await results(pilot, app, scene, found)
         asked = mail.searched
         await pilot.press("escape")
-        await reach(pilot, app, ErrorScreen)
+        _heading, lines = await error_popup(pilot, app)
 
-        assert "the folder is gone" in " ".join(w for _, w in app.screen.lines)
+        assert "the folder is gone" in " ".join(lines)
+        assert lines[-1] == "Close this, then Esc tries again."
 
         await pilot.press("escape")
         await reach(pilot, app, MailScreen)
@@ -368,6 +407,10 @@ async def test_leaving_stopped_keeps_the_search(scene):
         asked = mail.searched
         await pilot.press("escape")
         await settle(pilot, lambda: scene.seen().get("held") == "mail.search")
+        await settle(
+            pilot,
+            lambda: "Listing 'INBOX.Lists' ..." in shown(app, "#status"),
+        )
         await pilot.press("escape")
         await settle(pilot, lambda: not mail.busy)
         await pilot.pause(0.1)
@@ -427,11 +470,13 @@ async def test_a_search_not_made_is_not_one_to_leave(scene, ending):
 @pytest.mark.parametrize("size", [SMALL, NARROW], ids=["80x24", "60x20"])
 @pytest.mark.parametrize("tree", ["shown", "hidden"])
 @pytest.mark.parametrize("side", [False, True], ids=["stacked", "side"])
-async def test_the_empty_results_are_readable(scene, size, tree, side):
+@pytest.mark.parametrize("folder", ["INBOX.Lists", LONG], ids=["", "long"])
+async def test_the_empty_results_are_readable(scene, size, tree, side, folder):
     """Check 11: every word and both buttons whole, in the list pane,
     at each size, the tree shown and hidden. Break: keep the buttons on
-    one line at 60 columns, and this goes red."""
-    scenery(scene, found=[])
+    one line at 60 columns, or the blank line over them in a short pane,
+    and this goes red."""
+    scenery(scene, found=[], listing={**listing(), "folder": folder})
     app = scene.app()
 
     async with app.run_test(size=size) as pilot:
@@ -452,7 +497,10 @@ async def test_the_empty_results_are_readable(scene, size, tree, side):
         ]
         said = " ".join(" ".join(drawn).split())
 
-        assert NOTHING in said, "\n".join(drawn)
+        # A long name is broken across lines, so read without spaces.
+        nothing = NOTHING.replace("INBOX.Lists", folder).replace(" ", "")
+
+        assert nothing in said.replace(" ", ""), "\n".join(drawn)
         assert SHOW.replace("  ", " ") in said, "\n".join(drawn)
         assert CHANGE.replace("  ", " ") in said, "\n".join(drawn)
 
@@ -460,12 +508,14 @@ async def test_the_empty_results_are_readable(scene, size, tree, side):
 # ----------------------------------------------------------------------------
 @pytest.mark.parametrize("size", [SMALL, NARROW], ids=["80x24", "60x20"])
 @pytest.mark.parametrize("tree", ["shown", "hidden"])
-async def test_the_status_line_is_readable_with_results(scene, size, tree):
-    """Check 11's other half: the line is cut, not wrapped, so at 60
-    columns its last letters may go, and the key and what it does stay.
-    Break: put the count of the folder's mail first, and this goes
-    red."""
-    scenery(scene, found=[41, 40])
+@pytest.mark.parametrize("folder", ["INBOX.Lists", LONG], ids=["", "long"])
+async def test_the_status_line_is_readable_with_results(
+    scene, size, tree, folder
+):
+    """Check 11's other half: the words whole, however long the folder's
+    name. Break: put the count of the folder's mail first, or word it
+    longer, and this goes red."""
+    scenery(scene, found=[41, 40], listing={**listing(), "folder": folder})
     app = scene.app()
 
     async with app.run_test(size=size) as pilot:
@@ -475,7 +525,7 @@ async def test_the_status_line_is_readable_with_results(scene, size, tree):
             await pilot.press("t")
             await pilot.pause(0.2)
 
-        assert "Search results; Esc leaves the sear" in screen_text(app)
+        assert RESULTS in screen_text(app)
 
 
 # ----------------------------------------------------------------------------

@@ -1014,8 +1014,12 @@ class GatedCommands(Provider):
                 continue
 
             # A command with no key is a form's option, but on ANYWHERE,
-            # where only this list offers it.
-            if item.key is None and item.screen != ANYWHERE:
+            # where only this list offers it, or one that says otherwise.
+            if (
+                item.key is None
+                and item.screen != ANYWHERE
+                and not item.listed
+            ):
                 continue
 
             if item.retired or item.key_only:
@@ -1054,9 +1058,9 @@ class GatedCommands(Provider):
         return run
 
     # ------------------------------------------------------------------------
-    @staticmethod
-    def help(item: Command) -> str:
-        words = f"Key: {key_words(item.key)}" if item.key else "No key"
+    def help(self, item: Command) -> str:
+        key = shown_key(item, self.screen)
+        words = f"Key: {key}" if key else "No key"
 
         if item.path:
             words += f". On the command line: mailctl {item.path}"

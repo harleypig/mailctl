@@ -306,6 +306,9 @@ class MailScreen(Framed):
     MailScreen #empty-ways.-stacked {
         layout: vertical;
     }
+    MailScreen #empty-ways.-close {
+        margin-top: 0;
+    }
     MailScreen #empty-ways Button {
         height: auto;
         max-width: 100%;
@@ -690,6 +693,9 @@ class MailScreen(Framed):
         # the pane's padding is a column either side.
         needed = sum(len(label) + 2 for _, label in self.EMPTY_WAYS)
         ways.set_class(pane.size.width - 2 < needed, "-stacked")
+        # A pane too short for the headings, three lines of words, a blank
+        # and both buttons goes without the blank.
+        ways.set_class(pane.size.height < 7, "-close")
 
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
@@ -1109,7 +1115,7 @@ class MailScreen(Framed):
         self.refresh_bindings()
         folder = params.get("folder")
         doing = (
-            f"Searching {render.quoted(folder)}"
+            f"{'Listing' if leaving else 'Searching'} {render.quoted(folder)}"
             if folder
             else "Searching the default folder"
         )
@@ -1128,11 +1134,14 @@ class MailScreen(Framed):
         except (ApiError, ApiGone) as exc:
             if leaving:
                 self.searched = before
+                again = key_words("escape")
+                # In the popup itself Escape is Close.
                 self.failed(
                     exc,
                     command(MAIL, "leave_search").description,
                     "Couldn't leave the search",
-                    key_words("escape"),
+                    again,
+                    f"Close this, then {again} tries again.",
                 )
 
             else:
@@ -1206,9 +1215,7 @@ class MailScreen(Framed):
         words = []
 
         if self.in_search and self.listing.get("messages"):
-            words.append(
-                f"Search results; {key_words('escape')} leaves the search."
-            )
+            words.append(f"Search; {key_words('escape')} leaves it.")
 
         if counts := self.folder_counts():
             words.append(counts)

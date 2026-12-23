@@ -473,7 +473,11 @@ def allowed(app, screen) -> set[str]:
     return {
         command.description
         for command in COMMANDS
-        if (command.key is not None or command.screen == ANYWHERE)
+        if (
+            command.key is not None
+            or command.screen == ANYWHERE
+            or command.listed
+        )
         and command.screen in (ANYWHERE, getattr(screen, "SCREEN", None))
         and offered(command, app.capabilities)
     }

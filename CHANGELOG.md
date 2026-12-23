@@ -325,11 +325,11 @@ BUG FIXES:
   and why, and which were not started. Press `p` to make a fresh plan.
 * **The TUI has a way out of a search** ([#636]). Escape in the message
   list or the folder tree leaves the search and lists the folder's newest
-  messages, as does the new Search, Leave the search. The status line says
-  when a list is search results. Deleting or moving every result used to
-  leave a blank list; it now says nothing matches, with buttons to show
-  the whole folder or change the search. An empty folder says so in the
-  same place.
+  messages, as does the new **Leave the search** in the Search menu. The
+  status line says when the list shows search results. Deleting or moving
+  every result used to leave a blank list; the list now says that nothing
+  matches, with buttons to show the whole folder or change the search. An
+  empty folder now says so in the list too.
 
 NOTES:
 

@@ -174,9 +174,7 @@ async def test_a_search_sends_what_was_typed_and_shows_the_document(scene):
             "Subject",
         ]
         assert shown(app, "#place") == "INBOX.Lists  1 of 2"
-        assert shown(app, "#status") == (
-            "Search results; Esc leaves the search."
-        )
+        assert shown(app, "#status") == "Search; Esc leaves it."
 
     assert scene.params("mail.search") == [
         {
