@@ -95,6 +95,9 @@ async def test_the_filters_come_from_the_real_api(tmp_path):
         await reach(pilot, app, PasswordScreen)
         await pilot.press(*PASSWORD_KEYS)
         await pilot.press("enter")
+        # Leaving Mail stops its read of the folders, so one not yet done
+        # would never log in.
+        await settle(pilot, lambda: app.folders is not None)
         await to_filters(pilot, app)
         await settle(pilot, lambda: len(cells(app)) == 1)
 

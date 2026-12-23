@@ -23,12 +23,14 @@ from .fit import cut
 from .text import one_line
 
 __all__ = [
+    "APPLY_STOPPED",
     "actions",
     "activation",
     "alert_line",
     "applied_words",
     "apply_button",
     "apply_count",
+    "apply_discards",
     "apply_doing",
     "apply_effect",
     "apply_lines",
@@ -67,6 +69,10 @@ __all__ = [
 SEEN = "\\seen"
 FLAGGED = "\\flagged"
 ANSWERED = "\\answered"
+
+# The code of an apply over several folders that stopped at one that
+# failed, the folders before it done.
+APPLY_STOPPED = "apply_stopped"
 
 
 # ----------------------------------------------------------------------------
@@ -817,6 +823,17 @@ def apply_count(plan: dict) -> int:
 
 
 # ----------------------------------------------------------------------------
+def apply_discards(plan: dict) -> bool:
+    """Whether the plan deletes at least one message for good. Its mail
+    says so, not its actions, since one that also keeps deletes nothing;
+    anything but a plain False there is read as deleting."""
+    return any(
+        item.get("count") and item.get("discard") is not False
+        for item in apply_sources(plan)
+    )
+
+
+# ----------------------------------------------------------------------------
 def apply_effect(plan: dict) -> tuple[str, str]:
     """What applying does to each message, in the actions' own verbs: the
     phrase for the plan (``moves them to 'Orders'``) and the button's
@@ -826,7 +843,7 @@ def apply_effect(plan: dict) -> tuple[str, str]:
     seen = any(str(flag).lower() == SEEN for flag in actions.get("flags", []))
     marks = "marks them read" if seen else "flags them"
 
-    if actions.get("discard"):
+    if apply_discards(plan):
         return "deletes them", "Delete"
 
     if actions.get("fileinto") and actions.get("keep"):
@@ -917,8 +934,14 @@ def apply_lines(plan: dict, now: datetime) -> list[str]:
             f"{messages_words(count)} match {where}. Applying {phrase}."
         )
 
-        if plan.get("actions", {}).get("discard"):
-            lines.append("mailctl cannot bring a deleted message back.")
+        if apply_discards(plan):
+            lines += [
+                "mailctl cannot bring a deleted message back.",
+                "",
+                f"Type {count} below, then press capital Y to delete this "
+                "mail for good, or Esc to keep it. A lower-case y does "
+                "nothing.",
+            ]
 
     messages = [
         item
@@ -968,17 +991,17 @@ def apply_lines(plan: dict, now: datetime) -> list[str]:
 
 
 # ----------------------------------------------------------------------------
-def apply_button(plan: dict, key: str = "y") -> str:
+def apply_button(plan: dict) -> str:
     """The button that carries the plan out: its count and its verb."""
     _phrase, verb = apply_effect(plan)
-    words = f"{verb} {messages_words(apply_count(plan))}"
 
-    return f"{words}  {key}" if key else words
+    return f"{verb} {messages_words(apply_count(plan))}  y"
 
 
 # ----------------------------------------------------------------------------
-def apply_prompt(plan: dict) -> str:
-    """The status line under a plan: what each key does."""
+def apply_prompt(plan: dict, typed: bool = False) -> str:
+    """The status line under a plan: what each key does; ``typed``, the
+    count a delete asks for is in."""
     if plan.get("over_limit"):
         return (
             f"l raises the limit to {apply_count(plan)} for this run; Esc "
@@ -988,8 +1011,13 @@ def apply_prompt(plan: dict) -> str:
     if not plan.get("changes"):
         return "Enter or Esc looks somewhere else."
 
-    if plan.get("actions", {}).get("discard"):
-        return "Type the count, then Tab to the button; Esc goes back."
+    if apply_discards(plan):
+        if typed:
+            return "Capital Y deletes this mail for good; Esc keeps it."
+
+        return (
+            f"Type {apply_count(plan)}, then press capital Y; Esc goes back."
+        )
 
     return "y carries it out; Enter or Esc goes back and changes nothing."
 
@@ -1118,10 +1146,18 @@ def failure(exc: ApiError | ApiGone, again: str = "Ctrl+R") -> str:
     """An error as the API worded it; its message names no front-end's
     control, so it reads right here (ADR 0008 *Errors keep their codes*).
     A declined password prompt is worded by its code, naming ``again``,
-    the key that asks again on the screen showing it (D17)."""
+    the key that asks again on the screen showing it (D17); an apply that
+    stopped partway is not called a refusal, since it did some of what was
+    asked, and mailctl's words name each folder done or not (#625)."""
     if isinstance(exc, ApiError):
         if error_code(exc) == "password_declined":
             return f"No password given. {again} asks again."
+
+        if error_code(exc) == APPLY_STOPPED:
+            return (
+                "Some mail may have been changed. mailctl "
+                f"{error_message(exc)}"
+            )
 
         return f"mailctl refused: {error_message(exc)}"
 

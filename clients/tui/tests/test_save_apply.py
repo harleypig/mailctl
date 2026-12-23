@@ -9,14 +9,15 @@ import re
 
 import pytest
 from conftest import SIZE, reach, settle
-from mailctl_tui.apply import ApplyScreen
-from mailctl_tui.frame import MenuScreen
+from mailctl_tui.apply import ApplyScreen, FiltersApplyScreen
+from mailctl_tui.frame import GatedCommands, MenuScreen, key_map
 from mailctl_tui.popup import CeilingScreen, ErrorScreen, SetChangedScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from mailctl_tui.sections import FiltersScreen
 from test_flow import error_popup, open_form, open_plan, ready, shown
 from test_menus import entries, open_menu, screen_text
 from test_waits import cancel_ids, request_id
+from test_wording import provider_words, words_on
 from textual.command import CommandPalette
 from textual.containers import VerticalScroll
 from textual.widgets import Button, Input, Static
@@ -120,7 +121,7 @@ def apply_plan(
         "uidvalidity": 9,
         "destination": "INBOX.GitHub",
         "flags": [],
-        "discard": False,
+        "discard": bool(actions and actions["discard"]),
         "moves": count,
         "copies": 0,
         "count": count,
@@ -157,6 +158,19 @@ DELETES = {
     "flags": [],
     "keep": False,
     "stop": None,
+}
+
+DELETED = {
+    "version": 2,
+    "result": {
+        "command": "filter apply",
+        "source": "INBOX",
+        "destination": "",
+        "flagged": 0,
+        "moved": 0,
+        "deleted": 14,
+        "copied": 0,
+    },
 }
 
 APPLIED = {
@@ -313,41 +327,207 @@ async def test_apply_is_offered_on_filters_for_the_highlighted_filter(scene):
 
 
 # ----------------------------------------------------------------------------
-async def test_a_filter_that_deletes_asks_for_the_count_typed(scene):
-    """y does nothing until the count is typed; then it carries the plan
-    out. Break: let y delete before the count is typed and this goes
-    red."""
-    scene.flow(apply_plans=[apply_plan(actions=DELETES)], apply_result=APPLIED)
+async def from_the_save(pilot, app) -> None:
+    """Where to look, after a filter is saved."""
+    await saved(pilot, app)
+    await pilot.press("enter")
+    await reach(pilot, app, ApplyScreen)
+
+
+# ----------------------------------------------------------------------------
+async def from_filters(pilot, app) -> None:
+    """Where to look, for the filter highlighted on Filters."""
+    await ready(pilot, app)
+    await pilot.press("2")
+    await reach(pilot, app, FiltersScreen)
+    await settle(pilot, lambda: bool(app.screen.highlighted()))
+    await pilot.press("x")
+    await reach(pilot, app, FiltersApplyScreen)
+
+
+STARTS = {"after a save": from_the_save, "from Filters": from_filters}
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("start", list(STARTS))
+async def test_an_apply_that_discards_takes_the_count_then_y(scene, start):
+    """From each place an apply is started (#632): the plan says mail is
+    gone for good and what to type; the count goes in the field the focus
+    starts on, and ``Y`` then carries it out from there. No button stands
+    for that key. Break: refuse ``Y`` in the field, or show a button for
+    it, and this goes red."""
+    scene.flow(apply_plans=[apply_plan(actions=DELETES)], apply_result=DELETED)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await STARTS[start](pilot, app)
+        await planned(pilot, app, scene)
+
+        drawn = " ".join(screen_text(app).split())
+
+        assert "Applying deletes them." in drawn
+        assert "cannot bring a deleted message back" in drawn
+        assert (
+            "Type 14 below, then press capital Y to delete this mail for "
+            "good, or Esc to keep it. A lower-case y does nothing."
+        ) in drawn
+        assert "Type 14 to confirm:" in drawn
+        assert provider_words(words_on(app.screen)) == []
+        assert app.focused is app.screen.query_one("#typed")
+
+        await pilot.press("1", "4")
+        await pilot.pause(0.1)
+
+        assert app.screen.prompt_words == (
+            "Capital Y deletes this mail for good; Esc keeps it."
+        )
+        assert [
+            button.id for button in app.screen.query(Button) if button.display
+        ] == ["apply-back"]
+        assert scene.params("filter.apply.execute") == []
+
+        await pilot.press("Y")
+        await settle(pilot, lambda: app.screen.state == ApplyScreen.DONE)
+
+        assert "14 messages deleted" in shown(app, "#apply-text")
+
+    assert scene.params("filter.apply.execute") == [{"plan_id": "a-1"}]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("keys", "state"),
+    [
+        (["y"], ApplyScreen.PLANNED),
+        (["enter"], ApplyScreen.PLANNED),
+        (["escape"], ApplyScreen.CHOOSE),
+        (["shift+tab", "y"], ApplyScreen.PLANNED),
+        (["tab", "enter"], ApplyScreen.CHOOSE),
+    ],
+    ids=["y", "enter", "escape", "y on Back", "enter on Back"],
+)
+async def test_the_right_count_without_a_capital_y_deletes_nothing(
+    scene, keys, state
+):
+    """The count typed, ``y``, Enter and Escape still delete nothing.
+    Break: take ``y`` or Enter for ``Y``, and this goes red."""
+    scene.flow(apply_plans=[apply_plan(actions=DELETES)], apply_result=DELETED)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await from_the_save(pilot, app)
+        await planned(pilot, app, scene)
+        await pilot.press("1", "4", *keys)
+        app.screen.query_one("#apply-go", Button).press()
+        await pilot.pause(0.1)
+
+        assert app.screen.state == state
+
+        if keys[-1] == "y":
+            assert shown(app, "Notice").endswith(
+                "this deletes mail for good, so it takes a capital Y."
+            )
+
+    assert scene.params("filter.apply.execute") == []
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("typed", ["", "1", "13", "140"])
+@pytest.mark.parametrize("key", ["Y", "y"])
+async def test_a_wrong_count_never_reaches_the_capital_y(scene, typed, key):
+    """No count, or a wrong one, is refused, saying which to type, and
+    ``Y`` does nothing. A plan made again asks for it afresh. Break: take
+    ``Y`` with any count, or keep what was typed for the last plan, and
+    this goes red."""
+    scene.flow(apply_plans=[apply_plan(actions=DELETES)], apply_result=DELETED)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await from_the_save(pilot, app)
+        await planned(pilot, app, scene)
+        await pilot.press(*typed, key)
+        await pilot.pause(0.1)
+
+        assert app.screen.state == ApplyScreen.PLANNED
+        assert shown(app, "Notice").endswith(
+            "type 14 first to confirm deleting."
+        )
+
+        await pilot.press("escape")
+        await settle(pilot, lambda: app.screen.state == ApplyScreen.CHOOSE)
+        await planned(pilot, app, scene, 2)
+
+        assert app.screen.query_one("#typed", Input).value == ""
+
+    assert scene.params("filter.apply.execute") == []
+
+
+# ----------------------------------------------------------------------------
+async def test_no_list_of_commands_carries_a_discard_out(scene):
+    """Enter on an entry of the Filter menu or of the command list would
+    do without Shift what ``Y`` does, so neither offers it; the menu's own
+    entry says which key does. The key map lists ``Y``. Break: give the
+    command a menu, or list it with Ctrl+P, and this goes red."""
+    scene.flow(apply_plans=[apply_plan(actions=DELETES)])
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
-        await saved(pilot, app)
-        await pilot.press("enter")
-        await reach(pilot, app, ApplyScreen)
+        await from_the_save(pilot, app)
         await planned(pilot, app, scene)
+        await pilot.press("1", "4")
+        await open_menu(pilot, app, "alt+f", "Filter")
 
-        assert "Applying deletes them." in shown(app, "#apply-text")
-        assert "cannot bring a deleted message back" in shown(
-            app, "#apply-text"
-        )
-        assert shown(app, "#typed-label") == "Type 14 to confirm:"
+        assert not any("Delete" in line for line in entries(app))
+
+        await pilot.press("escape")
+        await reach(pilot, app, ApplyScreen)
+
+        listed = GatedCommands(app.screen).entries()
+        names = {item.action for item, _target in listed}
+
+        assert "replan" not in names
+        assert "back" in names
+        assert not {"apply", "apply_for_good"} & names
+
+        rows = dict(dict(key_map(app, app.screen))["This screen"])
+
+        assert rows["Y"] == "Delete the mail for good"
 
         await pilot.press("y")
-        app.screen.query_one("#apply-go", Button).press()
-        await pilot.pause()
+        await pilot.pause(0.1)
 
-        assert app.screen.state == ApplyScreen.PLANNED
         assert shown(app, "Notice") == (
-            "Not yet: type 14 first to confirm deleting."
+            "y Carry out the plan: this deletes mail for good, so it takes "
+            "a capital Y."
         )
 
-        app.screen.query_one("#typed", Input).focus()
-        await pilot.press("1", "4", "enter")
-        await pilot.pause()
+    assert scene.params("filter.apply.execute") == []
+
+
+# ----------------------------------------------------------------------------
+async def test_a_filter_that_deletes_but_discards_nothing_takes_y(scene):
+    """What the plan says of the mail decides, not the filter's actions: a
+    filter that deletes and keeps only marks its mail, and ``y`` carries it
+    out, with ``Y`` doing nothing. Break: read ``actions`` for it, and this
+    goes red."""
+    plan = apply_plan(actions={**DELETES, "keep": True, "flags": ["\\Seen"]})
+    plan["plan"]["mail"]["discard"] = False
+    scene.flow(apply_plans=[plan], apply_result=APPLIED)
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await from_the_save(pilot, app)
+        await planned(pilot, app, scene)
+
+        assert "Applying marks them read." in shown(app, "#apply-text")
+        assert "capital" not in screen_text(app)
+
+        await pilot.press("Y")
+        await pilot.pause(0.1)
 
         assert app.screen.state == ApplyScreen.PLANNED
+        assert scene.params("filter.apply.execute") == []
 
-        app.screen.query_one("#apply-back", Button).focus()
         await pilot.press("y")
         await settle(pilot, lambda: app.screen.state == ApplyScreen.DONE)
 
@@ -507,6 +687,120 @@ async def test_a_refused_apply_says_nothing_was_changed(scene):
         await settle(
             pilot, lambda: len(scene.params("filter.apply.plan")) == 2
         )
+
+
+# ----------------------------------------------------------------------------
+# The core's own words for a pass over several folders that stopped
+# (``apply_stopped``), its second of three folders having failed.
+STOPPED_WORDS = (
+    "stopped at 'Lists': UID MOVE failed -- the server said no. Done: "
+    "'INBOX'; not started: 'Old'."
+)
+
+
+# ----------------------------------------------------------------------------
+def stops_partway(**changes) -> dict:
+    """A scene's apply over three folders, refused at the second."""
+    plan = apply_plan()
+    mail = plan["plan"].pop("mail")
+    plan["plan"] |= {
+        "count": 42,
+        "sources": [
+            {**mail, "source": name} for name in ("INBOX", "Lists", "Old")
+        ],
+        "left_out": [],
+    }
+
+    return {
+        "apply_plans": [plan],
+        "refuse": "filter.apply.execute",
+        "refusal_code": "apply_stopped",
+        "refusal_message": STOPPED_WORDS,
+        "refusal_fields": {
+            "failed": "Lists",
+            "done": ["INBOX"],
+            "left": ["Old"],
+            "cause": "move_failed",
+        },
+        **changes,
+    }
+
+
+# ----------------------------------------------------------------------------
+async def test_an_apply_that_stops_partway_never_says_nothing_changed(scene):
+    """The second of three folders fails (#625): the popup and the screen
+    say which folder was done, which failed and why, and which was not
+    started; neither they nor the notice line say nothing was changed; p
+    plans again; closing reads the folder again. Break: word it as any
+    other refusal, and this goes red."""
+    scene.flow(**stops_partway())
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await saved(pilot, app)
+        await pilot.press("enter")
+        await reach(pilot, app, ApplyScreen)
+        await pilot.press("end")
+        await planned(pilot, app, scene)
+        await pilot.press("y")
+        await reach(pilot, app, ErrorScreen)
+        await pilot.pause(0.2)
+
+        assert popup_words(app) == [
+            f"Some mail may have been changed. mailctl {STOPPED_WORDS}",
+            "p makes a fresh plan, which asks again before anything changes.",
+        ]
+        assert "nothing was changed" not in screen_text(app).lower()
+
+        await pilot.press("escape")
+        await reach(pilot, app, ApplyScreen)
+        await pilot.pause(0.1)
+
+        assert app.screen.state == ApplyScreen.FAILED
+        assert shown(app, "#apply-text") == (
+            f"Some mail may have been changed. mailctl {STOPPED_WORDS}"
+        )
+        assert shown(app, "Notice") == (
+            "Stopped partway; some mail may have been changed."
+        )
+        assert "nothing was changed" not in screen_text(app).lower()
+
+        await pilot.press("p")
+        await settle(
+            pilot, lambda: len(scene.params("filter.apply.plan")) == 2
+        )
+
+
+# ----------------------------------------------------------------------------
+async def test_a_stop_asked_as_an_apply_fails_partway_says_so_too(scene):
+    """Escape comes too late and a folder then fails: what was done is
+    said, not that the apply finished. Break: word every refusal of a
+    stopped write as finished, and this goes red."""
+    scene.flow(
+        **stops_partway(
+            hold="filter.apply.execute",
+            cancel_answer="result",
+        )
+    )
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await saved(pilot, app)
+        await pilot.press("enter")
+        await reach(pilot, app, ApplyScreen)
+        await pilot.press("end")
+        await planned(pilot, app, scene)
+        await pilot.press("y")
+        await settle(
+            pilot, lambda: scene.seen().get("held") == "filter.apply.execute"
+        )
+        await pilot.press("escape")
+        await settle(pilot, lambda: app.screen.state == ApplyScreen.FAILED)
+
+        assert shown(app, "#apply-text") == (
+            f"Some mail may have been changed. mailctl {STOPPED_WORDS}"
+        )
+        assert "so it finished" not in screen_text(app)
 
 
 # ############################################################################
