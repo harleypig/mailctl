@@ -1110,6 +1110,91 @@ def test_mail_search_lists_each_messages_opening_line(start):
 
 
 # ----------------------------------------------------------------------------
+def fetches_text(client: ChildClient) -> list[bool]:
+    """Whether each FETCH so far asked for any of a message's text."""
+    return [
+        any("[TEXT]" in part or "[]" in part for part in parts)
+        for parts in client.read_state()["imap_fetches"]
+    ]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {},
+        {"limit": None},
+        {"filter": GITHUB_FILTER, "limit": None},
+        {"like": {"uid": 1}},
+        {"sort": {"key": "size"}},
+    ],
+    ids=["plain", "no-limit", "filter", "like", "sort"],
+)
+def test_mail_search_without_previews_reads_no_text(start, extra):
+    """No FETCH asks for text, and the listing is otherwise the one with
+    previews, field for field. Red if ``previews`` false is ignored; the
+    default is sent second, so the check is seen to catch a text FETCH."""
+    client = initialized(start)
+
+    bare = client.request("mail.search", {**extra, "previews": False})
+    bare_fetches = fetches_text(client)
+
+    assert bare_fetches
+    assert not any(bare_fetches)
+
+    full = client.request("mail.search", extra)["result"]
+
+    assert any(fetches_text(client))
+    assert all(item["preview"] for item in full["messages"])
+    assert bare["result"] == {
+        **full,
+        "messages": [{**item, "preview": ""} for item in full["messages"]],
+    }
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("given", [{"previews": True}, {"previews": None}])
+def test_mail_search_previews_true_or_null_is_the_default(start, given):
+    client = initialized(start)
+
+    assert (
+        client.request("mail.search", given)["result"]
+        == client.request("mail.search")["result"]
+    )
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("wrong", ["false", 0, 1, [], {}])
+def test_mail_search_refuses_previews_that_is_not_a_boolean(start, wrong):
+    """Refused before the mail server is reached."""
+    client = initialized(start)
+    error = client.request("mail.search", {"previews": wrong})["error"]
+
+    assert error == {
+        "code": -32602,
+        "message": "'previews' must be true or false",
+    }
+    assert "imap_opened" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+def test_mail_search_more_means_unexamined_not_that_more_match(start):
+    """The server's search returns both messages and only the newest
+    matches the filter: ``more`` is true at a limit of 1, though nothing
+    else matches, and the search with no limit gives the exact count."""
+    client = initialized(start, messages={"1": BOSS_MAIL, "2": GITHUB_MAIL})
+    search = {"filter": GITHUB_FILTER, "previews": False}
+
+    first = client.request("mail.search", {**search, "limit": 1})["result"]
+    every = client.request("mail.search", {**search, "limit": None})["result"]
+
+    assert [item["uid"] for item in first["messages"]] == [2]
+    assert first["more"] is True
+    assert [item["uid"] for item in every["messages"]] == [2]
+    assert every["more"] is False
+
+
+# ----------------------------------------------------------------------------
 def test_mail_view_returns_one_message(start):
     client = initialized(start)
     message = client.request("mail.view", {"uid": 2})["result"]["message"]
