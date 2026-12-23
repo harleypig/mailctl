@@ -323,6 +323,13 @@ BUG FIXES:
   longer claims that nothing was changed** ([#625]). It now says that some
   mail may have been changed, which folders were done, which one failed
   and why, and which were not started. Press `p` to make a fresh plan.
+* **The TUI has a way out of a search** ([#636]). Escape in the message
+  list or the folder tree leaves the search and lists the folder's newest
+  messages, as does the new **Leave the search** in the Search menu. The
+  status line says when the list shows search results. Deleting or moving
+  every result used to leave a blank list; the list now says that nothing
+  matches, with buttons to show the whole folder or change the search. An
+  empty folder now says so in the list too.
 * **Removing a match in the TUI's filter or search form no longer risks
   closing the TUI with an error** ([#641]). For a moment after a match was
   removed, the form still counted it. If the screen was redrawn just then,
@@ -2521,6 +2528,7 @@ NOTES:
 [#616]: https://github.com/harleypig/mailctl/issues/616
 [#625]: https://github.com/harleypig/mailctl/issues/625
 [#632]: https://github.com/harleypig/mailctl/issues/632
+[#636]: https://github.com/harleypig/mailctl/issues/636
 [#612]: https://github.com/harleypig/mailctl/issues/612
 [#609]: https://github.com/harleypig/mailctl/issues/609
 [#551]: https://github.com/harleypig/mailctl/issues/551

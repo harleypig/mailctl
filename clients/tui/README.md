@@ -75,6 +75,7 @@ mailctl-tui --env-file ~/.config/mailctl/work.env
 | Mail | `s` | Goes to the search fields |
 | Mail | `Enter` | Searches, or reads the chosen message |
 | Mail | `Ctrl+R` | Searches again |
+| Mail | `Escape` | From the list or the folders, leaves a search and lists the folder's newest messages |
 | Message | `a` | Adds a filter for mail like this one |
 | Add a filter | `Ctrl+S` | Shows what would change |
 | What would change | `y` | Saves it |

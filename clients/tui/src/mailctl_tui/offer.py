@@ -145,7 +145,9 @@ class Command:
     operation, which the command list searches too. A ``retired`` key is
     kept for one release to say where its command went, and is listed
     nowhere. A ``key_only`` command is done by its key alone: the command
-    list, where Enter would do it, leaves it out (#632).
+    list, where Enter would do it, leaves it out (#632). A ``listed`` one
+    is a screen's with no ``key`` that the command list offers all the
+    same (#636).
     """
 
     screen: str
@@ -164,6 +166,7 @@ class Command:
     checked: str | None = None
     retired: bool = False
     key_only: bool = False
+    listed: bool = False
 
 
 # Escape stops what a screen waits on while it waits, and is Back the rest
@@ -417,6 +420,19 @@ COMMANDS: tuple[Command, ...] = (
         "Search again",
         path="mail search",
         menu="Search",
+    ),
+    # Escape leaves a search from the list and the tree; in the message it
+    # goes to the list first, so no key shows there (#636).
+    Command(
+        MAIL,
+        None,
+        "leave_search",
+        "Leave the search",
+        path="mail search",
+        menu="Search",
+        menu_key="escape",
+        pane=(TREE_PANE, LIST_PANE),
+        listed=True,
     ),
     # Find's old key, for one release: it says where Find went.
     Command(

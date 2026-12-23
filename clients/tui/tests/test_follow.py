@@ -369,7 +369,8 @@ async def test_a_filter_like_the_message_is_like_the_one_highlighted(scene):
 # ----------------------------------------------------------------------------
 async def test_the_pane_says_what_it_waits_on_and_what_is_empty(scene):
     """While the folder is being read the pane says so, and for an empty
-    folder it says the folder is empty. Break: leave the pane blank, or
+    folder the list pane says the folder is empty, and the message's
+    nothing (#636). Break: leave the list pane blank, or the message's
     asking for Enter on a message, and this goes red."""
     follow_scene(
         scene, hold="mail.search", listing={**LISTING, "messages": []}
@@ -383,11 +384,12 @@ async def test_the_pane_says_what_it_waits_on_and_what_is_empty(scene):
             lambda: shown(app, "#body") == "Searching the default folder ...",
         )
         scene.release()
-        await settle(pilot, lambda: "empty" in shown(app, "#body"))
+        await settle(pilot, lambda: "empty" in shown(app, "#empty-words"))
 
-        assert shown(app, "#body") == (
+        assert shown(app, "#empty-words") == (
             "'INBOX.Lists' is empty. Choose another folder in the tree."
         )
+        assert shown(app, "#body") == ""
         assert not rows(app)
 
     assert scene.params("mail.view") == []

@@ -16,7 +16,8 @@ makes a filter for mail like it:
 
 * **Search** (`s` goes to the fields) a folder, or your default one when
   the field is left empty, optionally for mail whose From or Subject holds
-  some text.
+  some text. Escape in the results leaves the search and lists the
+  folder's newest messages.
 * **Read** a message by choosing it with Enter. It stays unread, and an
   attachment is named, never saved.
 * **Add a filter like it** (`a`). mailctl fills the criteria in from the

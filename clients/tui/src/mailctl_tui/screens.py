@@ -219,6 +219,16 @@ class MailScreen(Framed):
     WEIGHTS = (0, 0, 2, 3)
     CAPS = (None, None, 18, None)
 
+    # The ways on from a search that has no results, by the command each
+    # button runs.
+    EMPTY_WAYS = (
+        ("leave_search", f"Show the whole folder  {key_words('escape')}"),
+        (
+            "find",
+            f"Change the search  {key_words(command(MAIL, 'find').key or '')}",
+        ),
+    )
+
     DEFAULT_CSS = """
     MailScreen #mail {
         height: 1fr;
@@ -277,6 +287,33 @@ class MailScreen(Framed):
     MailScreen #messages {
         height: 1fr;
     }
+    MailScreen #empty {
+        height: 1fr;
+        padding: 0 1;
+        display: none;
+    }
+    MailScreen #list-pane.-empty #messages {
+        height: auto;
+    }
+    MailScreen #list-pane.-empty #empty {
+        display: block;
+    }
+    MailScreen #empty-ways {
+        height: auto;
+        margin-top: 1;
+        layout: horizontal;
+    }
+    MailScreen #empty-ways.-stacked {
+        layout: vertical;
+    }
+    MailScreen #empty-ways.-close {
+        margin-top: 0;
+    }
+    MailScreen #empty-ways Button {
+        height: auto;
+        max-width: 100%;
+        margin-right: 2;
+    }
     MailScreen #reader {
         height: 1fr;
         overflow-x: hidden;
@@ -296,7 +333,10 @@ class MailScreen(Framed):
     def __init__(self) -> None:
         super().__init__()
         self.listing: dict = {}
+        # What was last asked for, and what the listing shown came from:
+        # a search refused, stopped or on its way is only the first (#636).
         self.searched: dict | None = None
+        self.listed: dict = {}
         # The message the pane is for, the one highlighted, as (folder,
         # UIDVALIDITY, UID); the timer that reads it once the highlight
         # rests there, and the read under way; what the pane says while it
@@ -347,6 +387,13 @@ class MailScreen(Framed):
         )
 
     # ------------------------------------------------------------------------
+    @property
+    def in_search(self) -> bool:
+        """Whether the listing shown is a search's results, and not a
+        folder's newest messages."""
+        return bool(self.listed.get("filter"))
+
+    # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
         with Horizontal(id="mail"):
             with Vertical(id="folder-pane"):
@@ -361,6 +408,18 @@ class MailScreen(Framed):
                     yield MessageList(
                         id="messages", cursor_type="row", zebra_stripes=True
                     )
+
+                    with VerticalScroll(id="empty", can_focus=False):
+                        yield Static("", id="empty-words", markup=False)
+
+                        with Container(id="empty-ways"):
+                            for action, words in self.EMPTY_WAYS:
+                                button = Button(words, id=action, compact=True)
+                                # Each has a key, so the list keeps the
+                                # focus.
+                                button.can_focus = False
+
+                                yield button
 
                 # Between the list and the message, one plain line.
                 yield Rule(id="between")
@@ -540,6 +599,9 @@ class MailScreen(Framed):
         ):
             return False
 
+        if action == "leave_search" and not self.in_search:
+            return False
+
         return super().check_action(action, parameters)
 
     # ------------------------------------------------------------------------
@@ -615,6 +677,25 @@ class MailScreen(Framed):
             for item in messages
         ]
         fill(table, self.HEADINGS, rows, self.WEIGHTS, self.CAPS, styles)
+        self.show_empty()
+
+    # ------------------------------------------------------------------------
+    def show_empty(self) -> None:
+        """Under the headings, that nothing is listed and what to do about
+        it; not while another listing is on its way (#636)."""
+        pane = self.query_one("#list-pane")
+        words = "" if self.listing_doing else self.empty_words()
+        pane.set_class(bool(words), "-empty")
+        self.query_one("#empty-words", Static).update(Text(words))
+        ways = self.query_one("#empty-ways")
+        ways.display = self.in_search
+        # The buttons side by side where they fit, each with its margin;
+        # the pane's padding is a column either side.
+        needed = sum(len(label) + 2 for _, label in self.EMPTY_WAYS)
+        ways.set_class(pane.size.width - 2 < needed, "-stacked")
+        # A pane too short for the headings, three lines of words, a blank
+        # and both buttons goes without the blank.
+        ways.set_class(pane.size.height < 7, "-close")
 
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
@@ -645,7 +726,7 @@ class MailScreen(Framed):
             return False
 
         if action == "back":
-            return self.pane_with_focus() == "reader-pane"
+            return self.pane_with_focus() == "reader-pane" or self.in_search
 
         if action in ("add_like", "source"):
             return bool(self.message)
@@ -749,6 +830,20 @@ class MailScreen(Framed):
             self.search(self.searched)
 
     # ------------------------------------------------------------------------
+    def action_leave_search(self) -> None:
+        """List the newest messages of the folder searched."""
+        self.search({"folder": self.listing.get("folder")}, leaving=True)
+
+    # ------------------------------------------------------------------------
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        """A button of the empty list's: what its key does."""
+        event.stop()
+        action = event.button.id or ""
+
+        if self.check_action(action, ()) is True:
+            self.app.call_later(self.app.run_action, action, self)
+
+    # ------------------------------------------------------------------------
     def action_reload(self) -> None:
         """Read the folders again, then the listing shown."""
         self.read_folders(again=True)
@@ -774,7 +869,8 @@ class MailScreen(Framed):
     # ------------------------------------------------------------------------
     def action_back(self) -> None:
         """Call off a drag of the divider; or from the message, back to
-        the list, as on Filters."""
+        the list, as on Filters; or from the list or the tree, leave the
+        search (#636)."""
         if self.drag_from is not None:
             self.cancel_drag()
 
@@ -782,6 +878,9 @@ class MailScreen(Framed):
 
         if self.pane_with_focus() == "reader-pane":
             self.query_one("#messages", DataTable).focus()
+
+        elif self.in_search:
+            self.action_leave_search()
 
     # ------------------------------------------------------------------------
     def action_open(self) -> None:
@@ -1007,13 +1106,16 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="search")
-    async def search(self, params: dict) -> None:
+    async def search(self, params: dict, leaving: bool = False) -> None:
+        """List what ``params`` ask for; ``leaving`` a search, which stays
+        in force until the folder is read (#636)."""
         self.stop_reading()
+        before = self.searched
         self.searched = params
         self.refresh_bindings()
         folder = params.get("folder")
         doing = (
-            f"Searching {render.quoted(folder)}"
+            f"{'Listing' if leaving else 'Searching'} {render.quoted(folder)}"
             if folder
             else "Searching the default folder"
         )
@@ -1024,24 +1126,48 @@ class MailScreen(Framed):
             listing = await self.ask("mail.search", params, doing=doing)
 
         except Stopped:
+            if leaving:
+                self.searched = before
+
             return
 
         except (ApiError, ApiGone) as exc:
-            self.failed(exc, "Find mail", "Couldn't find the mail", "Ctrl+R")
+            if leaving:
+                self.searched = before
+                again = key_words("escape")
+                # In the popup itself Escape is Close.
+                self.failed(
+                    exc,
+                    command(MAIL, "leave_search").description,
+                    "Couldn't leave the search",
+                    again,
+                    f"Close this, then {again} tries again.",
+                )
+
+            else:
+                self.failed(
+                    exc, "Find mail", "Couldn't find the mail", "Ctrl+R"
+                )
 
             return
 
         finally:
             self.listing_doing = ""
             self.note_pane()
+            self.refresh_bindings()
 
-        self.show_listing(listing)
+        self.show_listing(listing, params)
+
+        if leaving:
+            self.query_one("#messages", DataTable).focus()
 
     # ------------------------------------------------------------------------
-    def show_listing(self, listing: dict) -> None:
-        """Lay out ``mail.search``'s document; the folder named is the one
-        the API searched, which may be spelt otherwise than typed."""
+    def show_listing(self, listing: dict, asked: dict) -> None:
+        """Lay out ``mail.search``'s document, the answer to ``asked``; the
+        folder named is the one the API searched, which may be spelt
+        otherwise than typed."""
         self.listing = listing
+        self.listed = asked
         messages = listing.get("messages", [])
         table = self.query_one("#messages", DataTable)
         table.move_cursor(row=0)
@@ -1053,7 +1179,8 @@ class MailScreen(Framed):
         self.note_pane()
         self.refresh_bindings()
 
-        if messages:
+        # An empty listing leaves nothing in the message to read either.
+        if messages or self.pane_with_focus() == "reader-pane":
             table.focus()
 
     # ------------------------------------------------------------------------
@@ -1063,40 +1190,32 @@ class MailScreen(Framed):
         self.query_one("#tree", FolderTree).mark(folder)
 
     # ------------------------------------------------------------------------
-    def listing_words(self) -> str:
-        """The status line for the listing shown; an empty one names the
-        next step (section 3.10)."""
-        messages = self.listing.get("messages", [])
+    def empty_words(self) -> str:
+        """What the list pane says where nothing is listed, and for an
+        empty folder the next step; a search's are its buttons."""
+        if not self.listing or self.listing.get("messages"):
+            return ""
+
         folder = render.quoted(self.listing.get("folder", ""))
 
-        find = key_words(command(MAIL, "find").key or "")
+        if self.in_search:
+            return f"Nothing in {folder} matches this search."
 
-        if not messages and (self.searched or {}).get("filter"):
-            return (
-                f"Nothing in {folder} matches. {find} changes the criteria, "
-                "or choose another folder."
-            )
-
-        if not messages:
-            return f"{folder} is empty. Choose another folder in the tree."
-
-        if self.listing.get("more"):
-            return (
-                f"The {len(messages)} newest message(s) in {folder}; there "
-                "may be more."
-            )
-
-        return f"{len(messages)} message(s) in {folder}."
+        return f"{folder} is empty. Choose another folder in the tree."
 
     # ------------------------------------------------------------------------
     def listing_steady(self) -> str:
         """The status line while the listing shows: only what the screen
-        does not. How many messages the open folder holds, where the tree
-        is hidden or too narrow to show it and the listing has fewer; and
-        that there may be more than are listed. The folder and the count
-        listed are at the line's start, and an empty listing is said in
-        the pane (#584)."""
+        does not. That it is a search's results, and what leaves them;
+        how many messages the open folder holds, where the tree is hidden
+        or too narrow to show it and the listing has fewer; and that there
+        may be more than are listed. The folder and the count listed are
+        at the line's start, and an empty listing is said in the list pane
+        (#584, #636)."""
         words = []
+
+        if self.in_search and self.listing.get("messages"):
+            words.append(f"Search; {key_words('escape')} leaves it.")
 
         if counts := self.folder_counts():
             words.append(counts)
@@ -1254,10 +1373,13 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def note_pane(self) -> None:
-        """Say again what the pane holds, where it holds no message."""
-        # Composing: the pane is not there yet, and says so once it is.
-        if not self.message and self.query("#body"):
-            self.show_message()
+        """Say again what each pane holds, where it holds no message."""
+        # Composing: the panes are not there yet, and say so once they are.
+        if self.query("#body"):
+            self.show_empty()
+
+            if not self.message:
+                self.show_message()
 
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="view")
@@ -1399,8 +1521,8 @@ class MailScreen(Framed):
     # ------------------------------------------------------------------------
     def pane_note(self) -> str:
         """What the pane says while it holds no message: the message being
-        read, or why it was not; the folder being read; or that it is
-        empty (#584)."""
+        read, or why it was not; or the folder being read (#584). Nothing
+        where the list is empty, which the list pane says (#636)."""
         if self.pane_words:
             return self.pane_words
 
@@ -1408,7 +1530,7 @@ class MailScreen(Framed):
             return f"{self.listing_doing} ..."
 
         if self.listing and not self.listing.get("messages"):
-            return self.listing_words()
+            return ""
 
         return "Choose a folder; the message highlighted in it shows here."
 

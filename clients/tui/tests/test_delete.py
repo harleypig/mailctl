@@ -202,7 +202,7 @@ async def test_deleting_the_last_goes_to_the_one_before(scene):
 # ----------------------------------------------------------------------------
 async def test_deleting_the_only_one_leaves_an_empty_list_that_says_so(scene):
     """From the message, which is then gone: the list has the focus, and
-    the pane says the folder is empty."""
+    the list pane says the folder is empty (#636)."""
     one = {**listing(), "messages": listing()["messages"][:1]}
     scenery(scene, listing=one)
     app = scene.app()
@@ -213,7 +213,7 @@ async def test_deleting_the_only_one_leaves_an_empty_list_that_says_so(scene):
         await settle(pilot, lambda: uids(app) == [])
         await idle(pilot, app)
 
-        assert "is empty" in shown(app, "#body")
+        assert "is empty" in shown(app, "#empty-words")
         assert app.focused is screen.query_one(DataTable)
 
         # Nothing left to act on, and each key says so.
@@ -373,7 +373,7 @@ async def test_delete_all_listed_counts_them_and_runs_on_y(scene):
             "uidvalidity": 1700,
         }
         assert "Moved 4 messages to Deleted Items." in shown(app, "Notice")
-        assert "Nothing in 'INBOX.Lists' matches" in shown(app, "#body")
+        assert "Nothing in 'INBOX.Lists' matches" in shown(app, "#empty-words")
 
 
 # ----------------------------------------------------------------------------

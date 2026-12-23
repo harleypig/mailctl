@@ -545,12 +545,12 @@ async def test_a_search_matching_nothing_names_the_next_step(scene):
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
         await find(pilot, app, sender="nobody")
-        await settle(pilot, lambda: "matches" in shown(app, "#body"))
+        await settle(pilot, lambda: "matches" in shown(app, "#empty-words"))
 
-        # In the pane, where the messages would be; not again on the
-        # status line (#584).
-        assert shown(app, "#body") == (
-            "Nothing in 'INBOX' matches. / changes the criteria, or choose "
-            "another folder."
+        # In the list pane, where the messages would be (#636); not again
+        # on the status line (#584).
+        assert shown(app, "#empty-words") == (
+            "Nothing in 'INBOX' matches this search."
         )
+        assert shown(app, "#body") == ""
         assert shown(app, "#status") == ""
