@@ -51,7 +51,7 @@ from .checks import ConnectionCheck
 from .client import ApiError, ApiGone
 from .find import FindScreen
 from .fit import cut_middle, fill, kept_top, scroll_to_top
-from .frame import Framed, Gated
+from .frame import NOWHERE_BACK, Framed, Gated
 from .matches import (
     FILTER_VERSION,
     NEW_FOLDER,
@@ -1028,7 +1028,7 @@ class MailScreen(Framed):
             return "waiting for mailctl; Esc stops it."
 
         if action == "back":
-            return "this is the first screen of Mail; 1 to 3 go to a section."
+            return NOWHERE_BACK
 
         if action in ("add_like", "source"):
             if self.shown is not None and self.reading:

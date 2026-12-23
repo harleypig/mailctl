@@ -27,11 +27,10 @@ like it:
 An alert from the mail server is shown as it arrives, whichever screen
 is up, and Account lists them all. Account also checks the connection,
 tests what each server offers, and sets when opening a message marks it
-read. Where mailctl has no password
-configured, the TUI asks for it in a masked field and hands it to mailctl;
-it keeps no copy. Any wait shows what it is doing and its seconds, and
-Escape stops it; if mailctl stops, `Ctrl+R` on the screen saying so
-starts it again.
+read. Where mailctl has no password configured, the TUI asks for it in a
+masked field and hands it to mailctl; it keeps no copy. Any wait shows what
+it is doing and its seconds, and Escape stops it; if mailctl stops, `Ctrl+R`
+on the screen saying so starts it again.
 
 ## Install
 

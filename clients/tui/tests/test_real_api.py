@@ -74,9 +74,9 @@ GITHUB_MAIL = (
 
 
 # ----------------------------------------------------------------------------
-def real_api(tmp_path) -> MailctlApp:
+def real_api(tmp_path, **settings: str) -> MailctlApp:
     """The TUI over a fresh account with no password configured, so the
-    API must ask for it."""
+    API must ask for it, unless ``settings``, variables, give one."""
     state = tmp_path / "state.json"
     state.write_text(
         json.dumps(
@@ -102,6 +102,7 @@ def real_api(tmp_path) -> MailctlApp:
         "MAILCTL_HOST": "mail.example.com",
         "MAILCTL_USER": "user@example.com",
         "MAILCTL_BACKUP_DIR": str(tmp_path / "backups"),
+        **settings,
     }
 
     return MailctlApp([sys.executable, str(API_CHILD)], env=env)

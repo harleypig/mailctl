@@ -68,6 +68,7 @@ if TYPE_CHECKING:
     from .app import MailctlApp
 
 __all__ = [
+    "NOWHERE_BACK",
     "ClosesOnce",
     "CommandScreen",
     "Framed",
@@ -635,6 +636,10 @@ class Notice(Static):
 
         for each in KINDS:
             self.set_class(each == kind, each)
+
+
+# Why Escape does nothing on the first screen of a section.
+NOWHERE_BACK = "nothing to go back to; 1 to 3 change section."
 
 
 class Framed(Gated):

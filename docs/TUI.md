@@ -26,7 +26,7 @@ before every change. The TUI cannot restore a backup yet; use
 the meantime, nothing is sent, and the TUI reads them again so you can
 check them before you try again.
 
-**Account** says which mailbox mailctl is connected as, and holds:
+**Account** says which account mailctl is connected as, and holds:
 
 * **Check the connection** (`c`): whether the mail server and the filter
   server each answered, then every setting in use and where it came from.
@@ -41,11 +41,10 @@ check them before you try again.
 * The mail server's alerts this session.
 
 A check waits for whatever mailctl is already doing, and names it. Escape
-stops the check, and `Ctrl+R` in its popup runs it again. mailctl reads its
-settings when it starts, so start the TUI again after changing one.
+stops the check; once it has answered, `Ctrl+R` runs it again. mailctl reads
+its settings when it starts, so start the TUI again after changing one.
 
-**Mail** finds a message and makes a filter for mail
-like it:
+**Mail** finds a message and makes a filter for mail like it:
 
 * **Search** (`s` goes to the fields) a folder, or your default one when
   the field is left empty, optionally for mail whose From or Subject holds
@@ -65,9 +64,8 @@ like it:
   once you are in it. Moving through the list only shows each message, and
   leaves it unread. `U` switches the message between read and unread. After
   `U` leaves a message unread, opening it does not mark it again until you
-  have been on another message. To wait before a message is marked, or never
-  to mark one by itself, choose it on Account. An attachment is named, never
-  saved.
+  have been on another message. Account sets whether a message is marked at
+  once, after a delay, or never. An attachment is named, never saved.
 * **See every header** (`h`) of the message, from the list or the message:
   each one whole and as it was sent, where the usual short list shows only
   the ones your settings name. It stays on as you move from message to
@@ -182,17 +180,18 @@ settings to file" in the View menu. What you change as you go, the theme and
 when mail is marked read among them, is kept from one run to the next in a
 file of the TUI's own, and a setting in your settings file wins over it when
 the TUI starts. A settings file it cannot read, or a theme it does not offer,
-is set aside for the defaults, and the status line says so. Under the
-published image the file is in `/config/mailctl/`, the directory the image
-requires you to mount, so it is kept only because that directory is a mount
-([DOCKER.md][docker]).
+is set aside for the defaults, and the status line says so. In the published
+image your settings file is `/config/mailctl/tui.toml`, in the directory the
+image requires you to mount, so it is kept ([DOCKER.md][docker]). The TUI's
+own file cannot be written there, so of what you change as you go, only what
+you save to your settings file is kept.
 
-**`mark_read_after`** in that file is the choice Account shows: how many
-seconds a message is open before it is marked read: `0`, the default, marks it
-at once, and `60` is the longest. While it counts down, the upper of the two
-lines at the bottom shows the seconds left, `U` keeps the message unread, and
-leaving the message before the end marks nothing. `mark_read_after = "never"`
-leaves every message as it is until you press `U`. If your mail server refuses
+**`mark_read_after`** in your settings file is the choice Account shows: how
+many seconds a message is open before it is marked read. `0`, the default,
+marks it at once, and `60` is the longest. While it counts down, the upper of
+the two lines at the bottom shows the seconds left, `U` keeps the message
+unread, and leaving the message before the end marks nothing.
+`mark_read_after = "never"` leaves every message as it is until you press `U`. If your mail server refuses
 to mark a message in a folder, the TUI says so once and stops marking there
 until that folder is listed again.
 

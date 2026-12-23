@@ -231,16 +231,6 @@ def account_words(reply: dict) -> tuple[str, str]:
     return user or host, host
 
 
-# ----------------------------------------------------------------------------
-def failed_words(heading: str) -> str:
-    """That what an error popup's ``heading`` names failed, in a line:
-    ``Reading the folders failed``."""
-    first, _, rest = heading.partition(" ")
-    doing = {"Read": "Reading", "Open": "Opening"}.get(first, first)
-
-    return f"{doing} {rest} failed"
-
-
 # ############################################################################
 # The app
 # ############################################################################
@@ -310,7 +300,8 @@ class MailctlApp(App[None]):
         self.filters_failed = False
         # folder.list's document, once Mail or the form has read it.
         self.folders: dict | None = None
-        self.alerts: list[str] = []
+        # The alerts as mailctl sent them, each screen wording its own.
+        self.alerts: list[dict] = []
         self.alert_toast_until = 0.0
         self.old_name = ""
         self.start_failure = ""
@@ -406,7 +397,7 @@ class MailctlApp(App[None]):
             return "mailctl needs settings first."
 
         if self.start_failure:
-            return "mailctl couldn't start; Account says why."
+            return "not started; Account says why."
 
         return None if self.started else "mailctl is still starting."
 
@@ -542,7 +533,12 @@ class MailctlApp(App[None]):
             self.filters_status(
                 short_words(exc, "Couldn't read the filters", "Ctrl+R")
             )
-            self.show_error("Read the filters", exc, "Ctrl+R")
+            self.show_error(
+                "Read the filters",
+                exc,
+                "Ctrl+R",
+                short="Couldn't read the filters",
+            )
 
         if self.filters_screen is not None:
             self.filters_screen.unread()
@@ -583,7 +579,7 @@ class MailctlApp(App[None]):
                 short_words(exc, short, "" if then else again), attention=True
             )
 
-        self.show_error(heading, exc, again, then, also)
+        self.show_error(heading, exc, again, then, also, short)
 
     # ------------------------------------------------------------------------
     def show_error(
@@ -593,11 +589,13 @@ class MailctlApp(App[None]):
         again: str = "",
         then: str = "",
         also: str = "",
+        short: str = "",
     ) -> None:
         """The error popup, over the screen up now, ``then`` in place of
         the key that tries ``again``, and ``also`` after either; one saying
         the same is not opened twice, as two reads failing on one connection
-        would. While a check is up it is a line there instead."""
+        would. While a check is up it is a line there instead, after
+        ``short``."""
         why, next_step = error_words(exc, "" if then else again)
         then = " ".join(words for words in (next_step, then, also) if words)
 
@@ -610,16 +608,21 @@ class MailctlApp(App[None]):
         self.open_error(
             ErrorScreen(heading, why, then, check),
             f"{said} {also}".strip(),
+            short,
         )
 
     # ------------------------------------------------------------------------
-    def open_error(self, popup: ErrorScreen, words: str = "") -> None:
+    def open_error(
+        self, popup: ErrorScreen, words: str = "", short: str = ""
+    ) -> None:
         """Open ``popup`` over the screen up now; or, over a check still
-        up, whose answer it would hide, add ``words`` there (#527)."""
+        up, whose answer it would hide, add ``words`` there, after
+        ``short``, what could not be done (#527)."""
         for screen in self.screen_stack:
             if isinstance(screen, CheckScreen):
                 words = words or popup.lines[0][1]
-                screen.add_failure(f"{failed_words(popup.heading)}: {words}")
+                what = short or f'"{popup.heading}" failed'
+                screen.add_failure(f"{what}: {words}")
 
                 return
 
@@ -1176,8 +1179,9 @@ class MailctlApp(App[None]):
         if method != "server.alert" or not isinstance(document, dict):
             return
 
-        words = alert_line(document.get("alert", {}))
-        self.alerts.append(words)
+        alert = document.get("alert", {})
+        words = alert_line(alert)
+        self.alerts.append(alert)
         more = len(self.alerts) - 1
         self.show_message(
             f"{words}  and {more} more: 3 Account" if more else words
@@ -1187,7 +1191,7 @@ class MailctlApp(App[None]):
             self.filters_screen.add_alert(words)
 
         if self.account_screen is not None:
-            self.account_screen.add_alert(words)
+            self.account_screen.add_alert(alert)
 
         # One toast for a burst: the status line counts the rest (R18).
         now = time.monotonic()

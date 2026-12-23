@@ -41,7 +41,7 @@ from .filterview import (
     when_cell,
 )
 from .fit import cut, fill, kept_top, scroll_to_top
-from .frame import Framed
+from .frame import NOWHERE_BACK, Framed
 from .offer import (
     CANT_EDIT,
     FILTER_LIST,
@@ -55,7 +55,7 @@ from .offer import (
     widget_bindings,
 )
 from .popup import ErrorScreen, Popup
-from .render import error_code, failure
+from .render import alert_line, error_code, failure
 from .screens import FiltersAddScreen
 from .scroll import AlertLog
 from .text import one_line
@@ -339,8 +339,8 @@ class FiltersScreen(Framed):
         self.query_one("#filters", DataTable).focus()
         self.mailctl.filters_screen = self
 
-        for words in self.mailctl.alerts:
-            self.add_alert(words)
+        for alert in self.mailctl.alerts:
+            self.add_alert(alert_line(alert))
 
         if self.mailctl.filters is not None:
             self.show_filters(self.mailctl.filters)
@@ -794,9 +794,7 @@ class FiltersScreen(Framed):
             return "waiting for mailctl; Esc stops it."
 
         if action == "back":
-            return (
-                "this is the first screen of Filters; 1 to 3 go to a section."
-            )
+            return NOWHERE_BACK
 
         if action == "apply":
             return "there is no filter to apply."

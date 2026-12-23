@@ -65,6 +65,11 @@ class AlertLog(RichLog):
     :class:`TextPane`'s do (#655)."""
 
     # ------------------------------------------------------------------------
+    def __init__(self, **kwargs) -> None:
+        # Textual's own least width, 78, would run past a narrower window.
+        super().__init__(min_width=1, **kwargs)
+
+    # ------------------------------------------------------------------------
     def action_scroll_down(self) -> None:
         move_soon(self, 1)
 

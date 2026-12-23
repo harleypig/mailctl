@@ -579,6 +579,30 @@ def test_a_failure_prints_the_settings_and_each_server(check, scene, capsys):
 
 
 # ----------------------------------------------------------------------------
+def test_a_refused_login_is_called_one(check, capsys):
+    """As the popup calls it. Break: say only that it is not connected and
+    this goes red."""
+    test = DOCUMENT["test"]
+    refused = {
+        "connected": False,
+        "tried": True,
+        "error": {"message": "no", "code": "auth_failed"},
+    }
+
+    assert (
+        check(
+            config_test={"test": {**test, "mail": refused, "rules": refused}}
+        )
+        == 1
+    )
+
+    out, _err = capsys.readouterr()
+
+    assert "Mail server: login refused\n" in out
+    assert "Filter server: login refused\n" in out
+
+
+# ----------------------------------------------------------------------------
 def test_a_password_problem_is_said_once_and_no_server_is_tried(check, capsys):
     test = DOCUMENT["test"]
     error = {"message": "no such file", "code": "password_file_missing"}

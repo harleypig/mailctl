@@ -234,7 +234,7 @@ async def test_escape_with_no_search_sends_nothing(scene):
         await pilot.pause(0.2)
 
         assert sent(scene, "mail.search") == 1
-        assert "first screen of Mail" in shown(app, "Notice")
+        assert "nothing to go back to" in shown(app, "Notice")
 
 
 # ----------------------------------------------------------------------------

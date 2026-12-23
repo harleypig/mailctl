@@ -22,7 +22,7 @@ from textual.widgets import Button, Static
 from textual.worker import Worker
 
 from .client import BAD_PARAMS, NO_METHOD, ApiError, ApiGone, Call
-from .configtest import SETTINGS
+from .configtest import SETTINGS, failures, server_state
 from .frame import Framed
 from .offer import CHECK, SECTIONS, bindings, command, key_words
 from .popup import Popup
@@ -33,13 +33,13 @@ from .text import block, one_line
 from .wait import INDICATOR
 
 __all__ = [
+    "CheckFailed",
     "CheckScreen",
     "ConnectionCheck",
     "Report",
     "Row",
     "ServersTest",
     "connection_rows",
-    "refused_login",
     "servers_rows",
 ]
 
@@ -54,7 +54,21 @@ WIDTH = 74
 SLOW = 10.0
 FAILURE_ROWS = 8
 
-SILENT = "A server that does not answer can take over a minute to give up on."
+SILENT = "mailctl can wait over a minute for a server that does not answer."
+
+# What the user puts right in the password file itself, which mailctl reads
+# again at the next check; and what may be that or a setting to change.
+MENDED = frozenset(
+    {"password_file_mode", "password_file_empty", "password_file_not_utf8"}
+)
+MENDED_OR_SET = frozenset(
+    {
+        "password_file_unreadable",
+        "password_command_failed",
+        "password_command_no_output",
+        "password_command_not_utf8",
+    }
+)
 
 
 class Row(NamedTuple):
@@ -227,12 +241,18 @@ def _settings(test: dict) -> list[Row]:
 
 
 # ----------------------------------------------------------------------------
-def _advice(network: bool) -> Row:
-    """What to do about a failure; ``network``, whether it may be the
-    network's rather than a setting's."""
+def _advice(codes: set[str]) -> Row:
+    """What to do about the failures ``codes`` name."""
     after = "start the TUI again: mailctl reads them once, when it starts."
+    mended = f"Once that is put right, {CheckScreen.again_key()} checks again."
 
-    if network:
+    if codes & MENDED:
+        return Row(mended)
+
+    if codes & MENDED_OR_SET:
+        return Row(f"{mended} After changing a setting, {after}")
+
+    if "connection_failed" in codes:
         return Row(
             "If the network is fine, check the settings. After changing "
             f"one, {after}"
@@ -247,33 +267,36 @@ def _code(server: dict) -> str:
 
 
 # ----------------------------------------------------------------------------
-def _state(server: dict) -> str:
-    """What came of one server. A document asked for whole, of an older
-    mailctl, holds no ``connected``: it is sent only where both did."""
-    if server.get("connected", True):
-        return "connected"
+def _verdict(servers: tuple[dict, dict]) -> str:
+    states = [server_state(server) for server in servers]
 
-    if _code(server) == "auth_failed":
-        return "login refused"
-
-    return "not connected" if server.get("tried") else "not tried"
-
-
-# ----------------------------------------------------------------------------
-def _verdict(states: list[str]) -> str:
     if "login refused" in states:
         return "A server refused the login."
 
-    silent = states.count("not connected")
+    lost = [
+        _code(server)
+        for server, state in zip(servers, states, strict=True)
+        if state == "not connected"
+    ]
+    untried = states.count("not tried")
 
-    if silent == len(states):
+    # One that answered may still have failed: at TLS, say.
+    if any(code != "connection_failed" for code in lost):
+        which = "either" if len(lost) == 2 else "one"
+
+        return f"mailctl could not connect to {which} server."
+
+    if len(lost) == 2:
         return "Neither server answered."
 
-    if silent:
+    if lost:
         return "One server did not answer."
 
-    if "not tried" in states:
-        return "Not every server could be tried."
+    if untried == 2:
+        return "Neither server could be tried."
+
+    if untried:
+        return "One server could not be tried."
 
     return "Both servers answered."
 
@@ -283,7 +306,7 @@ def _servers(test: dict) -> list[Row]:
     rows = []
 
     for label, server in (("Mail", test["mail"]), ("Filter", test["rules"])):
-        words = _state(server)
+        words = server_state(server)
 
         if address := server.get("address"):
             host = one_line(str(address.get("host")))
@@ -307,7 +330,7 @@ def connection_rows(document: dict) -> list[Row]:
     then, after what to do about a failure, the settings."""
     test = document["test"]
     servers = (test["mail"], test["rules"])
-    codes = [_code(server) for server in servers]
+    codes = {_code(server) for server in servers} - {""}
 
     if error := test["password"].get("error"):
         first = Row(
@@ -315,12 +338,15 @@ def connection_rows(document: dict) -> list[Row]:
         )
 
     else:
-        first = Row(_verdict([_state(server) for server in servers]))
+        first = Row(_verdict(servers))
 
     rows = [first, *_servers(test), BLANK]
 
-    if error or any(codes):
-        rows += [_advice("connection_failed" in codes), BLANK]
+    if error:
+        codes.add(str(error.get("code")))
+
+    if codes:
+        rows += [_advice(codes), BLANK]
 
     return rows + _settings(test)
 
@@ -334,8 +360,8 @@ def _failure_rows(exc: ApiError, noun: str, first: str) -> list[Row]:
         _said(error_message(exc), 2, 4),
         BLANK,
         Row(
-            f"The {noun} stops at the first problem, so the other server may "
-            "not have been tried."
+            f"The {noun} stops at the first problem, so one server may not "
+            "have been tried."
         ),
         BLANK,
     ]
@@ -355,8 +381,9 @@ def _baseline(baseline: dict) -> Row:
     taken = one_line(str(baseline["taken"])).partition("T")[0]
 
     return Row(
-        f"  Since the baseline of {taken}: {len(baseline['serious'])} "
-        f"serious, {len(baseline['informational'])} other changes",
+        f"  Changes since the baseline of {taken}: "
+        f"{len(baseline['serious'])} serious, "
+        f"{len(baseline['informational'])} other",
         4,
     )
 
@@ -460,26 +487,34 @@ def servers_rows(document: dict) -> list[Row]:
 
 
 # ----------------------------------------------------------------------------
-def refused_login(document: dict) -> dict | None:
-    """The error of a login refused, where the document holds one."""
-    test = document["test"]
-
-    for server in (test["mail"], test["rules"]):
-        if _code(server) == "auth_failed":
-            return server["error"]
-
-    return None
-
-
-class LoginRefused(ApiError):
-    """A ``config.test`` answered in full whose login was refused, raised
-    so that a password just typed is asked for again, as any request's is
-    (``MailctlApp.logging_in``)."""
+class CheckFailed(ApiError):
+    """A ``config.test`` answered in full with no login made, raised as the
+    failure it holds, so that ``MailctlApp.logging_in`` takes it as any
+    request's: a password just typed and refused is asked for again, and
+    nothing is read again for a login that never was."""
 
     # ------------------------------------------------------------------------
-    def __init__(self, document: dict, error: dict):
-        super().__init__(0, str(error.get("message")), {"error": error})
+    def __init__(self, document: dict, found: ApiError):
+        super().__init__(found.code, found.message, found.data)
         self.document = document
+
+
+# ----------------------------------------------------------------------------
+def no_login(document: dict) -> ApiError | None:
+    """The failure of a document whose login was refused, or where neither
+    server connected."""
+    test = document["test"]
+    servers = (test["mail"], test["rules"])
+    found = failures(document)
+
+    for exc in found:
+        if error_code(exc) == "auth_failed":
+            return exc
+
+    if any(server_state(server) == "connected" for server in servers):
+        return None
+
+    return found[0] if found else None
 
 
 class CheckScreen(Popup):
@@ -609,7 +644,7 @@ class CheckScreen(Popup):
         try:
             document = await self.mailctl.logging_in(self.send, None)
 
-        except LoginRefused as exc:
+        except CheckFailed as exc:
             document = exc.document
 
         except ApiGone:
@@ -617,7 +652,10 @@ class CheckScreen(Popup):
 
         except ApiError as exc:
             if exc.code == NO_METHOD:
-                too_old = f"This mailctl is too old for this {self.NOUN}."
+                too_old = (
+                    f"This mailctl is too old for the {self.NOUN}. Update "
+                    "mailctl to use it."
+                )
 
                 return [Row(too_old)], False
 
@@ -835,8 +873,8 @@ class ConnectionCheck(CheckScreen):
             # mailctl 1.1 has the method and not the parameter.
             document = await self.put(self.METHOD)
 
-        if (error := refused_login(document)) is not None:
-            raise LoginRefused(document, error)
+        if (found := no_login(document)) is not None:
+            raise CheckFailed(document, found)
 
         return document
 
@@ -866,7 +904,7 @@ class ConnectionCheck(CheckScreen):
             *_pairs(known, gap=1),
             Row("'mailctl config test', in a terminal, lists them all."),
             BLANK,
-            _advice(error_code(exc) == "connection_failed"),
+            _advice({error_code(exc)}),
         ]
 
 
@@ -894,6 +932,7 @@ class ServersTest(CheckScreen):
                 "The servers could not be tested. mailctl said:",
             ),
             Row(
-                f"{check.menu}, {check.description} shows the settings in use."
+                f"Close this; then {check.menu}, {check.description} shows "
+                "the settings in use."
             ),
         ]

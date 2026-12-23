@@ -506,7 +506,7 @@ async def test_another_requests_failure_is_a_line_not_a_popup(scene, size):
         said = app.screen.query_one("#check-failures", checks.Report)
 
         assert " ".join(str(said.render()).split()) == (
-            f"Reading the folders failed: {LOST['message']}"
+            f"Couldn't read the folders: {LOST['message']}"
         )
         assert [type(s) for s in app.screen_stack[1:]] == [ConnectionCheck]
         assert app.screen.query_one("#again").region.bottom < size[1]
@@ -640,6 +640,59 @@ async def test_a_failure_says_which_server(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("mail", "rules", "said"),
+    [
+        (None, None, "Both servers answered."),
+        ("connection_failed", None, "One server did not answer."),
+        ("connection_failed", "connection_failed", "Neither server answered."),
+        ("tls_failed", None, "mailctl could not connect to one server."),
+        (
+            "connection_failed",
+            "starttls_not_offered",
+            "mailctl could not connect to either server.",
+        ),
+        ("auth_failed", "tls_failed", "A server refused the login."),
+        ("", None, "One server could not be tried."),
+        ("", "", "Neither server could be tried."),
+    ],
+)
+def test_the_first_line_is_true_of_both_servers(mail, rules, said):
+    """An empty code is a server never tried. Break: count a TLS failure as
+    no answer, or say "not every server" of none, and this goes red."""
+    made = document(
+        **{
+            name: {**LOST, "code": code}
+            for name, code in (("mail", mail), ("rules", rules))
+            if code is not None
+        }
+    )
+
+    for name, code in (("mail", mail), ("rules", rules)):
+        if code == "":
+            made["test"][name] |= {"tried": False, "error": None}
+
+    assert checks.connection_rows(made)[0].words == said
+
+
+# ----------------------------------------------------------------------------
+async def test_a_failure_with_no_words_of_its_own_quotes_its_heading(scene):
+    """Break: put "failed" straight after the heading and this goes red."""
+    play(scene)
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await on_account(pilot, app)
+        await pilot.press("c")
+        await says(pilot, app, "Both servers answered.")
+        app.open_error(ErrorScreen("Leave the search", "no answer"))
+        await pilot.pause()
+        said = app.screen.query_one("#check-failures", checks.Report)
+
+        assert str(said.render()) == '"Leave the search" failed: no answer'
+
+
+# ----------------------------------------------------------------------------
 async def test_a_password_that_cannot_be_read_is_said_whole(scene):
     """Check 24, as mailctl words one, its path and ``chmod`` included."""
     message = (
@@ -671,7 +724,8 @@ async def test_a_password_that_cannot_be_read_is_said_whole(scene):
 
         assert "Mail server: not tried" in words(app)
         assert "Filter server: not tried" in words(app)
-        assert "After changing a setting" in words(app)
+        assert "Once that is put right, Ctrl+R checks again." in words(app)
+        assert "start the TUI again" not in words(app)
 
 
 # ----------------------------------------------------------------------------
@@ -701,8 +755,8 @@ async def test_one_error_for_the_check_says_what_it_leaves_out(scene, size):
         assert "User: user@example.com" in said
         assert "Host: mail.example.com" in said
         assert (
-            "The check stops at the first problem, so the other server may "
-            "not have been tried."
+            "The check stops at the first problem, so one server may not "
+            "have been tried."
         ) in said
         assert "couldn't connect to the mail server" not in said
 
@@ -769,7 +823,12 @@ async def test_an_older_mailctl_is_too_old(scene, key, method, noun):
     async with app.run_test(size=(80, 24)) as pilot:
         await on_account(pilot, app)
         await pilot.press(key)
-        await says(pilot, app, f"This mailctl is too old for this {noun}.")
+        await says(
+            pilot,
+            app,
+            f"This mailctl is too old for the {noun}. Update mailctl to use "
+            "it.",
+        )
 
         assert buttons(app) == ["Close  Esc"]
 
@@ -813,6 +872,85 @@ async def test_declining_the_password_says_not_checked(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "code", ["connection_failed", "credentials_not_ascii"]
+)
+async def test_a_check_that_logged_in_nowhere_reads_nothing_again(scene, code):
+    """A password typed for a check neither server connected in has not
+    logged in, so what a declined prompt left unread stays unread. Break:
+    return the document as an answer and this goes red."""
+    typed = "Pa55-again-527"
+    play(
+        scene,
+        password_sha256=digest(typed),
+        password_on=["folder.list", "filter.list", "config.test"],
+        config_test=document(
+            mail={**LOST, "code": code}, rules={**LOST, "code": code}
+        ),
+    )
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await reach(pilot, app, PasswordScreen)
+
+        while not isinstance(app.screen, AccountScreen):
+            declining = isinstance(app.screen, PasswordScreen)
+            await pilot.press("escape" if declining else "3")
+            await pilot.pause(0.05)
+
+        await settle(pilot, lambda: not app.client.outstanding)
+
+        assert app.filters is None
+
+        await pilot.press("c")
+        await reach(pilot, app, PasswordScreen)
+        app.screen.query_one(Input).value = typed
+        await pilot.press("enter")
+        await says(pilot, app, "Settings in use")
+        await pilot.pause(0.5)
+
+        assert scene.seen()["methods"][-1] == "config.test"
+        assert app.filters is None
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("program", "said"),
+    [
+        ("false", "password command 'false' failed with exit 1"),
+        ("no-such-program-527", "the password command could not be run"),
+    ],
+)
+async def test_a_password_command_that_fails_shows_no_argument(
+    tmp_path, program, said
+):
+    """Check 24's other half, of the real API: the program that ran is
+    named, and neither its arguments nor one that was not found. Break: say
+    the command whole in the popup and this goes red."""
+    app = real_api(tmp_path, MAILCTL_PASSWORD_CMD=f"{program} argument-527")
+
+    async with app.run_test(size=(60, 20)) as pilot:
+        while not isinstance(app.screen, AccountScreen):
+            over = isinstance(app.screen, ErrorScreen)
+            await pilot.press("escape" if over else "3")
+            await pilot.pause(0.05)
+
+        await settle(pilot, lambda: app.started)
+
+        while not isinstance(app.screen, ConnectionCheck):
+            over = isinstance(app.screen, ErrorScreen)
+            await pilot.press("escape" if over else "c")
+            await pilot.pause(0.05)
+
+        await says(pilot, app, f"Not checked: {said}")
+
+        assert "argument-527" not in words(app)
+        assert "no-such-program" not in words(app)
+        assert "Once that is put right, Ctrl+R checks again." in words(app)
+        assert "After changing a setting" in words(app)
+
+
+# ----------------------------------------------------------------------------
 async def test_a_password_typed_for_the_check_is_kept_nowhere(scene):
     """Check 23, refused and then accepted: in no text on the screen and in
     no container. The assertions compare counts, so a failure prints no
@@ -848,13 +986,18 @@ async def test_a_password_typed_for_the_check_is_kept_nowhere(scene):
             ),
         )
 
-        assert found(wrong) == before[0]
+        # A name, not the call: a failure's report would show its argument.
+        count = found(wrong)
+
+        assert count == before[0]
 
         app.screen.query_one(Input).value = right
         await pilot.press("enter")
         await says(pilot, app, "Both servers answered.")
 
-        assert found(right) == before[1]
+        count = found(right)
+
+        assert count == before[1]
 
     assert scene.seen()["password"] == "matched"
 
@@ -943,7 +1086,7 @@ def test_what_there_is_nothing_to_say_of_is_left_out():
                 "serious": ["a"],
                 "informational": ["b", "c"],
             },
-            "Since the baseline of 2026-12-01: 1 serious, 2 other changes",
+            "Changes since the baseline of 2026-12-01: 1 serious, 2 other",
         ),
         (
             {"checked": False, "error": {"message": "unreadable"}},
@@ -976,9 +1119,10 @@ async def test_a_failed_test_points_to_the_check(scene):
         )
 
         assert LOST["message"] in words(app)
-        assert "the other server may not have been tried." in words(app)
+        assert "one server may not have been tried." in words(app)
         assert words(app).endswith(
-            "Help, Check the connection shows the settings in use."
+            "Close this; then Help, Check the connection shows the settings "
+            "in use."
         )
 
 

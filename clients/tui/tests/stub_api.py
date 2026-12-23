@@ -34,9 +34,9 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   ``role``, null where the scene gives none; its ``messages``,
   ``unseen`` and ``size`` are sent only to a request asking ``counts``,
   as the API sends them;
-- ``config_test``: the ``config.test`` document; one a list is sent a
-  document a request, the last for every request after; ``no_partial``
-  true refuses the parameter ``partial`` as an API without it does;
+- ``config_test``: the ``config.test`` document; given a list, each request
+  gets the next document, and the last one repeats; ``no_partial`` true
+  refuses the parameter ``partial`` as an API without it does;
 - ``server_test``: the ``server.test`` document;
 - ``about``: the ``version`` document, answered whatever ``initialize``
   was; null refuses it as an API without the method does. Its libraries

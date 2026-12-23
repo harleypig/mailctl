@@ -18,15 +18,15 @@ from textual.widgets import (
     Input,
     RadioButton,
     RadioSet,
-    RichLog,
     Static,
 )
 
 from .checks import ConnectionCheck, ServersTest
-from .frame import Framed
+from .frame import NOWHERE_BACK, Framed
 from .matches import RadioChoice
 from .offer import ACCOUNT, ANYWHERE, MAIL, bindings, command, key_words
 from .prefs import LONGEST_DELAY, NEVER
+from .render import alert_row
 from .scroll import AlertLog
 
 __all__ = ["AccountScreen", "DelayField", "MarkChoice"]
@@ -118,6 +118,7 @@ class AccountScreen(Framed):
     }
     AccountScreen #account-checks Button {
         width: 28;
+        text-align: left;
         content-align: left middle;
     }
     AccountScreen #account-checks Static {
@@ -202,8 +203,8 @@ class AccountScreen(Framed):
         self.show_connection()
         self.show_kept()
 
-        for words in self.mailctl.alerts:
-            self.add_alert(words)
+        for alert in self.mailctl.alerts:
+            self.add_alert(alert)
 
         self.show_heading()
 
@@ -258,10 +259,7 @@ class AccountScreen(Framed):
     # ------------------------------------------------------------------------
     def why(self, action: str) -> str | None:
         if action == "back":
-            return (
-                "this is the first screen of its section; 1 to 3 go to a "
-                "section."
-            )
+            return NOWHERE_BACK
 
         return self.mailctl.why(action)
 
@@ -336,8 +334,8 @@ class AccountScreen(Framed):
         if filed is not None and filed != value:
             words = (
                 f"For this run: {now}. Your settings file says "
-                f"{when_words(filed)}; View, Save settings to file keeps "
-                f"{now}."
+                f"{when_words(filed)}; to keep this choice, use View, Save "
+                "settings to file."
             )
 
         elif filed is None and self.unkept:
@@ -429,6 +427,8 @@ class AccountScreen(Framed):
 
     # ------------------------------------------------------------------------
     def show_heading(self) -> None:
+        # Empty, the list would be a stop on Tab's way that shows nothing.
+        self.query_one(AlertLog).can_focus = bool(self.mailctl.alerts)
         self.query_one("#alerts-heading", Static).update(
             "Server alerts this session:"
             if self.mailctl.alerts
@@ -436,6 +436,6 @@ class AccountScreen(Framed):
         )
 
     # ------------------------------------------------------------------------
-    def add_alert(self, words: str) -> None:
-        self.query_one("#account-alerts", RichLog).write(Text(words))
+    def add_alert(self, alert: dict) -> None:
+        self.query_one(AlertLog).write(Text(alert_row(alert)))
         self.show_heading()

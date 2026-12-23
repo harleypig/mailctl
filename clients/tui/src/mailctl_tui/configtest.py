@@ -21,7 +21,15 @@ from .client import BAD_PARAMS, ApiClient, ApiError, ApiGone, Declined
 from .render import alert_line, error_code, error_fields, error_message
 from .text import one_line
 
-__all__ = ["SETTINGS", "WORDS", "failures", "lines", "run", "without_words"]
+__all__ = [
+    "SETTINGS",
+    "WORDS",
+    "failures",
+    "lines",
+    "run",
+    "server_state",
+    "without_words",
+]
 
 WORDS = ["config", "test"]
 
@@ -143,23 +151,26 @@ def lines(document: dict[str, Any]) -> list[str]:
         "",
         *_mail(test["mail"]),
         "",
-        f"Filter server: {_state(test['rules'])}",
+        f"Filter server: {server_state(test['rules'])}",
     ]
 
 
 # ----------------------------------------------------------------------------
-def _state(server: dict[str, Any]) -> str:
-    """Whether one server connected. A document sent only where both did,
+def server_state(server: dict[str, Any]) -> str:
+    """What came of one server. A document sent only where both connected,
     by an older mailctl, does not say."""
     if server.get("connected", True):
         return "connected"
+
+    if (server.get("error") or {}).get("code") == "auth_failed":
+        return "login refused"
 
     return "not connected" if server.get("tried") else "not tried"
 
 
 # ----------------------------------------------------------------------------
 def _mail(mail: dict[str, Any]) -> list[str]:
-    state = f"Mail server: {_state(mail)}"
+    state = f"Mail server: {server_state(mail)}"
 
     if "folders" not in mail:
         return [state]

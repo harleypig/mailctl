@@ -141,7 +141,7 @@ TIPS: tuple[Tip, ...] = (
     ),
     Tip("Tip: Esc goes back, or stops what mailctl is waiting on."),
     Tip("Tip: 1, 2 and 3 go to Mail, Filters and Account."),
-    Tip("Tip: Help, Check the connection tests both servers."),
+    Tip("Tip: Help, Check the connection: do both servers answer?"),
     Tip(
         "Tip: View, then Save settings to file, keeps today's choices for "
         "good."

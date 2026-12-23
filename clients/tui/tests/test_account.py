@@ -154,6 +154,117 @@ async def test_account_shows_its_parts_in_order(scene, size):
 
 
 # ----------------------------------------------------------------------------
+async def test_the_buttons_labels_start_in_one_column(scene):
+    """As the design draws them. Break: centre the labels, as Textual
+    does, and this goes red."""
+    play(scene)
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await on_account(pilot, app)
+        rows = screen_text(app).splitlines()
+
+        assert {
+            row.index(words)
+            for words in ("Check the connection", "Test the servers")
+            for row in rows
+            if words in row
+        } == {2}
+
+
+# ----------------------------------------------------------------------------
+async def test_a_long_alert_wraps_to_the_window(scene):
+    """Every word of it in view at 60 columns, the scrollbar taken off.
+    Break: leave the log its own least width and this goes red."""
+    text = " ".join(f"word{n:02}" for n in range(30))
+    play(
+        scene,
+        alerts=[
+            {"version": 2, "alert": {"channel": "mail", "text": text}},
+            *alerts(9),
+        ],
+    )
+    app = scene.app()
+
+    async with app.run_test(size=(60, 20)) as pilot:
+        screen = await on_account(pilot, app)
+        log = screen.query_one(AlertLog)
+        await settle(pilot, lambda: log.max_scroll_y > 0)
+
+        assert log.max_scroll_x == 0
+
+        log.scroll_home(animate=False)
+        shown = ""
+
+        for top in range(log.max_scroll_y + 1):
+            log.scroll_to(y=top, animate=False)
+            await settle(pilot, lambda top=top: log.scroll_y == top)
+            await pilot.pause()
+            shown += screen_text(app)
+
+        assert [w for w in text.split() if w not in shown] == []
+        assert not any("Alert from" in line.text for line in log.lines)
+
+
+# ----------------------------------------------------------------------------
+async def test_an_empty_alert_list_is_no_stop_for_tab(scene):
+    """And is one once an alert comes. Break: let it take the focus
+    whatever it holds and this goes red."""
+    play(scene, alerts=alerts(1), alerts_on="config.test")
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        screen = await on_account(pilot, app)
+        screen.query_one(MarkChoice).focus()
+        await pilot.press("tab")
+        await settle(
+            pilot,
+            lambda: app.focused is screen.query_one("#check_connection"),
+        )
+
+        await pilot.press("c")
+        await reach(pilot, app, ConnectionCheck)
+        await settle(pilot, lambda: not app.screen.running)
+        await pilot.press("escape")
+        await reach(pilot, app, AccountScreen)
+        screen.query_one(MarkChoice).focus()
+        await pilot.press("tab")
+        await settle(pilot, lambda: app.focused is screen.query_one(AlertLog))
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("size", SMALL)
+async def test_the_reasons_for_a_key_fit_the_tip_row(scene, size):
+    """A check mailctl never started for, and Escape with nowhere to go,
+    each whole at 60 columns. Break: word either longer and this goes
+    red."""
+    play(
+        scene,
+        refuse="initialize",
+        refusal_code="setting_invalid",
+        refusal_message="no",
+    )
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await settle(pilot, lambda: bool(app.start_refusal))
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
+        await pilot.press("3")
+        await reach(pilot, app, AccountScreen)
+
+        for key, words in (
+            (
+                "c",
+                "c Check the connection: not started; Account says why.",
+            ),
+            ("escape", "nothing to go back to; 1 to 3 change section."),
+        ):
+            await pilot.press(key)
+            await settle(pilot, lambda words=words: words in screen_text(app))
+
+
+# ----------------------------------------------------------------------------
 async def test_many_alerts_scroll_under_the_rest(scene):
     """Check 2."""
     play(scene, alerts=alerts(30))
@@ -245,7 +356,7 @@ async def test_a_mailctl_that_will_not_start_says_why_there(scene):
         await reach(pilot, app, MailScreen)
 
         assert app.why("check_connection") == (
-            "mailctl couldn't start; Account says why."
+            "not started; Account says why."
         )
 
         app.action_check_connection()
@@ -451,7 +562,7 @@ async def test_the_settings_file_wins_until_it_is_saved(scene, filed, said):
 
         assert kept(app) == (
             f"For this run: after 10 s. Your settings file says {said}; "
-            "View, Save settings to file keeps after 10 s."
+            "to keep this choice, use View, Save settings to file."
         )
         assert screen.query_one("#account-body").max_scroll_y == 0
 
@@ -565,7 +676,7 @@ async def test_a_choice_that_cannot_be_kept_is_in_force_all_the_same(
 @pytest.mark.parametrize("typed", ["0", "61", ""])
 async def test_what_is_not_a_delay_changes_nothing(scene, typed, by):
     """Check 37. Break: clamp the number instead and this goes red."""
-    play(scene)
+    play(scene, alerts=alerts(1))
     app = scene.app()
 
     async with app.run_test(size=(80, 24)) as pilot:

@@ -248,9 +248,9 @@ FEATURES:
   connection" says whether each server answered and shows every setting in
   use with where it came from; "Test the servers" shows what each one
   offers. Both are in the Help menu everywhere, and an error popup for a
-  server that did not answer offers the check. Account also chooses whether
-  opening a message marks it read at once, after a delay or never, which
-  until now took an edit to `tui.toml`.
+  server that did not answer offers the check. On Account you also choose
+  whether opening a message marks it read at once, after a delay or never,
+  which until now took an edit to `tui.toml`.
 
 ENHANCEMENTS:
 

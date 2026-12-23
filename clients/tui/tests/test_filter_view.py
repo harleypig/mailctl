@@ -631,7 +631,10 @@ async def test_enter_tab_and_esc_move_between_list_and_filter(scene):
         await pilot.pause(0.1)
 
         assert table.has_focus
-        assert "this is the first screen of Filters" in screen.note_words
+        assert (
+            "nothing to go back to; 1 to 3 change section."
+            in screen.note_words
+        )
 
 
 # ----------------------------------------------------------------------------
