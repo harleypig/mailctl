@@ -566,7 +566,7 @@ async def test_the_walk_reaches_every_kind_of_text(scene):
     assert "This screen" in joined["keys"]
     assert "will be its full name" in joined["name a folder, new"]
     assert "you asked for" in joined["create a folder"]
-    assert "1 filter puts mail in them" in joined["rename a folder"]
+    assert "1 filter puts mail in these folders" in joined["rename a folder"]
     assert "Reload" in joined["commands"]
     assert "Theme: dark" in joined["commands"]
     assert "Subject" in joined["search"]

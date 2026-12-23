@@ -20,7 +20,7 @@ from rich.cells import cell_len
 
 from .client import ApiError, ApiGone
 from .fit import cut
-from .text import one_line
+from .text import in_quotes, one_line
 
 __all__ = [
     "APPLY_STOPPED",
@@ -616,13 +616,13 @@ def missing_extensions(names: list) -> str:
 # ----------------------------------------------------------------------------
 def activation(plan: dict) -> str:
     """Whether saving changes which filter set runs, as the plan says."""
-    filterset = quoted(plan.get("filterset", ""))
+    filterset = in_quotes(plan.get("filterset", ""))
     active = plan.get("active")
 
     if not plan.get("activate"):
         return (
-            f"Filter set {filterset} is not the active one ({quoted(active)} "
-            "is), so it is stored but not run."
+            f"Filter set {filterset} is not the active one "
+            f"({in_quotes(active)} is), so it is stored but not run."
         )
 
     if active is None:
@@ -634,7 +634,7 @@ def activation(plan: dict) -> str:
     if active != plan.get("filterset"):
         return (
             f"Filter set {filterset} will become the active one, in place "
-            f"of {quoted(active)}."
+            f"of {in_quotes(active)}."
         )
 
     return ""

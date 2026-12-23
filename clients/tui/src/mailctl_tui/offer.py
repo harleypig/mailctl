@@ -748,15 +748,6 @@ COMMANDS: tuple[Command, ...] = (
         )
         for number, (name, words) in enumerate(SECTIONS, 1)
     ),
-    # Account's old key, for one release: it says where Account went (#526).
-    Command(
-        ANYWHERE,
-        "4",
-        "account_moved",
-        "Account is 3 now",
-        shown=False,
-        retired=True,
-    ),
     Command(ANYWHERE, "q", "quit", "Quit", shown=False, menu="Go", group=1),
     Command(ANYWHERE, "?", "keys", "Keys", shown=False, menu="Help"),
     Command(

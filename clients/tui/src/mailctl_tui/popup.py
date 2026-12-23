@@ -43,7 +43,7 @@ from .offer import (
     command,
     key_words,
 )
-from .text import one_line
+from .text import in_quotes, one_line
 
 __all__ = [
     "NAME_WIDTH",
@@ -363,10 +363,10 @@ def alias_words(folder: str, alias: dict) -> tuple[str, str]:
     """What is said of a folder to be called ``folder``, named as
     ``alias``, and the page that says so (#616)."""
     return (
-        f"{render.quoted(alias.get('name', ''))} is a name the mail "
+        f"{in_quotes(alias.get('name', ''))} is a name the mail "
         "server's documentation gives its "
         f"{one_line(str(alias.get('role', '')))} folder, so the server may "
-        f"treat {render.quoted(folder)} as one. See:",
+        f"treat {in_quotes(folder)} as one. See:",
         one_line(str(alias.get("reference", ""))),
     )
 

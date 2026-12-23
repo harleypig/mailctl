@@ -185,8 +185,6 @@ FEATURES:
   up first. `w` hides a folder in webmail, or shows it again, at once; a
   hidden folder stays in the tree, marked `~`. The TUI refuses to rename
   the inbox, a folder the server uses, or a folder that holds one of them.
-  The unbuilt Folders section is gone, so Account's key is `3`; `4`, its
-  key until now, says so.
 * **The TUI's filter form can name a new folder inside one you have**
   ([#634]). "New subfolder..." in the folder list asks for the new
   folder's name and which folder to put it under, and joins the two with

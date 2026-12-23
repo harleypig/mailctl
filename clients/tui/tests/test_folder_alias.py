@@ -23,8 +23,8 @@ from textual.widgets import Button, Checkbox, Input
 SMALL = (80, 24)
 URL = "https://docs.example.com/default-folders.html"
 WORDS = (
-    "'Spam' is a name the mail server's documentation gives its junk "
-    "folder, so the server may treat 'INBOX.Spam' as one. See:"
+    '"Spam" is a name the mail server\'s documentation gives its junk '
+    'folder, so the server may treat "INBOX.Spam" as one. See:'
 )
 KEYS = (
     "Press y (Create it anyway) to go on, which still asks before anything "
@@ -235,7 +235,7 @@ async def test_the_real_api_finds_the_name_and_the_setting_silences_it(
         if notice == "true":
             await reach(pilot, app, FolderAliasScreen)
 
-            assert "'Archives' is a name" in shown(app, "#alias-what")
+            assert '"Archives" is a name' in shown(app, "#alias-what")
             assert "its archive folder" in shown(app, "#alias-what")
             assert shown(app, "#alias-reference").startswith("https://")
 

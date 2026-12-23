@@ -679,11 +679,6 @@ class MailctlApp(App[None]):
         await self.switch_mode(name)
 
     # ------------------------------------------------------------------------
-    def action_account_moved(self) -> None:
-        if isinstance(self.screen, Framed):
-            self.screen.show_status("Account is 3 now.")
-
-    # ------------------------------------------------------------------------
     def action_theme(self, choice: str) -> None:
         """Put the theme ``choice`` in force and remember it for the next
         run; the status line says whether the settings file will put

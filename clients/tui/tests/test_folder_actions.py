@@ -435,7 +435,7 @@ async def test_the_question_says_what_else_the_plan_makes(scene):
         await reach(pilot, app, FolderChangeScreen)
 
         assert (
-            'The mail server puts it there; you asked for "Lists.New".'
+            'The mail server uses that name; you asked for "Lists.New".'
         ) in asked(app)
         assert (
             'This also makes "INBOX.Lists", which is not a folder of its '
@@ -460,7 +460,7 @@ async def test_a_rename_names_every_filter_and_follows(scene, size):
             'Rename "Lists.GitHub" to "Lists.Code"? Its mail stays in it.'
         ) in asked(app)
         assert (
-            "2 filters put mail in it and are changed to the new name:\n"
+            "2 filters put mail in this folder and will use its new name:\n"
             "  all-lists\n  announce"
         ) in asked(app)
         assert "A backup of all the filters is kept first." in asked(app)
@@ -501,7 +501,7 @@ async def test_a_renamed_folder_stays_open_here_and_next_time(scene):
         assert (
             "Its mail stays in it, and the folder inside it moves with it."
         ) in asked(app)
-        assert "No filter in use puts mail in them." in asked(app)
+        assert "No filter in use puts mail in these folders." in asked(app)
 
         await answered(pilot, app, "y")
 
@@ -736,7 +736,10 @@ async def test_a_rename_that_did_not_fully_land_says_what_is_wrong(scene):
         await pilot.press("y")
         await reach(pilot, app, ErrorScreen)
 
-        assert "is subscribed, as 'Lists.GitHub' was" in asked(app)
+        assert (
+            "This should be true but is not: 'Lists.Code' is subscribed, as "
+            "'Lists.GitHub' was (webmail will not show it)"
+        ) in asked(app)
         assert "exists" not in asked(app)
 
         await settle(pilot, lambda: cursor(app) == "Lists.Code")
@@ -913,14 +916,96 @@ async def test_webmail_is_named_only_where_a_folder_can_be_hidden(
         assert ("Shown in webmail" in screen_text(app)) is visible
 
 
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("folder", "method", "heading"),
+    [
+        ("Junk", "folder.subscribe", "Show in webmail"),
+        ("Lists", "folder.unsubscribe", "Hide in webmail"),
+    ],
+)
+async def test_a_refused_w_is_headed_by_what_it_would_do(
+    scene, folder, method, heading
+):
+    """Break: head it with the menu's checkbox, "Shown in webmail"."""
+    scenery(scene, refuse=f"{method}.execute", refusal_message="no")
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await on_folder(pilot, app, folder)
+        await pilot.press("w")
+        await reach(pilot, app, ErrorScreen)
+
+        assert app.screen.heading == heading
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "name", ["GitHub", "a-folder-with-a-name-far-too-long-for-one-line"]
+)
+async def test_the_status_line_cuts_the_name_and_not_the_notes(scene, name):
+    """At 60 columns, for the open folder, hidden in webmail. Break: leave
+    the line to cut its end, or give a wait no room."""
+    folder = f"Lists.{name}"
+    notes = "  (open, hidden in webmail)"
+    document = account()
+
+    for item in document["folders"]:
+        if item["name"] == "Lists.GitHub":
+            item |= {"name": folder, "subscribed": False}
+
+    scenery(scene, folder, folders=document)
+    app = scene.app()
+
+    async with app.run_test(size=NARROW) as pilot:
+        await on_folder(pilot, app, folder)
+        steady = shown(app, "#place")
+
+        assert steady.endswith(notes)
+        assert steady.startswith("Lists.")
+        assert (folder in steady) is (name == "GitHub")
+        assert steady in screen_text(app)
+
+        waiting = "Reading the folders ... 3s"
+        app.screen.put_status(waiting, app.screen.WAITING)
+        await pilot.pause()
+
+        assert shown(app, "#place").endswith(notes)
+        assert shown(app, "#place") in screen_text(app)
+        assert waiting[:20] in screen_text(app)
+
+        app.screen.put_status("", app.screen.STEADY)
+        await pilot.pause()
+
+        assert shown(app, "#place") == steady
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("missing", "words"),
+    [
+        (["A"], 'makes "A", which is not a folder'),
+        (["A", "A.B"], 'makes "A" and "A.B", which are not folders'),
+        (["A", "A.B", "A.B.C"], 'makes "A", "A.B" and "A.B.C", which are not'),
+    ],
+)
+def test_missing_parents_are_listed_as_a_sentence(missing, words):
+    """Break: put "and" between each."""
+    plan = {"folder": {"folder": "A.B.C.D"}, "missing_parents": missing}
+    screen = folders.creation(plan, "", False)
+
+    assert words in "\n".join(text for _id, text in screen.lines)
+
+
 # ############################################################################
 # The Folders section, gone
 # ############################################################################
 
 
 # ----------------------------------------------------------------------------
-async def test_account_is_3_and_4_says_so(scene):
-    """Check 19. Break: leave ``4`` out, or name a Folders section."""
+async def test_account_is_3_and_4_is_no_key(scene):
+    """Check 19, but for ``4``, which no release had. Break: bind ``4``, or
+    name a Folders section."""
     scenery(scene)
     app = scene.app()
 
@@ -934,9 +1019,11 @@ async def test_account_is_3_and_4_says_so(scene):
         ):
             await pilot.press(key)
             await reach(pilot, app, screen)
+            assert "4" not in app.active_bindings
+
             await pilot.press("4")
 
-            assert app.screen.note_words == "Account is 3 now."
+            assert app.screen.note_words == ""
             assert isinstance(app.screen, screen)
 
         entries = [

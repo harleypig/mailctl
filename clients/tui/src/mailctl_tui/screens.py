@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, ClassVar
 
+from rich.cells import cell_len
 from rich.text import Text
 from textual import events, work
 from textual.app import ComposeResult
@@ -46,7 +47,7 @@ from . import folders, popup, render, retry
 from .apply import ApplyScreen
 from .client import ApiError, ApiGone
 from .find import FindScreen
-from .fit import fill, kept_top, scroll_to_top
+from .fit import cut_middle, fill, kept_top, scroll_to_top
 from .frame import Framed, Gated
 from .matches import (
     FILTER_VERSION,
@@ -433,8 +434,8 @@ class MailScreen(Framed):
         # shown or hidden, from its key to its answer, the question it may
         # ask between the two included.
         self.removing = False
-        # The folder a rename sent changes, its new name and what separates
-        # the names, until the folders are read again (#526).
+        # The folder being renamed, its new name, and the separator between
+        # names, until the folders are read again (#526).
         self.renamed: tuple[str, str, str] | None = None
         # Whether the message pane has the focus; the message the user has
         # opened there, as ``shown`` is, and whether its text has shown
@@ -545,6 +546,7 @@ class MailScreen(Framed):
     # ------------------------------------------------------------------------
     def on_resize(self, event: events.Resize) -> None:
         self.show_width()
+        self.show_where()
 
     # ------------------------------------------------------------------------
     def folder_width(self) -> int:
@@ -742,16 +744,14 @@ class MailScreen(Framed):
         listed = str(self.listing.get("folder") or "")
 
         if self.focused is tree and tree.cursor_node is not None:
-            folder = str(tree.cursor_node.data or "")
-            found = tree.folders.get(folder)
-            notes = ["open"] if folder == listed else []
+            folder = one_line(str(tree.cursor_node.data or ""))
 
-            if tree.marks_hidden and found is not None and found.hidden:
-                notes.append("hidden in webmail")
+            if notes := self.folder_notes():
+                said = f"  ({', '.join(notes)})"
+                room = max(1, self.place_room() - cell_len(said))
+                folder = cut_middle(folder, room) + said
 
-            return Text(
-                one_line(folder) + (f"  ({', '.join(notes)})" if notes else "")
-            )
+            return Text(folder)
 
         if not listed:
             return Text("")
@@ -764,6 +764,39 @@ class MailScreen(Framed):
             words += f"  {row + 1} of {len(messages)}"
 
         return Text(words)
+
+    # ------------------------------------------------------------------------
+    def folder_notes(self) -> list[str]:
+        """What the status line says of the folder the tree's cursor is on,
+        while the tree has the focus."""
+        tree = self.query_one("#tree", FolderTree)
+        found = tree.at_cursor()
+
+        if self.focused is not tree or found is None:
+            return []
+
+        notes = ["open"] if found.name == self.listing.get("folder") else []
+
+        if tree.marks_hidden and found.hidden:
+            notes.append("hidden in webmail")
+
+        return notes
+
+    # ------------------------------------------------------------------------
+    def show_where(self) -> None:
+        super().show_where()
+
+        # What is said of a folder is never cut: its name is, to fit.
+        for widget in self.query("#place").results(Static):
+            widget.set_class(bool(self.folder_notes()), "-noted")
+
+    # ------------------------------------------------------------------------
+    def show_status_line(self, *args: object) -> None:
+        super().show_status_line(*args)
+
+        # A wait's words take room from the folder's name.
+        if self.query("#place.-noted"):
+            self.show_where()
 
     # ------------------------------------------------------------------------
     def lay_out(self) -> None:
@@ -3024,7 +3057,7 @@ class MailScreen(Framed):
         except (ApiError, ApiGone) as exc:
             self.failed(
                 exc,
-                folders.heading("toggle_webmail"),
+                f"{'Show' if show else 'Hide'} in webmail",
                 f"Couldn't {'show' if show else 'hide'} it in webmail",
                 key_words(command(MAIL, "screen.toggle_webmail").key or ""),
             )

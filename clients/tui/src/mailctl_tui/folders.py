@@ -319,7 +319,7 @@ def moved_by_server(name: str, asked: str) -> list[str]:
         return []
 
     return [
-        f"The mail server puts it there; you asked for {folder_name(asked)}."
+        f"The mail server uses that name; you asked for {folder_name(asked)}."
     ]
 
 
@@ -336,6 +336,14 @@ def alias_paragraph(name: str, alias: object) -> list[str]:
 
 
 # ----------------------------------------------------------------------------
+def listed(names: list[str]) -> str:
+    """The names as a sentence lists them: A, B and C."""
+    *before, last = names
+
+    return f"{', '.join(before)} and {last}" if before else last
+
+
+# ----------------------------------------------------------------------------
 def creation(plan: dict, asked: str, webmail: bool) -> FolderChangeScreen:
     """The question for a ``folder.create.plan`` of the folder the popup
     showed as ``asked``, empty where it could not; ``webmail``, whether the
@@ -349,7 +357,7 @@ def creation(plan: dict, asked: str, webmail: bool) -> FolderChangeScreen:
 
     if missing:
         what.append(
-            f"This also makes {' and '.join(missing)}, which "
+            f"This also makes {listed(missing)}, which "
             + (
                 "is not a folder of its own yet."
                 if len(missing) == 1
@@ -395,20 +403,21 @@ def renaming(plan: dict, asked: str) -> FolderChangeScreen:
         *moved_by_server(name, asked),
         *alias,
     ]
-    place = "them" if inside else "it"
+    place = "these folders" if inside else "this folder"
+    use = "the new names" if inside else "its new name"
     filters = changed_filters(plan)
 
     if filters:
         puts = (
-            f"1 filter puts mail in {place} and is"
+            f"1 filter puts mail in {place}"
             if len(filters) == 1
-            else f"{len(filters)} filters put mail in {place} and are"
+            else f"{len(filters)} filters put mail in {place}"
         )
         names = [
             f"  {cut_middle(one_line(each), NAME_WIDTH)}" for each in filters
         ]
         what += [
-            "\n".join([f"{puts} changed to the new name:", *names]),
+            "\n".join([f"{puts} and will use {use}:", *names]),
             "A backup of all the filters is kept first.",
             *also(plan),
         ]
@@ -487,7 +496,7 @@ def failed_checks(result: dict) -> str:
         if isinstance(check, dict) and not check.get("ok"):
             detail = check.get("detail")
             lines.append(
-                f"Not so: {check.get('label')}"
+                f"This should be true but is not: {check.get('label')}"
                 + (f" ({detail})" if detail else "")
             )
 

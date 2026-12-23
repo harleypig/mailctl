@@ -73,8 +73,8 @@ like it:
   where; Escape cancels, and nothing is saved. The mail already
   delivered is left alone; `mailctl filter apply` acts on that.
 
-With the cursor in Mail's folder tree, you can also change your folders.
-The Folder menu does the same from anywhere in Mail:
+You can also change your folders, with the cursor in Mail's folder tree or,
+from anywhere in Mail, with the Folder menu:
 
 * **Make a folder** (`N`). Choose the folder to put it under, or "Top
   level", and type its name. The TUI adds the mail server's separator and
@@ -89,8 +89,8 @@ The Folder menu does the same from anywhere in Mail:
 
 Making or renaming a folder asks first: at that question, `y` goes ahead,
 and Enter or Escape goes back to the name with nothing changed. The TUI
-does not rename the inbox, a folder the server uses, such as Trash or Junk,
-or a folder that holds one of those. It cannot delete a folder.
+does not rename the inbox, a folder the server uses (such as Trash or
+Junk), or a folder that holds one of those. It cannot delete a folder.
 
 `?` lists every key of the screen you are on, and `Ctrl+P` lists what you
 can do there, searchable by its name or by the `mailctl` command that does

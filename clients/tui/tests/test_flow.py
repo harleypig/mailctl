@@ -830,7 +830,7 @@ async def test_a_filter_saved_where_the_server_does_not_run_it_says_so(
     async with app.run_test(size=SIZE) as pilot:
         await open_plan(pilot, app)
 
-        assert "! Filter set 'work' is not the active one" in shown(
+        assert '! Filter set "work" is not the active one' in shown(
             app, "#warnings"
         )
 
