@@ -352,6 +352,13 @@ BUG FIXES:
   The same holds when the TUI reads the list again itself, such as after
   a filter is applied or a delete fails. Opening a folder or making a new
   search still starts at the top.
+* **Pressing Enter twice quickly in the TUI's search form no longer closes
+  the TUI with an error** ([#645]). The second Enter closed the screen under
+  the form as well as the form. The same could happen when a popup's button
+  was pressed twice, in the password prompt, in the command list
+  (`Ctrl+P`), when Escape was pressed twice in the list of folders to move a
+  message to, and when a menu was double-clicked. Each now closes once, and
+  what was chosen runs once.
 
 NOTES:
 
@@ -2569,3 +2576,4 @@ NOTES:
 [#635]: https://github.com/harleypig/mailctl/issues/635
 [#641]: https://github.com/harleypig/mailctl/issues/641
 [#646]: https://github.com/harleypig/mailctl/issues/646
+[#645]: https://github.com/harleypig/mailctl/issues/645

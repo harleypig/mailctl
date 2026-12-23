@@ -24,6 +24,7 @@ from mailctl_tui.about import AboutScreen
 from mailctl_tui.app import PasswordScreen
 from mailctl_tui.find import FindScreen
 from mailctl_tui.frame import (
+    CommandScreen,
     KeyMapScreen,
     MenuBar,
     MenuScreen,
@@ -583,6 +584,7 @@ def overlays() -> list[type]:
 OVERLAYS = {
     "MenuScreen": lambda app: MenuScreen(app.screen, "Folder"),
     "KeyMapScreen": lambda app: KeyMapScreen(app.screen),
+    "CommandScreen": lambda app: CommandScreen(),
     "PasswordScreen": lambda app: PasswordScreen("Password"),
     "SaveSettingsScreen": lambda app: SaveSettingsScreen(
         prefs.plan_save(prefs.path(), app.prefs)
