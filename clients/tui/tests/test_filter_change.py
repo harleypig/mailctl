@@ -852,6 +852,7 @@ async def test_esc_stops_a_change(scene, size, answer):
         }
 
         assert [entries[action] for action in CHANGES] == [False] * 3
+        assert [entries[action] for action in screen.HELD] == [False] * 4
 
         for key in KEYS.values():
             await pilot.press(key)
@@ -880,6 +881,34 @@ async def test_esc_stops_a_change(scene, size, answer):
             )
 
         assert screen.wanted("switch")
+
+
+# ----------------------------------------------------------------------------
+async def test_nothing_opens_under_the_question(scene, size):
+    """``a`` while the plan is made: the form would open, and the question
+    over it would take a ``y`` typed there as a yes. Break: hold only the
+    three keys."""
+    scene.write(
+        capabilities=CAPABILITIES, filters=five(), hold="filter.disable.plan"
+    )
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        screen = await on_filters(pilot, app)
+        await pilot.press("t")
+        await settle(pilot, lambda: "held" in scene.seen())
+
+        for key in ("a", "e", "x", "ctrl+r"):
+            await pilot.press(key)
+            await pilot.pause()
+
+            assert app.screen is screen
+            assert "waiting for mailctl" in screen.note_words
+
+        scene.release()
+        await reach(pilot, app, ChangeScreen)
+
+        assert app.screen_stack[-2] is screen
 
 
 # ############################################################################

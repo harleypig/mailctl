@@ -260,6 +260,9 @@ class FiltersScreen(Framed):
     # Below this width the list drops When; the pane has it (D17).
     NARROW = 70
 
+    # What waits while a filter is being changed, beside another change.
+    HELD = ("add", "edit", "apply", "reload")
+
     # The fewest rows the list is given: its heading and one filter.
     FEWEST = 2
 
@@ -401,6 +404,11 @@ class FiltersScreen(Framed):
 
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
+        # The question about a change would open over what these open, and
+        # take a key typed there for its answer (#521).
+        if self.changing and action in self.HELD:
+            return False
+
         if action in ("apply", "open"):
             return bool(self.highlighted())
 
@@ -781,6 +789,9 @@ class FiltersScreen(Framed):
 
     # ------------------------------------------------------------------------
     def why(self, action: str) -> str | None:
+        if self.changing and action in self.HELD:
+            return "waiting for mailctl; Esc stops it."
+
         if action == "back":
             return (
                 "this is the first screen of Filters; 1 to 4 go to a section."
