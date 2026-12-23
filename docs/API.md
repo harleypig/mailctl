@@ -78,7 +78,7 @@ anything connects, as the command line refuses the option it hides.
 | `filterset.backup` | `output?`, `dry_run?` | `{"version", "result": {"command", "filterset", "path", "filters", "written"}}` |
 | `filterset.backups` | | the `filterset backups --json` document |
 | `folder.list` | `counts?` | the `folder list --json` document, each folder's `role` included, with `counts` as `--counts` gives it |
-| `mail.search` | `folder?`, `filter?`, `raw?`, `limit?`, `sort?`, `like?`, `build_filter?` | the `mail search --json` document, each message with its `preview`, or with `build_filter` a filter document |
+| `mail.search` | `folder?`, `filter?`, `raw?`, `limit?`, `sort?`, `like?`, `build_filter?`, `previews?` | the `mail search --json` document, each message with its `preview`, or with `build_filter` a filter document |
 | `mail.view` | `uid`, `folder?`, `uidvalidity?`, `raw?`, `max_bytes?` | the `mail view --json` document, or with `raw` `{"version", "source"}` (below) |
 | `mail.senders` | `folder?`, `filter?`, `by?`, `top?`, `minimum?`, `max_messages?` | the `mail senders --json` document |
 | `server.test` | | `{"version", "test": {…}}` (below) |
@@ -178,6 +178,21 @@ show nothing.
   of its HTML as text where it has only HTML, at most 200 characters.
   It is read from the start of the message only, and is `""` where
   there is none. Nothing is marked read.
+* **`previews: false`** lists without reading any listed message's text,
+  which is one request fewer to the mail server. The document keeps its
+  shape: every `preview` is there and is `""`, so an empty one no longer
+  tells you that the message has no text. `previews` is `true` unless given,
+  and anything but `true` or `false` is refused with `-32602`.
+* **`mail.search`'s `more`** is `true` when `limit` cut the listing short. It
+  is not a count, and with a `filter` or `like` it does not mean that
+  another message matches: the server's search can return messages that
+  those criteria then rule out, and the ones past the limit have not been
+  checked. The exception is a `sort` the server cannot do itself: every
+  message the search returned is checked first, so there `true` does mean
+  that more match.
+  `false` is certain: every match is listed. To count the matches, send the
+  same search with `limit: null` and `previews: false`; `more` is then
+  `false`, and the number of `messages` is the count.
 * **`mail.search`'s `like`** is `{"uid", "uidvalidity"?, "derive"?}`, and
   does what `mail search --like UID --uidvalidity N --derive HEADERS`
   does: it adds criteria taken from that message in `folder` and merges
