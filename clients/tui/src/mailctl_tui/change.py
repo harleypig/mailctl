@@ -19,7 +19,7 @@ from textual.widget import Widget
 from textual.widgets import Static
 
 from .filterview import in_quotes, then_cell
-from .fit import cut
+from .fit import ELLIPSIS, cut
 from .offer import CHANGE, FILTERS, PLACE, bindings, command, key_words
 from .popup import Popup
 from .render import activation
@@ -273,8 +273,9 @@ def switched(change: Change, plan: dict, item: dict) -> ChangeScreen:
 
     if plan.get("enable"):
         then = cut(then_cell(item), THEN_WIDTH)
+        end = "" if then.endswith(ELLIPSIS) else "."
         does = (
-            f" It then does this to new mail that matches: {then}."
+            f" It then does this to new mail that matches: {then}{end}"
             if then
             else ""
         )
@@ -349,7 +350,8 @@ def reordered(names: list[str], start: int, place: int) -> list[str]:
 class PlaceList(Widget, can_focus=True):
     """The filters in the order they would run, the one carried marked
     ``>`` and reversed, so it reads without colour. Eight rows at most; the
-    wheel scrolls it, and carrying the filter keeps it in sight."""
+    wheel scrolls it, and carrying the filter keeps it in sight, with
+    the ones it is between."""
 
     ROWS = 8
 
@@ -380,7 +382,11 @@ class PlaceList(Widget, can_focus=True):
 
     # ------------------------------------------------------------------------
     def keep_in_sight(self) -> None:
-        self.top = min(max(self.top, self.place - self.ROWS + 1), self.place)
+        """The filter carried, and its neighbour either side, so the first
+        row or the last is only ever its place in the whole order."""
+        above = max(self.place - 1, 0)
+        below = min(self.place + 1, len(self.filters) - 1)
+        self.top = min(max(self.top, below - self.ROWS + 1), above)
 
     # ------------------------------------------------------------------------
     def carry_to(self, place: int) -> None:

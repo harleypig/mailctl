@@ -316,6 +316,8 @@ class MailctlApp(App[None]):
         # The tip row: a notification, then blank, then the tips in turn,
         # each for tips.TIP_SECONDS; and the reminders a round starts with.
         self.notice_is_tip = False
+        # The tip on the row; None for a reminder, or nothing.
+        self.tip: tips.Tip | None = None
         self.row_state = "tip"
         self.row_timer: Timer | None = None
         self.message_timer: Timer | None = None
@@ -894,6 +896,7 @@ class MailctlApp(App[None]):
         if self.row_state == "notification":
             self.notice_is_tip = True
             self.notice = ""
+            self.tip = None
             self.row_state = "blank"
             self.reminders = self.reminders_now()
 
@@ -921,6 +924,29 @@ class MailctlApp(App[None]):
         return found
 
     # ------------------------------------------------------------------------
+    def tip_applies(self, tip: tips.Tip) -> bool:
+        """Whether ``tip`` is true of the framed screen shown, under a
+        popup or not."""
+        framed = [s for s in self.screen_stack if isinstance(s, Framed)]
+
+        return tip.applies(
+            self.capabilities,
+            self.filters is not None,
+            framed[-1].SCREEN if framed else "",
+        )
+
+    # ------------------------------------------------------------------------
+    def check_tip(self) -> None:
+        """Another screen is shown: a tip that is wrong there makes way for
+        the next (#521)."""
+        if (
+            self.notice_is_tip
+            and self.tip is not None
+            and not self.tip_applies(self.tip)
+        ):
+            self.show_tip()
+
+    # ------------------------------------------------------------------------
     def show_tip(self) -> None:
         """The next reminder or tip that applies here and fits the row
         whole; the row is blank where none does."""
@@ -931,6 +957,8 @@ class MailctlApp(App[None]):
             # Another screen: its own tips come next.
             self.own_for = own
             self.own_tips = list(own)
+
+        self.tip = None
 
         while tried <= len(tips.TIPS) + len(self.reminders) + len(own):
             tried += 1
@@ -958,9 +986,9 @@ class MailctlApp(App[None]):
 
             words = tip.text()
 
-            if tip.applies(
-                self.capabilities, self.filters is not None
-            ) and tips.fits(words, columns):
+            if self.tip_applies(tip) and tips.fits(words, columns):
+                self.tip = tip
+
                 break
 
         else:

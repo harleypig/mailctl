@@ -16,6 +16,7 @@ from .text import one_line
 
 __all__ = [
     "INDICATOR",
+    "NOTHING_CHANGED",
     "SHOW_AFTER",
     "Stopped",
     "Wait",
@@ -30,6 +31,10 @@ SHOW_AFTER = 0.25
 # The moving indicator, one frame a tick; the seconds beside it change on
 # their own, so the wait reads as alive without colour too.
 INDICATOR = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+
+
+# What a change that was stopped, or never asked about, comes to.
+NOTHING_CHANGED = "Stopped; nothing was changed."
 
 
 class Stopped(Exception):
@@ -85,7 +90,7 @@ def stopped_words(wait: Wait, answer: object) -> str:
             else ""
         )
 
-        return f"Stopped; nothing was changed.{kept}"
+        return f"{NOTHING_CHANGED}{kept}"
 
     if isinstance(answer, ApiError) and error_code(answer) == APPLY_STOPPED:
         return failure(answer)

@@ -588,7 +588,7 @@ class FiltersScreen(Framed):
             params: dict = {"name": change.name}
 
             if moves:
-                chosen = await self.app.push_screen_wait(
+                chosen = await self.question(
                     PlaceScreen(self.names_and_off(), start, place)
                 )
 
@@ -609,7 +609,7 @@ class FiltersScreen(Framed):
 
             screen = ask(change, plan, item)
 
-            if await self.app.push_screen_wait(screen) == "carry_out":
+            if await self.question(screen, plan_id) == "carry_out":
                 return plan_id, plan
 
             self.discarding(plan_id)
@@ -653,16 +653,19 @@ class FiltersScreen(Framed):
 
         if code == "filterset_changed" or code in GONE:
             words = f"{change.undone}: the filter set changed."
+            check = "The filters are read again. Check them"
+            popup = ErrorScreen(change.heading, failure(exc), f"{check}.")
+
+            def say() -> str:
+                # Where the filter is gone, the key would change another.
+                if change.name in self.names:
+                    popup.go_on(f"{check}, then press {change.key} again.")
+
+                return words
+
             self.show_status(words, attention=True)
-            self.app.push_screen(
-                ErrorScreen(
-                    change.heading,
-                    failure(exc),
-                    "The filters are read again. Check them, then press "
-                    f"{change.key} again.",
-                )
-            )
-            self.read_again(lambda: words, attention=True)
+            self.app.push_screen(popup)
+            self.read_again(say, attention=True)
 
             return
 

@@ -216,6 +216,14 @@ class ErrorScreen(Popup):
 
         super().__init__(heading, lines)
 
+    # ------------------------------------------------------------------------
+    def go_on(self, then: str) -> None:
+        """Say ``then`` of how to go on, in place of what was said."""
+        self.lines = [self.lines[0], ("error-then", then)]
+
+        for line in self.query("#error-then").results(Static):
+            line.update(Text(then))
+
 
 # ----------------------------------------------------------------------------
 def error_words(exc: ApiError | ApiGone, again: str = "") -> tuple[str, str]:

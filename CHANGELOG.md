@@ -172,11 +172,11 @@ FEATURES:
   it** ([#521]). On Filters, `t` switches the highlighted filter, `m`
   carries it to another place in the list, and `Delete` removes it. Each
   asks first and changes nothing until you press `y`; the question before
-  a move names the filters that would stop running. mailctl backs the
-  filters up before each change, and `mailctl filterset restore` puts a
-  backup back. A filter that is off is no longer counted as broken, and
-  is shown in words like the rest. Reading the filters again keeps your
-  place in the list.
+  a move says which filters would, or might, stop running. mailctl backs
+  the filters up before each change, and `mailctl filterset restore` puts
+  a backup back. A filter that is off is no longer counted as broken, and
+  is now shown in words, as the others are. Reading the filters again
+  keeps your place in the list.
 * **The TUI's filter form can name a new folder inside one you have**
   ([#634]). "New subfolder..." in the folder list asks for the new
   folder's name and which folder to put it under, and joins the two with
@@ -377,6 +377,12 @@ BUG FIXES:
   (`Ctrl+P`), when Escape was pressed twice in the list of folders to move a
   message to, and when a menu was double-clicked. Each now closes once, and
   what was chosen runs once.
+* **A letter typed into the TUI's command list can no longer answer a
+  question that opens over it** ([#521]). With the command list
+  (`Ctrl+P`), the key map or a menu open while mailctl was still working
+  out a delete or a filter to save, the question opened on top, and a `y`
+  or `Y` typed for the list deleted the messages or saved the filter. The
+  question now does not open: nothing is changed, and the TUI says so.
 
 NOTES:
 

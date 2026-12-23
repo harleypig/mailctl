@@ -53,7 +53,14 @@ from .offer import (
     offered,
 )
 from .text import one_line
-from .wait import SHOW_AFTER, Stopped, Wait, stopped_words, wait_line
+from .wait import (
+    NOTHING_CHANGED,
+    SHOW_AFTER,
+    Stopped,
+    Wait,
+    stopped_words,
+    wait_line,
+)
 
 if TYPE_CHECKING:
     from .app import MailctlApp
@@ -912,6 +919,35 @@ class Framed(Gated):
             await self.mailctl.client.request(
                 "plan.discard", {"plan_id": plan_id}
             )
+
+    # ------------------------------------------------------------------------
+    def on_screen_resume(self) -> None:
+        self.mailctl.check_tip()
+
+    # ------------------------------------------------------------------------
+    def may_ask(self, *plan_ids: str) -> bool:
+        """Whether a question may open over this screen: not once the user
+        has opened something else over it, the command list say, where the
+        next letter typed would answer it. The plans ``plan_ids`` are then
+        discarded, and the tip row says that nothing was changed (#521)."""
+        if self.is_active:
+            return True
+
+        for plan_id in filter(None, plan_ids):
+            self.discarding(plan_id)
+
+        self.show_status(NOTHING_CHANGED)
+
+        return False
+
+    # ------------------------------------------------------------------------
+    async def question(self, popup: Screen[Any], *plan_ids: str) -> Any:
+        """Open ``popup``, about ``plan_ids``, and return its answer;
+        ``Stopped`` is raised where it may not open."""
+        if not self.may_ask(*plan_ids):
+            raise Stopped
+
+        return await self.app.push_screen_wait(popup)
 
     # ------------------------------------------------------------------------
     def on_key(self, event: events.Key) -> None:

@@ -2290,8 +2290,8 @@ class MailScreen(Framed):
 
             if scope is None and (asks or plan.get("discard") is not False):
                 listed = action == "delete_listed"
-                answer = await self.app.push_screen_wait(
-                    DeleteScreen(plan, listed)
+                answer = await self.question(
+                    DeleteScreen(plan, listed), plan_id
                 )
 
                 if answer != "delete":
@@ -2417,8 +2417,10 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     async def ask_scope(self, listed: Scope, every: Scope) -> Scope:
-        answer = await self.app.push_screen_wait(
-            DeleteScopeScreen(listed, every, self.in_search)
+        answer = await self.question(
+            DeleteScopeScreen(listed, every, self.in_search),
+            listed.plan_id,
+            every.plan_id,
         )
         chosen = {"listed": listed, "all": every}.get(answer or "")
 
@@ -2454,7 +2456,7 @@ class MailScreen(Framed):
                 ):
                     raise
 
-                answer = await self.app.push_screen_wait(
+                answer = await self.question(
                     DeleteLimitScreen(count, fields.get("limit"))
                 )
 
@@ -3619,9 +3621,13 @@ class AddScreen(Framed):
         self.show_status("")
         plan_id = str(reply.get("plan_id", ""))
         document = reply.get("document", {})
+        plan_ids = (plan_id, edit.rename_id if edit else "")
+
+        if not self.may_ask(*plan_ids):
+            return
 
         if not await self.folder_name_accepted(document.get("plan", {})):
-            await self.discard_plans(plan_id, edit.rename_id if edit else "")
+            await self.discard_plans(*plan_ids)
 
             return
 

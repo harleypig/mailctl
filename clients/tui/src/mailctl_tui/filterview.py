@@ -125,6 +125,24 @@ def criteria_of(item: dict) -> dict | None:
 
 
 # ----------------------------------------------------------------------------
+def tests_of(item: dict) -> list[tuple[str, str, list[str]]]:
+    """Each of the filter's tests, for one with no document: its header,
+    its match type and its values. A test of several values is one for each
+    where any test will do, as a document has them (#521)."""
+    found = []
+
+    for test in item.get("tests", []) or []:
+        header = one_line(str(test.get("header", "")))
+        kind = str(test.get("match_type", ""))
+        keys = [str(key) for key in test.get("keys", []) or []]
+        each = [[key] for key in keys]
+        split = item.get("combinator") == "anyof"
+        found += [(header, kind, some) for some in (each if split else [keys])]
+
+    return found
+
+
+# ----------------------------------------------------------------------------
 def when_cell(item: dict) -> str:
     """When the filter acts, short: from its document where there is one
     (D9), else from its tests, ``+ more`` for what mailctl cannot put in
@@ -148,16 +166,11 @@ def when_cell(item: dict) -> str:
 
         return joiner.join(parts)
 
-    parts = []
-
-    for test in item.get("tests", []) or []:
-        kind = str(test.get("match_type", ""))
-        keys = " or ".join(one_line(str(key)) for key in test.get("keys", []))
-        parts.append(
-            f"{one_line(str(test.get('header', '')))} "
-            f"{SHORT.get(kind, one_line(kind))} {keys}"
-        )
-
+    parts = [
+        f"{header} {SHORT.get(kind, one_line(kind))} "
+        f"{' or '.join(one_line(key) for key in keys)}"
+        for header, kind, keys in tests_of(item)
+    ]
     joiner = " and " if item.get("combinator") == "allof" else " or "
     line = joiner.join(parts)
 
@@ -359,15 +372,17 @@ def when_fields(item: dict) -> list[tuple[str, str]]:
             )
         ]
 
-        for test in item.get("tests", []) or []:
-            kind = str(test.get("match_type", ""))
-            keys = " or ".join(in_quotes(key) for key in test.get("keys", []))
-            found.append(
-                (
-                    one_line(str(test.get("header", ""))),
-                    f"{TEST_WORDS.get(kind, one_line(kind))} {keys}",
-                )
-            )
+        tests = tests_of(item)
+        kinds = {kind for _, kind, _ in tests}
+        every = IN_EVERY_ROW.get(min(kinds)) if len(kinds) == 1 else None
+
+        if every:
+            found.append(("In every row", every))
+
+        for header, kind, keys in tests:
+            values = " or ".join(in_quotes(key) for key in keys)
+            words = f"{TEST_WORDS.get(kind, one_line(kind))} "
+            found.append((header, values if every else words + values))
 
         if names := item.get("unmodelled"):
             found.append(

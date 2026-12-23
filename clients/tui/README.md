@@ -84,7 +84,7 @@ mailctl-tui --env-file ~/.config/mailctl/work.env
 | What would change | `y` | Saves it |
 | What would change | `Enter` | Goes to the filters once saved |
 | Filters | `t` | Turns the filter off, or on again; asks first |
-| Filters | `m` | Moves the filter in the order: Up and Down carry it, Enter shows what would change |
+| Filters | `m` | Moves the filter in the order: Up and Down carry it, Enter shows what would change; asks first |
 | Filters | `Delete` | Removes the filter; asks first |
 | Filters | `Ctrl+R` | Reads the filters again, keeping your place |
 

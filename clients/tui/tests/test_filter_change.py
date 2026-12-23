@@ -8,8 +8,15 @@ import json
 
 import pytest
 from conftest import CAPABILITIES, reach, settle
-from mailctl_tui.change import ChangeScreen, PlaceScreen, movement, moving
-from mailctl_tui.filterview import FilterText
+from mailctl_tui.change import (
+    ChangeScreen,
+    PlaceScreen,
+    movement,
+    moving,
+    switched,
+    switching,
+)
+from mailctl_tui.filterview import FilterText, when_fields
 from mailctl_tui.frame import KeyMapScreen, MenuScreen, menu_entries
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.sections import CantEditScreen, FiltersScreen
@@ -1167,3 +1174,163 @@ async def test_the_wheel_scrolls_the_places(scene):
         await pilot.pause()
 
         assert "> 2 filter-1 " in words(app)
+
+
+# ############################################################################
+# What the look review of 1de648f found
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+async def test_an_off_filter_reads_as_it_does_on(scene, size):
+    """When, in the pane and in the list, each value on its own row. Break:
+    word an off filter's tests one by one."""
+    document = five()
+    document["filters"][0]["tests"] = [
+        {
+            "header": "List-Id",
+            "match_type": "contains",
+            "keys": ["github.com", "example.com"],
+            "comparator": "i;ascii-casemap",
+        }
+    ]
+    criteria = document["filters"][0]["document"]["filter"]["criteria"]
+    criteria["terms"] = [
+        {"header": "List-Id", "value": value}
+        for value in ("github.com", "example.com")
+    ]
+    scene.write(capabilities=CAPABILITIES, filters=document)
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        screen = await on_filters(pilot, app)
+        on, row = pane(app), screen.rows[0]
+
+        assert any("In every row" in line for line in on)
+
+        await ask(pilot, app, "t")
+        await pilot.press("y")
+        await says(pilot, app, "Turned off. t turns it on again.")
+
+        assert states(app)["github"] == "off"
+        assert document["filters"][0]["document"] is not None
+        assert pane(app) == on
+        assert screen.rows[0][3:] == row[3:]
+
+
+# ----------------------------------------------------------------------------
+def test_an_off_filter_of_two_match_types_words_each_test():
+    """Rows that do not match alike each say how; and one of several
+    values under ``allof`` stays one row, since any of them will do. Break:
+    take the first test's match type for them all, or split the values."""
+
+    def when(*tests: tuple[str, list[str]]) -> list[tuple[str, str]]:
+        return when_fields(
+            {
+                "combinator": "allof",
+                "tests": [
+                    {"header": "To", "match_type": kind, "keys": keys}
+                    for kind, keys in tests
+                ],
+            }
+        )[1:]
+
+    assert when(("contains", ["a"]), ("is", ["b"])) == [
+        ("To", 'appears in it: "a"'),
+        ("To", 'is all of it: "b"'),
+    ]
+    assert when(("is", ["a", "b"]), ("is", ["c"])) == [
+        ("In every row", "the value is the whole of it"),
+        ("To", '"a" or "b"'),
+        ("To", '"c"'),
+    ]
+
+
+# ----------------------------------------------------------------------------
+async def test_the_next_neighbour_of_the_filter_carried_shows(scene, size):
+    """Going down and coming back up, but for the first place and the last.
+    Break: keep only the filter carried in sight."""
+    scene.write(capabilities=CAPABILITIES, filters=many(30))
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await on_filters(pilot, app)
+        await shown_at(pilot, app, 19)
+        await ask(pilot, app, "m")
+        screen = app.screen
+        assert isinstance(screen, PlaceScreen)
+        listing = screen.listing
+
+        for key, times in (("down", 10), ("up", 29)):
+            for _ in range(times + 1):
+                drawn = str(listing.render()).split("\n")
+                carried = [line[0] for line in drawn].index(">")
+
+                assert len(drawn) == listing.ROWS
+                assert (carried == 0) == (listing.place == 0)
+                assert (carried == len(drawn) - 1) == (listing.place == 29)
+
+                await pilot.press(key)
+
+        assert listing.place == 0
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("step", ["plan", "execute"])
+@pytest.mark.parametrize("action", CHANGES)
+async def test_a_filter_gone_is_not_offered_again(scene, size, action, step):
+    """Found gone by the plan, or once the filters are read again: the key
+    would now change another filter. Break: say to press it again whatever
+    is still listed."""
+    later = five()
+    del later["filters"][2]
+    scene.write(
+        capabilities=CAPABILITIES,
+        filters=five(),
+        elsewhere={"on": f"{METHODS[action]}.{step}", "filters": later},
+    )
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        screen = await on_filters(pilot, app)
+        await shown_at(pilot, app, 2)
+
+        if step == "execute":
+            await ask_any(pilot, app, action)
+            await pilot.press("y")
+
+        elif action == "move_filter":
+            await ask(pilot, app, "m")
+            await pilot.press("up", "enter")
+
+        else:
+            await pilot.press(KEYS[action])
+
+        await reach(pilot, app, ErrorScreen)
+        await settle(pilot, lambda: len(screen.names) == 4)
+        await settle(pilot, lambda: not screen.busy)
+        await pilot.pause()
+
+        assert "The filters are read again. Check them." in words(app)
+        assert "then press" not in words(app)
+        fits(app)
+
+
+# ----------------------------------------------------------------------------
+def test_a_cut_then_has_no_full_stop():
+    """Break: end the sentence after the cut's own dots."""
+
+    def asked(folder: str) -> str:
+        item = {
+            "name": "x",
+            "disabled": True,
+            "steps": [{"kind": "file", "argument": folder}],
+        }
+        screen = switched(
+            switching(item), {"filter": "x", "enable": True}, item
+        )
+
+        return dict(screen.lines)["change-0"]
+
+    assert "matches: Move to Lists. Mail already" in asked("Lists")
+    assert "… Mail already" in asked("Folder" * 30)
