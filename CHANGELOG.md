@@ -343,6 +343,13 @@ BUG FIXES:
   the TUI stopped with a traceback. In that same moment a second `Ctrl+Y`
   could also remove the only match left. And the only match left no longer
   shows a Remove button, which did nothing.
+* **Pressing Enter twice quickly in the TUI's search form no longer closes
+  the TUI with an error** ([#645]). The second Enter closed the screen under
+  the form as well as the form. The same could happen when a popup's button
+  was pressed twice, in the password prompt, in the command list
+  (`Ctrl+P`), when Escape was pressed twice in the list of folders to move a
+  message to, and when a menu was double-clicked. Each now closes once, and
+  what was chosen runs once.
 
 NOTES:
 
@@ -2559,3 +2566,4 @@ NOTES:
 [#608]: https://github.com/harleypig/mailctl/issues/608
 [#635]: https://github.com/harleypig/mailctl/issues/635
 [#641]: https://github.com/harleypig/mailctl/issues/641
+[#645]: https://github.com/harleypig/mailctl/issues/645
