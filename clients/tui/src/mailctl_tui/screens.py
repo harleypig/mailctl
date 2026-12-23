@@ -1876,6 +1876,7 @@ class MailScreen(Framed):
             return
 
         self.counting = int(delay)
+        self.prompt_first = True
         self.show_prompt(self.count_words())
         self.count_timer = self.set_interval(COUNT_EVERY, self.count)
 
@@ -1921,7 +1922,7 @@ class MailScreen(Framed):
 
         if self.counting > 1:
             self.counting -= 1
-            # Under a note, which stands until the next key.
+            # A note under it is kept, for should the countdown just stop.
             self.prompt_words = self.count_words()
             self.put_note(self.note_words, self.note_kind)
 
@@ -1938,6 +1939,7 @@ class MailScreen(Framed):
         self.count_timer.stop()
         self.count_timer = None
         self.counting = 0
+        self.prompt_first = False
         self.show_prompt("")
 
     # ------------------------------------------------------------------------

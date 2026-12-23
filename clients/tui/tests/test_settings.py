@@ -396,7 +396,7 @@ async def test_with_no_settings_file_saving_makes_one(scene):
     }
     assert text.startswith("# The mailctl TUI's settings. You own this file")
     assert (
-        len([line for line in text.splitlines() if line.startswith("#")]) <= 15
+        len([line for line in text.splitlines() if line.startswith("#")]) <= 16
     )
 
 

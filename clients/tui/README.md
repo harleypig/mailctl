@@ -77,7 +77,7 @@ mailctl-tui --env-file ~/.config/mailctl/work.env
 | Mail | `Enter` | Searches, or reads the chosen message |
 | Mail | `Ctrl+R` | Reads the folders and the list again, keeping your place |
 | Mail | `Escape` | From the list or the folders, leaves a search and lists the folder's newest messages |
-| Mail | `U` | Marks the message read, or unread; while a countdown to marking it read runs, keeps it unread |
+| Mail | `U` | Switches the message between read and unread; during the countdown before it is marked read, keeps it unread |
 | Message | `a` | Adds a filter for mail like this one |
 | Add a filter | `Ctrl+S` | Shows what would change |
 | What would change | `y` | Saves it |

@@ -133,9 +133,9 @@ FEATURES:
   from a mailing list.
 * **Opening a message in the TUI marks it read** ([#519]). Enter, a
   double click, or moving into the message opens it; moving through the
-  list does not. `U` switches a message between read and unread.
-  `mark_read_after` in `tui.toml` waits up to 60 seconds first, showing
-  the seconds left, or with `"never"` leaves marking to `U`.
+  list does not. `U` switches a message between read and unread. Set
+  `mark_read_after` in `tui.toml` to wait up to 60 seconds first, with
+  the seconds left shown, or to `"never"` to leave marking to `U`.
 * **Search in the TUI is a popup form** ([#584]), opened with `/`. It
   finds mail by any header or by the message's text, with as many rows as
   you want, in the folder you choose. `n` runs the same search again.

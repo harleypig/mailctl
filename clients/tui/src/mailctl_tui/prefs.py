@@ -101,7 +101,8 @@ NEW_FILE = """\
 # double_click_message  true or false: a double click opens a message
 # double_click_folder   true or false: a double click opens or closes a
 #                       folder holding folders; false by default
-# mark_read_after       seconds open before a message is read: 0-60, "never"
+# mark_read_after       how many seconds a message is open before it is
+#                       marked read: 0 to 60, or "never"; 0 by default
 """
 
 

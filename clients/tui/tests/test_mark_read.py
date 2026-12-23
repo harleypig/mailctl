@@ -677,6 +677,33 @@ async def test_a_reload_leaves_the_countdown_going(scene, monkeypatch):
 
 
 # ----------------------------------------------------------------------------
+async def test_the_countdown_shows_over_a_note(scene, size, monkeypatch):
+    """A reload during the countdown says so only under it, so the message
+    is never marked without warning; what ends it is said as usual. Break:
+    show the note first, as over any other prompt."""
+    monkeypatch.setattr(screens, "COUNT_EVERY", 30)
+    keep_settings(mark_read_after=3)
+    mail_of(scene)
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        mail = await ready(pilot, app)
+        await pilot.press("enter")
+        await settle(pilot, lambda: mail.counting > 0)
+        await pilot.press("ctrl+r")
+        await settle(pilot, lambda: mail.note_words == "Reloaded.")
+
+        assert tip(app) == "Marks read in 3 s. U keeps it unread."
+
+        mail.count()
+
+        assert tip(app) == "Marks read in 2 s. U keeps it unread."
+
+        await pilot.press("U")
+        await says(pilot, app, LEFT)
+
+
+# ----------------------------------------------------------------------------
 async def test_u_during_the_countdown_leaves_it_unread(scene, size):
     """Check 9. Break: have ``U`` mark the message instead."""
     keep_settings(mark_read_after=3)
