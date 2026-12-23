@@ -1096,6 +1096,23 @@ def message_move_plan(record) -> dict:
 
 
 # ----------------------------------------------------------------------------
+def group_move_plan(record) -> dict:
+    """``mail move`` of several: ``count`` of them and their ``messages``,
+    in place of :func:`message_move_plan`'s one ``message``."""
+    mail = record.mail
+
+    return plan(
+        "mail move",
+        changes=True,
+        folder=mail.source,
+        uidvalidity=mail.uidvalidity,
+        destination=mail.destination,
+        count=mail.count,
+        messages=[_summary(message) for message in mail.messages],
+    )
+
+
+# ----------------------------------------------------------------------------
 def message_delete_plan(record) -> dict:
     """``mail delete``: the messages leaving ``folder``, for
     ``destination``, the folder holding deleted mail, or for good where
@@ -1425,6 +1442,21 @@ def message_move_result(record, result) -> dict:
             "folder": record.source,
             "destination": record.destination,
             "uid": record.uids[0],
+            "moved": result.moved,
+        }
+    )
+
+
+# ----------------------------------------------------------------------------
+def group_move_result(record, result) -> dict:
+    """What ``mail move`` of several did: how many of ``uids`` were
+    ``moved`` to ``destination``."""
+    return _document(
+        result={
+            "command": "mail move",
+            "folder": record.mail.source,
+            "destination": record.mail.destination,
+            "uids": record.mail.uids,
             "moved": result.moved,
         }
     )

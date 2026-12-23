@@ -6,6 +6,7 @@ a message's headers are compared with a rule is not here: that is the
 caller's re-check (ADR 0007).
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from email.errors import HeaderParseError
 from email.header import Header, decode_header, make_header
@@ -148,6 +149,7 @@ class PartialExecution(MailctlError):
         destination: str = "",
         *,
         code: str,
+        fields: Mapping[str, object],
     ):
         self.result = result
         self.total = total
@@ -182,6 +184,7 @@ class PartialExecution(MailctlError):
             f"fully processed, in batches of {BULK_CHUNK}; later batches were "
             f"not touched. {advice}",
             code=code,
+            fields=fields,
         )
 
 

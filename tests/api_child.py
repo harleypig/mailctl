@@ -23,7 +23,8 @@ connection made is counted in ``imap_opened`` and each one closed, by
 refuses every script where the file's ``checkscript`` is false, the
 ManageSieve double lists the file's ``sieve_caps`` as its extensions
 where it is set, and the IMAP double advertises the file's ``imap_caps``
-beside its own. Where the
+beside its own. A MOVE of
+the file's ``move_fails``, a UID, is refused by the server. Where the
 file's ``unreachable`` is set, neither server can be reached: each
 connection fails as a refused socket does, before any login, or, where it
 is ``"tls"``, fails its TLS handshake.
@@ -62,7 +63,7 @@ from ssl import SSLError
 
 from api_support import TIMEOUT
 from conftest import FakeIMAPClient
-from imapclient.exceptions import LoginError
+from imapclient.exceptions import IMAPClientError, LoginError
 
 from mailctl import api
 from mailctl.components.imap import client as imap_client
@@ -265,6 +266,16 @@ def imap_double() -> FakeIMAPClient:
     client.shutdown = closing
 
     keep_flags(client)
+
+    move = client.move
+
+    def moving(uids, destination):
+        if load().get("move_fails") in uids:
+            raise IMAPClientError("over quota")
+
+        move(uids, destination)
+
+    client.move = moving
 
     for name in IMAP_WRITES:
         setattr(client, name, recorded(name, getattr(client, name)))

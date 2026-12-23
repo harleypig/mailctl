@@ -1,4 +1,4 @@
-"""Moving and deleting messages against a real Dovecot (#547, #548).
+"""Moving and deleting messages against a real Dovecot (#547, #548, #647).
 
 The oracle is IMAPClient, logged in beside mailctl: which folder holds
 each message, found by its Message-ID, never by the UID mailctl was given.
@@ -128,6 +128,37 @@ def test_move_puts_the_one_message_in_the_folder(account, three):
 
 
 # ----------------------------------------------------------------------------
+def test_move_puts_the_group_in_the_folder_and_leaves_the_rest(account, three):
+    """Red if one of the two stays or is copied, or the third goes too."""
+    ids, uids = three
+
+    result = account.run(
+        "mail", "move", str(uids[2]), str(uids[0]), "Archive", "--yes"
+    )
+
+    assert result.code == 0, result.err
+    assert held(account, ARCHIVE) == {ids[0], ids[2]}
+    assert held(account, "INBOX") == {ids[1]}
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("refused", ["ceiling", "missing"])
+def test_a_group_move_refused_moves_none_of_it(account, three, refused):
+    """Red if the messages that could move are moved."""
+    ids, uids = three
+    extra = {
+        "ceiling": [str(uids[1]), "Archive", "--max-messages", "1"],
+        "missing": [str(uids[2] + 50), "Archive"],
+    }[refused]
+
+    result = account.run("mail", "move", str(uids[0]), *extra, "--yes")
+
+    assert result.code == 1
+    assert held(account, "INBOX") == set(ids)
+    assert held(account, ARCHIVE) == set()
+
+
+# ----------------------------------------------------------------------------
 def test_delete_leaves_the_messages_in_trash_and_gone_from_inbox(
     account, three
 ):
@@ -202,10 +233,11 @@ def test_delete_with_no_trash_folder_deletes_and_creates_nothing(account):
     "argv",
     [
         ("move", "1", "Archive"),
+        ("move", "1", "2", "Archive"),
         ("delete", "1"),
         ("delete", "1", "--discard"),
     ],
-    ids=["move", "delete", "discard"],
+    ids=["move", "move-group", "delete", "discard"],
 )
 def test_a_stale_uidvalidity_is_refused_and_nothing_moves(
     account, renumbered, argv
@@ -304,6 +336,34 @@ def test_the_api_moves_one_message_then_deletes_another(account, three, api):
     assert held(account, "INBOX") == {ids[1]}
     assert api.request("shutdown")["result"] is None
     assert api.close()[0] == 0
+
+
+# ----------------------------------------------------------------------------
+def test_the_api_moves_a_group_past_one_batch(account, three, api):
+    """More than the 250 sent at once: red if the later batch is dropped,
+    or the message left out of ``uids`` goes too."""
+    ids, uids = three
+    raw = {}
+
+    for number in range(300):
+        text, ident = message(f"bulk {number}")
+        raw[account.append("INBOX", text)] = ident
+
+    assert "result" in api.request("initialize")
+
+    moving = [*raw, uids[0]]
+    planned = api.request(
+        "mail.move.plan", {"uids": moving, "destination": "Archive"}
+    )["result"]
+
+    assert planned["document"]["plan"]["count"] == 301
+    assert held(account, ARCHIVE) == set()
+
+    done = api.request("mail.move.execute", {"plan_id": planned["plan_id"]})
+
+    assert done["result"]["result"]["moved"] == 301
+    assert held(account, ARCHIVE) == {*raw.values(), ids[0]}
+    assert held(account, "INBOX") == {ids[1], ids[2]}
 
 
 # ----------------------------------------------------------------------------

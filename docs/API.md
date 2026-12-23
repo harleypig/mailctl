@@ -107,7 +107,7 @@ The pairs. Every `.plan` returns `{"plan_id", "document"}`, and every
 | `folder.rename` | `old`, `new` | `{"command", "old", "new", "filterset", "backup", "subscribed", "unsubscribed", "subscription_errors", "ok", "checks"}` |
 | `folder.subscribe`, `folder.unsubscribe` | `folder` | `{"command", "folder", "subscribed"}` |
 | `mail.mark` | `uids`, `folder?`, `uidvalidity?`, `read?`, `flagged?`, `keywords?`, `no_keywords?` | `{"command", "folder", "added", "removed"}` |
-| `mail.move` | `uid`, `destination`, `folder?`, `uidvalidity?` | `{"command", "folder", "destination", "uid", "moved"}` |
+| `mail.move` | `uid` or `uids`, `destination`, `folder?`, `uidvalidity?`, `max_messages?` | `{"command", "folder", "destination", "uid", "moved"}`; for `uids`, `uid` gives way to `uids` |
 | `mail.delete` | `uids`, `folder?`, `uidvalidity?`, `discard?`, `max_messages?` | `{"command", "folder", "destination", "uids", "moved", "deleted"}` |
 | `server.baseline.save` | | `{"command", "host", "path", "taken"}` |
 | `config.migrate` | | `{"command", "old", "new", "restart"}` |
@@ -310,9 +310,9 @@ was shown is what runs.
   `folder.rename.execute` with no filter to repoint uploads nothing and is
   refused the same way, before the folder is touched.
   Make a new plan.
-* `filter.apply.execute` and `mail.delete.execute` hold the plan to its
-  own ceiling again. Those two, `mail.mark.execute`, and
-  `mail.move.execute` also check the folder's UIDVALIDITY again. A refusal
+* `filter.apply.execute`, `mail.move.execute`, and `mail.delete.execute`
+  hold the plan to its own ceiling again. Those three and
+  `mail.mark.execute` also check the folder's UIDVALIDITY again. A refusal
   is `max_messages` or `uidvalidity_changed`, and touches nothing.
 * **`filter.add.plan`** takes `filter`, a filter document, and `actions`,
   both required; then `name?`, `filterset?`, `replace?`, `activate?`,
@@ -387,10 +387,28 @@ was shown is what runs.
   `no_keywords` cleared. With none of them it is refused with `no_marks`,
   and a `uid` the folder does not hold with `no_such_message`, marking
   nothing.
-* **`mail.move.plan`** takes one `uid`. A `uid` the folder does not hold
-  is refused with `no_such_message`, a `destination` that does not exist
-  with `no_such_folder`, and the folder the message is already in with
-  `move_same_folder`, each before anything is sent.
+* **`mail.move.plan`** takes one `uid`, or a list, `uids`; both or neither
+  is refused with `-32602`. The plan for `uid` holds the one `message`.
+  The plan for `uids` holds `count` and `messages` instead, even for a list
+  of one, and its result holds `uids`, with `moved` counting them. A UID
+  listed twice counts once. The whole plan is refused, before anything is
+  sent, with:
+  * `no_such_message` for a UID the folder does not hold; `fields` name the
+    missing `uids`.
+  * `no_such_folder` for a `destination` that does not exist.
+  * `move_same_folder` for the folder the messages are already in.
+  * `no_uids` for an empty list.
+  * `max_messages` for more messages than the `max_messages` parameter
+    allows, 500 unless given; `fields` hold the `count` and the `limit`.
+* **A move of `uids` that fails once it has started** says which messages
+  it reached. mailctl sends them 250 at a time and stops at the first
+  failure. The error's `fields` then hold three lists of UIDs, which
+  together are the plan's: `done`, the ones moved; `failed`, the ones being
+  moved when it failed, which may be in either folder or in both; and
+  `left`, the ones never sent. The code is `partial_execution` where any
+  were moved, and otherwise the failure's own, such as `move_failed`. An
+  error without `done` moved nothing. List the folder again before moving
+  the rest.
 * **`mail.delete.plan`** takes `uids`, a list. `discard` is `true` to
   delete for good, `false` to move to the trash folder, and absent for
   what `delete_mode` says. When `discard` is absent, messages already in
