@@ -20,7 +20,7 @@ from test_waits import cancel_ids, request_id
 from test_wording import provider_words, words_on
 from textual.command import CommandPalette
 from textual.containers import VerticalScroll
-from textual.widgets import Button, Static
+from textual.widgets import Button, Input, Static
 
 SMALL = (80, 24)
 
@@ -350,57 +350,116 @@ STARTS = {"after a save": from_the_save, "from Filters": from_filters}
 
 # ----------------------------------------------------------------------------
 @pytest.mark.parametrize("start", list(STARTS))
-async def test_an_apply_that_discards_takes_a_capital_y(scene, start):
+async def test_an_apply_that_discards_takes_the_count_then_y(scene, start):
     """From each place an apply is started (#632): the plan says mail is
-    gone for good and which key does it; a lower-case ``y`` does nothing,
-    Enter and Escape go back, and only ``Y`` carries it out. No button
-    stands for that key. Break: take ``y`` for it, or focus a button that
-    does it, and this goes red."""
+    gone for good and what to type; the count goes in the field the focus
+    starts on, and ``Y`` then carries it out from there. No button stands
+    for that key. Break: refuse ``Y`` in the field, or show a button for
+    it, and this goes red."""
     scene.flow(apply_plans=[apply_plan(actions=DELETES)], apply_result=DELETED)
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
         await STARTS[start](pilot, app)
+        await planned(pilot, app, scene)
 
-        for number, key in enumerate(("enter", "escape"), 1):
-            await planned(pilot, app, scene, number)
+        drawn = " ".join(screen_text(app).split())
 
-            drawn = " ".join(screen_text(app).split())
+        assert "Applying deletes them." in drawn
+        assert "cannot bring a deleted message back" in drawn
+        assert (
+            "Type 14 below, then press capital Y to delete this mail for "
+            "good, or Esc to keep it. A lower-case y does nothing."
+        ) in drawn
+        assert "Type 14 to confirm:" in drawn
+        assert provider_words(words_on(app.screen)) == []
+        assert app.focused is app.screen.query_one("#typed")
 
-            assert "Applying deletes them." in drawn
-            assert "cannot bring a deleted message back" in drawn
-            assert (
-                "Press capital Y to delete them for good, or Back to keep "
-                "them. A lower-case y does nothing."
-            ) in drawn
-            assert app.screen.prompt_words == (
-                "Capital Y deletes them for good; Enter or Esc keeps them."
-            )
-            assert provider_words(words_on(app.screen)) == []
+        await pilot.press("1", "4")
+        await pilot.pause(0.1)
 
-            await pilot.press("y")
-            app.screen.query_one("#apply-go", Button).press()
-            await pilot.pause(0.1)
-
-            assert app.screen.state == ApplyScreen.PLANNED
-            assert [
-                button.id
-                for button in app.screen.query(Button)
-                if button.display
-            ] == ["apply-back"]
-
-            await pilot.press(key)
-            await settle(pilot, lambda: app.screen.state == ApplyScreen.CHOOSE)
-
+        assert app.screen.prompt_words == (
+            "Capital Y deletes this mail for good; Esc keeps it."
+        )
+        assert [
+            button.id for button in app.screen.query(Button) if button.display
+        ] == ["apply-back"]
         assert scene.params("filter.apply.execute") == []
 
-        await planned(pilot, app, scene, 3)
         await pilot.press("Y")
         await settle(pilot, lambda: app.screen.state == ApplyScreen.DONE)
 
         assert "14 messages deleted" in shown(app, "#apply-text")
 
-    assert scene.params("filter.apply.execute") == [{"plan_id": "a-3"}]
+    assert scene.params("filter.apply.execute") == [{"plan_id": "a-1"}]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("keys", "state"),
+    [
+        (["y"], ApplyScreen.PLANNED),
+        (["enter"], ApplyScreen.PLANNED),
+        (["escape"], ApplyScreen.CHOOSE),
+        (["shift+tab", "y"], ApplyScreen.PLANNED),
+        (["tab", "enter"], ApplyScreen.CHOOSE),
+    ],
+    ids=["y", "enter", "escape", "y on Back", "enter on Back"],
+)
+async def test_the_right_count_without_a_capital_y_deletes_nothing(
+    scene, keys, state
+):
+    """The count typed, ``y``, Enter and Escape still delete nothing.
+    Break: take ``y`` or Enter for ``Y``, and this goes red."""
+    scene.flow(apply_plans=[apply_plan(actions=DELETES)], apply_result=DELETED)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await from_the_save(pilot, app)
+        await planned(pilot, app, scene)
+        await pilot.press("1", "4", *keys)
+        app.screen.query_one("#apply-go", Button).press()
+        await pilot.pause(0.1)
+
+        assert app.screen.state == state
+
+        if keys[-1] == "y":
+            assert shown(app, "Notice").endswith(
+                "this deletes mail for good, so it takes a capital Y."
+            )
+
+    assert scene.params("filter.apply.execute") == []
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("typed", ["", "1", "13", "140"])
+@pytest.mark.parametrize("key", ["Y", "y"])
+async def test_a_wrong_count_never_reaches_the_capital_y(scene, typed, key):
+    """No count, or a wrong one, is refused, saying which to type, and
+    ``Y`` does nothing. A plan made again asks for it afresh. Break: take
+    ``Y`` with any count, or keep what was typed for the last plan, and
+    this goes red."""
+    scene.flow(apply_plans=[apply_plan(actions=DELETES)], apply_result=DELETED)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await from_the_save(pilot, app)
+        await planned(pilot, app, scene)
+        await pilot.press(*typed, key)
+        await pilot.pause(0.1)
+
+        assert app.screen.state == ApplyScreen.PLANNED
+        assert shown(app, "Notice").endswith(
+            "type 14 first to confirm deleting."
+        )
+
+        await pilot.press("escape")
+        await settle(pilot, lambda: app.screen.state == ApplyScreen.CHOOSE)
+        await planned(pilot, app, scene, 2)
+
+        assert app.screen.query_one("#typed", Input).value == ""
+
+    assert scene.params("filter.apply.execute") == []
 
 
 # ----------------------------------------------------------------------------
@@ -415,6 +474,7 @@ async def test_no_list_of_commands_carries_a_discard_out(scene):
     async with app.run_test(size=SIZE) as pilot:
         await from_the_save(pilot, app)
         await planned(pilot, app, scene)
+        await pilot.press("1", "4")
         await open_menu(pilot, app, "alt+f", "Filter")
 
         assert not any("Delete" in line for line in entries(app))
@@ -701,8 +761,7 @@ async def test_an_apply_that_stops_partway_never_says_nothing_changed(scene):
             f"Some mail may have been changed. mailctl {STOPPED_WORDS}"
         )
         assert shown(app, "Notice") == (
-            "Stopped partway; some mail may have been changed: mailctl "
-            "refused."
+            "Stopped partway; some mail may have been changed."
         )
         assert "nothing was changed" not in screen_text(app).lower()
 

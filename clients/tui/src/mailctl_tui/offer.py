@@ -519,9 +519,9 @@ COMMANDS: tuple[Command, ...] = (
         PLAN, None, "done_saved", "Done", menu="Filter", menu_key="escape"
     ),
     # Applying a filter to mail already here: y carries the plan out, and
-    # Enter never does (#584 D7). One that deletes mail for good takes a
-    # capital Y, as deleting a message for good does, and is in no menu,
-    # where Enter or a click would do it (#632).
+    # Enter never does (#584 D7). One that deletes mail for good takes its
+    # count typed and then a capital Y, and is in no menu, where Enter or a
+    # click would do it (#632).
     Command(APPLY, "y", "apply", "Carry out the plan", menu="Filter"),
     Command(
         APPLY,

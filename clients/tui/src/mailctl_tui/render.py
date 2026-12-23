@@ -938,8 +938,9 @@ def apply_lines(plan: dict, now: datetime) -> list[str]:
             lines += [
                 "mailctl cannot bring a deleted message back.",
                 "",
-                "Press capital Y to delete them for good, or Back to keep "
-                "them. A lower-case y does nothing.",
+                f"Type {count} below, then press capital Y to delete this "
+                "mail for good, or Esc to keep it. A lower-case y does "
+                "nothing.",
             ]
 
     messages = [
@@ -998,8 +999,9 @@ def apply_button(plan: dict) -> str:
 
 
 # ----------------------------------------------------------------------------
-def apply_prompt(plan: dict) -> str:
-    """The status line under a plan: what each key does."""
+def apply_prompt(plan: dict, typed: bool = False) -> str:
+    """The status line under a plan: what each key does; ``typed``, the
+    count a delete asks for is in."""
     if plan.get("over_limit"):
         return (
             f"l raises the limit to {apply_count(plan)} for this run; Esc "
@@ -1010,7 +1012,12 @@ def apply_prompt(plan: dict) -> str:
         return "Enter or Esc looks somewhere else."
 
     if apply_discards(plan):
-        return "Capital Y deletes them for good; Enter or Esc keeps them."
+        if typed:
+            return "Capital Y deletes this mail for good; Esc keeps it."
+
+        return (
+            f"Type {apply_count(plan)}, then press capital Y; Esc goes back."
+        )
 
     return "y carries it out; Enter or Esc goes back and changes nothing."
 

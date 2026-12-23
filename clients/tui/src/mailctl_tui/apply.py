@@ -3,9 +3,9 @@
 The filter acts by its name, as the server holds it: where to look, then
 ``filter.apply.plan``'s counts and the first messages, then a decision that
 starts on Back and needs ``y``, then ``filter.apply.execute``. A plan that
-deletes mail for good needs a capital ``Y`` instead (#632). Nothing moves
-until the plan has been shown, and Enter alone never carries it out (#584
-D7).
+deletes mail for good asks for the count to be typed, then a capital ``Y``
+(#632). Nothing moves until the plan has been shown, and Enter alone never
+carries it out (#584 D7).
 """
 
 import contextlib
@@ -13,11 +13,11 @@ from datetime import datetime
 from typing import ClassVar
 
 from rich.text import Text
-from textual import work
+from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.containers import Horizontal, VerticalScroll
-from textual.widgets import Button, OptionList, Static
+from textual.widgets import Button, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 from . import render
@@ -28,6 +28,26 @@ from .popup import CeilingScreen
 from .wait import Stopped, Wait
 
 __all__ = ["ApplyScreen", "FiltersApplyScreen"]
+
+
+class CountField(Input):
+    """How many messages a plan deletes, typed before ``Y`` deletes them.
+    ``y`` and ``Y`` are the screen's keys here too, never typed, so ``Y``
+    works as soon as the count is in (#632)."""
+
+    SCREEN_KEYS = ("y", "Y")
+
+    # ------------------------------------------------------------------------
+    def check_consume_key(self, key: str, character: str | None) -> bool:
+        return key not in self.SCREEN_KEYS and super().check_consume_key(
+            key, character
+        )
+
+    # ------------------------------------------------------------------------
+    async def _on_key(self, event: events.Key) -> None:
+        if event.key in self.SCREEN_KEYS:
+            # Not typed by Input, whose own handler would run next.
+            event.prevent_default()
 
 
 class ApplyScreen(Framed):
@@ -52,6 +72,17 @@ class ApplyScreen(Framed):
     }
     ApplyScreen #apply-text {
         margin-top: 1;
+    }
+    ApplyScreen #typed {
+        width: 12;
+    }
+    ApplyScreen #typed-row {
+        height: auto;
+        padding: 0 1;
+    }
+    ApplyScreen #typed-row Static {
+        width: auto;
+        padding: 0 1 0 0;
     }
     ApplyScreen #apply-actions {
         height: auto;
@@ -108,6 +139,12 @@ class ApplyScreen(Framed):
                 id="apply-text",
                 markup=False,
             )
+
+        # Outside what scrolls, so a long plan never hides it, nor has the
+        # focus on it scroll the plan's first lines away.
+        with Horizontal(id="typed-row", classes="hidden"):
+            yield Static("", id="typed-label", markup=False)
+            yield CountField(id="typed", type="integer")
 
         with Horizontal(id="apply-actions"):
             yield Button(
@@ -171,8 +208,11 @@ class ApplyScreen(Framed):
             if self.state != self.PLANNED:
                 return "there is no plan to carry out yet."
 
-            if not self.can_apply():
+            if not self.ready():
                 return "this plan has nothing to carry out."
+
+            if not self.can_apply():
+                return f"type {self.count()} first to confirm deleting."
 
             if self.discards():
                 return "this deletes mail for good, so it takes a capital Y."
@@ -245,6 +285,7 @@ class ApplyScreen(Framed):
         self.plan, self.plan_id = {}, ""
         self.set_state(self.CHOOSE)
         self.query_one("#where").remove_class("hidden")
+        self.query_one("#typed-row").add_class("hidden")
         self.query_one("#apply-go").add_class("hidden")
         self.say(
             "Look where? This only looks. Nothing changes until you confirm "
@@ -257,18 +298,33 @@ class ApplyScreen(Framed):
     # ------------------------------------------------------------------------
     def show_plan(self) -> None:
         """The plan: the count and what applying does, the first messages,
-        and the decision, on Back. A plan that deletes mail for good has no
-        button that does it, for Enter or a click to press."""
+        and the decision, on Back. One that deletes mail for good asks for
+        the count, in the field the focus starts on, since a digit typed
+        elsewhere goes to another section; it has no button that deletes,
+        for Enter or a click to press."""
         self.set_state(self.PLANNED)
         self.query_one("#where").add_class("hidden")
         self.say("\n".join(render.apply_lines(self.plan, datetime.now())))
         go = self.query_one("#apply-go", Button)
+        typed = self.query_one("#typed", Input)
+        typed.value = ""
 
         if self.wanted("apply"):
             go.label = Text(render.apply_button(self.plan))
             go.remove_class("hidden")
 
-        self.query_one("#apply-back", Button).focus()
+        asks = self.ready() and self.discards()
+        self.query_one("#typed-row").set_class(not asks, "hidden")
+
+        if asks:
+            self.query_one("#typed-label", Static).update(
+                Text(f"Type {self.count()} to confirm:")
+            )
+            typed.focus()
+
+        else:
+            self.query_one("#apply-back", Button).focus()
+
         self.show_prompt(render.apply_prompt(self.plan))
 
     # ------------------------------------------------------------------------
@@ -285,7 +341,7 @@ class ApplyScreen(Framed):
         return render.apply_count(self.plan)
 
     # ------------------------------------------------------------------------
-    def can_apply(self) -> bool:
+    def ready(self) -> bool:
         """Whether the plan changes something and is within the limit."""
         return bool(self.plan.get("changes")) and not self.plan.get(
             "over_limit"
@@ -294,6 +350,33 @@ class ApplyScreen(Framed):
     # ------------------------------------------------------------------------
     def discards(self) -> bool:
         return render.apply_discards(self.plan)
+
+    # ------------------------------------------------------------------------
+    def typed_right(self) -> bool:
+        return self.query_one("#typed", Input).value.strip() == str(
+            self.count()
+        )
+
+    # ------------------------------------------------------------------------
+    def can_apply(self) -> bool:
+        """Whether the plan may be carried out now: it changes something,
+        is within the limit, and a delete has had its count typed."""
+        return self.ready() and (not self.discards() or self.typed_right())
+
+    # ------------------------------------------------------------------------
+    def on_input_changed(self, event: Input.Changed) -> None:
+        event.stop()
+        self.refresh_bindings()
+
+        if self.state == self.PLANNED and self.discards():
+            self.show_prompt(
+                render.apply_prompt(self.plan, typed=self.typed_right())
+            )
+
+    # ------------------------------------------------------------------------
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        # Enter alone never carries a plan out (D7).
+        event.stop()
 
     # ------------------------------------------------------------------------
     def on_button_pressed(self, event: Button.Pressed) -> None:
@@ -350,7 +433,9 @@ class ApplyScreen(Framed):
     # ------------------------------------------------------------------------
     def action_apply(self) -> None:
         self.set_state(self.APPLYING)
+        self.query_one("#apply-back").focus()
         self.query_one("#apply-go").add_class("hidden")
+        self.query_one("#typed-row").add_class("hidden")
         self.say(
             f"{render.apply_doing(self.plan)} ...\n"
             "What has been changed stays changed if you stop."
@@ -391,18 +476,24 @@ class ApplyScreen(Framed):
                 # More match now than when it was planned (#584).
                 self.over_limit(fields["count"], fields.get("limit"))
 
+            elif partway:
+                self.mailctl.show_error(
+                    command(FILTERS, "apply").description.rstrip("."),
+                    exc,
+                    then="p makes a fresh plan, which asks again before "
+                    "anything changes.",
+                )
+                self.show_status(
+                    "Stopped partway; some mail may have been changed.",
+                    attention=True,
+                )
+
             else:
                 self.failed(
                     exc,
                     command(FILTERS, "apply").description.rstrip("."),
-                    "Stopped partway; some mail may have been changed"
-                    if partway
-                    else "Nothing was changed",
+                    "Nothing was changed",
                     "p",
-                    then="p makes a fresh plan, which asks again before "
-                    "anything changes."
-                    if partway
-                    else "",
                 )
 
             return

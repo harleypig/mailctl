@@ -157,8 +157,8 @@ FEATURES:
   on Filters, choose the open folder, the default one, or every folder.
   It shows how many messages match and what would happen to them, and
   changes nothing until you confirm. Where it would delete mail for
-  good, it takes a capital `Y`, and a lower-case `y` does nothing
-  ([#632]).
+  good, you type the number of messages first, and the final key is a
+  capital `Y`; a lower-case `y` does nothing ([#632]).
 * **The TUI has a settings file of your own, and remembers the rest**
   ([#584]). It reads `~/.config/mailctl/tui.toml` and changes it only
   when you choose View, Save settings to file, which shows the change
@@ -306,10 +306,10 @@ BUG FIXES:
   the connection is checked before a read as well as before a change. That
   check waits 10 seconds at most, so an open TUI or API client recovers
   quickly.
-* **The TUI no longer says nothing was changed when applying a filter to
-  several folders fails partway** ([#625]). It now says that some mail may
-  have been changed, which folders were done, which one failed and why,
-  and which were not started, and `p` makes a fresh plan.
+* **When applying a filter to several folders fails partway, the TUI no
+  longer claims that nothing was changed** ([#625]). It now says that some
+  mail may have been changed, which folders were done, which one failed
+  and why, and which were not started. Press `p` to make a fresh plan.
 
 NOTES:
 
