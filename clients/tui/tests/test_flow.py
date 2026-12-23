@@ -96,9 +96,21 @@ async def ready(pilot, app) -> None:
 
 # ----------------------------------------------------------------------------
 async def search(pilot, app, folder: str = "Lists", sender: str = "") -> None:
+    """Search from the form, and let the app work until that search's own
+    messages are listed. Mail lists a folder by itself as it starts, so
+    rows alone may be that listing's, about to be replaced (#641)."""
     await ready(pilot, app)
-    await find(pilot, app, folder, sender)
-    await settle(pilot, lambda: bool(rows(app)))
+    mail = app.screen
+    form = await find(pilot, app, folder, sender)
+    # The very object the form sent, so an equal search does not pass.
+    await settle(
+        pilot,
+        lambda: (
+            mail.searched is form.asked
+            and not mail.listing_doing
+            and bool(rows(app))
+        ),
+    )
 
 
 # ----------------------------------------------------------------------------

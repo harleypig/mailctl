@@ -330,6 +330,12 @@ BUG FIXES:
   every result used to leave a blank list; the list now says that nothing
   matches, with buttons to show the whole folder or change the search. An
   empty folder now says so in the list too.
+* **Removing a match in the TUI's filter or search form no longer risks
+  closing the TUI with an error** ([#641]). For a moment after a match was
+  removed, the form still counted it. If the screen was redrawn just then,
+  the TUI stopped with a traceback. In that same moment a second `Ctrl+Y`
+  could also remove the only match left. And the only match left no longer
+  shows a Remove button, which did nothing.
 
 NOTES:
 
@@ -2545,3 +2551,4 @@ NOTES:
 [#524]: https://github.com/harleypig/mailctl/issues/524
 [#608]: https://github.com/harleypig/mailctl/issues/608
 [#635]: https://github.com/harleypig/mailctl/issues/635
+[#641]: https://github.com/harleypig/mailctl/issues/641

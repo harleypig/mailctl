@@ -861,7 +861,7 @@ class When(Vertical):
     # ------------------------------------------------------------------------
     def mark_single(self) -> None:
         """The only match offers no Remove."""
-        self.set_class(len(self.query(MatchRow)) == 1, "-single")
+        self.set_class(len(self.rows()) == 1, "-single")
 
     # ------------------------------------------------------------------------
     def carried_words(self) -> str:
@@ -891,11 +891,14 @@ class When(Vertical):
     # ------------------------------------------------------------------------
     def rows(self) -> list[MatchRow]:
         """The matches, but for one just added whose fields are not made
-        yet, which its own change follows."""
+        yet, and one on its way out: its own change follows either."""
+        # A removed row stays in the DOM until its fields have left it, each
+        # in its own time, so its value can be gone while its header is
+        # still there. ``display`` is False from the moment it is removed.
         return [
             match
             for match in self.query(MatchRow).results(MatchRow)
-            if match.query(".header")
+            if match.display and match.query(".header")
         ]
 
     # ------------------------------------------------------------------------
@@ -992,8 +995,11 @@ class When(Vertical):
     def on_select_changed(self, event: Select.Changed) -> None:
         select = event.select
 
-        if isinstance(select, HeaderSelect) and isinstance(
-            match := select.parent, MatchRow
+        # A row on its way out may have lost its value already (``rows``).
+        if (
+            isinstance(select, HeaderSelect)
+            and isinstance(match := select.parent, MatchRow)
+            and match.display
         ):
             if event.value == OTHER:
                 self.run_worker(match.type_name())

@@ -5,7 +5,9 @@ rule, and editing a filter from Filters (#523).
 Driven against the stub at 80x24, as the design's checks are written.
 """
 
+import asyncio
 import copy
+from typing import Any
 
 import pytest
 from conftest import FILTERS, LIKE, MESSAGE, PLAN, pick, reach, settle
@@ -13,6 +15,7 @@ from mailctl_tui.matches import (
     BODY,
     DIVIDER,
     HeaderName,
+    HeaderSelect,
     MatchRow,
     RadioChoice,
 )
@@ -21,6 +24,7 @@ from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from mailctl_tui.sections import CantEditScreen, FiltersScreen
 from test_flow import error_popup, open_form, open_message, ready, shown
 from test_menus import entries, open_menu, screen_text
+from textual.containers import VerticalScroll
 from textual.widgets import Button, Input, Select, Static
 from textual.widgets._select import SelectOverlay
 
@@ -335,8 +339,22 @@ async def test_sections_fields_and_the_action_row_line_up(scene):
         assert next(line for line in shot if "Mark it read" in line)[17] == "["
         assert "Save filter" in shot[20]
 
-        app.screen.query_one("#where", Select).focus()
-        await pilot.pause(0.2)
+        where_field = app.screen.query_one("#where", Select)
+        form = next(
+            node
+            for node in where_field.ancestors
+            if isinstance(node, VerticalScroll)
+        )
+        where_field.focus()
+        # Shown, and the scroll at rest: on its way, the scrollbar's end can
+        # be drawn in the row above the heading.
+        await settle(
+            pilot,
+            lambda: (
+                form.scroll_y == form.scroll_target_y
+                and "Where" in [line.strip() for line in lines(app)]
+            ),
+        )
         shot = lines(app)
 
         assert "Save filter" in shot[20]
@@ -421,9 +439,7 @@ async def test_rows_are_added_and_removed_by_click_and_key(scene):
         assert len(matches(app)) == 2
 
         await pilot.click(matches(app)[1].query_one(".remove", Button))
-        await pilot.pause(0.2)
-
-        assert len(matches(app)) == 1
+        await settle(pilot, lambda: len(matches(app)) == 1)
 
         await pilot.press("ctrl+n", "ctrl+n")
         await pilot.pause(0.2)
@@ -431,11 +447,65 @@ async def test_rows_are_added_and_removed_by_click_and_key(scene):
         await choose_header(pilot, second, "Subject")
         second.query_one(".value", Input).focus()
         await pilot.press("ctrl+y")
-        await pilot.pause(0.2)
+        await settle(pilot, lambda: matches(app) == [first, third])
 
-        assert matches(app) == [first, third]
         assert app.focused is third.query_one(Select)
         assert "Removed the Subject match." in shown(app, "Notice")
+
+
+# ----------------------------------------------------------------------------
+async def test_a_row_on_its_way_out_is_not_a_match(scene, monkeypatch):
+    """A removed row's fields leave one by one, so a repaint can find its
+    header with no value (#641). The checks run from the header's own exit,
+    held until the value is gone. Break: drop ``match.display`` from
+    ``When.rows`` and ``gaps`` raises NoMatches; count every MatchRow in
+    ``mark_single`` and the row left still offers Remove; drop it from
+    ``on_select_changed`` and a header chosen as the row goes raises."""
+    seen = {}
+
+    async def leaving(self) -> None:
+        # Every list leaves when the app closes; only the removed one counts.
+        if seen or self.parent is not second:
+            return
+
+        async with asyncio.timeout(10):
+            while second.query(".value"):
+                await asyncio.sleep(0)
+
+        # The state under test: without it, the rest proves nothing.
+        seen["half gone"] = bool(second.query(".header"))
+        seen["rows"] = when.rows()
+        seen["gaps"] = [words for words, _field in when.gaps()]
+        when.mark_single()
+        seen["single"] = when.has_class("-single")
+        # A header chosen just before, its word arriving only now.
+        # Any: the message's types are its Select's, which cannot be named.
+        changed: Any = Select.Changed
+        when.on_select_changed(changed(self, "Subject"))
+        # A second Remove in the same moment: the only match left stays.
+        when.remove_row(first)
+        seen["rows after"] = when.rows()
+
+    monkeypatch.setattr(HeaderSelect, "on_unmount", leaving, raising=False)
+    scene.flow()
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await open_scratch(pilot, app)
+        when = app.screen.when
+        await pilot.press("ctrl+n")
+        await settle(pilot, lambda: len(when.rows()) == 2)
+        first, second = matches(app)
+        await pilot.press("ctrl+y")
+        await settle(pilot, lambda: matches(app) == [first])
+
+        assert seen == {
+            "half gone": True,
+            "rows": [first],
+            "gaps": ["Needs a header on row 1.", "Needs a value on row 1."],
+            "single": True,
+            "rows after": [first],
+        }
 
 
 # ----------------------------------------------------------------------------
