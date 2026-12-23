@@ -3153,6 +3153,113 @@ def test_a_password_imap_cannot_send_is_refused_without_quoting_it(start):
 
 
 # ----------------------------------------------------------------------------
+def test_an_empty_answer_to_the_prompt_is_asked_for_again(start):
+    """#663: red if the empty answer is kept, which the next request would
+    send as the login without asking."""
+    client = start("--debug", password=SENTINEL, configured=False)
+    client.answer = {"result": {"password": ""}}
+    client.request("initialize")
+
+    for asked in (1, 2):
+        error = refusal(client.request("filter.list"))
+
+        assert error["code"] == "no_password"
+        assert client.prompted == asked
+
+    assert client.read_state().get("logins", 0) == 0
+
+    client.answer = {"result": {"password": SENTINEL}}
+
+    assert "result" in client.request("filter.list")
+
+    client.request("shutdown")
+    nowhere(client, client.close()[1], SENTINEL)
+
+
+# ----------------------------------------------------------------------------
+def test_a_prompted_password_that_is_not_text_is_refused_and_forgotten(start):
+    """#663: a lone surrogate cannot be sent as UTF-8, and the encoding
+    error names it and where it stands."""
+    client = start("--debug", password=SENTINEL, configured=False)
+    client.answer = {"result": {"password": f"{SENTINEL}\ud83d"}}
+    client.request("initialize", {"log": True})
+
+    error = refusal(client.request("filter.list"))
+
+    assert error["code"] == "credentials_not_utf8"
+    assert error["fields"] == {"which": "password"}
+
+    client.answer = {"result": {"password": SENTINEL}}
+
+    assert "result" in client.request("filter.list")
+    assert client.prompted == 2
+
+    client.request("shutdown")
+    _code, stderr = client.close()
+
+    assert b"Traceback" in stderr
+    nowhere(client, stderr, SENTINEL, "\\ud83d", "can't encode", "in position")
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("command", "code"),
+    [
+        (rf"printf '{SENTINEL}\377'", "password_command_not_utf8"),
+        (f"'{SENTINEL}", "password_command_invalid"),
+        (SENTINEL, "password_command_failed"),
+    ],
+    ids=["not-utf8", "unclosed-quote", "no-such-program"],
+)
+def test_a_password_command_that_gives_none_is_refused_unquoted(
+    start, command, code
+):
+    """#663: what the command printed, or a password given as the command,
+    is in neither the answer nor ``--debug``'s traceback."""
+    client = start("--debug", "--password-cmd", command, configured=False)
+    client.request("initialize")
+
+    assert refusal(client.request("filter.list"))["code"] == code
+
+    client.request("shutdown")
+    _code, stderr = client.close()
+
+    assert b"Traceback" in stderr
+    nowhere(client, stderr, SENTINEL, "0xff", "\\udcff", "can't decode")
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("params", [None, {"partial": True}])
+def test_a_password_imap_cannot_send_is_asked_for_again(start, params):
+    """#663: with the filter server down only the mail one is reached, and
+    every retry failed on the kept password without asking."""
+    client = start(
+        "--debug",
+        password=SENTINEL,
+        configured=False,
+        unreachable=True,
+        only="rules",
+    )
+    client.answer = {"result": {"password": f"{SENTINEL}\u00e9"}}
+    client.request("initialize")
+
+    method = "config.test" if params else "mail.search"
+
+    for asked in (1, 2):
+        client.request(method, params)
+
+        assert client.prompted == asked
+
+    client.answer = {"result": {"password": SENTINEL}}
+
+    assert "result" in client.request("mail.search")
+    assert client.prompted == 3
+
+    client.request("shutdown")
+    nowhere(client, client.close()[1], SENTINEL, "\u00e9", "can't encode")
+
+
+# ----------------------------------------------------------------------------
 def test_a_declined_prompt_is_refused_and_asked_again_next_time(start):
     client = start(configured=False)
     client.request("initialize")
@@ -4214,14 +4321,14 @@ def test_a_partial_check_never_shows_a_failing_command_s_output(
 def test_a_partial_check_reports_a_password_file_it_cannot_read(
     start, tmp_path
 ):
-    """The file is named by the error alone: the source is the kind of
-    setting that named it."""
+    """The source says which setting named the file; the file, which does
+    not exist, is named nowhere (#663)."""
     missing = tmp_path / "no-such-password"
     client = initialized(start, "--password-file", str(missing))
     report = partial(client)
 
     assert report["password"]["error"]["code"] == "password_file_unreadable"
-    assert str(missing) in report["password"]["error"]["message"]
+    assert "no-such-password" not in json.dumps(report)
     assert report["password"]["source"] == {
         "kind": "flag",
         "name": "--password-file",

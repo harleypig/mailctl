@@ -498,8 +498,12 @@ the client, with a request of its own, the first time a server needs it:
   the wait too, refused with `prompt_input_full`, since mailctl reads no
   further until some are served.
 * When a server refuses a prompted password (`auth_failed`), mailctl
-  forgets it and asks again on the next request. It does the same where
-  `config.test` with `partial` reports the refusal in its document.
+  forgets it and asks again on the next request. It does the same for one
+  it could not send, because of a character the login cannot carry
+  (`credentials_not_ascii`, `credentials_not_utf8`), and where
+  `config.test` with `partial` reports either in its document.
+* An empty password is refused as `no_password`, and the next request asks
+  again.
 * Cancelling the request that needed the password ends the wait (see
   *Cancelling a request*). An answer sent after that answers nothing, and
   the next request that needs the password asks again.

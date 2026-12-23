@@ -75,9 +75,12 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `password_file_empty` | the password file is empty |
 | `password_command_empty` | the password command is empty |
 | `password_command_failed` | the password command could not run, or exited non-zero |
+| `password_command_invalid` | the password command cannot be split into words: a quote is never closed, or it ends in a backslash |
 | `password_command_no_output` | the password command printed nothing |
+| `password_command_not_utf8` | the first line the password command printed is not UTF-8 |
 | `no_password` | no source gives a password and nothing can ask for one (with no terminal, mailctl never prompts), the password is empty, or the password prompt's input ended (Ctrl-D at the prompt), when `fields.prompt_ended` is `true` |
 | `credentials_not_ascii` | the user or password holds a character IMAP's login cannot send; nothing was sent |
+| `credentials_not_utf8` | the user or password holds a character that cannot be sent as UTF-8, or the password typed was not UTF-8; the login was not sent, and `fields.which` says which, `username` or `password` |
 | `backup_outside_root` | a backup would go outside `MAILCTL_BACKUP_ROOT` |
 
 ## Criteria and the filter document

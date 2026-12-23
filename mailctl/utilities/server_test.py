@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from typing import TypeVar
 
 from .. import MailctlError
-from ..config import Config
+from ..config import Config, password_refused
 from ..engine import Session
 from ..providers.base import MAIL, RULES, Address, ExtensionState, Fact
 from . import baseline as baselines
@@ -160,7 +160,8 @@ def check_config(session: Session, config: Config) -> ConfigCheck:
     The password is read once, before either half: one that cannot be
     read, or that whoever was asked declined to give, is not asked for
     again by the second half. One typed at a prompt that either server
-    refused is forgotten, so the next connection asks again.
+    refused, or that could not be sent to it, is forgotten, so the next
+    connection asks again.
     """
     addresses = session.dialect.addresses(config)
 
@@ -185,7 +186,7 @@ def check_config(session: Session, config: Config) -> ConfigCheck:
 
         finally:
             if any(
-                half.error is not None and half.error.code == "auth_failed"
+                half.error is not None and password_refused(half.error)
                 for half in (mail, rules)
             ):
                 config.forget_prompted_password()

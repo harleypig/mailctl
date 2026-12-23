@@ -29,6 +29,7 @@ import argparse
 import inspect
 import signal
 import socket
+import traceback
 from typing import cast
 
 import pytest
@@ -691,6 +692,40 @@ def test_a_server_offering_no_starttls_says_so(monkeypatch, no_hang):
     assert caught.value.code == "starttls_not_offered"
     assert "STARTTLS" in str(caught.value)
     assert sock.sent == []
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("which", ["username", "password"])
+def test_a_login_that_cannot_be_encoded_is_refused_unsent(
+    monkeypatch, no_hang, which
+):
+    """#663: sievelib's encoding error names the character and where. Red
+    if it is let through or chained, or if any of the login was sent."""
+    sock = ScriptedSocket(GREETING)
+    monkeypatch.setattr(
+        client_module.socket, "create_connection", lambda *a, **k: sock
+    )
+    login = {"username": "user@example.com", "password": PASSWORD}
+    login[which] += "\ud83d"
+    session = SieveSession(
+        "mail.example.com",
+        4190,
+        login["username"],
+        lambda: Secret(login["password"]),
+        tls="none",
+    )
+
+    with pytest.raises(MailctlError) as caught:
+        session.open()
+
+    shown = "".join(traceback.format_exception(caught.value))
+
+    assert caught.value.code == "credentials_not_utf8"
+    assert caught.value.fields == {"which": which}
+    assert "ud83d" not in shown
+    assert "in position" not in shown
+    assert sock.sent == []
+    assert sock.closes == 1
 
 
 # ----------------------------------------------------------------------------

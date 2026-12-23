@@ -331,6 +331,26 @@ ENHANCEMENTS:
 
 BUG FIXES:
 
+* **An empty, unreadable or mistyped password is handled safely**
+  ([#663]). Four faults, none of which showed a whole password in ordinary
+  use:
+  * An empty answer to the password prompt was kept, so through the API
+    the next request did not ask again and sent an empty login. It is
+    still refused as `no_password`, and the next request asks again.
+  * A password that cannot be sent as UTF-8, a password command whose first
+    line is not UTF-8, and one with an unclosed quote were unexpected
+    errors. They are now refused as `credentials_not_utf8`,
+    `password_command_not_utf8` and `password_command_invalid` (all new).
+    Under `--debug`, no traceback shows a character or byte of a password
+    any more, nor of a password file or env file that is not UTF-8.
+  * A password file that does not exist, and a password command that
+    cannot be run, are no longer named in the error, nor is a missing env
+    file under `--debug`, since what was given may be the password in the
+    wrong place. A password file that exists is still named. The codes are
+    unchanged.
+  * A prompted password that could not be sent (`credentials_not_ascii`,
+    `credentials_not_utf8`) is forgotten, so the API asks again on the next
+    request rather than failing every retry.
 * **`mailctl-tui config test` exits 2 for a connection option it cannot
   read** ([#608]), such as `--imap-port many`, as `mailctl config test` does.
   It used to exit 1. The API's `setting_invalid` refusal of its own argument gains
@@ -2645,4 +2665,5 @@ NOTES:
 [#645]: https://github.com/harleypig/mailctl/issues/645
 [#652]: https://github.com/harleypig/mailctl/issues/652
 [#655]: https://github.com/harleypig/mailctl/issues/655
+[#663]: https://github.com/harleypig/mailctl/issues/663
 [#647]: https://github.com/harleypig/mailctl/issues/647

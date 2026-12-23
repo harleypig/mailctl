@@ -13,6 +13,7 @@ assertion is that it is *absent* from some rendering.
 
 import argparse
 import os
+import traceback
 from pathlib import Path
 
 import pytest
@@ -242,6 +243,57 @@ def test_an_empty_secret_from_the_prompter_is_refused():
 
 
 # ----------------------------------------------------------------------------
+def test_an_empty_answer_is_not_kept():
+    """#663: kept, it is reported as set and sent as an empty login."""
+    answers = ["", MARKER]
+    config = Config(prompter=lambda _prompt: answers.pop(0))
+
+    with pytest.raises(MailctlError) as caught:
+        config.password()
+
+    assert caught.value.code == "no_password"
+    assert config.password_state() == "unset"
+    assert config.password().reveal() == MARKER
+
+
+# ----------------------------------------------------------------------------
+def test_a_prompt_answered_in_another_encoding_is_refused_unquoted():
+    """#663: getpass decodes what was typed, and its error shows the byte
+    it stopped at."""
+
+    def typed(_prompt):
+        return b"pass\xffword".decode("utf-8")
+
+    with pytest.raises(MailctlError) as caught:
+        Config(prompter=typed).password()
+
+    shown = "".join(traceback.format_exception(caught.value))
+
+    assert caught.value.code == "credentials_not_utf8"
+    assert "0xff" not in shown
+    assert "position" not in shown
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("code", "which", "refused"),
+    [
+        ("auth_failed", None, True),
+        ("credentials_not_ascii", "password", True),
+        ("credentials_not_utf8", "password", True),
+        ("credentials_not_ascii", "username", False),
+        ("credentials_not_utf8", "username", False),
+        ("connection_failed", None, False),
+    ],
+)
+def test_which_failures_say_the_password_cannot_log_in(code, which, refused):
+    fields = {"which": which} if which else {}
+    error = MailctlError("failed", code=code, fields=fields)
+
+    assert config_module.password_refused(error) is refused
+
+
+# ----------------------------------------------------------------------------
 def test_a_forgotten_prompted_password_is_asked_for_again():
     """What a front-end does when the server refused the answer."""
     calls = []
@@ -352,9 +404,42 @@ def test_an_empty_password_command_is_refused():
 
 
 # ----------------------------------------------------------------------------
-def test_a_missing_password_program_is_named():
-    with pytest.raises(MailctlError, match="could not be run"):
+def test_a_missing_password_program_is_not_named():
+    """#663: the command may be a password given in the wrong place."""
+    with pytest.raises(MailctlError, match="could not be run") as caught:
         run_password_command("/nonexistent/credential-helper")
+
+    assert caught.value.code == "password_command_failed"
+    assert "No such file" in str(caught.value)
+    assert "credential-helper" not in str(caught.value)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("command", [f"'{MARKER}", f"{MARKER}\\"])
+def test_a_password_command_that_cannot_be_split_is_refused(command):
+    with pytest.raises(MailctlError) as caught:
+        run_password_command(command)
+
+    assert caught.value.code == "password_command_invalid"
+    assert MARKER not in str(caught.value)
+
+
+# ----------------------------------------------------------------------------
+def test_only_the_line_a_password_command_is_read_for_must_be_utf8():
+    """#663: a byte that is not text is refused in the first line alone.
+    Elsewhere it is never read, and a failing command's own message in
+    another encoding does not hide that it failed."""
+    kept = run_password_command(rf"printf '{MARKER}\n\377'")
+
+    assert kept.reveal() == MARKER
+
+    with pytest.raises(MailctlError, match="exit 3"):
+        run_password_command(r"sh -c 'printf \\377 >&2; exit 3'")
+
+    with pytest.raises(MailctlError) as caught:
+        run_password_command(rf"printf '{MARKER}\377'")
+
+    assert caught.value.code == "password_command_not_utf8"
 
 
 # ----------------------------------------------------------------------------
@@ -873,17 +958,17 @@ def test_an_environment_variable_in_a_password_file_path_is_expanded(
 
 
 # ----------------------------------------------------------------------------
-def test_an_unset_variable_is_left_literal_and_named_in_the_error(
-    monkeypatch,
-):
+def test_an_unset_variable_in_a_path_is_left_literal(monkeypatch):
     monkeypatch.delenv("MAILCTL_NO_SUCH_DIR", raising=False)
 
-    with pytest.raises(MailctlError, match=r"\$MAILCTL_NO_SUCH_DIR/pw"):
-        Config(password_file="$MAILCTL_NO_SUCH_DIR/pw").password()
+    path = config_module.expand_path("$MAILCTL_NO_SUCH_DIR/pw")
+
+    assert str(path) == "$MAILCTL_NO_SUCH_DIR/pw"
 
 
 # ----------------------------------------------------------------------------
-def test_a_missing_password_file_names_the_path_and_the_reason(tmp_path):
+def test_a_missing_password_file_gives_the_reason_and_not_the_path(tmp_path):
+    """#663: the path may be a password given in the wrong place."""
     path = tmp_path / "no-such-file"
 
     with pytest.raises(MailctlError) as caught:
@@ -891,7 +976,8 @@ def test_a_missing_password_file_names_the_path_and_the_reason(tmp_path):
 
     message = str(caught.value)
 
-    assert str(path) in message
+    assert caught.value.code == "password_file_unreadable"
+    assert "no-such-file" not in message
     assert "No such file" in message
 
 

@@ -557,6 +557,25 @@ class SieveSession:
                     ssl=(self.tls == "ssl"),
                 )
 
+            except UnicodeEncodeError as exc:
+                # A host name that cannot be encoded fails in another codec.
+                if exc.encoding != "utf-8":
+                    raise
+
+                # sievelib encodes the login before it sends any of it, and
+                # the error names the character and where, so it is neither
+                # quoted nor chained, or a traceback would show it.
+                which = (
+                    "username" if exc.object == self.username else "password"
+                )
+
+                raise MailctlError(
+                    f"the {which} holds a character that cannot be sent as "
+                    f"UTF-8, so the login was not sent",
+                    code="credentials_not_utf8",
+                    fields={"which": which},
+                ) from None
+
             except _StartTLSNotOffered as exc:
                 raise SieveConnectionError(
                     f"{where} does not offer STARTTLS, so no TLS could be "
