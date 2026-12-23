@@ -135,8 +135,9 @@ jobs:
   tui:
     name: TUI (${{ matrix.python }}, ${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    # Measured 2026-12-23: the 680 tests took 14.56 minutes in one job at
-    # worst, spread over the whole suite, so a quarter is about 4 (#641).
+    # Measured 2026-12-23: 4.57 minutes at worst over the 8 jobs of one run,
+    # 686 tests (#641). As one job the suite took 14.56, and no single test
+    # explains that: the slowest takes 23 seconds.
     timeout-minutes: 10
     strategy:
       fail-fast: false
