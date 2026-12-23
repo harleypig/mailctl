@@ -234,9 +234,10 @@ class FolderNameScreen(SubfolderScreen):
 class FolderChangeScreen(Popup):
     """Asked before a folder's plan is carried out: ``what`` it does, a
     paragraph each, then the last line and the buttons, which stay in sight
-    however long the paragraphs are; Up and Down scroll those. Close, the
-    button the focus starts on, changes nothing; ``y`` or the button,
-    ``label``, carries it out. Dismissed with ``carry_out`` or None."""
+    however long the paragraphs are; Up, Down, PgUp, PgDn, Home and End
+    scroll those. Close, the button the focus starts on, changes nothing;
+    ``y`` or the button, ``label``, carries it out. Dismissed with
+    ``carry_out`` or None."""
 
     SCREEN = FOLDER_CHANGE
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(FOLDER_CHANGE)]

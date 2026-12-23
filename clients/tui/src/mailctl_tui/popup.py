@@ -166,9 +166,9 @@ class Popup(Gated, ModalScreen[str | None]):
 
     # ------------------------------------------------------------------------
     async def action_words(self, way: str) -> None:
-        """Move the words, where they are in a pane that scrolls, as the
-        pane's own action ``way`` does: what ``offer.scroll_keys`` run, the
-        focus staying on the buttons."""
+        """Scroll the popup's words by running their pane's own action
+        ``way``. The keys in ``offer.scroll_keys`` run this, so the focus
+        stays on the buttons."""
         await self.app.run_action(way, self.query_one(ScrollableContainer))
 
 

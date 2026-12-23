@@ -405,13 +405,13 @@ BUG FIXES:
   sight.
 * **Quick key presses count in the rest of the TUI too** ([#655]). Up,
   Down, PgUp and PgDn pressed faster than the screen was redrawn counted
-  as one press in the key map (`?`), Help's About, the forms that add a
-  filter and find mail, the screens that show a filter's changes and apply
-  it, and the "mailctl stopped" screen; so did PgUp and PgDn in the lists
-  of server alerts. Each press now counts.
-* **PgUp, PgDn, Home and End scroll the TUI's popups** ([#655]). In Help's
-  About and the question asked before a folder is made or renamed, only Up
-  and Down scrolled the words.
+  as one press in the key map (`?`), the forms that add a filter and find
+  mail, the screens that show a filter's changes and apply it, and the
+  "mailctl stopped" screen. So did Up and Down in Help's About, and PgUp
+  and PgDn in the lists of server alerts. Each press now counts.
+* **PgUp, PgDn, Home and End scroll two more of the TUI's popups**
+  ([#655]): Help's About, and the question asked before a folder is made
+  or renamed. Before, only Up and Down scrolled them.
 
 NOTES:
 

@@ -54,5 +54,6 @@ class TextPane(ScrollableContainer):
 # Textual takes a widget's styles, and what a query finds it by, from its
 # first base alone, so the kind of widget it is comes before TextPane.
 class ScrollPane(VerticalScroll, TextPane):
-    """What a form, a popup or a screen holds, scrolled up and down only,
-    by the same keys (#655 - quick presses in the rest)."""
+    """The contents of a form, a popup or a screen, scrolled up and down
+    only, by the same keys as a :class:`TextPane` (#655 - quick presses
+    lost elsewhere)."""

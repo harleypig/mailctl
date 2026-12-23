@@ -31,7 +31,7 @@ from test_save_apply import apply_plan, from_filters
 from test_tree import folders
 from textual.containers import ScrollableContainer, VerticalScroll
 from textual.widget import Widget
-from textual.widgets import Button, DataTable, OptionList, RichLog, Static
+from textual.widgets import DataTable, OptionList, RichLog, Static
 from textual.widgets._select import SelectOverlay
 
 LINES = "\n".join(f"line {line}" for line in range(60))
@@ -268,9 +268,10 @@ async def test_home_and_end_move_a_popups_words(scene, place):
             lambda last, _: last - 2,
         )
 
-        # The keys are the words', and the focus stays on Close.
-        assert app.focused is focused
-        assert isinstance(focused, Button) or focused is pane
+        # The key map's words have the focus; in the others it stays on
+        # Close.
+        close = None if place == "key map" else app.screen.query_one("#close")
+        assert app.focused is focused is (close or pane)
 
 
 # ############################################################################
