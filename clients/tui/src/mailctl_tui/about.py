@@ -26,7 +26,7 @@ from textual.widgets import Static
 
 from .client import NO_METHOD, ApiClient, ApiError, ApiGone, Declined
 from .offer import ABOUT, bindings
-from .popup import ScrollingPopup
+from .popup import Popup
 from .render import error_message
 from .scroll import ScrollPane
 from .text import one_line
@@ -329,7 +329,7 @@ def _block(heading: str, rows: list[Row]) -> str:
     )
 
 
-class AboutScreen(ScrollingPopup):
+class AboutScreen(Popup):
     """The TUI's versions, mailctl's as the API gives them, then the
     licence and the project's address. ``ask`` gets the API's ``version``
     document; the rest shows without waiting for it, or where it fails."""

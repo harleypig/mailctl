@@ -53,7 +53,6 @@ __all__ = [
     "LimitScreen",
     "Popup",
     "ResetScreen",
-    "ScrollingPopup",
     "SetChangedScreen",
     "alias_words",
     "also",
@@ -165,14 +164,11 @@ class Popup(Gated, ModalScreen[str | None]):
         """The button ``ident`` was pressed."""
         self.dismiss(None if ident == "close" else ident)
 
-
-class ScrollingPopup(Popup):
-    """A popup whose words are in a pane of :mod:`.scroll`, which the keys
-    of ``offer.scroll_keys`` move, the focus staying on the buttons."""
-
     # ------------------------------------------------------------------------
     async def action_words(self, way: str) -> None:
-        """Move the words as the pane's own action ``way`` does."""
+        """Move the words, where they are in a pane that scrolls, as the
+        pane's own action ``way`` does: what ``offer.scroll_keys`` run, the
+        focus staying on the buttons."""
         await self.app.run_action(way, self.query_one(ScrollableContainer))
 
 

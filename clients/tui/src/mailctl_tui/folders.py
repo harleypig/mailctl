@@ -28,7 +28,7 @@ from .offer import (
     enter_binding,
     key_words,
 )
-from .popup import ScrollingPopup, alias_words, also
+from .popup import Popup, alias_words, also
 from .scroll import TextPane
 from .subfolder import ParentFolder, SubfolderName, SubfolderScreen
 from .text import in_quotes, one_line
@@ -231,7 +231,7 @@ class FolderNameScreen(SubfolderScreen):
 # ############################################################################
 
 
-class FolderChangeScreen(ScrollingPopup):
+class FolderChangeScreen(Popup):
     """Asked before a folder's plan is carried out: ``what`` it does, a
     paragraph each, then the last line and the buttons, which stay in sight
     however long the paragraphs are; Up and Down scroll those. Close, the
