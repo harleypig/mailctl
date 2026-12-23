@@ -174,7 +174,9 @@ async def test_a_search_sends_what_was_typed_and_shows_the_document(scene):
             "Subject",
         ]
         assert shown(app, "#place") == "INBOX.Lists  1 of 2"
-        assert shown(app, "#status") == ""
+        assert shown(app, "#status") == (
+            "Search results; Esc leaves the search."
+        )
 
     assert scene.params("mail.search") == [
         {
@@ -201,9 +203,9 @@ async def test_an_empty_search_leaves_the_folder_to_the_api(scene):
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
         await find(pilot, app)
-        await settle(pilot, lambda: "empty" in shown(app, "#body"))
+        await settle(pilot, lambda: "empty" in shown(app, "#empty-words"))
 
-        assert shown(app, "#body") == (
+        assert shown(app, "#empty-words") == (
             "'INBOX' is empty. Choose another folder in the tree."
         )
         assert shown(app, "#status") == ""

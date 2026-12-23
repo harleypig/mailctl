@@ -449,6 +449,7 @@ def main() -> int:
         if (
             method == scene.get("hold")
             and scene.get("hold_with", method) in (params.keys() | {method})
+            and len(GIVEN[method]) >= scene.get("hold_from", 1)
             and not scene.get("released")
         ):
             scene["released"] = True
@@ -570,8 +571,15 @@ def main() -> int:
                 "messages": [
                     item
                     for item in scene["listing"]["messages"]
-                    if item["uid"] not in {*removed, *scene.get("gone", [])}
-                    or called.count(method) == 1
+                    if (
+                        item["uid"] not in {*removed, *scene.get("gone", [])}
+                        or called.count(method) == 1
+                    )
+                    # What a search with criteria finds of the folder's.
+                    and (
+                        "filter" not in params
+                        or item["uid"] in scene.get("found", [item["uid"]])
+                    )
                 ],
             }
 

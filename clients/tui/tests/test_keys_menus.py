@@ -242,6 +242,7 @@ def test_every_command_with_a_menu_is_in_it_on_its_own_screen():
         "open": "Message",
         "find": "Search",
         "search_again": "Search",
+        "leave_search": "Search",
         "add_like": "Message",
         "source": "Message",
         "tree": "View",

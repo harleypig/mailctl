@@ -416,6 +416,18 @@ COMMANDS: tuple[Command, ...] = (
         path="mail search",
         menu="Search",
     ),
+    # Escape leaves a search from the list and the tree; in the message it
+    # goes to the list first, so no key shows there (#636).
+    Command(
+        MAIL,
+        None,
+        "leave_search",
+        "Leave the search",
+        path="mail search",
+        menu="Search",
+        menu_key="escape",
+        pane=(TREE_PANE, LIST_PANE),
+    ),
     # Find's old key, for one release: it says where Find went.
     Command(
         MAIL, "s", "find_moved", "Find is / now", shown=False, retired=True
