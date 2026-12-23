@@ -2,7 +2,7 @@
 against the stub, which works each mark out as the API does.
 
 The checks are the design's, by number, each at both sizes it names. A
-countdown's seconds are cut short through ``COUNT_EVERY``, since Textual
+countdown's seconds pass as a test says, through ``by_hand``, since Textual
 has no clock to fake; one test counts real ones. That nothing is sent is
 checked once a later request has been answered, so a mark sent before it
 has been seen."""
@@ -62,6 +62,16 @@ REFUSE_MARKS: dict[str, Any] = {
 @pytest.fixture(autouse=True)
 def quick(monkeypatch) -> None:
     monkeypatch.setattr(screens, "FOLLOW_AFTER", 0.05)
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture
+def by_hand(monkeypatch) -> None:
+    """A countdown's seconds pass only as the test calls ``mail.count()``,
+    what its timer calls: a second that passed by itself could be over
+    before a slow machine looked for it (#670 - the missed countdown).
+    ``test_the_seconds_are_seconds`` has the timer make the calls."""
+    monkeypatch.setattr(screens, "COUNT_EVERY", 3600)
 
 
 # ----------------------------------------------------------------------------
@@ -365,7 +375,7 @@ async def test_a_reload_opens_no_message(scene, size):
 
 
 # ----------------------------------------------------------------------------
-async def test_the_terminal_losing_the_focus_opens_nothing(scene):
+async def test_the_terminal_losing_the_focus_opens_nothing(scene, by_hand):
     """Going to another window and back is no act on the message that
     came into the pane by itself, and does not end a countdown. Break:
     take every focus the pane is given as the user's."""
@@ -543,13 +553,12 @@ def test_the_setting(value, used, refused):
 
 # ----------------------------------------------------------------------------
 async def test_the_countdown_shows_and_survives_scrolling(
-    scene, size, monkeypatch
+    scene, size, by_hand
 ):
     """Check 7. The tip row counts down each second, ``j`` scrolls and
     leaves it counting, and the mark goes at its end; so it does on the
     next run. Break: say it as a note, which a key ends, or start again
     on a key."""
-    monkeypatch.setattr(screens, "COUNT_EVERY", 0.4)
     keep_settings(mark_read_after=3)
     mail_of(scene)
 
@@ -569,6 +578,8 @@ async def test_the_countdown_shows_and_survives_scrolling(
 
                 assert mail.count_timer is timer
                 assert tip(app).startswith("Marks read in")
+
+                mail.count()
 
             assert mail.query_one(Reader).scroll_target_y > 0
 
@@ -605,8 +616,15 @@ async def test_leaving_before_the_end_marks_nothing(
 ):
     """Check 8. Escape, Right and another section each end the countdown;
     coming back starts it from the beginning. Break: leave the timer
-    running."""
-    monkeypatch.setattr(screens, "COUNT_EVERY", 0.3)
+    running, or go on from the second it was left at.
+
+    The timer runs but only notes that it did, and the seconds pass by
+    ``count``, so no wait is for a second that ends by itself (#670 - the
+    missed countdown) and a timer left running is still seen."""
+    ran: list[bool] = []
+    count = MailScreen.count
+    monkeypatch.setattr(MailScreen, "count", lambda _mail: ran.append(True))
+    monkeypatch.setattr(screens, "COUNT_EVERY", 0.05)
     keep_settings(mark_read_after=3)
     mail_of(scene, read=(SECOND,))
     app = scene.app()
@@ -614,26 +632,37 @@ async def test_leaving_before_the_end_marks_nothing(
     async with app.run_test(size=size) as pilot:
         mail = await ready(pilot, app)
         await pilot.press("enter")
-        await settle(pilot, lambda: mail.counting == 1)
+        await settle(pilot, lambda: mail.counting == 3)
+        await settle(pilot, lambda: bool(ran))
+        count(mail)
+        count(mail)
+
+        assert mail.counting == 1
+
         await pilot.press(way)
         await settle(pilot, lambda: mail.count_timer is None)
-        await pilot.pause(4 * screens.COUNT_EVERY)
         await answered(pilot, app)
+        ran.clear()
+        await pilot.pause(4 * screens.COUNT_EVERY)
 
+        assert not ran
         assert marks(scene) == []
         assert "Marks read" not in tip(app)
 
         await pilot.press({"escape": "enter", "right": "left", "2": "1"}[way])
         await settle(pilot, lambda: mail.counting == 3)
+
+        for _second in range(3):
+            count(mail)
+
         await says(pilot, app, MARKED_READ)
 
         assert marks(scene) == [(FIRST, True)]
 
 
 # ----------------------------------------------------------------------------
-async def test_a_menu_does_not_stop_the_countdown(scene, monkeypatch):
+async def test_a_menu_does_not_stop_the_countdown(scene, by_hand):
     """Rule 6. Break: end the countdown as a screen opens over Mail."""
-    monkeypatch.setattr(screens, "COUNT_EVERY", 0.3)
     keep_settings(mark_read_after=3)
     mail_of(scene)
     app = scene.app()
@@ -642,7 +671,15 @@ async def test_a_menu_does_not_stop_the_countdown(scene, monkeypatch):
         mail = await ready(pilot, app)
         await pilot.press("enter")
         await settle(pilot, lambda: mail.counting > 0)
+        timer = mail.count_timer
         await open_menu(pilot, app, "f10", "Message")
+
+        # A countdown ended has none, and ``count`` would mark all the same.
+        assert mail.count_timer is timer
+
+        for _second in range(3):
+            mail.count()
+
         await settle(pilot, lambda: sent(scene, "mail.mark.execute") == 1)
         await pilot.press("escape")
         await closed(pilot, app)
@@ -652,11 +689,10 @@ async def test_a_menu_does_not_stop_the_countdown(scene, monkeypatch):
 
 
 # ----------------------------------------------------------------------------
-async def test_a_reload_leaves_the_countdown_going(scene, monkeypatch):
+async def test_a_reload_leaves_the_countdown_going(scene, by_hand):
     """#646's rule 17. A reload that keeps the message neither ends its
     countdown nor starts it again. Break: close the message as the list
     is read."""
-    monkeypatch.setattr(screens, "COUNT_EVERY", 0.6)
     keep_settings(mark_read_after=3)
     mail_of(scene)
     app = scene.app()
@@ -673,18 +709,20 @@ async def test_a_reload_leaves_the_countdown_going(scene, monkeypatch):
 
         assert mail.count_timer is timer
 
+        for _second in range(3):
+            mail.count()
+
         await settle(pilot, lambda: state(app, FIRST) == READ)
 
         assert marks(scene) == [(FIRST, True)]
 
 
 # ----------------------------------------------------------------------------
-async def test_the_countdown_shows_over_a_note(scene, size, monkeypatch):
+async def test_the_countdown_shows_over_a_note(scene, size, by_hand):
     """A reload during the countdown says so only under it, so the message
     is never marked without warning, and the note does not turn up late at
     its end. Break: show the note first, as over any other prompt, or
     leave it there when the countdown stops."""
-    monkeypatch.setattr(screens, "COUNT_EVERY", 30)
     keep_settings(mark_read_after=3)
     mail_of(scene)
     app = scene.app()
@@ -708,7 +746,7 @@ async def test_the_countdown_shows_over_a_note(scene, size, monkeypatch):
 
 
 # ----------------------------------------------------------------------------
-async def test_u_during_the_countdown_leaves_it_unread(scene, size):
+async def test_u_during_the_countdown_leaves_it_unread(scene, size, by_hand):
     """Check 9. Break: have ``U`` mark the message instead."""
     keep_settings(mark_read_after=3)
     mail_of(scene)
