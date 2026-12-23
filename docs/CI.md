@@ -326,7 +326,7 @@ Runs on:
 
 ### Tests (`test.yml`)
 
-File digest: `sha256:1b11bd00387c163f`
+File digest: `sha256:c99544462de3c284`
 
 Runs on:
 
@@ -353,7 +353,7 @@ Runs on:
 - Waits on: `lint`, `tests` and `tui`
 - Runs only when: `always()`
 
-<!-- END GENERATED CI DESCRIPTION sha256:44b89781cf72335b -->
+<!-- END GENERATED CI DESCRIPTION sha256:09f85025ac8fc593 -->
 <!-- markdownlint-enable MD013 -->
 
 [#671]: https://github.com/harleypig/mailctl/issues/671
