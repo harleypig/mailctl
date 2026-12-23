@@ -44,6 +44,7 @@ __all__ = [
     "baseline_save_result",
     "capabilities",
     "change",
+    "config_check",
     "config_test",
     "drift_check",
     "dumps",
@@ -601,10 +602,64 @@ def config_test(test) -> dict:
 
 
 # ----------------------------------------------------------------------------
+def config_check(check) -> dict:
+    """``config test`` where a failure is reported in place: the same
+    settings, whatever the servers did, and each server's own answer.
+
+    ``connected`` is true only of a server that answered this check,
+    perhaps on a connection already open; the mail half's report is there
+    only then. ``tried`` is false where nothing was sent to it, and
+    ``address`` is where it is, its host null where no setting gives one.
+    An ``error`` is the document a refusal carries, null where there is
+    none; the password's says why neither server was tried.
+    """
+    setup = _setup(check)
+    setup["password"]["error"] = _failure(check.password_error)
+    mail = {} if check.mail_probe is None else _mail(check, check.mail_probe)
+
+    return _document(
+        test={
+            **setup,
+            "mail": {**_half(check.mail), **mail},
+            "rules": _half(check.rules),
+        }
+    )
+
+
+# ----------------------------------------------------------------------------
+def _half(half) -> dict:
+    return {
+        "address": {
+            "host": half.address.host or None,
+            "port": half.address.port,
+        },
+        "connected": half.connected,
+        "tried": half.tried,
+        "error": _failure(half.error),
+    }
+
+
+# ----------------------------------------------------------------------------
+def _failure(exc) -> dict | None:
+    """A failure reported inside a document: the error document's own
+    ``error``, or null for none."""
+    if exc is None:
+        return None
+
+    return error(str(exc), exc.code, exc.fields)["error"]
+
+
+# ----------------------------------------------------------------------------
 def _setup_and_mail(test) -> dict:
     """What ``server test`` and ``config test`` both report: the settings,
     the password's state, the connection, and the mail half."""
-    config, mail_probe = test.config, test.mail
+    return {**_setup(test), "mail": _mail(test, test.mail)}
+
+
+# ----------------------------------------------------------------------------
+def _setup(test) -> dict:
+    """The part of a test's report that needs no connection."""
+    config = test.config
 
     return {
         "provider": config.provider,
@@ -632,17 +687,21 @@ def _setup_and_mail(test) -> dict:
             }
             for fact in test.endpoints
         ],
-        "mail": {
-            "delimiter": mail_probe.delimiter,
-            "folders": mail_probe.folder_count,
-            "unsubscribed": list(mail_probe.unsubscribed)
-            if test.folder_visibility
-            else None,
-            "facts": [
-                {"label": fact.label, "value": fact.text}
-                for fact in mail_probe.facts
-            ],
-        },
+    }
+
+
+# ----------------------------------------------------------------------------
+def _mail(test, probe) -> dict:
+    """What the mail server says of the account."""
+    return {
+        "delimiter": probe.delimiter,
+        "folders": probe.folder_count,
+        "unsubscribed": list(probe.unsubscribed)
+        if test.folder_visibility
+        else None,
+        "facts": [
+            {"label": fact.label, "value": fact.text} for fact in probe.facts
+        ],
     }
 
 
@@ -662,11 +721,7 @@ def server_test(test) -> dict:
     if test.baseline_error is not None:
         baseline = {
             "checked": False,
-            "error": error(
-                str(test.baseline_error),
-                test.baseline_error.code,
-                test.baseline_error.fields,
-            )["error"],
+            "error": _failure(test.baseline_error),
         }
 
     elif test.baseline is not None:

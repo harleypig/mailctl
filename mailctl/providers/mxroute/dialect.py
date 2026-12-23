@@ -30,8 +30,11 @@ from ...config import Config
 from ...criteria import Criteria
 from ...rules import Rule, Slot, read_rules
 from ..base import (
+    MAIL,
+    RULES,
     ActionSpec,
     ActionStep,
+    Address,
     CountSupport,
     DeliveryCreate,
     Dialect,
@@ -344,6 +347,14 @@ class MxrouteDialect(Dialect):
                 (("port", "sieve_port"), ("tls", "sieve_tls")),
             ),
         ]
+
+    # ------------------------------------------------------------------------
+    @classmethod
+    def addresses(cls, config: Config) -> dict[str, Address]:
+        return {
+            MAIL: Address(config.imap_host, config.imap_port),
+            RULES: Address(config.host, config.sieve_port),
+        }
 
     # ------------------------------------------------------------------------
     @classmethod

@@ -1755,9 +1755,19 @@ def server_test(server: Server, params: Params, _ident: object) -> dict:
 def config_test(server: Server, params: Params, _ident: object) -> dict:
     """``config test``: the settings and where each came from, the mail
     half's report, and that the rule half connected -- ``server.test``'s
-    probes, and its record cut to what tells a setup works."""
+    probes, and its record cut to what tells a setup works.
+
+    With ``partial`` true, a server that fails, or a password that cannot
+    be read, is reported in the document rather than refusing the request:
+    the settings come back whatever happened, and both servers are tried."""
     session, config = server._open()
+    partial = params.take("partial", bool, False)
     params.done()
+
+    if partial:
+        return json_output.config_check(
+            utilities.server_test.check_config(session, config)
+        )
 
     return json_output.config_test(
         utilities.server_test.examine_servers(session, config)
@@ -2120,11 +2130,19 @@ PROTOCOL_METHODS = frozenset(
 class ArgumentsRejected(Exception):
     """The process's own arguments were refused. ``message`` is
     ``json_output.rejection``'s words for argparse's, so it quotes no
-    value given, and ``error`` the refusal ``initialize`` answers with."""
+    value given, and ``error`` the refusal ``initialize`` answers with.
+
+    A bad setting is coded ``setting_invalid`` whether an option or the
+    environment gave it. Here ``fields`` also names the ``option``, which
+    is how a client tells a command line to fix from a setting to fix."""
 
     # ------------------------------------------------------------------------
     def __init__(self, argparse_message: str):
         said, code, fields = json_output.rejection(argparse_message)
+
+        if fields is not None and "setting" in fields:
+            option = "--" + str(fields["setting"]).replace("_", "-")
+            fields = {**fields, "option": option}
 
         super().__init__(said)
         self.message = said

@@ -14,6 +14,7 @@ from mailctl.components.managesieve import client as sieve_client
 from mailctl.config import Config
 from mailctl.criteria import Criteria, load_filter
 from mailctl.providers.model import FILEINTO, FLAG, UNFLAG, ActionStep
+from mailctl.utilities import reports
 
 
 # ----------------------------------------------------------------------------
@@ -55,7 +56,7 @@ def test_an_answered_prompt_is_reported_as_set():
     config = Config(host="mail.example.com", user="u@example.com", environ={})
     config.prompter = lambda _prompt: "answered"
 
-    assert cli.resolve_password(config) == ("set", None)
+    assert reports.resolve_password(config) == ("set", None)
 
 
 # ----------------------------------------------------------------------------
@@ -72,7 +73,7 @@ def test_no_password_is_asked_for_an_account_not_yet_named(named):
 
     config.prompter = prompter
 
-    assert cli.resolve_password(config) == (
+    assert reports.resolve_password(config) == (
         "unset, asked for on connecting",
         None,
     )
@@ -86,7 +87,7 @@ def test_an_unusable_password_is_reported_and_handed_back():
     so the password is the first thing missing."""
     config = Config(host="mail.example.com", user="u@example.com", environ={})
 
-    state, failure = cli.resolve_password(config)
+    state, failure = reports.resolve_password(config)
 
     assert state == "unset"
     assert isinstance(failure, MailctlError)
@@ -99,7 +100,7 @@ def test_no_password_and_no_one_to_ask_leaves_an_unnamed_account_first():
     password (#457), so nothing comes back to be raised here (#489)."""
     config = Config(user="u@example.com", environ={})
 
-    assert cli.resolve_password(config) == ("unset", None)
+    assert reports.resolve_password(config) == ("unset", None)
 
 
 # ----------------------------------------------------------------------------

@@ -32,9 +32,12 @@ as its first word (see [*In Docker*][docker]).
 A bad argument does not end the process, since the client would see only
 the end of its output. mailctl says it on stderr, quoting no value given,
 and answers `initialize` with the refusal, such as `invalid_arguments`, or
-`setting_invalid` with `fields.setting` naming the setting. Every other
-method is then refused with `not_initialized`. As on the command line, an
-option is matched by its whole name, never by a prefix.
+`setting_invalid` with `fields.setting` naming the setting. A bad setting
+from the environment or a file is `setting_invalid` too. `fields.option`
+tells the two apart: it names the option, such as `--imap-port`, where the
+argument could not be read, and is absent otherwise. Every other method is
+then refused with `not_initialized`. As on the command line, an option is
+matched by its whole name, never by a prefix.
 
 ## The stream
 
@@ -82,7 +85,7 @@ anything connects, as the command line refuses the option it hides.
 | `mail.view` | `uid`, `folder?`, `uidvalidity?`, `raw?`, `max_bytes?` | the `mail view --json` document, or with `raw` `{"version", "source"}` (below) |
 | `mail.senders` | `folder?`, `filter?`, `by?`, `top?`, `minimum?`, `max_messages?` | the `mail senders --json` document |
 | `server.test` | | `{"version", "test": {…}}` (below) |
-| `config.test` | | `{"version", "test": {…}}`, `server.test`'s cut short (below) |
+| `config.test` | `partial?` | `{"version", "test": {…}}`, `server.test`'s cut short (below) |
 | `version` | | the `version --json` document (below) |
 | `server.probe` | `report?` | the `server probe --json` document, or with `report` `{"version", "report"}` |
 | `server.baseline.show` | | the saved baseline, as `server baseline show --json` prints it |
@@ -267,7 +270,42 @@ show nothing.
   `settings`, `password`, `connection`, and `mail`, and `rules` is
   `{"connected": true}`. Where either server cannot be reached or refuses
   the login, the answer is an error, coded as `server.test`'s is, never a
-  document with `connected: false`.
+  document with `connected: false`, unless `partial` is `true`.
+* **`config.test` with `partial: true`** answers with the document whatever
+  the servers do. It tries both of them, even where the first one fails,
+  except that it tries neither where the password is missing, and not a
+  server that is missing a setting it needs. Both need `user`. The filter
+  server needs `host`, and so does the mail server unless `imap_host` is
+  set. So a client can show the settings in use beside the server that
+  failed. An older mailctl does not know the parameter and refuses it with
+  `-32602`.
+  * `provider`, `sources`, `settings`, and `connection` are as without it.
+  * `password` gains `error`: why no password could be read, such as
+    `password_declined`, or `null`. Where it is set, neither server was
+    tried. The password is asked for at most once, before either server is
+    connected.
+  * `mail` and `rules` (the filter server) each hold `address`, `connected`,
+    `tried`, and `error`, whether the server failed or not. `address` is
+    `{"host", "port"}` as the settings give it, `host` being `null` where
+    none does.
+  * `connected` is `true` only where that server answered this request. The
+    answer may have come over a connection already open, so it does not
+    prove that a new connection or login would succeed now.
+  * `tried` is `false` where nothing was sent to that server. Where a
+    setting is missing, the server's own `error` says which; where the
+    password could not be read, `error` is `null` here and `password.error`
+    says why. For a server that was tried, `error` is the `{"message",
+    "code", "fields"}` the request would have been refused with, or `null`
+    where it connected.
+  * The filter server is tried first. A server that has just refused a login
+    may delay the next one, so a second check made straight after a wrong
+    password can report the filter server as `connection_failed` rather than
+    `auth_failed`.
+  * A wrong password costs two refused logins per check, one on each server.
+    Run the check only when a person asks for it, never on a timer or as an
+    automatic retry.
+  * `mail` holds `delimiter`, `folders`, `unsubscribed`, and `facts` too,
+    but only where `connected` is `true`.
 * **`version`** is which mailctl is serving the client, for an About box or
   a problem report: `mailctl` is its version, `commit` the whole hash where
   it runs from a source checkout and `null` for an installed release,
@@ -460,7 +498,8 @@ the client, with a request of its own, the first time a server needs it:
   the wait too, refused with `prompt_input_full`, since mailctl reads no
   further until some are served.
 * When a server refuses a prompted password (`auth_failed`), mailctl
-  forgets it and asks again on the next request.
+  forgets it and asks again on the next request. It does the same where
+  `config.test` with `partial` reports the refusal in its document.
 * Cancelling the request that needed the password ends the wait (see
   *Cancelling a request*). An answer sent after that answers nothing, and
   the next request that needs the password asks again.

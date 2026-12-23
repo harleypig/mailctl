@@ -30,7 +30,10 @@ those in place of ``messages`` and a MOVE takes them from one folder to
 the other in the file, under new UIDs, as a server does. Where the
 file's ``unreachable`` is set, neither server can be reached: each
 connection fails as a refused socket does, before any login, or, where it
-is ``"tls"``, fails its TLS handshake.
+is ``"tls"``, fails its TLS handshake. ``only``, ``"mail"`` or
+``"rules"``, keeps that to one of them. ``refuses`` names the halves whose
+server refuses every login. A mail connection already open is reset at its
+next NOOP once that server is unreachable.
 
 The items each IMAP FETCH asks for are appended to the file's
 ``imap_fetches``, so a test can see what was never read.
@@ -104,15 +107,27 @@ def save(state: dict) -> None:
 
 
 # ----------------------------------------------------------------------------
-def accepted(password: str) -> bool:
-    """Whether ``password`` is the account's, counting the attempt."""
+def unreachable(half: str) -> object:
+    """How ``half``'s server fails to be reached, or None."""
+    state = load()
+
+    return (
+        state.get("unreachable") if state.get("only", half) == half else None
+    )
+
+
+# ----------------------------------------------------------------------------
+def accepted(password: str, half: str) -> bool:
+    """Whether ``half`` takes ``password``, counting the attempt."""
     state = load()
     state["logins"] = state.get("logins", 0) + 1
     save(state)
 
     digest = hashlib.sha256(password.encode("utf-8")).hexdigest()
 
-    return digest == state["password_sha256"]
+    return digest == state["password_sha256"] and half not in state.get(
+        "refuses", []
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -165,16 +180,16 @@ class FileSieveClient:
     def connect(self, user, password, starttls=False, ssl=False) -> bool:
         state = load()
 
-        if state.get("unreachable") == "tls":
+        if unreachable("rules") == "tls":
             raise SSLError("handshake failed")
 
-        if state.get("unreachable"):
+        if unreachable("rules"):
             raise ConnectionRefusedError("connection refused")
 
         state["sieve_connects"] = state.get("sieve_connects", 0) + 1
         save(state)
 
-        return accepted(password)
+        return accepted(password, "rules")
 
     # ------------------------------------------------------------------------
     def logout(self) -> None:
@@ -252,12 +267,20 @@ def imap_double() -> FakeIMAPClient:
         counted["imap_connects"] = counted.get("imap_connects", 0) + 1
         save(counted)
 
-        if not accepted(password):
+        if not accepted(password, "mail"):
             raise LoginError("[AUTHENTICATIONFAILED] Authentication failed.")
 
         client.calls.append(("login", user))
 
     client.login = login
+
+    def noop():
+        if unreachable("mail"):
+            raise ConnectionResetError("connection reset by peer")
+
+        return b"NOOP completed", []
+
+    client.noop = noop
 
     logout = client.logout
 
@@ -452,12 +475,10 @@ if __name__ == "__main__":
     double = imap_double()
 
     def opening(*_args, **_kwargs) -> FakeIMAPClient:
-        unreachable = load().get("unreachable")
-
-        if unreachable == "tls":
+        if unreachable("mail") == "tls":
             raise SSLError("handshake failed")
 
-        if unreachable:
+        if unreachable("mail"):
             raise ConnectionRefusedError("connection refused")
 
         # The real constructor connects, so a connection counts from here.
