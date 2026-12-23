@@ -266,10 +266,10 @@ class MailScreen(Framed):
     SECTION = "mail"
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(MAIL)]
 
-    # The list's columns: the state, one letter with no heading, and the
-    # date keep their width; From and Subject share the rest (R19).
-    # The first is blank and as wide as the longest state, so the columns
-    # after it stay put when a message is flagged (#520).
+    # The list's columns: the state, a letter or two with no heading, and
+    # the date keep their width; From and Subject share the rest (R19).
+    # The state's heading is blanks, as wide as the longest state, so the
+    # columns after it stay put when a message is flagged (#520).
     HEADINGS = ("  ", "Date", "From", "Subject")
     WEIGHTS = (0, 0, 2, 3)
     CAPS = (None, None, 18, None)
