@@ -142,7 +142,8 @@ class Command:
     text field. ``path`` is the CLI's command path for the same
     operation, which the command list searches too. A ``retired`` key is
     kept for one release to say where its command went, and is listed
-    nowhere.
+    nowhere. A ``key_only`` command is done by its key alone: the command
+    list, where Enter would do it, leaves it out (#632).
     """
 
     screen: str
@@ -160,6 +161,7 @@ class Command:
     pane: str | tuple[str, ...] | None = None
     checked: str | None = None
     retired: bool = False
+    key_only: bool = False
 
 
 # Escape stops what a screen waits on while it waits, and is Back the rest
@@ -517,8 +519,17 @@ COMMANDS: tuple[Command, ...] = (
         PLAN, None, "done_saved", "Done", menu="Filter", menu_key="escape"
     ),
     # Applying a filter to mail already here: y carries the plan out, and
-    # Enter never does (#584 D7).
+    # Enter never does (#584 D7). One that deletes mail for good takes its
+    # count typed and then a capital Y, and is in no menu, where Enter or a
+    # click would do it (#632).
     Command(APPLY, "y", "apply", "Carry out the plan", menu="Filter"),
+    Command(
+        APPLY,
+        "Y",
+        "apply_for_good",
+        "Delete the mail for good",
+        key_only=True,
+    ),
     Command(
         APPLY,
         "l",

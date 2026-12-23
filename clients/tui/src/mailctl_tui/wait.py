@@ -11,6 +11,7 @@ import asyncio
 import time
 
 from .client import CANCELLED, ApiError, Call
+from .render import APPLY_STOPPED, error_code, failure
 from .text import one_line
 
 __all__ = [
@@ -67,7 +68,8 @@ def wait_line(wait: Wait, tick: int) -> str:
 def stopped_words(wait: Wait, answer: object) -> str:
     """What a stopped request did, from the API's answer to it: refused as
     cancelled, nothing changed; or a result, so it ran. A request that ran
-    is never called stopped."""
+    is never called stopped, and an apply that failed partway is never
+    called finished (#625)."""
     if isinstance(answer, ApiError) and answer.code == CANCELLED:
         backup = answer.data.get("backup")
         kept = (
@@ -77,6 +79,9 @@ def stopped_words(wait: Wait, answer: object) -> str:
         )
 
         return f"Stopped; nothing was changed.{kept}"
+
+    if isinstance(answer, ApiError) and error_code(answer) == APPLY_STOPPED:
+        return failure(answer)
 
     if wait.write:
         return "It had already started writing, so it finished."
