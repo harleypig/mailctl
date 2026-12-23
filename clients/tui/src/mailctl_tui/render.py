@@ -1085,6 +1085,16 @@ def removed_words(result: dict) -> str:
 
 
 # ----------------------------------------------------------------------------
+def left_words(left: int, search: bool) -> str:
+    """How many a delete of those listed left: ``430 more match.``, or,
+    for a folder's own list, ``430 are left.``"""
+    if search:
+        return f"{left} more {'matches' if left == 1 else 'match'}."
+
+    return f"{left} {'is' if left == 1 else 'are'} left."
+
+
+# ----------------------------------------------------------------------------
 def alert_line(alert: dict) -> str:
     kind = one_line(str(alert.get("kind", "alert")))
     channel = one_line(str(alert.get("channel", "mail")))

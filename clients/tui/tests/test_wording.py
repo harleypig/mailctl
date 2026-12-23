@@ -30,7 +30,13 @@ from mailctl_tui.popup import (
     SetChangedScreen,
     error_words,
 )
-from mailctl_tui.remove import DeleteLimitScreen, DeleteScreen, MoveScreen
+from mailctl_tui.remove import (
+    DeleteLimitScreen,
+    DeleteScopeScreen,
+    DeleteScreen,
+    MoveScreen,
+    Scope,
+)
 from mailctl_tui.screens import PlanScreen
 from mailctl_tui.sections import AccountScreen, CantEditScreen, FiltersScreen
 from mailctl_tui.subfolder import ParentFolder, SubfolderScreen
@@ -184,6 +190,19 @@ def popups() -> dict:
         "delete all for good": DeleteScreen(
             delete_plan(discard=True), listed=True
         ),
+        **{
+            f"delete listed or all, {name}": DeleteScopeScreen(
+                Scope("d-1", delete_plan(discard=discard), 430, limit),
+                Scope("d-2", delete_plan(discard=discard), 0, 500),
+                search,
+            )
+            for name, discard, limit, search in (
+                ("a search", False, None, True),
+                ("a folder", False, None, False),
+                ("for good", True, None, True),
+                ("both over the limit", False, 500, True),
+            )
+        },
         "delete over the limit": DeleteLimitScreen(612, 500),
         "move": MoveScreen(
             {"from": "Boss", "subject": "Lunch"},

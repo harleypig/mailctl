@@ -140,6 +140,13 @@ FEATURES:
   at once, or asks first where the message would be gone for good. `D`
   deletes for good and `X` deletes every message listed; both always ask.
   Deleting for good takes a capital `Y`; a lower-case `y` does nothing.
+* **Deleting all listed in the TUI can take every match** ([#635]). When
+  more messages match than the list shows, `X` counts them and asks once:
+  only the ones listed, or all of them. A folder's own list offers the
+  same, for every message in the folder. The question starts on the ones
+  listed. Choosing more than mailctl deletes in one run raises the limit
+  for that run. To delete all of them for good, type their count, then a
+  capital `Y`.
 * **The TUI's Filters shows each filter whole, and adds and edits them**
   ([#584], [#521], [#523]). The list says whether each filter is on, what
   it looks for, what it does, and whether it stops the ones after it; the

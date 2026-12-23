@@ -239,6 +239,7 @@ class Gated(Screen):
         *,
         doing: str,
         write: bool = False,
+        if_stopped: str = "",
     ) -> Any:
         """Send a request and wait for its answer, showing the wait.
 
@@ -253,17 +254,25 @@ class Gated(Screen):
             said = retry.doing_words(doing, attempt)
 
             return self.mailctl.logging_in(
-                lambda: self._ask_once(method, params, said, write), self
+                lambda: self._ask_once(
+                    method, params, said, write, if_stopped
+                ),
+                self,
             )
 
         return await retry.retrying(once, doing, self.show_retrying, write)
 
     # ------------------------------------------------------------------------
     async def _ask_once(
-        self, method: str, params: dict | None, doing: str, write: bool
+        self,
+        method: str,
+        params: dict | None,
+        doing: str,
+        write: bool,
+        if_stopped: str,
     ) -> Any:
         call = await self.mailctl.client.send(method, params)
-        wait = Wait(call, doing, write)
+        wait = Wait(call, doing, write, if_stopped)
         self.wait = wait
         self.waiting(wait)
         self.refresh_bindings()

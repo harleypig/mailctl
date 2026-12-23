@@ -40,7 +40,13 @@ from mailctl_tui.popup import (
     ResetScreen,
     SetChangedScreen,
 )
-from mailctl_tui.remove import DeleteLimitScreen, DeleteScreen, MoveScreen
+from mailctl_tui.remove import (
+    DeleteLimitScreen,
+    DeleteScopeScreen,
+    DeleteScreen,
+    MoveScreen,
+    Scope,
+)
 from mailctl_tui.render import header_block
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.sections import CantEditScreen, FiltersScreen
@@ -596,6 +602,9 @@ OVERLAYS = {
     "LimitScreen": lambda app: LimitScreen("Delete", "Too many", "l", 612),
     "DeleteLimitScreen": lambda app: DeleteLimitScreen(612, 500),
     "DeleteScreen": lambda app: DeleteScreen({"count": 1}),
+    "DeleteScopeScreen": lambda app: DeleteScopeScreen(
+        Scope("d-1", {"count": 1}, 1), Scope("d-2", {"count": 2}, 0), True
+    ),
     "MoveScreen": lambda app: MoveScreen({}, "INBOX", (["INBOX"], ["Lists"])),
     "SubfolderScreen": lambda app: SubfolderScreen(FOLDERS, "INBOX"),
     "AboutScreen": lambda app: AboutScreen(

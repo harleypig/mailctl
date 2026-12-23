@@ -47,6 +47,7 @@ from mailctl_tui.popup import (
 )
 from mailctl_tui.remove import (
     DeleteLimitScreen,
+    DeleteScopeScreen,
     DeleteScreen,
     MoveField,
     MoveScreen,
@@ -211,6 +212,7 @@ SCREENS = (
     ResetScreen,
     FindScreen,
     DeleteScreen,
+    DeleteScopeScreen,
     DeleteLimitScreen,
     MoveScreen,
     SubfolderScreen,
