@@ -79,6 +79,8 @@ mailctl-tui --env-file ~/.config/mailctl/work.env
 | Mail | `Escape` | From the list or the folders, leaves a search and lists the folder's newest messages |
 | Mail | `U` | Switches the message between read and unread; during the countdown before it is marked read, keeps it unread |
 | Mail | `f` | Flags the message, or unflags it |
+| Mail | `m` | Moves the message to the folder you choose |
+| Mail | `M` | Moves every message listed, or every one that matches, to the folder you choose; asks first |
 | Mail, in the folder tree | `N` | Makes a folder: you name it, and it shows what that does; asks first |
 | Mail, in the folder tree | `e` | Renames the folder, or moves it under another; asks first |
 | Mail, in the folder tree | `w` | Hides the folder in webmail, or shows it there again |

@@ -279,6 +279,7 @@ def test_every_command_with_a_menu_is_in_it_on_its_own_screen():
         "next": "Filter",
         "previous": "Filter",
         "move_message": "Message",
+        "move_listed": "Message",
         "delete": "Message",
         "delete_for_good": "Message",
         "delete_listed": "Message",

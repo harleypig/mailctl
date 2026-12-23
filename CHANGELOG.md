@@ -161,6 +161,17 @@ FEATURES:
   listed. Choosing more than mailctl deletes in one run raises the limit
   for that run. To delete all of them for good, type their count, then a
   capital `Y`.
+* **The TUI moves every message listed to a folder** ([#647]). `M` asks
+  for the folder, then asks once before anything moves. When more messages
+  match than the list shows, `M` counts them and asks which you mean: only
+  the ones listed, which it starts on, or all of them. A folder's own list
+  offers every message in the folder. Moving more than mailctl moves in one
+  run raises the limit for that run, and the question says so. `m` still
+  moves one message, and asks only for the folder. Its list of folders
+  shows both ends of a long name.
+* **When moving or deleting many messages fails part way, the TUI says so**
+  ([#647]). It says that some mail may have been changed, even if you had
+  just pressed Escape to stop it, and reads the folders and the list again.
 * **The TUI's Filters shows each filter whole, and adds and edits them**
   ([#584], [#521], [#523]). The list says whether each filter is on, what
   it looks for, what it does, and whether it stops the ones after it; the

@@ -47,8 +47,14 @@ from mailctl_tui.remove import (
     DeleteLimitScreen,
     DeleteScopeScreen,
     DeleteScreen,
+    MoveLimitScreen,
+    MoveListedScreen,
+    MoveListedToScreen,
+    MoveScopeScreen,
     MoveScreen,
     Scope,
+    ScopeScreen,
+    ToFolderScreen,
 )
 from mailctl_tui.render import header_block
 from mailctl_tui.screens import MailScreen
@@ -571,11 +577,11 @@ def overlays() -> list[type]:
         loaded = importlib.import_module(f"mailctl_tui.{module.name}")
 
         for _name, value in inspect.getmembers(loaded, inspect.isclass):
-            # The popups' shape is never shown on its own; its three are.
+            # A shape several popups share is never shown on its own.
             if (
                 issubclass(value, ModalScreen)
                 and value.__module__ == loaded.__name__
-                and value is not Popup
+                and value not in (Popup, ScopeScreen, ToFolderScreen)
             ):
                 found.append(value)
 
@@ -610,6 +616,14 @@ OVERLAYS = {
         Scope("d-1", {"count": 1}, 1), Scope("d-2", {"count": 2}, 0), True
     ),
     "MoveScreen": lambda app: MoveScreen({}, "INBOX", (["INBOX"], ["Lists"])),
+    "MoveListedToScreen": lambda app: MoveListedToScreen(
+        20, "INBOX", (["INBOX"], ["Lists"])
+    ),
+    "MoveListedScreen": lambda app: MoveListedScreen({"count": 20}),
+    "MoveScopeScreen": lambda app: MoveScopeScreen(
+        Scope("d-1", {"count": 1}, 1), Scope("d-2", {"count": 2}, 0), True
+    ),
+    "MoveLimitScreen": lambda app: MoveLimitScreen(612, 500),
     "SubfolderScreen": lambda app: SubfolderScreen(FOLDERS, "INBOX"),
     "AboutScreen": lambda app: AboutScreen(
         lambda: app.client.request("version")

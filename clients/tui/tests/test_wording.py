@@ -44,6 +44,10 @@ from mailctl_tui.remove import (
     DeleteLimitScreen,
     DeleteScopeScreen,
     DeleteScreen,
+    MoveLimitScreen,
+    MoveListedScreen,
+    MoveListedToScreen,
+    MoveScopeScreen,
     MoveScreen,
     Scope,
 )
@@ -324,6 +328,22 @@ def popups() -> dict:
         "about": AboutScreen(about_answer),
         "about, too old": AboutScreen(about_too_old),
         "move, typed": MoveScreen({}, "INBOX", None),
+        "move all to": MoveListedToScreen(20, "INBOX", (["Trash"], [])),
+        "move all to, typed": MoveListedToScreen(20, "INBOX", None),
+        "move all": MoveListedScreen(delete_plan()),
+        "move over the limit": MoveLimitScreen(612, 500),
+        **{
+            f"move listed or all, {name}": MoveScopeScreen(
+                Scope("d-1", delete_plan(), 430, limit),
+                Scope("d-2", delete_plan(), 0, 500),
+                search,
+            )
+            for name, limit, search in (
+                ("a search", None, True),
+                ("a folder", None, False),
+                ("both over the limit", 500, True),
+            )
+        },
         **{
             f"subfolder, {state}": SubfolderScreen(
                 {"delimiter": ".", "folders": [{"name": "Lists.GitHub"}]},

@@ -56,6 +56,11 @@ from mailctl_tui.remove import (
     DeleteScopeScreen,
     DeleteScreen,
     MoveField,
+    MoveLimitScreen,
+    MoveListedField,
+    MoveListedScreen,
+    MoveListedToScreen,
+    MoveScopeScreen,
     MoveScreen,
 )
 from mailctl_tui.screens import (
@@ -219,6 +224,10 @@ SCREENS = (
     DeleteScopeScreen,
     DeleteLimitScreen,
     MoveScreen,
+    MoveListedToScreen,
+    MoveListedScreen,
+    MoveScopeScreen,
+    MoveLimitScreen,
     SubfolderScreen,
     AboutScreen,
     ChangeScreen,
@@ -243,6 +252,7 @@ ENTER_WIDGETS = {
     FindName: "find",
     FindValue: "find",
     MoveField: "move",
+    MoveListedField: "move-listed-to",
     FolderName: "folder-name",
     SubfolderName: "subfolder",
 }

@@ -188,13 +188,16 @@ async def every_screen(pilot, app, scene, check) -> dict[str, list[str]]:
     def look(name: str) -> None:
         # The walk reads what is drawn, so a blank screen would pass it
         # unread: every screen but the key map, which covers the frame,
-        # shows the menu bar (#584).
+        # shows the menu bar (#584), or the heading of the one popup that
+        # sits over it (#647).
         drawn = text(app)
+        over = name.startswith("move all to")
+        top = "─ Move all listed ─" if over else "F10 menus"
 
         assert drawn.strip(), name
 
         if name != "key map":
-            assert "F10 menus" in drawn.splitlines()[0], name
+            assert top in drawn.splitlines()[0], name
 
         found[name] = check(app)
 
