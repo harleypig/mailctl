@@ -509,6 +509,121 @@ async def test_a_refused_apply_says_nothing_was_changed(scene):
         )
 
 
+# ----------------------------------------------------------------------------
+# The core's own words for a pass over several folders that stopped
+# (``apply_stopped``), its second of three folders having failed.
+STOPPED_WORDS = (
+    "stopped at 'Lists': UID MOVE failed -- the server said no. Done: "
+    "'INBOX'; not started: 'Old'."
+)
+
+
+# ----------------------------------------------------------------------------
+def stops_partway(**changes) -> dict:
+    """A scene's apply over three folders, refused at the second."""
+    plan = apply_plan()
+    mail = plan["plan"].pop("mail")
+    plan["plan"] |= {
+        "count": 42,
+        "sources": [
+            {**mail, "source": name} for name in ("INBOX", "Lists", "Old")
+        ],
+        "left_out": [],
+    }
+
+    return {
+        "apply_plans": [plan],
+        "refuse": "filter.apply.execute",
+        "refusal_code": "apply_stopped",
+        "refusal_message": STOPPED_WORDS,
+        "refusal_fields": {
+            "failed": "Lists",
+            "done": ["INBOX"],
+            "left": ["Old"],
+            "cause": "move_failed",
+        },
+        **changes,
+    }
+
+
+# ----------------------------------------------------------------------------
+async def test_an_apply_that_stops_partway_never_says_nothing_changed(scene):
+    """The second of three folders fails (#625): the popup and the screen
+    say which folder was done, which failed and why, and which was not
+    started; neither they nor the notice line say nothing was changed; p
+    plans again; closing reads the folder again. Break: word it as any
+    other refusal, and this goes red."""
+    scene.flow(**stops_partway())
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await saved(pilot, app)
+        await pilot.press("enter")
+        await reach(pilot, app, ApplyScreen)
+        await pilot.press("end")
+        await planned(pilot, app, scene)
+        await pilot.press("y")
+        await reach(pilot, app, ErrorScreen)
+        await pilot.pause(0.2)
+
+        assert popup_words(app) == [
+            f"Some mail may have been changed. mailctl {STOPPED_WORDS}",
+            "p makes a fresh plan, which asks again before anything changes.",
+        ]
+        assert "nothing was changed" not in screen_text(app).lower()
+
+        await pilot.press("escape")
+        await reach(pilot, app, ApplyScreen)
+        await pilot.pause(0.1)
+
+        assert app.screen.state == ApplyScreen.FAILED
+        assert shown(app, "#apply-text") == (
+            f"Some mail may have been changed. mailctl {STOPPED_WORDS}"
+        )
+        assert shown(app, "Notice") == (
+            "Stopped partway; some mail may have been changed: mailctl "
+            "refused."
+        )
+        assert "nothing was changed" not in screen_text(app).lower()
+
+        await pilot.press("p")
+        await settle(
+            pilot, lambda: len(scene.params("filter.apply.plan")) == 2
+        )
+
+
+# ----------------------------------------------------------------------------
+async def test_a_stop_asked_as_an_apply_fails_partway_says_so_too(scene):
+    """Escape comes too late and a folder then fails: what was done is
+    said, not that the apply finished. Break: word every refusal of a
+    stopped write as finished, and this goes red."""
+    scene.flow(
+        **stops_partway(
+            hold="filter.apply.execute",
+            cancel_answer="result",
+        )
+    )
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await saved(pilot, app)
+        await pilot.press("enter")
+        await reach(pilot, app, ApplyScreen)
+        await pilot.press("end")
+        await planned(pilot, app, scene)
+        await pilot.press("y")
+        await settle(
+            pilot, lambda: scene.seen().get("held") == "filter.apply.execute"
+        )
+        await pilot.press("escape")
+        await settle(pilot, lambda: app.screen.state == ApplyScreen.FAILED)
+
+        assert shown(app, "#apply-text") == (
+            f"Some mail may have been changed. mailctl {STOPPED_WORDS}"
+        )
+        assert "so it finished" not in screen_text(app)
+
+
 # ############################################################################
 # Refusals said in a popup, as a filter that can't be edited is (#584)
 # ############################################################################

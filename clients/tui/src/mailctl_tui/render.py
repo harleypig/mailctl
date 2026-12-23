@@ -23,6 +23,7 @@ from .fit import cut
 from .text import one_line
 
 __all__ = [
+    "APPLY_STOPPED",
     "actions",
     "activation",
     "alert_line",
@@ -67,6 +68,10 @@ __all__ = [
 SEEN = "\\seen"
 FLAGGED = "\\flagged"
 ANSWERED = "\\answered"
+
+# The code of an apply over several folders that stopped at one that
+# failed, the folders before it done.
+APPLY_STOPPED = "apply_stopped"
 
 
 # ----------------------------------------------------------------------------
@@ -1118,10 +1123,18 @@ def failure(exc: ApiError | ApiGone, again: str = "Ctrl+R") -> str:
     """An error as the API worded it; its message names no front-end's
     control, so it reads right here (ADR 0008 *Errors keep their codes*).
     A declined password prompt is worded by its code, naming ``again``,
-    the key that asks again on the screen showing it (D17)."""
+    the key that asks again on the screen showing it (D17); an apply that
+    stopped partway is not called a refusal, since it did some of what was
+    asked, and mailctl's words name each folder done or not (#625)."""
     if isinstance(exc, ApiError):
         if error_code(exc) == "password_declined":
             return f"No password given. {again} asks again."
+
+        if error_code(exc) == APPLY_STOPPED:
+            return (
+                "Some mail may have been changed. mailctl "
+                f"{error_message(exc)}"
+            )
 
         return f"mailctl refused: {error_message(exc)}"
 

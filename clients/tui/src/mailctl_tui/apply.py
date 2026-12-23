@@ -410,8 +410,13 @@ class ApplyScreen(Framed):
             return
 
         except (ApiError, ApiGone) as exc:
+            partway = render.error_code(exc) == render.APPLY_STOPPED
             self.set_state(self.FAILED)
-            self.say(f"Nothing was changed: {render.failure(exc)}")
+            self.say(
+                render.failure(exc)
+                if partway
+                else f"Nothing was changed: {render.failure(exc)}"
+            )
             self.show_prompt("p makes a fresh plan; Esc goes back.")
 
             fields = render.error_fields(exc)
@@ -426,8 +431,14 @@ class ApplyScreen(Framed):
                 self.failed(
                     exc,
                     command(FILTERS, "apply").description.rstrip("."),
-                    "Nothing was changed",
+                    "Stopped partway; some mail may have been changed"
+                    if partway
+                    else "Nothing was changed",
                     "p",
+                    then="p makes a fresh plan, which asks again before "
+                    "anything changes."
+                    if partway
+                    else "",
                 )
 
             return

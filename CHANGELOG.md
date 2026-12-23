@@ -304,6 +304,10 @@ BUG FIXES:
   the connection is checked before a read as well as before a change. That
   check waits 10 seconds at most, so an open TUI or API client recovers
   quickly.
+* **The TUI no longer says nothing was changed when applying a filter to
+  several folders fails partway** ([#625]). It now says that some mail may
+  have been changed, which folders were done, which one failed and why,
+  and which were not started, and `p` makes a fresh plan.
 
 NOTES:
 
@@ -2493,6 +2497,7 @@ NOTES:
 [#548]: https://github.com/harleypig/mailctl/issues/548
 [#584]: https://github.com/harleypig/mailctl/issues/584
 [#616]: https://github.com/harleypig/mailctl/issues/616
+[#625]: https://github.com/harleypig/mailctl/issues/625
 [#612]: https://github.com/harleypig/mailctl/issues/612
 [#609]: https://github.com/harleypig/mailctl/issues/609
 [#551]: https://github.com/harleypig/mailctl/issues/551
