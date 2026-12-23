@@ -403,18 +403,21 @@ async def test_delete_all_listed_for_good_takes_a_capital_y(scene, changes):
 
 
 # ----------------------------------------------------------------------------
-async def test_with_more_in_the_folder_the_next_ones_are_listed(scene):
-    """The listing was the newest only, so an emptied list is read again
-    rather than called an empty folder. Break: leave it, and this goes
-    red."""
+async def test_a_list_that_only_said_there_may_be_more_is_asked_as_ever(scene):
+    """The count finds nothing else, so the popup offers no choice; the
+    emptied list is read again. Break: take ``more`` for a fact, or leave
+    the list, and this goes red."""
     scenery(scene, listing={**listing(), "more": True})
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
         await start(pilot, app)
-        searches = sent(scene, "mail.search")
         await pilot.press("X")
         await reach(pilot, app, DeleteScreen)
+        searches = sent(scene, "mail.search")
+
+        assert searches == 2
+
         await pilot.press("y")
         await settle(pilot, lambda: sent(scene, "mail.search") == searches + 1)
 

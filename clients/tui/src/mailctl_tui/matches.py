@@ -467,8 +467,8 @@ class FolderCell(Horizontal):
 
 class RadioChoice(RadioSet):
     """One of a few values, each a radio button: ``options`` its words and
-    its value, ``value`` the one on (#584). On one line where they all
-    fit, else one under the other.
+    its value, ``value`` the one on (#584), or none where it names none of
+    them. On one line where they all fit, else one under the other.
 
     Textual's keys: the arrows move, Space or Enter chooses."""
 
@@ -494,13 +494,16 @@ class RadioChoice(RadioSet):
     # ------------------------------------------------------------------------
     @property
     def value(self) -> str:
-        """The value of the button that is on; one always is."""
-        return next(key for key, each in self.options.items() if each.value)
+        """The value of the button that is on, or empty where none is."""
+        return next(
+            (key for key, each in self.options.items() if each.value), ""
+        )
 
     # ------------------------------------------------------------------------
     def on_focus(self) -> None:
-        # Textual starts on the first button, whichever is on.
-        self._selected = self.pressed_index
+        # Textual starts on the first button, whichever is on; its index
+        # for none, -1, would be the last.
+        self._selected = max(self.pressed_index, 0)
 
     # ------------------------------------------------------------------------
     def on_resize(self) -> None:

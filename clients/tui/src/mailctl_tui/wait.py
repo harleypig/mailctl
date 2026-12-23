@@ -38,13 +38,17 @@ class Stopped(Exception):
 
 class Wait:
     """One request a screen waits on: what it is doing, in the user's
-    words, since when, and whether it changes anything."""
+    words, since when, and whether it changes anything; ``if_stopped``,
+    what stopping it comes to, where the usual words would mislead."""
 
     # ------------------------------------------------------------------------
-    def __init__(self, call: Call, doing: str, write: bool):
+    def __init__(
+        self, call: Call, doing: str, write: bool, if_stopped: str = ""
+    ):
         self.call = call
         self.doing = doing
         self.write = write
+        self.if_stopped = if_stopped
         self.started = time.monotonic()
         self.stopped: asyncio.Future[None] = (
             asyncio.get_running_loop().create_future()
@@ -70,6 +74,9 @@ def stopped_words(wait: Wait, answer: object) -> str:
     cancelled, nothing changed; or a result, so it ran. A request that ran
     is never called stopped, and an apply that failed partway is never
     called finished (#625)."""
+    if wait.if_stopped:
+        return wait.if_stopped
+
     if isinstance(answer, ApiError) and answer.code == CANCELLED:
         backup = answer.data.get("backup")
         kept = (

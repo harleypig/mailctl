@@ -18,7 +18,13 @@ API says. ``STUB_SCENE`` names a JSON file holding:
 - ``listing``: the ``mail.search`` document, and ``like``: what
   ``mail.search`` returns for ``like`` with ``build_filter``; null or
   absent refuses those parameters, as an API without them does, and
-  ``like_refusal`` refuses with that -32602 message instead;
+  ``like_refusal`` refuses with that -32602 message instead. A request's
+  ``limit`` cuts the listing and says ``more``, as does ``page``, where
+  the scene gives one, for a request with none; without either the
+  listing's own ``more`` is sent, but to a ``limit`` of null, which lists
+  every match, so nothing is left. ``previews`` false empties each
+  ``preview``. ``arrives``: a message that is there from the ``from``th
+  search on;
 - ``message``: the ``mail.view`` document, and ``source``: what it
   returns with ``raw``; ``messages``, where given, the ``mail.view``
   document for each UID it names, as text, ``message`` serving the rest;
@@ -319,6 +325,47 @@ class Refused(Exception):
 
 
 # ----------------------------------------------------------------------------
+def search_document(
+    scene: dict, params: dict, away: set[int], number: int
+) -> dict:
+    """The ``mail.search`` document, the scene's ``number``th, with those
+    ``away`` left out."""
+    listing = scene["listing"]
+    arrives = scene.get("arrives")
+    there = [
+        *(
+            [arrives["message"]]
+            if arrives and number >= arrives["from"]
+            else []
+        ),
+        *listing["messages"],
+    ]
+    matches = [
+        item
+        for item in there
+        if item["uid"] not in away
+        # What a search with criteria finds of the folder's.
+        and (
+            "filter" not in params
+            or item["uid"] in scene.get("found", [item["uid"]])
+        )
+    ]
+    limit = params.get("limit", scene.get("page"))
+    more = listing.get("more", False)
+
+    if limit is not None:
+        matches, more = matches[:limit], len(matches) > limit
+
+    elif "limit" in params:
+        more = False
+
+    if params.get("previews") is False:
+        matches = [{**item, "preview": ""} for item in matches]
+
+    return {**listing, "messages": matches, "more": more}
+
+
+# ----------------------------------------------------------------------------
 def removal_plan(scene: dict, method: str, params: dict) -> dict:
     """The document ``mail.delete.plan`` or ``mail.move.plan`` returns, or
     its refusal, as mailctl/utilities/move_delete.py decides them."""
@@ -566,22 +613,9 @@ def main() -> int:
             result = scene["like"]
 
         elif method == "mail.search":
-            result = {
-                **scene["listing"],
-                "messages": [
-                    item
-                    for item in scene["listing"]["messages"]
-                    if (
-                        item["uid"] not in {*removed, *scene.get("gone", [])}
-                        or called.count(method) == 1
-                    )
-                    # What a search with criteria finds of the folder's.
-                    and (
-                        "filter" not in params
-                        or item["uid"] in scene.get("found", [item["uid"]])
-                    )
-                ],
-            }
+            number = called.count(method)
+            away = {*removed, *scene.get("gone", [])} if number > 1 else set()
+            result = search_document(scene, params, away, number)
 
         elif method == "mail.view" and params.get("raw"):
             result = scene["source"]

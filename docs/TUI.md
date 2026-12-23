@@ -20,6 +20,13 @@ makes a filter for mail like it:
   folder's newest messages.
 * **Read** a message by choosing it with Enter. It stays unread, and an
   attachment is named, never saved.
+* **Delete** the message (`Delete`), or every message listed (`X`), which
+  asks first. When more match than are listed, `X` counts them and asks
+  which you mean: the ones listed, which it starts on, or all of them.
+  The arrows and Space choose, `y` moves them to the trash folder, and
+  Escape deletes nothing. A folder's own list offers every message in the
+  folder. Deleting for good takes a capital `Y`, and deleting all of them
+  for good takes their count typed first.
 * **Add a filter like it** (`a`). mailctl fills the criteria in from the
   message, its List-Id, else its From, as `mail search --like` does, and
   you choose what the filter does. The form offers only what your
