@@ -24,7 +24,8 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   listing's own ``more`` is sent, but to a ``limit`` of null, which lists
   every match, so nothing is left. ``previews`` false empties each
   ``preview``. ``arrives``: a message that is there from the ``from``th
-  search on;
+  search on; ``renumbered``: the UIDVALIDITY every search after the first
+  gives;
 - ``message``: the ``mail.view`` document, and ``source``: what it
   returns with ``raw``; ``messages``, where given, the ``mail.view``
   document for each UID it names, as text, ``message`` serving the rest;
@@ -361,6 +362,9 @@ def search_document(
 
     if params.get("previews") is False:
         matches = [{**item, "preview": ""} for item in matches]
+
+    if number > 1 and "renumbered" in scene:
+        listing = {**listing, "uidvalidity": scene["renumbered"]}
 
     return {**listing, "messages": matches, "more": more}
 

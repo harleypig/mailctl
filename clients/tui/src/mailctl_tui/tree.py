@@ -340,9 +340,10 @@ class FolderTree(Tree[str]):
                 self.move_cursor(node)
 
     # ------------------------------------------------------------------------
-    def mark(self, folder: str) -> None:
+    def mark(self, folder: str, stay: bool = False) -> None:
         """``folder`` is the one listed: drawn bold, its parents opened so
-        it is seen, and the cursor on it."""
+        it is seen, and the cursor on it; or ``stay``, left where it
+        is."""
         self.listed = folder
         parent = (
             self.folders[folder].parent if folder in self.folders else None
@@ -356,7 +357,9 @@ class FolderTree(Tree[str]):
             parent = self.folders[parent].parent
 
         self.redraw()
-        self.point_at(folder)
+
+        if not stay:
+            self.point_at(folder)
 
         if opened:
             self.post_message(self.Changed())

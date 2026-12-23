@@ -20,6 +20,12 @@ makes a filter for mail like it:
   folder's newest messages.
 * **Read** a message by choosing it with Enter. It stays unread, and an
   attachment is named, never saved.
+* **Reload** (`Ctrl+R`) reads the folders and the list again and keeps
+  your place: the same message stays highlighted, and scrolled as far
+  down as you had read. If that message is gone, the highlight goes to
+  the nearest one still listed, and the TUI says so. `n` searches again
+  and keeps your place the same way. Opening a folder starts at the top,
+  even if it is the one you are in.
 * **Delete** the message (`Delete`), or every message listed (`X`); `X`
   asks first. When more match than are listed, `X` counts them and asks
   which you mean: the ones listed, which it starts on, or all of them. A

@@ -840,7 +840,7 @@ class MailctlApp(App[None]):
             await self.saved()
 
         if (mail := self.mail_screen()) is not None:
-            mail.action_reload()
+            mail.read_folders(again=True)
 
     # ------------------------------------------------------------------------
     def record(self, words: str) -> None:
