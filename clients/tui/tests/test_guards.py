@@ -29,6 +29,11 @@ from mailctl_tui.apply import ApplyScreen, FiltersApplyScreen
 from mailctl_tui.change import ChangeScreen, PlaceScreen
 from mailctl_tui.filterview import FilterText
 from mailctl_tui.find import FindField, FindName, FindScreen, FindValue
+from mailctl_tui.folders import (
+    FolderChangeScreen,
+    FolderName,
+    FolderNameScreen,
+)
 from mailctl_tui.frame import GatedCommands, KeyMapScreen, MenuScreen
 from mailctl_tui.matches import HeaderName, MatchValue
 from mailctl_tui.offer import (
@@ -68,7 +73,6 @@ from mailctl_tui.sections import (
     CantEditScreen,
     FilterList,
     FiltersScreen,
-    FoldersScreen,
 )
 from mailctl_tui.settings import SaveSettingsScreen
 from mailctl_tui.subfolder import SubfolderName, SubfolderScreen
@@ -199,7 +203,6 @@ SCREENS = (
     ApplyScreen,
     FiltersApplyScreen,
     FiltersScreen,
-    FoldersScreen,
     AccountScreen,
     KeyMapScreen,
     MenuScreen,
@@ -220,6 +223,8 @@ SCREENS = (
     AboutScreen,
     ChangeScreen,
     PlaceScreen,
+    FolderNameScreen,
+    FolderChangeScreen,
 )
 
 # The widgets that bind keys to their own actions, and the screen each is
@@ -238,6 +243,7 @@ ENTER_WIDGETS = {
     FindName: "find",
     FindValue: "find",
     MoveField: "move",
+    FolderName: "folder-name",
     SubfolderName: "subfolder",
 }
 

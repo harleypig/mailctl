@@ -1,9 +1,9 @@
-"""The first screen of the Filters, Folders and Account sections.
+"""The first screen of the Filters and Account sections.
 
 Filters is today's filter list, as ``filter.list``'s document has it. The
-redesign gives each section its own content later; until then, Folders
-and Account say they are not built yet, and where the command line does
-what they will (#513).
+redesign gives each section its own content later; until then, Account
+says it is not built yet, and where the command line does what it will
+(#513).
 """
 
 from collections.abc import Callable
@@ -54,7 +54,6 @@ from .offer import (
     FILTER_PANE,
     FILTER_STEPS,
     FILTERS,
-    FOLDERS,
     bindings,
     command,
     key_words,
@@ -72,7 +71,6 @@ __all__ = [
     "CantEditScreen",
     "FilterList",
     "FiltersScreen",
-    "FoldersScreen",
     "ListEdge",
     "NotBuilt",
 ]
@@ -707,6 +705,13 @@ class FiltersScreen(Framed):
             self.read_again_saying_so()
 
     # ------------------------------------------------------------------------
+    def on_screen_resume(self) -> None:
+        # A folder renamed in Mail changed the filters that name it (#526).
+        if self.mailctl.filters_stale:
+            self.mailctl.filters_stale = False
+            self.read_again()
+
+    # ------------------------------------------------------------------------
     def action_open(self) -> None:
         """The filter highlighted, to read: the focus to the pane under
         the list, which already shows it."""
@@ -797,7 +802,7 @@ class FiltersScreen(Framed):
 
         if action == "back":
             return (
-                "this is the first screen of Filters; 1 to 4 go to a section."
+                "this is the first screen of Filters; 1 to 3 go to a section."
             )
 
         if action == "apply":
@@ -1232,24 +1237,11 @@ class NotBuilt(Framed):
     def why(self, action: str) -> str | None:
         if action == "back":
             return (
-                "this is the first screen of its section; 1 to 4 go to a "
+                "this is the first screen of its section; 1 to 3 go to a "
                 "section."
             )
 
         return None
-
-
-class FoldersScreen(NotBuilt):
-    SCREEN = FOLDERS
-    SECTION = "folders"
-    BINDINGS: ClassVar[list[BindingType]] = [*bindings(FOLDERS)]
-    WORDS = (
-        "Folders are not in the TUI yet. They will be listed here, with how "
-        "many messages each holds, to open, create, rename, and show or "
-        "hide in webmail.\n\n"
-        "Until then, the command line does it: mailctl folder list, and "
-        "mailctl help folder for the rest."
-    )
 
 
 class AccountScreen(NotBuilt):

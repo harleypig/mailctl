@@ -18,12 +18,11 @@ from textual.message import Message
 from textual.widget import Widget
 from textual.widgets import Static
 
-from .filterview import in_quotes, then_cell
+from .filterview import then_cell
 from .fit import ELLIPSIS, cut
 from .offer import CHANGE, FILTERS, PLACE, bindings, command, key_words
-from .popup import Popup
-from .render import activation
-from .text import one_line
+from .popup import NAME_WIDTH, Popup, also
+from .text import in_quotes, one_line
 
 __all__ = [
     "GONE",
@@ -40,9 +39,8 @@ __all__ = [
     "switching",
 ]
 
-# How much of a filter's name a popup shows, and of what the filter does:
-# each popup then fits 60 columns by 20 rows.
-NAME_WIDTH = 30
+# How much a popup shows of what the filter does, so each fits 60 columns
+# by 20 rows.
 THEN_WIDTH = 120
 
 # The refusals that say the filter to change is no longer there: by its
@@ -158,32 +156,6 @@ def moving(item: dict) -> Change:
 def short(name: object, width: int = NAME_WIDTH) -> str:
     """A filter's name, cut to ``width``, in double quotes."""
     return in_quotes(cut(one_line(str(name or "")), width))
-
-
-# ----------------------------------------------------------------------------
-def also(plan: dict) -> list[str]:
-    """What ``plan`` changes beside the filter, a sentence each: how the
-    whole set is laid out, and which filter set runs."""
-    diff = plan.get("diff")
-    found = []
-
-    if isinstance(diff, dict) and diff.get("reformats"):
-        found.append(
-            "This also re-indents the whole filter set. No other filter "
-            "changes."
-        )
-
-    # No active filter set is None, and stays so.
-    names = {
-        key: cut(one_line(str(plan[key])), NAME_WIDTH)
-        for key in ("filterset", "active")
-        if plan.get(key) is not None
-    }
-
-    if "activate" in plan and (words := activation({**plan, **names})):
-        found.append(words)
-
-    return found
 
 
 # ----------------------------------------------------------------------------

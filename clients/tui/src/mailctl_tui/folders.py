@@ -1,0 +1,494 @@
+"""Creating and renaming a folder from Mail's folder tree (#526): the popup
+that names it, the question asked before it is done, and what the tip row
+says after.
+
+What a change does is mailctl's to say, never worked out here:
+:class:`FolderChangeScreen` words the plan mailctl made.
+"""
+
+from typing import ClassVar
+
+from rich.text import Text
+from textual import events
+from textual.app import ComposeResult
+from textual.binding import BindingType
+from textual.containers import Vertical
+from textual.widget import Widget
+from textual.widgets import Static
+
+from . import tree
+from .fit import cut_middle
+from .matches import Choice
+from .offer import (
+    FOLDER_CHANGE,
+    FOLDER_NAME,
+    MAIL,
+    bindings,
+    command,
+    enter_binding,
+    key_words,
+)
+from .popup import Popup, alias_words, also
+from .scroll import TextPane
+from .subfolder import ParentFolder, SubfolderName, SubfolderScreen
+from .text import in_quotes, one_line
+
+__all__ = [
+    "FolderChangeScreen",
+    "FolderName",
+    "FolderNameScreen",
+    "created_words",
+    "creation",
+    "failed_checks",
+    "folder_name",
+    "heading",
+    "renamed_words",
+    "renaming",
+    "webmail_words",
+]
+
+# How much of a folder's full name a question shows, and the widest a note
+# on the tip row is.
+NAME_WIDTH = 48
+NOTE_WIDTH = 58
+
+# How wide a popup is, where the terminal is wide enough (``Popup``).
+BOX_WIDTH = 74
+
+# The entry of "Put it under" that is no folder; no folder's name can hold
+# a NUL.
+TOP = "\x00 top"
+TOP_WORDS = "Top level"
+
+
+# ----------------------------------------------------------------------------
+def heading(action: str) -> str:
+    """The popups' heading for Mail's command ``action``."""
+    return command(MAIL, action).description.rstrip(".")
+
+
+# ----------------------------------------------------------------------------
+def folder_name(name: object, width: int = NAME_WIDTH) -> str:
+    """A folder's full name in double quotes, its middle cut to fit
+    ``width``."""
+    return in_quotes(cut_middle(one_line(str(name or "")), width))
+
+
+# ############################################################################
+# Naming
+# ############################################################################
+
+
+class FolderName(SubfolderName):
+    """The folder's own name; its Enter shows what it would do."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        *enter_binding(FOLDER_NAME, "submit")
+    ]
+
+
+class FolderNameScreen(SubfolderScreen):
+    """A folder's place and name, for one to create, or for ``renaming``,
+    the full name of the one to rename. ``parent`` empty is the top level.
+    Dismissed with the whole name, or with None; nothing is changed by
+    either."""
+
+    SCREEN = FOLDER_NAME
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(FOLDER_NAME)]
+    USE = "Show what it does"
+    NAME = FolderName
+
+    # ------------------------------------------------------------------------
+    def __init__(
+        self,
+        document: dict,
+        parent: str = "",
+        name: str = "",
+        renaming: str = "",
+    ):
+        super().__init__(document, parent, name)
+        self.heading = heading("rename_folder" if renaming else "new_folder")
+        self.renaming = renaming
+        # None where the account's settings and server give none.
+        self.prefix = document.get("prefix")
+        server, user = (
+            [each for each in group if self.takes(each, document)]
+            for group in self.parents
+        )
+        self.parents = server, user
+
+    # ------------------------------------------------------------------------
+    def takes(self, parent: str, document: dict) -> bool:
+        """Whether the folder can go under ``parent``: not itself nor one
+        inside it, nor the inbox where that is the top level."""
+        if tree.kept_inside(document) and parent.casefold() == "inbox":
+            return False
+
+        inside = f"{self.renaming}{self.delimiter}"
+
+        return not self.renaming or not (
+            parent == self.renaming
+            or (bool(self.delimiter) and parent.startswith(inside))
+        )
+
+    # ------------------------------------------------------------------------
+    def entries(self) -> list[Choice]:
+        return [(TOP, TOP_WORDS, ""), *super().entries()]
+
+    # ------------------------------------------------------------------------
+    def compose_lines(self) -> ComposeResult:
+        if self.renaming:
+            yield Static(
+                Text(f"Renaming {in_quotes(one_line(self.renaming))}."),
+                id="folder-renaming",
+                markup=False,
+            )
+
+        yield from super().compose_lines()
+
+    # ------------------------------------------------------------------------
+    def chosen(self) -> str:
+        return self.parent_folder or TOP
+
+    # ------------------------------------------------------------------------
+    def start(self) -> Widget:
+        field = self.query_one(self.NAME)
+        field.cursor_position = len(self.own_name)
+
+        return field
+
+    # ------------------------------------------------------------------------
+    @property
+    def full_name_known(self) -> bool:
+        """Whether :attr:`whole_name` is the name on the mail server: not
+        at the top level of an account that gives no prefix."""
+        return bool(self.parent_folder) or self.prefix is not None
+
+    # ------------------------------------------------------------------------
+    @property
+    def whole_name(self) -> str:
+        if self.parent_folder:
+            return super().whole_name
+
+        return f"{self.prefix or ''}{self.own_name.strip()}"
+
+    # ------------------------------------------------------------------------
+    def refusal(self) -> tuple[str, type[Widget]] | None:
+        if self.holds_separator():
+            return super().refusal()
+
+        if not self.own_name.strip():
+            return "Give the folder a name.", self.NAME
+
+        whole = self.whole_name
+        shown = in_quotes(one_line(whole))
+
+        if whole == self.renaming:
+            return f"{shown} is its name now.", self.NAME
+
+        if whole in self.listed:
+            return (
+                f"{shown} is already there. Choose another name.",
+                self.NAME,
+            )
+
+        for name in self.listed:
+            if name.casefold() == whole.casefold() and name != self.renaming:
+                return (
+                    f"{in_quotes(one_line(name))} is already there. A name "
+                    "that differs only in capitals can't be used.",
+                    self.NAME,
+                )
+
+        return None
+
+    # ------------------------------------------------------------------------
+    def said(self, refused: bool) -> tuple[str, bool]:
+        if (refusal := self.refusal()) is not None:
+            hint = (
+                not self.own_name.strip() or self.whole_name == self.renaming
+            )
+
+            return refusal[0], refused or not hint
+
+        if not self.full_name_known:
+            return "The next step shows its full name.", False
+
+        shown = in_quotes(one_line(self.whole_name))
+
+        return f"{shown} will be its full name.", False
+
+    # ------------------------------------------------------------------------
+    def on_parent_folder_picked(self, event: ParentFolder.Picked) -> None:
+        if event.folder == TOP:
+            event.folder = ""
+
+        super().on_parent_folder_picked(event)
+
+
+# ############################################################################
+# Asking
+# ############################################################################
+
+
+class FolderChangeScreen(Popup):
+    """Asked before a folder's plan is carried out: ``what`` it does, a
+    paragraph each, then the last line and the buttons, which stay in sight
+    however long the paragraphs are; Up and Down scroll those. Close, the
+    button the focus starts on, changes nothing; ``y`` or the button,
+    ``label``, carries it out. Dismissed with ``carry_out`` or None."""
+
+    SCREEN = FOLDER_CHANGE
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(FOLDER_CHANGE)]
+
+    DEFAULT_CSS = """
+    FolderChangeScreen > Vertical > TextPane {
+        height: auto;
+    }
+    FolderChangeScreen TextPane > Static {
+        margin: 1 0 0 0;
+    }
+    """
+
+    # ------------------------------------------------------------------------
+    def __init__(self, heading: str, what: list[str], label: str, do_it: str):
+        key = key_words(str(command(FOLDER_CHANGE, "carry_out").key))
+        super().__init__(
+            heading,
+            [(f"folder-{index}", words) for index, words in enumerate(what)],
+            (("carry_out", f"{label}  {key}"),),
+        )
+        self.last = f"Press {key} to {do_it}, or Close to change the name."
+
+    # ------------------------------------------------------------------------
+    def compose_lines(self) -> ComposeResult:
+        with TextPane(can_focus=False):
+            yield from super().compose_lines()
+
+        yield Static(Text(self.last), id="folder-last", markup=False)
+
+    # ------------------------------------------------------------------------
+    def on_resize(self, _event: events.Resize) -> None:
+        """Give the paragraphs what the border, the last line and the
+        buttons leave, where they want more; the last line then says that
+        they scroll."""
+        box = self.query_one("FolderChangeScreen > Vertical", Vertical)
+        pane = self.query_one(TextPane)
+        last = self.query_one("#folder-last", Static)
+        width = min(BOX_WIDTH, self.size.width) - box.gutter.width
+
+        def rows(line: Static) -> int:
+            """The rows ``line`` takes, with the blank one over it."""
+            return 1 + line.get_content_height(self.size, self.size, width)
+
+        last.update(Text(self.last))
+        # The buttons are a row, with a blank one over it.
+        room = self.size.height - box.gutter.height - 2
+        wanted = sum(rows(each) for each in pane.query(Static).results())
+
+        if wanted <= room - rows(last):
+            pane.styles.height = "auto"
+
+            return
+
+        up, down = (
+            key_words(str(command(FOLDER_CHANGE, way).key))
+            for way in ("up", "down")
+        )
+        last.update(Text(f"{up} and {down} scroll. {self.last}"))
+        pane.styles.height = max(1, room - rows(last))
+
+    # ------------------------------------------------------------------------
+    def action_up(self) -> None:
+        self.query_one(TextPane).action_scroll_up()
+
+    # ------------------------------------------------------------------------
+    def action_down(self) -> None:
+        self.query_one(TextPane).action_scroll_down()
+
+    # ------------------------------------------------------------------------
+    def action_carry_out(self) -> None:
+        self.dismiss("carry_out")
+
+
+# ----------------------------------------------------------------------------
+def moved_by_server(name: str, asked: str) -> list[str]:
+    """That mailctl's plan is for ``name``, where the popup showed
+    ``asked``; empty where they are one, or it showed none."""
+    if not asked or asked == name:
+        return []
+
+    return [
+        f"The mail server puts it there; you asked for {folder_name(asked)}."
+    ]
+
+
+# ----------------------------------------------------------------------------
+def alias_paragraph(name: str, alias: object) -> list[str]:
+    """What a folder called ``name`` may be taken for, unless the user's
+    settings silence it (#616)."""
+    if not isinstance(alias, dict) or not alias.get("notice"):
+        return []
+
+    what, reference = alias_words(cut_middle(name, NAME_WIDTH), alias)
+
+    return [f"{what}\n{reference}"]
+
+
+# ----------------------------------------------------------------------------
+def creation(plan: dict, asked: str, webmail: bool) -> FolderChangeScreen:
+    """The question for a ``folder.create.plan`` of the folder the popup
+    showed as ``asked``, empty where it could not; ``webmail``, whether the
+    provider hides folders from it."""
+    name = str((plan.get("folder") or {}).get("folder") or "")
+    alias = alias_paragraph(name, plan.get("alias"))
+    missing = [folder_name(each) for each in plan.get("missing_parents") or []]
+    shows = " It will show in webmail too." if webmail else ""
+    what = [f"Create {folder_name(name)}?{shows}"]
+    what += moved_by_server(name, asked)
+
+    if missing:
+        what.append(
+            f"This also makes {' and '.join(missing)}, which "
+            + (
+                "is not a folder of its own yet."
+                if len(missing) == 1
+                else "are not folders of their own yet."
+            )
+        )
+
+    return FolderChangeScreen(
+        heading("new_folder"),
+        [*what, *alias],
+        "Create it anyway" if alias else "Create it",
+        "create it",
+    )
+
+
+# ----------------------------------------------------------------------------
+def changed_filters(plan: dict) -> list[str]:
+    """The filters a rename changes, once each."""
+    names = [
+        str(item.get("filter") or "")
+        for item in plan.get("filters") or []
+        if isinstance(item, dict)
+    ]
+
+    return list(dict.fromkeys(names))
+
+
+# ----------------------------------------------------------------------------
+def renaming(plan: dict, asked: str) -> FolderChangeScreen:
+    """The question for a ``folder.rename.plan``, ``asked`` as in
+    :func:`creation`."""
+    name = str(plan.get("new") or "")
+    alias = alias_paragraph(name, plan.get("alias"))
+    # The first is the folder itself.
+    inside = len(plan.get("folders") or [None]) - 1
+    moves = {
+        0: ".",
+        1: ", and the folder inside it moves with it.",
+    }.get(inside, f", and the {inside} folders inside it move with it.")
+    what = [
+        f"Rename {folder_name(plan.get('old'))} to {folder_name(name)}? "
+        f"Its mail stays in it{moves}",
+        *moved_by_server(name, asked),
+        *alias,
+    ]
+    place = "them" if inside else "it"
+    filters = changed_filters(plan)
+
+    if filters:
+        puts = (
+            f"1 filter puts mail in {place} and is"
+            if len(filters) == 1
+            else f"{len(filters)} filters put mail in {place} and are"
+        )
+        names = [
+            f"  {cut_middle(one_line(each), NAME_WIDTH)}" for each in filters
+        ]
+        what += [
+            "\n".join([f"{puts} changed to the new name:", *names]),
+            "A backup of all the filters is kept first.",
+            *also(plan),
+        ]
+
+    else:
+        what.append(f"No filter in use puts mail in {place}.")
+
+    return FolderChangeScreen(
+        heading("rename_folder"),
+        what,
+        "Rename it anyway" if alias else "Rename it",
+        "rename it",
+    )
+
+
+# ############################################################################
+# What was done, for the tip row
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def noted(before: str, name: str, after: str) -> str:
+    """``name`` in quotes between the two, cut so the tip row holds it."""
+    room = NOTE_WIDTH - len(before) - len(after) - 2
+
+    return f"{before}{folder_name(name, room)}{after}"
+
+
+# ----------------------------------------------------------------------------
+def created_words(name: str, result: dict, webmail: bool) -> str:
+    if webmail and result.get("subscribe_error"):
+        key = key_words(str(command(MAIL, "screen.toggle_webmail").key))
+
+        return f"Created, but not shown in webmail. {key} tries that again."
+
+    return noted("Created ", name, ".")
+
+
+# ----------------------------------------------------------------------------
+def renamed_words(plan: dict) -> str:
+    count = len(changed_filters(plan))
+
+    if not count:
+        return noted("Renamed to ", str(plan.get("new") or ""), ".")
+
+    filters = "1 filter" if count == 1 else f"{count} filters"
+
+    return f"Renamed; {filters} changed. A backup was kept."
+
+
+# ----------------------------------------------------------------------------
+def webmail_words(name: str, shown: bool, in_tree: bool) -> str:
+    """What ``w`` did to the folder ``name``; ``in_tree``, whether the tree
+    has the focus, so the key would undo it."""
+    if not in_tree:
+        word = "shown" if shown else "hidden"
+
+        return noted("", name, f" is {word} in webmail.")
+
+    key = key_words(str(command(MAIL, "screen.toggle_webmail").key))
+
+    return (
+        f"Shown in webmail. {key} hides it again."
+        if shown
+        else f"Hidden in webmail; mail still arrives. {key} shows it again."
+    )
+
+
+# ----------------------------------------------------------------------------
+def failed_checks(result: dict) -> str:
+    """What mailctl found wrong once a rename was made, in its own words, a
+    line each."""
+    lines = [str(each) for each in result.get("subscription_errors") or []]
+
+    for check in result.get("checks") or []:
+        if isinstance(check, dict) and not check.get("ok"):
+            detail = check.get("detail")
+            lines.append(
+                f"Not so: {check.get('label')}"
+                + (f" ({detail})" if detail else "")
+            )
+
+    return "\n".join(one_line(line) for line in lines)

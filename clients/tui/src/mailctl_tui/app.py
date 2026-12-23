@@ -53,7 +53,7 @@ from .render import (
     old_name_line,
 )
 from .screens import AddScreen, MailScreen, PlanScreen
-from .sections import AccountScreen, FiltersScreen, FoldersScreen
+from .sections import AccountScreen, FiltersScreen
 from .settings import SaveSettingsScreen, home_words
 from .text import block, one_line
 from .themes import CSS as THEME_CSS
@@ -228,8 +228,8 @@ def account_words(reply: dict) -> tuple[str, str]:
 
 
 class MailctlApp(App[None]):
-    """Four sections, each its own stack of screens (Textual's modes):
-    Mail, Filters, Folders, Account. The app holds what more than one
+    """Three sections, each its own stack of screens (Textual's modes):
+    Mail, Filters, Account. The app holds what more than one
     screen shows: the capabilities, the filter list, the alerts, and the
     notice line."""
 
@@ -243,7 +243,6 @@ class MailctlApp(App[None]):
     MODES: ClassVar[dict[str, str | Callable[[], Screen]]] = {
         "mail": MailScreen,
         "filters": FiltersScreen,
-        "folders": FoldersScreen,
         "account": AccountScreen,
     }
 
@@ -282,6 +281,9 @@ class MailctlApp(App[None]):
         self.capabilities: dict = {}
         self.filters: dict | None = None
         self.filter_names: list[str] = []
+        # A folder has been renamed since the filters were read, so Filters
+        # reads them again when it is next shown (#526).
+        self.filters_stale = False
         self.filters_screen: FiltersScreen | None = None
         self.account_screen: AccountScreen | None = None
         self.filters_words = ""
@@ -596,7 +598,7 @@ class MailctlApp(App[None]):
         self.needs_settings = needs_settings(exc)
         self.filters_status(self.needs_settings)
 
-        for mode in ("mail", "filters", "folders", "account"):
+        for mode in ("mail", "filters", "account"):
             for screen in self._screen_stacks.get(mode, []):
                 if isinstance(screen, Framed):
                     screen.show_status(self.needs_settings)
@@ -675,6 +677,11 @@ class MailctlApp(App[None]):
             self.screen.leave()
 
         await self.switch_mode(name)
+
+    # ------------------------------------------------------------------------
+    def action_account_moved(self) -> None:
+        if isinstance(self.screen, Framed):
+            self.screen.show_status("Account is 3 now.")
 
     # ------------------------------------------------------------------------
     def action_theme(self, choice: str) -> None:
@@ -915,7 +922,7 @@ class MailctlApp(App[None]):
         if count := len(self.alerts):
             found.append(
                 f"{count} server alert{'s' if count > 1 else ''} this "
-                "session; 4 shows them under Account."
+                "session; 3 shows them under Account."
             )
 
         if self.old_name:
@@ -1065,7 +1072,7 @@ class MailctlApp(App[None]):
         self.alerts.append(words)
         more = len(self.alerts) - 1
         self.show_message(
-            f"{words}  and {more} more: 4 Account" if more else words
+            f"{words}  and {more} more: 3 Account" if more else words
         )
 
         if self.filters_screen is not None:

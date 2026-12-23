@@ -1014,7 +1014,7 @@ def key_map(app: "MailctlApp", under: Screen) -> list[tuple[str, list]]:
     whole: dict[str, list[str]] = {}
 
     for item in COMMANDS:
-        if item.screen != ANYWHERE or item.key is None:
+        if item.screen != ANYWHERE or item.key is None or item.retired:
             continue
 
         if action_name(item.action) == "menu" and item.action != "menu":

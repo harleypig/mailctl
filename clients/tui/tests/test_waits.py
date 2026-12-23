@@ -360,11 +360,11 @@ async def test_ten_alerts_show_one_notice_and_one_toast(scene):
         await settle(pilot, lambda: len(app.alerts) == 10)
         await pilot.pause(0.2)
 
-        assert app.message.endswith("and 9 more: 4 Account")
+        assert app.message.endswith("and 9 more: 3 Account")
         assert shown(app, "#status") == app.message
         assert len(app._notifications) <= 1
 
-        await pilot.press("4")
+        await pilot.press("3")
         await reach(pilot, app, AccountScreen)
         log = app.screen.query_one("#account-alerts", RichLog)
         await settle(pilot, lambda: len(log.lines) >= 11)

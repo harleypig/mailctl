@@ -67,7 +67,7 @@ mailctl-tui --env-file ~/.config/mailctl/work.env
 
 | Screen | Key | Does |
 |--------|-----|------|
-| Any, outside a text field | `1` to `4` | Goes to Mail, Filters, Folders or Account |
+| Any, outside a text field | `1` to `3` | Goes to Mail, Filters or Account |
 | Any, outside a text field | `?` | Lists the screen's keys and the global ones |
 | Any | `Ctrl+P` | Lists what can be done here, searchable |
 | Any | `Escape` | Goes back; leaves a text field; while a request waits, stops it (the footer says "Stop") |
@@ -79,6 +79,9 @@ mailctl-tui --env-file ~/.config/mailctl/work.env
 | Mail | `Escape` | From the list or the folders, leaves a search and lists the folder's newest messages |
 | Mail | `U` | Switches the message between read and unread; during the countdown before it is marked read, keeps it unread |
 | Mail | `f` | Flags the message, or unflags it |
+| Mail, in the folder tree | `N` | Makes a folder: names it, shows what that does, then asks |
+| Mail, in the folder tree | `e` | Renames the folder, or moves it under another; asks first |
+| Mail, in the folder tree | `w` | Hides the folder in webmail, or shows it there again |
 | Message | `a` | Adds a filter for mail like this one |
 | Add a filter | `Ctrl+S` | Shows what would change |
 | What would change | `y` | Saves it |

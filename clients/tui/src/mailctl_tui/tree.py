@@ -47,6 +47,7 @@ __all__ = [
     "FolderTree",
     "folder_groups",
     "folders_of",
+    "kept_inside",
     "recounted",
     "widest",
 ]
@@ -80,7 +81,9 @@ class Folder:
     opened; the name shown; its level; its parent and its folders; and
     whether the server lists it. One it does not, but whose folders it
     lists, holds folders, not mail. How many messages it holds itself,
-    where the server said."""
+    where the server said; the ``role`` the server or a setting gives it,
+    empty for none; and whether webmail hides it, which it never does the
+    inbox or a folder the server does not list (#526)."""
 
     name: str
     part: str
@@ -89,6 +92,14 @@ class Folder:
     listed: bool
     children: list[str] = field(default_factory=list)
     messages: int | None = None
+    role: str = ""
+    hidden: bool = False
+
+    # ------------------------------------------------------------------------
+    @property
+    def inbox(self) -> bool:
+        """IMAP's one name matched in any case (RFC 3501)."""
+        return self.name.casefold() == "inbox"
 
 
 # ----------------------------------------------------------------------------
@@ -111,17 +122,27 @@ def count(value: object) -> int | None:
 
 
 # ----------------------------------------------------------------------------
+def kept_inside(document: dict) -> bool:
+    """Whether the server of ``folder.list``'s ``document`` keeps every
+    folder inside the inbox, so its top level is the inbox's."""
+    delimiter = str(document.get("delimiter") or "")
+    prefix = str(document.get("prefix") or "")
+
+    return (
+        bool(delimiter)
+        and prefix.endswith(delimiter)
+        and prefix[: -len(delimiter)].casefold() == "inbox"
+    )
+
+
+# ----------------------------------------------------------------------------
 def folders_of(document: dict) -> tuple[dict[str, Folder], list[str]]:
     """``folder.list``'s folders as the tree's rows, by full name, and the
     top level's names in order."""
     delimiter = str(document.get("delimiter") or "")
     prefix = str(document.get("prefix") or "")
     # Folders kept inside the inbox are shown at the top level.
-    inside = (
-        bool(delimiter)
-        and prefix.endswith(delimiter)
-        and prefix[: -len(delimiter)].casefold() == "inbox"
-    )
+    inside = kept_inside(document)
     items = {
         str(item.get("name")): item
         for item in document.get("folders", [])
@@ -151,7 +172,12 @@ def folders_of(document: dict) -> tuple[dict[str, Folder], list[str]]:
 
             parent = full
 
-        found[name].messages = count(items[name].get("messages"))
+        folder = found[name]
+        folder.messages = count(items[name].get("messages"))
+        folder.role = str(items[name].get("role") or "")
+        folder.hidden = (
+            items[name].get("subscribed") is False and not folder.inbox
+        )
 
     for folder in found.values():
         folder.children.sort(
@@ -257,6 +283,9 @@ class FolderTree(Tree[str]):
         self.open: set[str] = set()
         # The folder listed, drawn bold.
         self.listed = ""
+        # Whether a folder hidden in webmail is marked: only where the
+        # provider hides one (#526).
+        self.marks_hidden = False
         # Over the rows shown: the deepest a mark is set in, and the
         # widest count.
         self.indent = 0
@@ -276,6 +305,16 @@ class FolderTree(Tree[str]):
         )
         self.open = open_folders
         self.redraw()
+
+    # ------------------------------------------------------------------------
+    def role_inside(self, name: str) -> str:
+        """The role of the first folder inside ``name`` with one; empty for
+        none (#526)."""
+        for child in self.folders[name].children:
+            if role := self.folders[child].role or self.role_inside(child):
+                return role
+
+        return ""
 
     # ------------------------------------------------------------------------
     def rows(self) -> list[str]:
@@ -353,17 +392,7 @@ class FolderTree(Tree[str]):
         it is seen, and the cursor on it; or ``stay``, left where it
         is."""
         self.listed = folder
-        parent = (
-            self.folders[folder].parent if folder in self.folders else None
-        )
-
-        opened = False
-
-        while parent is not None:
-            opened = opened or parent not in self.open
-            self.open.add(parent)
-            parent = self.folders[parent].parent
-
+        opened = self.open_above(folder)
         self.redraw()
 
         if not stay:
@@ -371,6 +400,34 @@ class FolderTree(Tree[str]):
 
         if opened:
             self.post_message(self.Changed())
+
+    # ------------------------------------------------------------------------
+    def open_above(self, folder: str) -> bool:
+        """Open every folder above ``folder``; whether any was closed."""
+        parent = (
+            self.folders[folder].parent if folder in self.folders else None
+        )
+        opened = False
+
+        while parent is not None:
+            opened = opened or parent not in self.open
+            self.open.add(parent)
+            parent = self.folders[parent].parent
+
+        return opened
+
+    # ------------------------------------------------------------------------
+    def reveal(self, folder: str) -> None:
+        """Put the cursor on ``folder``, the folders above it opened; where
+        it is not there, leave the cursor alone (#526)."""
+        if folder not in self.folders:
+            return
+
+        if self.open_above(folder):
+            self.redraw()
+            self.post_message(self.Changed())
+
+        self.point_at(folder)
 
     # ------------------------------------------------------------------------
     def room(self) -> int:
@@ -413,7 +470,8 @@ class FolderTree(Tree[str]):
 
         counts = self.count_cell(folder) if self.counts_shown() else ""
         room = max(1, self.room() - len(indent) - 1 - len(counts))
-        name = cut(one_line(folder.part), room)
+        hidden = "~" if folder.hidden and self.marks_hidden else ""
+        name = cut(hidden + one_line(folder.part), room)
         label = Text(indent + mark + name)
 
         if counts:

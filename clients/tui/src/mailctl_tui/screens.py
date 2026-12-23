@@ -10,6 +10,7 @@ answer is laid out by :mod:`.render`.
 
 import asyncio
 import contextlib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, ClassVar
@@ -41,7 +42,7 @@ from textual.widgets import (
 )
 from textual.worker import Worker
 
-from . import popup, render, retry
+from . import folders, popup, render, retry
 from .apply import ApplyScreen
 from .client import ApiError, ApiGone
 from .find import FindScreen
@@ -94,6 +95,7 @@ from .tree import (
     FOLDER_WIDTH,
     NARROWEST,
     Divider,
+    Folder,
     FolderTree,
     folder_groups,
     recounted,
@@ -137,9 +139,22 @@ COUNT_EVERY = 1.0
 # count every folder in one request.
 COUNTS_REFUSED = ("unsupported", "server_capability_missing")
 
+# The commands on the folder the tree's cursor is on, and the API's methods
+# they are carried out by (#526).
+FOLDER_ACTIONS = ("new_folder", "rename_folder", "toggle_webmail")
+FOLDER_METHODS = (
+    "folder.create",
+    "folder.rename",
+    "folder.subscribe",
+    "folder.unsubscribe",
+)
+
 # The refusals of a delete, a move or a mark that mean the list is out of
 # date.
 LIST_STALE = ("no_such_message", "uidvalidity_changed")
+
+# A rename that did not fully land, on the tip row beside its popup.
+CHECK_RENAMED = "Renamed; check the folder and your filters."
 
 
 # ############################################################################
@@ -414,9 +429,13 @@ class MailScreen(Framed):
         self.side = False
         self.tree_shown = True
         self.folders_read = False
-        # A delete or a move under way, from its key to its answer, the
-        # question it may ask between the two included.
+        # A delete or a move under way, or a folder being created, renamed,
+        # shown or hidden, from its key to its answer, the question it may
+        # ask between the two included.
         self.removing = False
+        # The folder a rename sent changes, its new name and what separates
+        # the names, until the folders are read again (#526).
+        self.renamed: tuple[str, str, str] | None = None
         # Whether the message pane has the focus; the message the user has
         # opened there, as ``shown`` is, and whether its text has shown
         # since; the seconds left before it is marked read, 0 with no
@@ -724,9 +743,14 @@ class MailScreen(Framed):
 
         if self.focused is tree and tree.cursor_node is not None:
             folder = str(tree.cursor_node.data or "")
+            found = tree.folders.get(folder)
+            notes = ["open"] if folder == listed else []
+
+            if tree.marks_hidden and found is not None and found.hidden:
+                notes.append("hidden in webmail")
 
             return Text(
-                one_line(folder) + ("  (open)" if folder == listed else "")
+                one_line(folder) + (f"  ({', '.join(notes)})" if notes else "")
             )
 
         if not listed:
@@ -843,6 +867,9 @@ class MailScreen(Framed):
         if action == "open_folder":
             return self.folders_read
 
+        if action in FOLDER_ACTIONS:
+            return self.folder_refusal(action) is None
+
         return True
 
     # ------------------------------------------------------------------------
@@ -854,7 +881,7 @@ class MailScreen(Framed):
             return "waiting for mailctl; Esc stops it."
 
         if action == "back":
-            return "this is the first screen of Mail; 1 to 4 go to a section."
+            return "this is the first screen of Mail; 1 to 3 go to a section."
 
         if action in ("add_like", "source"):
             if self.shown is not None and self.reading:
@@ -897,6 +924,9 @@ class MailScreen(Framed):
 
         if action in ("open_folder", "toggle_folder", "open_all", "close_all"):
             return "the folders have not been read."
+
+        if action in FOLDER_ACTIONS:
+            return self.folder_refusal(action)
 
         return None
 
@@ -1152,33 +1182,46 @@ class MailScreen(Framed):
         self.search(params, keep=True, say=say)
 
     # ------------------------------------------------------------------------
-    async def read_folder_list(self) -> object:
+    async def read_folder_list(self, if_stopped: str = "") -> object:
         """``folder.list`` with how many messages each folder holds, for
         the tree; without, where the provider or the server cannot count
         them in one request, so the folders still show (#584)."""
         try:
             return await self.ask(
-                "folder.list", {"counts": True}, doing="Reading the folders"
+                "folder.list",
+                {"counts": True},
+                doing="Reading the folders",
+                if_stopped=if_stopped,
             )
 
         except ApiError as exc:
             if render.error_code(exc) not in COUNTS_REFUSED:
                 raise
 
-        return await self.ask("folder.list", doing="Reading the folders")
+        return await self.ask(
+            "folder.list", doing="Reading the folders", if_stopped=if_stopped
+        )
 
     # ------------------------------------------------------------------------
     def show_folders(self, document: dict) -> None:
         """The folders as a tree, the inbox first; the folder listed is
         shown, and the folders open stay open for the run (#584)."""
         tree = self.query_one("#tree", FolderTree)
-        was_on = tree.at_cursor()
+        cursor = tree.at_cursor()
+        was_on = cursor.name if cursor is not None else ""
+        now_on = self.follow_rename(document, was_on)
         self.mailctl.folders = document
+        tree.marks_hidden = self.offers("toggle_webmail")
         tree.load(document, self.mailctl.open_folders)
         self.mark_folder(
             str(self.listing.get("folder") or ""),
-            stay=was_on is not None and was_on.name in tree.folders,
+            stay=now_on in tree.folders,
         )
+
+        if now_on != was_on:
+            tree.reveal(now_on)
+            self.mailctl.keep_state()
+
         self.folders_read = True
         self.refresh_bindings()
         self.call_after_refresh(self.restate)
@@ -2647,23 +2690,460 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def ran_anyway(self, wait: Wait, result: object) -> None:
-        """A delete or a move stopped too late has still been made; a plan
-        made after its stop is wanted by nobody."""
-        if wait.call.method in ("mail.delete.execute", "mail.move.execute"):
+        """A change stopped too late has still been made; a plan made after
+        its stop is wanted by nobody."""
+        if wait.write and wait.call.method.startswith("folder."):
+            self.read_folders_quietly()
+
+        elif wait.call.method in ("mail.delete.execute", "mail.move.execute"):
             self.removed(result, say=False)
 
         elif wait.call.method in (
             "mail.delete.plan",
             "mail.move.plan",
+            *(f"{method}.plan" for method in FOLDER_METHODS),
         ) and isinstance(result, dict):
             self.discarding(str(result.get("plan_id", "")))
 
     # ------------------------------------------------------------------------
     def failed_anyway(self, wait: Wait) -> None:
         """A delete or a move stopped partway may have taken some of them,
-        so the list is read again, unless it is being read now."""
-        if wait.write and not self.busy:
+        so the list is read again, unless it is being read now; a folder's
+        change may have been made, so the folders are."""
+        if wait.write and wait.call.method.startswith("folder."):
+            self.read_folders_quietly()
+
+        elif wait.write and not self.busy:
             self.list_again(self.listed)
+
+    # ------------------------------------------------------------------------
+    # The folder the tree's cursor is on (#526)
+    # ------------------------------------------------------------------------
+
+    # ------------------------------------------------------------------------
+    def folder_refusal(self, action: str) -> str | None:
+        """Why ``action`` cannot be used on the folder the tree's cursor is
+        on; None where it can."""
+        if self.busy:
+            return "waiting for mailctl; Esc stops it."
+
+        tree = self.query_one("#tree", FolderTree)
+        folder = tree.at_cursor()
+
+        if not self.folders_read or folder is None:
+            return "the folders have not been read."
+
+        if not self.tree_shown:
+            return "the tree is hidden; t shows it."
+
+        if action == "new_folder":
+            return None
+
+        if folder.inbox:
+            return (
+                "the inbox can't be renamed."
+                if action == "rename_folder"
+                else "the inbox always shows there."
+            )
+
+        if not folder.listed:
+            return "it holds folders, not mail."
+
+        if action == "toggle_webmail":
+            return None
+
+        if folder.role:
+            return f"it is used as the {one_line(folder.role)} folder."
+
+        if role := tree.role_inside(folder.name):
+            return f"it holds the {one_line(role)} folder."
+
+        return None
+
+    # ------------------------------------------------------------------------
+    @property
+    def webmail_shown(self) -> bool:
+        """Whether webmail shows the folder the tree's cursor is on."""
+        folder = self.query_one("#tree", FolderTree).at_cursor()
+
+        return folder is not None and folder.listed and not folder.hidden
+
+    # ------------------------------------------------------------------------
+    def folder_chosen(self, action: str) -> Folder | None:
+        """The folder ``action`` is for, the screen's keys held until it is
+        done; None where it cannot be used."""
+        folder = self.query_one("#tree", FolderTree).at_cursor()
+
+        if folder is None or self.folder_refusal(action) is not None:
+            return None
+
+        self.removing = True
+        self.stop_reading()
+        self.refresh_bindings()
+
+        return folder
+
+    # ------------------------------------------------------------------------
+    def action_new_folder(self) -> None:
+        if (folder := self.folder_chosen("new_folder")) is not None:
+            top = folder.inbox or folder.role
+            self.name_folder("" if top else folder.name)
+
+    # ------------------------------------------------------------------------
+    def action_rename_folder(self) -> None:
+        if (folder := self.folder_chosen("rename_folder")) is not None:
+            self.name_folder(folder.parent or "", folder.part, folder.name)
+
+    # ------------------------------------------------------------------------
+    def action_toggle_webmail(self) -> None:
+        if (folder := self.folder_chosen("toggle_webmail")) is not None:
+            self.show_in_webmail(folder.name, folder.hidden)
+
+    # ------------------------------------------------------------------------
+    @work(group="remove")
+    async def name_folder(
+        self, parent: str, name: str = "", old: str = ""
+    ) -> None:
+        """Ask for a folder's place and name, starting from ``parent`` and
+        ``name``, then create it, or rename ``old`` to it."""
+        action = "rename_folder" if old else "new_folder"
+        method = "folder.rename" if old else "folder.create"
+        agreed = False
+        plan: dict = {}
+
+        try:
+            planned = await self.folder_agreed(method, parent, name, old)
+
+            if planned is None:
+                return
+
+            plan_id, plan = planned
+            agreed = True
+
+            if old:
+                document = self.mailctl.folders or {}
+                self.renamed = (
+                    str(plan.get("old") or ""),
+                    str(plan.get("new") or ""),
+                    str(document.get("delimiter") or ""),
+                )
+                self.mailctl.filters_stale = True
+
+            reply = await self.ask(
+                f"{method}.execute",
+                {"plan_id": plan_id},
+                doing="Renaming the folder" if old else "Creating the folder",
+                write=True,
+            )
+            result = reply.get("result") if isinstance(reply, dict) else None
+            await self.folder_done(plan, result or {})
+
+        except Stopped:
+            return
+
+        except (ApiError, ApiGone) as exc:
+            self.failed(
+                exc,
+                folders.heading(action),
+                f"Couldn't {'rename' if old else 'create'} it",
+            )
+
+            if agreed and not isinstance(exc, ApiGone):
+                await self.folder_failed(str(plan.get("new") or ""))
+
+        finally:
+            self.done_removing()
+
+    # ------------------------------------------------------------------------
+    async def folder_agreed(
+        self, method: str, parent: str, name: str, old: str
+    ) -> tuple[str, dict] | None:
+        """The plan for the folder named, by its id, once the user has said
+        yes to it; None where they closed the naming. A no, a plan mailctl
+        refuses, and one that would change nothing go back to it, both its
+        fields kept."""
+        document = self.mailctl.folders or {}
+        heading = folders.heading("rename_folder" if old else "new_folder")
+
+        while True:
+            form = folders.FolderNameScreen(document, parent, name, old)
+            whole = await self.question(form)
+
+            if whole is None:
+                return None
+
+            parent, name = form.parent_folder, form.own_name
+            asked = whole if form.full_name_known else ""
+
+            try:
+                reply = await self.ask(
+                    f"{method}.plan",
+                    {"old": old, "new": whole} if old else {"folder": whole},
+                    doing="Planning the change",
+                )
+
+            except ApiError as exc:
+                if not self.is_active or render.error_code(exc) in (
+                    "",
+                    "password_declined",
+                ):
+                    raise
+
+                await self.question(
+                    popup.ErrorScreen(heading, *popup.error_words(exc))
+                )
+
+                continue
+
+            plan_id = str(reply.get("plan_id", ""))
+            plan = (reply.get("document") or {}).get("plan") or {}
+
+            if not plan.get("changes"):
+                self.discarding(plan_id)
+                there = (plan.get("folder") or {}).get("folder") or whole
+                await self.question(
+                    popup.ErrorScreen(
+                        heading,
+                        f"{folders.folder_name(there)} is already there. "
+                        "Choose another name.",
+                    )
+                )
+
+                continue
+
+            question = (
+                folders.renaming(plan, asked)
+                if old
+                else folders.creation(
+                    plan, asked, self.offers("toggle_webmail")
+                )
+            )
+
+            if await self.question(question, plan_id) == "carry_out":
+                return plan_id, plan
+
+            self.discarding(plan_id)
+
+    # ------------------------------------------------------------------------
+    async def folder_done(self, plan: dict, result: dict) -> None:
+        """Say what creating or renaming the folder did, once the folders
+        are read again; what mailctl found wrong after a rename, in a
+        popup too."""
+        if not plan.get("old"):
+            name = str(result.get("folder") or "")
+            await self.folders_again(
+                lambda: folders.created_words(
+                    name, result, self.offers("toggle_webmail")
+                ),
+                name,
+                "Created",
+            )
+
+            return
+
+        name = str(plan.get("new") or "")
+
+        if result.get("ok") is not False:
+            await self.folders_again(
+                lambda: folders.renamed_words(plan), name, "Renamed"
+            )
+
+            return
+
+        self.app.push_screen(
+            popup.ErrorScreen(
+                folders.heading("rename_folder"),
+                folders.failed_checks(result),
+                "Check the folder and your filters.",
+            )
+        )
+        await self.folders_again(
+            lambda: CHECK_RENAMED, name, "Renamed", attention=True
+        )
+
+    # ------------------------------------------------------------------------
+    async def folder_failed(self, new: str = "") -> None:
+        """Read the folders again after a change that failed, what the tip
+        row says now kept on it; or, where the folder is called ``new``
+        all the same, that it is."""
+        words = self.note_words
+        tree = self.query_one("#tree", FolderTree)
+        had = new in tree.folders
+
+        def say() -> str:
+            moved = bool(new) and not had and new in tree.folders
+
+            return CHECK_RENAMED if moved else words
+
+        await self.folders_again(say, attention=True)
+
+    # ------------------------------------------------------------------------
+    @work(group="remove")
+    async def show_in_webmail(self, name: str, show: bool) -> None:
+        """Show the folder ``name`` in webmail, or hide it there, at once:
+        no mail is touched, and the same key puts it back."""
+        method = "folder.subscribe" if show else "folder.unsubscribe"
+        doing = f"{'Showing' if show else 'Hiding'} the folder in webmail"
+        word = "shown" if show else "hidden"
+        changing = False
+
+        try:
+            reply = await self.ask(
+                f"{method}.plan", {"folder": name}, doing=doing
+            )
+            plan_id = str(reply.get("plan_id", ""))
+            plan = (reply.get("document") or {}).get("plan") or {}
+
+            # Another client did it first.
+            if not plan.get("changes"):
+                self.discarding(plan_id)
+                await self.folders_again(
+                    lambda: f"It was already {word} in webmail.", name
+                )
+
+                return
+
+            changing = True
+            await self.ask(
+                f"{method}.execute",
+                {"plan_id": plan_id},
+                doing=doing,
+                write=True,
+            )
+            await self.folders_again(
+                lambda: folders.webmail_words(
+                    name, show, self.focused is self.query_one("#tree")
+                ),
+                name,
+                word.capitalize(),
+            )
+
+        except Stopped:
+            return
+
+        except (ApiError, ApiGone) as exc:
+            self.failed(
+                exc,
+                folders.heading("toggle_webmail"),
+                f"Couldn't {'show' if show else 'hide'} it in webmail",
+                key_words(command(MAIL, "screen.toggle_webmail").key or ""),
+            )
+
+            if changing and not isinstance(exc, ApiGone):
+                await self.folder_failed()
+
+        finally:
+            self.done_removing()
+
+    # ------------------------------------------------------------------------
+    async def folders_again(
+        self,
+        say: Callable[[], str],
+        name: str = "",
+        done: str = "",
+        attention: bool = False,
+    ) -> None:
+        """Read the folders again after a change, the cursor on ``name``;
+        then ``say`` gives what the tip row says. ``done`` is what was
+        done, for a tree left as it was before. A renamed folder's list is
+        read again under its new name."""
+        reload = key_words(command(MAIL, "reload").key or "")
+        stale = (
+            f"{done}, but the tree is out of date. {reload} reloads."
+            if done
+            else ""
+        )
+        listed = self.listing.get("folder")
+
+        try:
+            document = await self.read_folder_list(if_stopped=stale)
+
+        except Stopped:
+            return
+
+        except (ApiError, ApiGone) as exc:
+            self.failed(
+                exc, "Read the folders", "Couldn't read the folders", reload
+            )
+
+            if stale:
+                self.show_status(stale, attention=True)
+
+            return
+
+        self.show_folders(document if isinstance(document, dict) else {})
+        self.query_one("#tree", FolderTree).reveal(name)
+        self.show_where()
+
+        if self.listing.get("folder") != listed:
+            self.list_again(self.listed)
+
+        if words := say():
+            self.show_status(words, attention=attention)
+
+    # ------------------------------------------------------------------------
+    @work(exclusive=True, group="folders")
+    async def read_folders_quietly(self) -> None:
+        """Read the folders again after a change that was stopped, what the
+        tip row says now kept on it."""
+        words, attention = self.note_words, self.attention
+        await self.folders_again(lambda: words, attention=attention)
+
+    # ------------------------------------------------------------------------
+    def follow_rename(self, document: dict, name: str) -> str:
+        """Once ``folder.list``'s ``document`` shows the rename sent was
+        made, put everything held under the old name under the new one, for
+        the folder and each inside it. Returns ``name`` as it is now."""
+        if self.renamed is None:
+            return name
+
+        old, new, delimiter = self.renamed
+        self.renamed = None
+        names = {
+            item.get("name")
+            for item in document.get("folders", [])
+            if isinstance(item, dict)
+        }
+
+        if old in names or new not in names:
+            return name
+
+        def now(folder: str) -> str:
+            inside = bool(delimiter) and folder.startswith(old + delimiter)
+
+            if folder == old or inside:
+                return new + folder[len(old) :]
+
+            return folder
+
+        def held(params: dict) -> dict:
+            if not params.get("folder"):
+                return params
+
+            return {**params, "folder": now(str(params["folder"]))}
+
+        def key(message: tuple | None) -> tuple | None:
+            return message and (now(str(message[0])), *message[1:])
+
+        self.listing = held(self.listing)
+        self.listed = held(self.listed)
+        self.message = held(self.message)
+
+        if self.searched is not None:
+            self.searched = held(self.searched)
+
+        self.shown = key(self.shown)
+        self.open_key = key(self.open_key)
+        self.kept_unread = key(self.kept_unread)
+
+        if self.marks_refused:
+            self.marks_refused = now(str(self.marks_refused))
+
+        opened = {now(folder) for folder in self.mailctl.open_folders}
+        self.mailctl.open_folders.clear()
+        self.mailctl.open_folders.update(opened)
+
+        return now(name)
 
     # ------------------------------------------------------------------------
     def action_add_like(self) -> None:

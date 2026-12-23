@@ -1,4 +1,4 @@
-"""The frame (#513), against the stub API: the four sections, the header,
+"""The frame (#513), against the stub API: the three sections, the header,
 the notice and status lines, the key map, the command list, and the keys
 that work on every screen.
 
@@ -14,7 +14,7 @@ from mailctl_tui.frame import KeyMapScreen, MenuBar, MenuScreen
 from mailctl_tui.matches import MatchValue
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
-from mailctl_tui.sections import AccountScreen, FiltersScreen, FoldersScreen
+from mailctl_tui.sections import AccountScreen, FiltersScreen
 from mailctl_tui.tips import TIPS
 from test_flow import (
     open_form,
@@ -30,7 +30,7 @@ from test_wording import provider_words, words_on
 from textual.command import CommandPalette
 from textual.widgets import Checkbox, DataTable, Input
 
-SECTIONS = ("1", "2", "3", "4")
+SECTIONS = ("1", "2", "3")
 
 
 # ----------------------------------------------------------------------------
@@ -52,8 +52,8 @@ async def go(pilot, app, key: str, mode: str) -> None:
 
 
 # ----------------------------------------------------------------------------
-async def test_every_section_names_all_four_and_marks_its_own(scene):
-    """R1, now the Go menu (#584): on every section it lists all four,
+async def test_every_section_names_all_three_and_marks_its_own(scene):
+    """R1, now the Go menu (#584): on every section it lists all three,
     each with its key, and marks the one shown. Break: list one section
     fewer, or mark none, and this goes red."""
     scene.flow()
@@ -65,8 +65,7 @@ async def test_every_section_names_all_four_and_marks_its_own(scene):
         for key, mode in (
             ("1", "mail"),
             ("2", "filters"),
-            ("3", "folders"),
-            ("4", "account"),
+            ("3", "account"),
         ):
             await go(pilot, app, key, mode)
             await pilot.press("alt+g")
@@ -202,10 +201,10 @@ async def test_a_section_is_reached_from_the_command_list(scene):
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
 
-        assert "Go to Folders" in await listed(pilot, app, "folders")
+        assert "Go to Account" in await listed(pilot, app, "account")
 
         await pilot.press("enter")
-        await settle(pilot, lambda: isinstance(app.screen, FoldersScreen))
+        await settle(pilot, lambda: isinstance(app.screen, AccountScreen))
 
 
 # ----------------------------------------------------------------------------
@@ -267,8 +266,7 @@ async def test_escape_is_back_on_every_screen(scene):
 
         for key, mode in (
             ("2", "filters"),
-            ("3", "folders"),
-            ("4", "account"),
+            ("3", "account"),
         ):
             await go(pilot, app, key, mode)
             labels[type(app.screen).__name__] = escape_label(app.screen)
@@ -282,7 +280,6 @@ async def test_escape_is_back_on_every_screen(scene):
         "AddScreen",
         "PlanScreen",
         "FiltersScreen",
-        "FoldersScreen",
         "AccountScreen",
         "KeyMapScreen",
     )
@@ -392,15 +389,9 @@ async def on_filters(pilot, app) -> None:
 
 
 # ----------------------------------------------------------------------------
-async def on_folders(pilot, app) -> None:
-    await ready(pilot, app)
-    await go(pilot, app, "3", "folders")
-
-
-# ----------------------------------------------------------------------------
 async def on_account(pilot, app) -> None:
     await ready(pilot, app)
-    await go(pilot, app, "4", "account")
+    await go(pilot, app, "3", "account")
 
 
 # ----------------------------------------------------------------------------
@@ -430,7 +421,6 @@ async def on_keys(pilot, app) -> None:
 PLACES = {
     "mail": on_mail,
     "filters": on_filters,
-    "folders": on_folders,
     "account": on_account,
     "message": on_message,
     "form": on_form,
@@ -589,7 +579,7 @@ async def test_the_status_line_names_what_the_old_name_left(scene):
         await ready(pilot, app)
         await settle(pilot, lambda: bool(app.message))
 
-        for key, mode in (("1", "mail"), ("2", "filters"), ("4", "account")):
+        for key, mode in (("1", "mail"), ("2", "filters"), ("3", "account")):
             await go(pilot, app, key, mode)
 
             assert shown(app, "#status") == words
@@ -690,8 +680,7 @@ async def test_the_frame_and_todays_work_by_keyboard_alone(scene):
 
         for key, screen in (
             ("2", FiltersScreen),
-            ("3", FoldersScreen),
-            ("4", AccountScreen),
+            ("3", AccountScreen),
         ):
             await pilot.press(key)
             await settle(
@@ -732,8 +721,7 @@ async def test_the_frames_screens_use_no_providers_words(scene):
         for key, mode in (
             ("1", "mail"),
             ("2", "filters"),
-            ("3", "folders"),
-            ("4", "account"),
+            ("3", "account"),
         ):
             await go(pilot, app, key, mode)
             found[mode] = provider_words(words_on(app.screen))

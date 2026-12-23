@@ -13,7 +13,14 @@ from textual.widget import Widget
 from textual.widgets import Input, Static
 from textual.widgets._select import SelectOverlay
 
-from .matches import FolderGroups, ListSelect, grouped, row, row_css
+from .matches import (
+    Choice,
+    FolderGroups,
+    ListSelect,
+    grouped,
+    row,
+    row_css,
+)
 from .offer import SUBFOLDER, bindings, enter_binding, key_words
 from .popup import Popup
 from .text import one_line
@@ -67,7 +74,7 @@ class SubfolderName(Input):
 
 
 class ParentFolder(ListSelect):
-    """The folder the new one goes under."""
+    """The folder the one being named goes under."""
 
     PROMPT = "choose a folder"
     NAME_WIDTH = 40
@@ -105,6 +112,11 @@ class SubfolderScreen(Popup):
     SCREEN = SUBFOLDER
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(SUBFOLDER)]
 
+    # What the naming popup of the folder tree has of its own (#526).
+    HEADING: ClassVar[str] = "New subfolder"
+    USE: ClassVar[str] = "Use this folder"
+    NAME: ClassVar[type[Input]] = SubfolderName
+
     DEFAULT_CSS = (
         row_css("SubfolderScreen")
         + """
@@ -123,9 +135,9 @@ class SubfolderScreen(Popup):
     # ------------------------------------------------------------------------
     def __init__(self, document: dict, parent: str = "", name: str = ""):
         super().__init__(
-            "New subfolder",
+            self.HEADING,
             [],
-            (("use", f"Use this folder  {key_words('enter')}"),),
+            (("use", f"{self.USE}  {key_words('enter')}"),),
         )
         self.parents = parents(document)
         self.listed = [
@@ -136,18 +148,28 @@ class SubfolderScreen(Popup):
         self.own_name = name
 
     # ------------------------------------------------------------------------
+    def entries(self) -> list[Choice]:
+        """What "Put it under" lists."""
+        return grouped(self.parents)
+
+    # ------------------------------------------------------------------------
+    def chosen(self) -> str | None:
+        """The entry chosen as the popup opens."""
+        return self.parent_folder or None
+
+    # ------------------------------------------------------------------------
     def compose_lines(self) -> ComposeResult:
         yield from row(
             "Put it under",
             ParentFolder(
-                grouped(self.parents),
-                self.parent_folder or None,
+                self.entries(),
+                self.chosen(),
                 id="subfolder-parent",
             ),
         )
         yield from row(
             "Its name",
-            SubfolderName(self.own_name, id="subfolder-name"),
+            self.NAME(self.own_name, id="subfolder-name"),
         )
         yield Static(id="subfolder-says", markup=False)
 
@@ -156,14 +178,14 @@ class SubfolderScreen(Popup):
         super().on_mount()
         self.say()
 
-        if not self.parent_folder:
+        if self.chosen() is None:
             select = self.query_one(ParentFolder)
             self.call_after_refresh(select.action_show_overlay)
 
     # ------------------------------------------------------------------------
     def start(self) -> Widget:
         return self.query_one(
-            SubfolderName if self.parent_folder else ParentFolder
+            self.NAME if self.parent_folder else ParentFolder
         )
 
     # ------------------------------------------------------------------------
@@ -175,7 +197,9 @@ class SubfolderScreen(Popup):
     def holds_separator(self) -> bool:
         """mailctl reads ``/`` as a separator on every server, beside the
         server's own."""
-        return self.delimiter in self.own_name or "/" in self.own_name
+        return "/" in self.own_name or (
+            bool(self.delimiter) and self.delimiter in self.own_name
+        )
 
     # ------------------------------------------------------------------------
     def refusal(self) -> tuple[str, type[Widget]] | None:
@@ -185,24 +209,32 @@ class SubfolderScreen(Popup):
             words = (
                 'The name can\'t contain "/": it separates one folder from '
                 "the next."
-                if self.delimiter == "/"
+                if self.delimiter in ("", "/")
                 else f'The name can\'t contain "{self.delimiter}" or "/": '
                 "they separate one folder from the next."
             )
 
-            return words, SubfolderName
+            return words, self.NAME
 
         if not self.parent_folder:
             return "Choose the folder to put it under.", ParentFolder
 
         if not self.own_name.strip():
-            return "Give the new folder a name.", SubfolderName
+            return "Give the new folder a name.", self.NAME
 
         return None
 
     # ------------------------------------------------------------------------
     def say(self, refused: bool = False) -> None:
-        """What using the folder would do, or why it cannot be used: a
+        """Say what using the folder would do, or why it cannot be used."""
+        words, warning = self.said(refused)
+        says = self.query_one("#subfolder-says", Static)
+        says.update(Text(words))
+        says.set_class(warning, "-warning")
+
+    # ------------------------------------------------------------------------
+    def said(self, refused: bool) -> tuple[str, bool]:
+        """What the line under the fields says, and whether as a warning: a
         plain hint for what is only not given yet, until it is
         ``refused``."""
         whole = self.whole_name
@@ -231,16 +263,14 @@ class SubfolderScreen(Popup):
         else:
             words = f'"{one_line(whole)}": created when the filter is saved.'
 
-        says = self.query_one("#subfolder-says", Static)
-        says.update(Text(words))
-        says.set_class(warning, "-warning")
+        return words, warning
 
     # ------------------------------------------------------------------------
     def on_parent_folder_picked(self, event: ParentFolder.Picked) -> None:
         event.stop()
         self.parent_folder = event.folder
         self.say()
-        self.query_one(SubfolderName).focus()
+        self.query_one(self.NAME).focus()
 
     # ------------------------------------------------------------------------
     def on_input_changed(self, event: Input.Changed) -> None:

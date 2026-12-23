@@ -12,7 +12,8 @@ before a filter creates a folder under a name the mail server gives one of
 its own (:class:`FolderAliasScreen`). Mail's search form is one too
 (``find.FindScreen``), as are what is asked before a message is deleted
 or moved (:mod:`.remove`) and before a filter is turned on or off, removed
-or moved (:mod:`.change`).
+or moved (:mod:`.change`), and a folder is created or renamed
+(:mod:`.folders`).
 """
 
 from typing import ClassVar
@@ -27,6 +28,7 @@ from textual.widgets import Button, Static
 
 from . import render, retry
 from .client import ApiError, ApiGone
+from .fit import cut
 from .frame import Gated
 from .offer import (
     ADD,
@@ -44,6 +46,7 @@ from .offer import (
 from .text import one_line
 
 __all__ = [
+    "NAME_WIDTH",
     "CeilingScreen",
     "ErrorScreen",
     "FolderAliasScreen",
@@ -51,10 +54,17 @@ __all__ = [
     "Popup",
     "ResetScreen",
     "SetChangedScreen",
+    "alias_words",
+    "also",
     "error_words",
     "named",
     "short_words",
 ]
+
+
+# How much of a filter's or a filter set's name a popup shows, so each fits
+# 60 columns by 20 rows.
+NAME_WIDTH = 30
 
 
 # ----------------------------------------------------------------------------
@@ -322,6 +332,45 @@ class ResetScreen(Popup):
         self.dismiss("reset")
 
 
+# ----------------------------------------------------------------------------
+def also(plan: dict) -> list[str]:
+    """What ``plan`` changes beside the filter, a sentence each: how the
+    whole set is laid out, and which filter set runs."""
+    diff = plan.get("diff")
+    found = []
+
+    if isinstance(diff, dict) and diff.get("reformats"):
+        found.append(
+            "This also re-indents the whole filter set. No other filter "
+            "changes."
+        )
+
+    # No active filter set is None, and stays so.
+    names = {
+        key: cut(one_line(str(plan[key])), NAME_WIDTH)
+        for key in ("filterset", "active")
+        if plan.get(key) is not None
+    }
+
+    if "activate" in plan and (words := render.activation({**plan, **names})):
+        found.append(words)
+
+    return found
+
+
+# ----------------------------------------------------------------------------
+def alias_words(folder: str, alias: dict) -> tuple[str, str]:
+    """What is said of a folder to be called ``folder``, named as
+    ``alias``, and the page that says so (#616)."""
+    return (
+        f"{render.quoted(alias.get('name', ''))} is a name the mail "
+        "server's documentation gives its "
+        f"{one_line(str(alias.get('role', '')))} folder, so the server may "
+        f"treat {render.quoted(folder)} as one. See:",
+        one_line(str(alias.get("reference", ""))),
+    )
+
+
 class FolderAliasScreen(Popup):
     """Asked before a filter creates ``folder``, named as ``alias``, a name
     the mail server's documentation gives one of its own folders: Close,
@@ -334,17 +383,12 @@ class FolderAliasScreen(Popup):
     # ------------------------------------------------------------------------
     def __init__(self, folder: str, alias: dict):
         create = command(FOLDER_ALIAS, "create")
+        what, reference = alias_words(folder, alias)
         super().__init__(
             "Folder name",
             [
-                (
-                    "alias-what",
-                    f"{render.quoted(alias.get('name', ''))} is a name the "
-                    "mail server's documentation gives its "
-                    f"{one_line(str(alias.get('role', '')))} folder, so the "
-                    f"server may treat {render.quoted(folder)} as one. See:",
-                ),
-                ("alias-reference", one_line(str(alias.get("reference", "")))),
+                ("alias-what", what),
+                ("alias-reference", reference),
                 (
                     "alias-keys",
                     f"Press {named(FOLDER_ALIAS, 'create')} to go on, which "

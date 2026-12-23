@@ -85,6 +85,14 @@ TIPS: tuple[Tip, ...] = (
     ),
     Tip("Tip: Space opens or closes a folder in the tree; + and - do too."),
     Tip(
+        "Tip: In the folder tree, {} makes a folder; {} renames it.",
+        ((MAIL, "screen.new_folder"), (MAIL, "screen.rename_folder")),
+    ),
+    Tip(
+        "Tip: ~ marks a folder hidden in webmail; {} shows it there.",
+        ((MAIL, "screen.toggle_webmail"),),
+    ),
+    Tip(
         "Tip: Drag the line right of the folders to widen them, or press {} "
         "and {}.",
         ((MAIL, "narrower"), (MAIL, "wider")),
@@ -123,7 +131,7 @@ TIPS: tuple[Tip, ...] = (
         ((FILTERS, "apply"),),
     ),
     Tip("Tip: Esc goes back, or stops what mailctl is waiting on."),
-    Tip("Tip: 1, 2, 3 and 4 go to Mail, Filters, Folders and Account."),
+    Tip("Tip: 1, 2 and 3 go to Mail, Filters and Account."),
     Tip(
         "Tip: View, then Save settings to file, keeps today's choices for "
         "good."

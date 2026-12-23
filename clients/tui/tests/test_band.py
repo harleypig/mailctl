@@ -14,7 +14,7 @@ from mailctl_tui import tips
 from mailctl_tui.frame import KeyMapScreen, MenuScreen
 from mailctl_tui.offer import MAIL
 from mailctl_tui.screens import AddScreen, MailScreen
-from mailctl_tui.sections import AccountScreen, FiltersScreen, FoldersScreen
+from mailctl_tui.sections import AccountScreen, FiltersScreen
 from mailctl_tui.tips import TIPS, fits
 from test_filter_view import five, on_filters
 from test_flow import open_form
@@ -97,8 +97,7 @@ async def test_the_band_on_every_section_and_the_form(scene):
 
         for key, screen in (
             ("2", FiltersScreen),
-            ("3", FoldersScreen),
-            ("4", AccountScreen),
+            ("3", AccountScreen),
         ):
             await pilot.press(key)
             await reach(pilot, app, screen)
@@ -257,7 +256,9 @@ async def test_a_tip_wrong_in_the_next_section_goes_with_the_key(scene):
     async with app.run_test(size=SMALL) as pilot:
         await settle(pilot, lambda: app.filters is not None)
         app.next_tip = next(
-            i for i, tip in enumerate(TIPS) if "folder tree" in tip.words
+            i
+            for i, tip in enumerate(TIPS)
+            if "hides the folder tree" in tip.words
         )
         app.reminders = []
         app.action_show_tip()
@@ -335,10 +336,10 @@ async def test_an_alert_cleared_comes_back_round(scene, quick):
         await settle(pilot, lambda: "alert" in app.notice)
 
         assert app.notice == (
-            "1 server alert this session; 4 shows them under Account."
+            "1 server alert this session; 3 shows them under Account."
         )
 
-        await pilot.press("4")
+        await pilot.press("3")
         await reach(pilot, app, AccountScreen)
 
         assert "Quota at 90%" in "\n".join(drawn(app))

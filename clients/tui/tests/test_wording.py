@@ -30,6 +30,7 @@ from mailctl_tui.change import (
 )
 from mailctl_tui.client import NO_METHOD, ApiError
 from mailctl_tui.find import FindScreen
+from mailctl_tui.folders import FolderNameScreen, creation, renaming
 from mailctl_tui.frame import KeyMapScreen, MenuBar, menu_entries, menus_shown
 from mailctl_tui.popup import (
     CeilingScreen,
@@ -208,6 +209,61 @@ def filter_changes() -> dict:
 
 
 # ----------------------------------------------------------------------------
+def folder_changes() -> dict:
+    """The naming popup and the question for a folder's create and rename
+    (#526), as mailctl plans each."""
+    document = {
+        "delimiter": ".",
+        "prefix": "",
+        "folders": [{"name": "Lists"}, {"name": "Lists.GitHub"}],
+    }
+    alias = {
+        "name": "Spam",
+        "role": "junk",
+        "reference": "https://docs.example.com/folders.html",
+        "notice": True,
+    }
+    create = {"folder": {"folder": "Lists.New"}, "alias": alias}
+    rename = {
+        "old": "Lists",
+        "new": "Spam",
+        "folders": [{}, {}, {}],
+        "filters": [{"filter": "github"}],
+        "diff": None,
+        "filterset": "managesieve",
+        "active": None,
+        "activate": True,
+    }
+
+    return {
+        **{
+            f"name a folder, {state}": FolderNameScreen(
+                {**document, "prefix": prefix}, parent, name, old
+            )
+            for state, prefix, parent, name, old in (
+                ("new", "", "Lists", "New", ""),
+                ("no name", "", "", "", ""),
+                ("no prefix", None, "", "New", ""),
+                ("there", "", "Lists", "GitHub", ""),
+                ("capitals", "", "Lists", "github", ""),
+                ("separator", "", "Lists", "a.b", ""),
+                ("rename", "", "Lists", "GitHub", "Lists.GitHub"),
+            )
+        },
+        "create a folder": creation(
+            {**create, "missing_parents": ["Lists"]}, "New", True
+        ),
+        "rename a folder": renaming(rename, "Junk"),
+        "rename a folder, re-indented": renaming(
+            {**rename, "diff": {"reformats": True}}, ""
+        ),
+        "rename a folder, the server's name": renaming(
+            {**rename, "filters": [], "folders": [{}], "alias": alias}, ""
+        ),
+    }
+
+
+# ----------------------------------------------------------------------------
 def popups() -> dict:
     """Each popup but can't-edit's, built as the code that opens it
     builds it, a refusal and a failed connection for the error popup's
@@ -283,6 +339,7 @@ def popups() -> dict:
                 ("capitals", "Lists", "github"),
             )
         },
+        **folder_changes(),
         "refused": ErrorScreen("Read the folders", *error_words(refused)),
         **filter_changes(),
         "find": FindScreen({}, (["INBOX"], ["Lists"])),
@@ -296,7 +353,7 @@ def popups() -> dict:
 async def close_popup(pilot, popup) -> None:
     """Escape out of ``popup``: twice where New subfolder opened its list,
     since the first closes only the list (#634)."""
-    if isinstance(popup, SubfolderScreen) and not popup.parent_folder:
+    if isinstance(popup, SubfolderScreen) and popup.chosen() is None:
         parent = popup.query_one(ParentFolder)
         await settle(pilot, lambda: parent.expanded)
         await pilot.press("escape")
@@ -348,8 +405,7 @@ async def collect(scene) -> dict[str, list[str]]:
 
         for key, name in (
             ("2", "filters"),
-            ("3", "folders"),
-            ("4", "account"),
+            ("3", "account"),
         ):
             await pilot.press(key)
             await settle(pilot, lambda name=name: app.current_mode == name)
@@ -407,7 +463,7 @@ async def collect_waits(scene) -> dict[str, list[str]]:
         await pilot.press("escape")
         await settle(pilot, lambda: "Stopped;" in shown(app, "Notice"))
         seen["stopped"] = words_on(app.screen)
-        await pilot.press("4")
+        await pilot.press("3")
         await reach(pilot, app, AccountScreen)
         await pilot.pause(0.2)
         seen["alerts"] = words_on(app.screen)
@@ -506,9 +562,11 @@ async def test_the_walk_reaches_every_kind_of_text(scene):
     assert "too old to say its version" in joined["about, too old"]
     assert "mailctl refused: no" in joined["refused"]
     assert "couldn't connect to the mail server" in joined["no connection"]
-    assert "not in the TUI yet" in joined["folders"]
     assert "mailctl server test" in joined["account"]
     assert "This screen" in joined["keys"]
+    assert "will be its full name" in joined["name a folder, new"]
+    assert "you asked for" in joined["create a folder"]
+    assert "1 filter puts mail in them" in joined["rename a folder"]
     assert "Reload" in joined["commands"]
     assert "Theme: dark" in joined["commands"]
     assert "Subject" in joined["search"]
