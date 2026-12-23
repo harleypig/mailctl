@@ -67,7 +67,7 @@ Marks: `[built]` built, `[partial]` partly built, `[—]` not built;
 * SHOULD — **UTF-8 headers**: show internationalised addresses and headers. Common practice; [RFC 6532][6532] `[built]`
 * SHOULD — **HTML mail**: show HTML mail readably and safely. Common practice. `[built]`
 * SHOULD — **No remote content**: load no remote images or trackers unless asked. Common practice. `[built]`
-* SHOULD — **Mark read on open**: mark a message read when it is opened. Common practice. `[partial]`
+* SHOULD — **Mark read on open**: mark a message read when it is opened. Common practice. `[built]`
 * SHOULD — **Full headers and source**: show every header, and the raw message. Common practice. `[built]`
 * SHOULD — **Phishing warning**: warn when the server tags a message as phishing and junk. [RFC 9051 §2.3.2][9051-2.3.2] `[—]`
 * MAY — **Read without marking**: open a message and leave it unread. [RFC 9051 §6.4.5][9051-6.4.5] `[built]`

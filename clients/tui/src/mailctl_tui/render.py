@@ -224,6 +224,16 @@ def read_mark(item: dict) -> str:
 
 
 # ----------------------------------------------------------------------------
+def flags_marked(item: dict, read: bool) -> list:
+    """A message's flags once it is marked read, or unread."""
+    kept = [
+        flag for flag in item.get("flags", []) if str(flag).lower() != SEEN
+    ]
+
+    return [*kept, "\\Seen"] if read else kept
+
+
+# ----------------------------------------------------------------------------
 def short_date(value: object, now: datetime) -> str:
     """The document's ISO 8601 time in ten columns at most: the time
     today, the month and day this year, the date before that."""

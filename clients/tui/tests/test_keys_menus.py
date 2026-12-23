@@ -245,6 +245,7 @@ def test_every_command_with_a_menu_is_in_it_on_its_own_screen():
         "leave_search": "Search",
         "add_like": "Message",
         "source": "Message",
+        "toggle_unread": "Message",
         "tree": "View",
         "wider": "View",
         "narrower": "View",

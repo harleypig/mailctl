@@ -338,6 +338,18 @@ COMMANDS: tuple[Command, ...] = (
         menu="Message",
     ),
     Command(MAIL, "u", "source", "Raw source", menu="Message", checked="raw"),
+    # Opening a message marks it read; this is how that is undone, or done
+    # by hand (#519). r is kept for Reply.
+    Command(
+        MAIL,
+        "U",
+        "toggle_unread",
+        "Unread",
+        requires="mark",
+        path="mail mark",
+        menu="Message",
+        checked="message_unread",
+    ),
     # The message before or after the one highlighted, which the pane
     # follows: Left and Right on the list and on the message (#584, the
     # operator's fifth note).

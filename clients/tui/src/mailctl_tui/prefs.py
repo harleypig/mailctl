@@ -30,6 +30,7 @@ __all__ = [
     "FILE_NAME",
     "HEADERS",
     "LAYOUTS",
+    "NEVER",
     "SAVED",
     "STATE_NAME",
     "TREE_STATES",
@@ -68,6 +69,11 @@ OLD_HEADERS = ["To", "From", "Subject", "Date"]
 WIDTH = 10
 WIDTH_LIMITS = (6, 40)
 
+# How long a message is open before it is marked read, in seconds, at most;
+# or this word, for one the TUI never marks by itself (#519).
+LONGEST_DELAY = 60
+NEVER = "never"
+
 # The settings the TUI changes as it runs, and so the ones a save writes.
 SAVED = ("theme", "layout", "folder_width", "folder_tree", "filter_list")
 
@@ -95,6 +101,8 @@ NEW_FILE = """\
 # double_click_message  true or false: a double click opens a message
 # double_click_folder   true or false: a double click opens or closes a
 #                       folder holding folders; false by default
+# mark_read_after       how many seconds a message is open before it is
+#                       marked read: 0 to 60, or "never"; 0 by default
 """
 
 
@@ -130,6 +138,15 @@ def is_bool(value: object) -> bool:
 def is_count(value: object) -> bool:
     return (
         isinstance(value, int) and not isinstance(value, bool) and value >= 0
+    )
+
+
+# ----------------------------------------------------------------------------
+def is_delay(value: object) -> bool:
+    return value == NEVER or (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and 0 <= value <= LONGEST_DELAY
     )
 
 
@@ -169,6 +186,14 @@ KEYS: tuple[Key, ...] = (
     Key("double_click_filter", is_bool, "true or false", True, False),
     Key("double_click_message", is_bool, "true or false", True, False),
     Key("double_click_folder", is_bool, "true or false", True, False),
+    Key(
+        "mark_read_after",
+        is_delay,
+        f"a whole number of seconds from 0 to {LONGEST_DELAY}, "
+        f"or {json.dumps(NEVER)}",
+        True,
+        False,
+    ),
     Key("open_folders", is_names, "a list of folder names", False, True),
     Key("next_tip", is_count, "a whole number", False, True),
 )
@@ -189,6 +214,7 @@ class Prefs:
     double_click_filter: bool = True
     double_click_message: bool = True
     double_click_folder: bool = False
+    mark_read_after: int | str = 0
     open_folders: list[str] = field(default_factory=list)
     next_tip: int = 0
     settings: dict = field(default_factory=dict, compare=False)

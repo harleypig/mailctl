@@ -567,7 +567,8 @@ KINDS = ("-attention", "-note", "-notification", "-prompt", "-tip")
 class Notice(Static):
     """The tip row, above the status line: what the user must see, first;
     then a notification of what just happened, the screen's own prompt,
-    and, with none of those, a tip, muted. Always there, blank when there
+    and, with none of those, a tip, muted. A screen may put its prompt
+    over its own notes (``prompt_first``). Always there, blank when there
     is nothing to say, so the panes never move (#584). The tips are the
     only filler, kept apart from the rest (:meth:`filler`)."""
 
@@ -604,8 +605,9 @@ class Notice(Static):
         screen = self.screen
         note = getattr(screen, "note_words", "")
         prompt = getattr(screen, "prompt_words", "")
+        prompt_first = getattr(screen, "prompt_first", False)
 
-        if note:
+        if note and not prompt_first:
             urgent = getattr(screen, "attention", False)
             words, kind = note, "-attention" if urgent else "-note"
 
@@ -675,6 +677,8 @@ class Framed(Gated):
         self.note_words = ""
         self.note_kind = ""
         self.prompt_words = ""
+        # Whether the prompt shows over a note, as one that runs out must.
+        self.prompt_first = False
         self.ticker: Timer | None = None
         self.tick = 0
 

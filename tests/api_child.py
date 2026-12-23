@@ -264,6 +264,8 @@ def imap_double() -> FakeIMAPClient:
     client.logout = logging_out
     client.shutdown = closing
 
+    keep_flags(client)
+
     for name in IMAP_WRITES:
         setattr(client, name, recorded(name, getattr(client, name)))
 
@@ -306,6 +308,27 @@ def imap_double() -> FakeIMAPClient:
         client.search = alerting
 
     return client
+
+
+# ----------------------------------------------------------------------------
+def keep_flags(client: FakeIMAPClient) -> None:
+    """Have the double hold the flags it is asked to set and clear, which
+    the suite's own only notes, so a mark can be read back and undone."""
+
+    def add_flags(uids, flags):
+        for uid in uids:
+            held = client.flags.get(uid, ())
+            new = [flag for flag in flags if flag not in held]
+            client.flags[uid] = (*held, *new)
+
+    def remove_flags(uids, flags):
+        for uid in uids:
+            client.flags[uid] = tuple(
+                flag for flag in client.flags.get(uid, ()) if flag not in flags
+            )
+
+    client.add_flags = add_flags
+    client.remove_flags = remove_flags
 
 
 # ----------------------------------------------------------------------------
