@@ -207,6 +207,7 @@ class _Check:
     # ------------------------------------------------------------------------
     def __init__(self, command: list[str]):
         self.interrupted = False
+        self.undecodable = False
         self.client = ApiClient(
             command,
             on_notification=self.on_notification,
@@ -249,6 +250,12 @@ class _Check:
         except EOFError:
             raise Declined from None
 
+        except UnicodeDecodeError:
+            # It holds the bytes typed, so it goes no further.
+            self.undecodable = True
+
+            raise Declined from None
+
         finally:
             signal.signal(signal.SIGINT, kept)
 
@@ -282,7 +289,10 @@ class _Check:
     def failed(self, exc: ApiError | ApiGone) -> int:
         code = error_code(exc)
 
-        if code == "password_declined":
+        if code == "password_declined" and self.undecodable:
+            _say("the password given is not valid UTF-8; give it again")
+
+        elif code == "password_declined":
             _say(
                 "no password given"
                 if _terminal()

@@ -554,7 +554,7 @@ class Config:
                 # Its text shows a byte of what was typed, and where.
                 raise MailctlError(
                     "the password given is not valid UTF-8, so nothing was "
-                    "sent",
+                    "sent; give it again",
                     code="credentials_not_utf8",
                     fields={"which": "password"},
                 ) from None
@@ -567,8 +567,8 @@ class Config:
         else:
             raise _no_password()
 
-        # Kept only once it is known to be one: an empty answer kept would
-        # be sent by the next connection, which would not ask again.
+        # The password is kept only once it is known not to be empty: the
+        # next connection would send an empty one without asking again.
         if not password:
             raise _no_password()
 
@@ -877,9 +877,9 @@ def check_password_file_mode(path: Path) -> None:
     here the file was asked for by name and ignoring it would send the
     caller down the rest of the ladder without saying so.
 
-    A path nothing is found at is not named, nor chained: it may be a
-    password given in the wrong place. Past that the file exists, and the
-    path is named.
+    Where the path cannot be read, it is not named, and the original error
+    is not chained: the path may be a password given in the wrong place.
+    After that check the file exists, so its path is named.
     """
     try:
         mode = path.stat().st_mode & 0o777
@@ -938,7 +938,8 @@ def read_password_file(path: Path) -> Secret:
 
     except OSError as exc:
         raise MailctlError(
-            f"{path}: cannot read password file -- {exc}",
+            f"the password file {path} cannot be read -- "
+            f"{exc.strerror or type(exc).__name__}",
             code="password_file_unreadable",
         ) from exc
 

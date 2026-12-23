@@ -7,6 +7,8 @@ once as a real process on a pseudo-terminal, where what the terminal
 shows is all of it.
 """
 
+import asyncio
+import gc
 import json
 import os
 import pty
@@ -18,6 +20,8 @@ import sys
 import pytest
 from conftest import API_CHILD, STUB, digest
 from mailctl_tui import app, configtest
+from mailctl_tui.client import ApiClient, ApiError
+from mailctl_tui.render import error_code
 
 SECRET = "stub-Pa55-608"
 PROMPT = b"Password for stub:"
@@ -389,6 +393,94 @@ def test_on_a_real_terminal(scene, prompt, keys, status, said):
     assert SECRET not in shown
     assert "\x1b[?1049h" not in shown
     assert "Traceback" not in shown
+
+
+# ----------------------------------------------------------------------------
+def test_a_password_that_is_not_utf8_ends_the_check_unshown(scene):
+    """#663: the real getpass raises with the bytes typed in the error. Red
+    if asyncio prints it, or if the API is left waiting for an answer."""
+    scene.write(
+        config_test=DOCUMENT,
+        password_sha256=digest(SECRET),
+        password_on=["config.test"],
+    )
+
+    ended, shown = on_a_terminal(
+        [
+            *(sys.executable, "-m", "mailctl_tui", "--api", STUB_API),
+            *("config", "test"),
+        ],
+        {**os.environ, "STUB_SCENE": str(scene.path), "PYTHONUTF8": "1"},
+        PROMPT,
+        f"{SECRET}".encode() + b"\xff\n",
+    )
+
+    assert ended == 1, shown
+    assert "the password given is not valid UTF-8" in shown
+
+    for fragment in (SECRET, "xff", "in position", "Traceback", "never"):
+        assert fragment not in shown
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "error",
+    [
+        UnicodeDecodeError("utf-8", SECRET.encode() + b"\xff", 13, 14, "bad"),
+        ValueError(SECRET),
+    ],
+    ids=["decoding", "any-other"],
+)
+async def test_a_handler_that_fails_is_answered_without_its_error(
+    scene, capsys, caplog, error
+):
+    """#663: every request from the API is answered, whatever its handler
+    raised, and the error is in neither the answer nor asyncio's report."""
+    scene.write(
+        config_test=DOCUMENT, password_sha256="0", password_on=["config.test"]
+    )
+    sent = []
+
+    class Recorded(ApiClient):
+        async def _send(self, message: dict) -> None:
+            sent.append(message)
+            await super()._send(message)
+
+    async def failing(_method: str, _params: dict) -> dict:
+        raise error
+
+    client = Recorded(
+        shlex.split(STUB_API),
+        on_notification=lambda _method, _params: None,
+        on_request=failing,
+        env={**os.environ, "STUB_SCENE": str(scene.path)},
+    )
+    await client.start()
+
+    try:
+        async with asyncio.timeout(10):
+            await client.request("initialize")
+
+            with pytest.raises(ApiError) as caught:
+                await client.request("config.test")
+
+    finally:
+        await client.close()
+
+    gc.collect()
+    await asyncio.sleep(0)
+
+    out, err = capsys.readouterr()
+    replies = [message for message in sent if "error" in message]
+
+    assert error_code(caught.value) == "password_declined"
+    assert [reply["error"]["message"] for reply in replies] == [
+        f"unexpected {type(error).__name__}"
+    ]
+
+    for shown in (out, err, caplog.text, json.dumps(sent)):
+        assert SECRET not in shown
+        assert "xff" not in shown
 
 
 # ############################################################################

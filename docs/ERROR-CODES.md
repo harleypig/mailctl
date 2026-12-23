@@ -70,11 +70,11 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `env_file_unreadable` | the env file cannot be read |
 | `env_file_mode` | the env file sets `MAILCTL_PASSWORD` and others can read it |
 | `password_file_mode` | the password file is readable by group or other |
-| `password_file_unreadable` | the password file cannot be read |
+| `password_file_unreadable` | the password file cannot be read; `mailctl config test` shows which setting gave it |
 | `password_file_not_utf8` | the password file is not UTF-8 |
 | `password_file_empty` | the password file is empty |
 | `password_command_empty` | the password command is empty |
-| `password_command_failed` | the password command could not run, or exited non-zero |
+| `password_command_failed` | the password command could not run, or exited non-zero; `mailctl config test` shows which setting gave it |
 | `password_command_invalid` | the password command cannot be split into words: a quote is never closed, or it ends in a backslash |
 | `password_command_no_output` | the password command printed nothing |
 | `password_command_not_utf8` | the first line the password command printed is not UTF-8 |
