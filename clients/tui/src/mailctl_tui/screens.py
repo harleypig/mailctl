@@ -1922,9 +1922,7 @@ class MailScreen(Framed):
 
         if self.counting > 1:
             self.counting -= 1
-            # A note under it is kept, for should the countdown just stop.
-            self.prompt_words = self.count_words()
-            self.put_note(self.note_words, self.note_kind)
+            self.show_prompt(self.count_words())
 
             return
 
@@ -1940,7 +1938,9 @@ class MailScreen(Framed):
         self.count_timer = None
         self.counting = 0
         self.prompt_first = False
-        self.show_prompt("")
+        self.prompt_words = ""
+        # A note from under the countdown is old by now.
+        self.show_status("")
 
     # ------------------------------------------------------------------------
     @property

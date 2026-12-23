@@ -679,8 +679,9 @@ async def test_a_reload_leaves_the_countdown_going(scene, monkeypatch):
 # ----------------------------------------------------------------------------
 async def test_the_countdown_shows_over_a_note(scene, size, monkeypatch):
     """A reload during the countdown says so only under it, so the message
-    is never marked without warning; what ends it is said as usual. Break:
-    show the note first, as over any other prompt."""
+    is never marked without warning, and the note does not turn up late at
+    its end. Break: show the note first, as over any other prompt, or
+    leave it there when the countdown stops."""
     monkeypatch.setattr(screens, "COUNT_EVERY", 30)
     keep_settings(mark_read_after=3)
     mail_of(scene)
@@ -699,8 +700,9 @@ async def test_the_countdown_shows_over_a_note(scene, size, monkeypatch):
 
         assert tip(app) == "Marks read in 2 s. U keeps it unread."
 
-        await pilot.press("U")
-        await says(pilot, app, LEFT)
+        mail.stop_counting()
+
+        assert "Reloaded" not in tip(app)
 
 
 # ----------------------------------------------------------------------------
