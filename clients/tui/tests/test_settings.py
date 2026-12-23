@@ -367,7 +367,7 @@ def test_only_keys_the_file_has_are_listed(tmp_path):
 
 # ----------------------------------------------------------------------------
 async def test_with_no_settings_file_saving_makes_one(scene):
-    """Check 46: the four settings in force, under a comment naming each
+    """Check 46: the settings in force, under a comment naming each
     key. Break: save only what differs from the defaults and this goes
     red."""
     scene.flow(folders=FOLDERS)
@@ -393,6 +393,7 @@ async def test_with_no_settings_file_saving_makes_one(scene):
         "folder_width": 11,
         "folder_tree": "shown",
         "filter_list": 0,
+        "mark_read_after": 0,
     }
     assert text.startswith("# The mailctl TUI's settings. You own this file")
     assert (

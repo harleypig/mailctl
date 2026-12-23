@@ -23,6 +23,7 @@ from mailctl_tui import prefs
 from mailctl_tui.about import AboutScreen
 from mailctl_tui.app import PasswordScreen
 from mailctl_tui.change import ChangeScreen, PlaceScreen
+from mailctl_tui.checks import CheckScreen, ConnectionCheck, ServersTest
 from mailctl_tui.find import FindScreen
 from mailctl_tui.folders import FolderChangeScreen, FolderNameScreen
 from mailctl_tui.frame import (
@@ -581,7 +582,8 @@ def overlays() -> list[type]:
             if (
                 issubclass(value, ModalScreen)
                 and value.__module__ == loaded.__name__
-                and value not in (Popup, ScopeScreen, ToFolderScreen)
+                and value
+                not in (CheckScreen, Popup, ScopeScreen, ToFolderScreen)
             ):
                 found.append(value)
 
@@ -638,6 +640,8 @@ OVERLAYS = {
     "FolderChangeScreen": lambda app: FolderChangeScreen(
         "New folder", ['Create "Lists"?'], "Create it", "create it"
     ),
+    "ConnectionCheck": lambda app: ConnectionCheck(),
+    "ServersTest": lambda app: ServersTest(),
     "ErrorScreen": lambda app: ErrorScreen(
         "Read the folders", "mailctl refused: no", "Ctrl+R tries again."
     ),

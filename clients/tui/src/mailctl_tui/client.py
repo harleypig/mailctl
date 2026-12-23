@@ -18,6 +18,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 __all__ = [
+    "BAD_PARAMS",
     "CANCELLED",
     "NO_METHOD",
     "ApiClient",
@@ -41,6 +42,9 @@ CANCELLED = -32800
 
 # JSON-RPC's code for a method the API does not have: an older mailctl.
 NO_METHOD = -32601
+
+# And for a parameter it does not know: older too, where the method is there.
+BAD_PARAMS = -32602
 
 # How long quitting waits for the API to end before ending it: a moment
 # for a read, which writes nothing, and longer for a change, so one already
@@ -77,16 +81,26 @@ class Declined(Exception):
 
 
 class Call:
-    """One request sent: its id, its method, and the answer to come.
+    """One request sent: its id, its method, and the answer to come;
+    ``doing``, what it does in the user's words, where the sender gave
+    them; and whether it has been asked to stop.
 
     A call that is cancelled keeps waiting for its answer, since the API
     answers every request, and the answer says whether it ran."""
 
     # ------------------------------------------------------------------------
-    def __init__(self, ident: int, method: str, future: asyncio.Future):
+    def __init__(
+        self,
+        ident: int,
+        method: str,
+        future: asyncio.Future,
+        doing: str = "",
+    ):
         self.ident = ident
         self.method = method
         self.future = future
+        self.doing = doing
+        self.stopped = False
 
 
 class ApiClient:
@@ -112,6 +126,9 @@ class ApiClient:
         self._calls: dict[int, Call] = {}
         self._process: asyncio.subprocess.Process | None = None
         self._pending: dict[int, asyncio.Future] = {}
+        # Every request the API has not answered, oldest first, one nobody
+        # waits for any more included: the API may still be on it.
+        self.outstanding: dict[int, Call] = {}
         self._next = 0
         self._tasks: set[asyncio.Task] = set()
 
@@ -142,16 +159,19 @@ class ApiClient:
         task.add_done_callback(self._tasks.discard)
 
     # ------------------------------------------------------------------------
-    async def send(self, method: str, params: dict | None = None) -> Call:
+    async def send(
+        self, method: str, params: dict | None = None, doing: str = ""
+    ) -> Call:
         """Send a request and return its call, whose future holds the
         result, or ``ApiError`` for an error answer and ``ApiGone`` once the
         process has ended."""
         self._next += 1
         ident = self._next
         future = asyncio.get_running_loop().create_future()
-        call = Call(ident, method, future)
+        call = Call(ident, method, future, doing)
         self._pending[ident] = future
         self._calls[ident] = call
+        self.outstanding[ident] = call
         future.add_done_callback(lambda done: self._settled(ident, done))
 
         message: dict = {"jsonrpc": "2.0", "id": ident, "method": method}
@@ -165,6 +185,7 @@ class ApiClient:
         except ApiGone:
             self._pending.pop(ident, None)
             self._calls.pop(ident, None)
+            self.outstanding.pop(ident, None)
 
             raise
 
@@ -180,13 +201,15 @@ class ApiClient:
             future.exception()
 
     # ------------------------------------------------------------------------
-    async def request(self, method: str, params: dict | None = None) -> Any:
+    async def request(
+        self, method: str, params: dict | None = None, doing: str = ""
+    ) -> Any:
         """Send a request and return its result; raise ``ApiError`` for
         an error answer and ``ApiGone`` once the process has ended.
 
         Cancelling the task that waits asks the API to stop the request,
         and its answer, should one still come, is dropped."""
-        call = await self.send(method, params)
+        call = await self.send(method, params, doing)
 
         try:
             return await call.future
@@ -202,6 +225,7 @@ class ApiClient:
     def cancel(self, call: Call) -> None:
         """Ask the API to stop ``call``, at once and without waiting; its
         answer still comes to the call's future, should anyone want it."""
+        call.stopped = True
         self._cancel(call.ident)
 
     # ------------------------------------------------------------------------
@@ -304,6 +328,7 @@ class ApiClient:
                 future.set_exception(gone)
 
         self._pending.clear()
+        self.outstanding.clear()
 
         if self._on_gone is not None and not self._closing:
             self._on_gone(str(gone))
@@ -330,6 +355,10 @@ class ApiClient:
 
         else:
             ident = message.get("id")
+
+            if isinstance(ident, int):
+                self.outstanding.pop(ident, None)
+
             future = (
                 self._pending.pop(ident, None)
                 if isinstance(ident, int)

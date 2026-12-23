@@ -12,11 +12,12 @@ last, a popup.
 import pytest
 from conftest import SIZE, find, reach, settle
 from mailctl_tui import retry
+from mailctl_tui.account import AccountScreen
 from mailctl_tui.apply import ApplyScreen
 from mailctl_tui.frame import Framed
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
-from mailctl_tui.sections import AccountScreen, FiltersScreen
+from mailctl_tui.sections import FiltersScreen
 from test_flow import (
     error_popup,
     open_form,

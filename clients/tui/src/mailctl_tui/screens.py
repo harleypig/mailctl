@@ -47,6 +47,7 @@ from textual.worker import Worker
 
 from . import folders, popup, render, retry
 from .apply import ApplyScreen
+from .checks import ConnectionCheck
 from .client import ApiError, ApiGone
 from .find import FindScreen
 from .fit import cut_middle, fill, kept_top, scroll_to_top
@@ -2641,7 +2642,8 @@ class MailScreen(Framed):
         """Send a request no screen waits on."""
         client = self.mailctl.client
         reply = await self.mailctl.logging_in(
-            lambda: client.request(method, params), None
+            lambda: client.request(method, params, "Marking the message"),
+            None,
         )
 
         # As in ``ask``: the app is ending, and its widgets may be gone.
@@ -3508,9 +3510,16 @@ class MailScreen(Framed):
                 ):
                     raise
 
-                await self.question(
-                    popup.ErrorScreen(heading, *popup.error_words(exc))
+                answer = await self.question(
+                    popup.ErrorScreen(
+                        heading,
+                        *popup.error_words(exc),
+                        check=retry.may_be_silent(exc),
+                    )
                 )
+
+                if answer == "check":
+                    await self.question(ConnectionCheck())
 
                 continue
 
@@ -3569,7 +3578,7 @@ class MailScreen(Framed):
 
             return
 
-        self.app.push_screen(
+        self.mailctl.open_error(
             popup.ErrorScreen(
                 folders.heading("rename_folder"),
                 folders.failed_checks(result),
@@ -4251,7 +4260,10 @@ class AddScreen(Framed):
         since the field to type in works meanwhile."""
         try:
             document = await self.mailctl.logging_in(
-                lambda: self.mailctl.client.request("folder.list"), None
+                lambda: self.mailctl.client.request(
+                    "folder.list", doing="Reading the folders"
+                ),
+                None,
             )
 
         except (ApiError, ApiGone):

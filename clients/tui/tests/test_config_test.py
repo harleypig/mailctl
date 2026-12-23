@@ -541,14 +541,77 @@ def test_the_real_document_is_worded(real_state, capsys):
 
 # ----------------------------------------------------------------------------
 def test_the_real_api_unreachable(real_state, capsys):
+    """The settings all the same, and which server did not answer (#608).
+    Break: ask without ``partial`` and this goes red."""
     real_state(unreachable=True)
 
     assert app.main(["--api", CHILD_API, *ACCOUNT, "config", "test"]) == 1
 
     out, err = capsys.readouterr()
 
-    assert out == ""
+    assert "  User:      user@example.com" in out
+    assert "Mail server: not connected\n" in out
+    assert "Filter server: not connected\n" in out
     assert "mail.example.com" in err
+
+
+# ----------------------------------------------------------------------------
+def test_a_failure_prints_the_settings_and_each_server(check, scene, capsys):
+    """#608's gap. Break: print the document only where it holds no error,
+    or exit 0 for one that does, and this goes red."""
+    test = DOCUMENT["test"]
+    failed = {
+        "address": {"host": "mail.example.com", "port": 993},
+        "connected": False,
+        "tried": True,
+        "error": {"message": "timed out", "code": "connection_failed"},
+    }
+
+    assert check(config_test={"test": {**test, "mail": failed}}) == 1
+
+    out, err = capsys.readouterr()
+
+    assert out == PRINTED.split("Mail server:")[0] + (
+        "Mail server: not connected\n\nFilter server: connected\n"
+    )
+    assert err == "mailctl-tui: timed out\n"
+    assert scene.params("config.test") == [{"partial": True}]
+
+
+# ----------------------------------------------------------------------------
+def test_a_password_problem_is_said_once_and_no_server_is_tried(check, capsys):
+    test = DOCUMENT["test"]
+    error = {"message": "no such file", "code": "password_file_missing"}
+    untried = {"connected": False, "tried": False, "error": None}
+    password = {**test["password"], "error": error}
+
+    assert (
+        check(
+            config_test={
+                "test": {
+                    **test,
+                    "password": password,
+                    "mail": untried,
+                    "rules": untried,
+                }
+            }
+        )
+        == 1
+    )
+
+    out, err = capsys.readouterr()
+
+    assert "Mail server: not tried\n" in out
+    assert "Filter server: not tried\n" in out
+    assert err == "mailctl-tui: no such file\n"
+
+
+# ----------------------------------------------------------------------------
+def test_a_mailctl_without_partial_is_asked_without_it(check, scene, capsys):
+    """Break: send ``partial`` alone and this goes red."""
+    assert check(no_partial=True) == 0
+    assert capsys.readouterr().out == PRINTED
+    assert scene.params("config.test") == [{"partial": True}, {}]
 
 
 # ----------------------------------------------------------------------------

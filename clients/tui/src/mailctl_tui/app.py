@@ -31,6 +31,8 @@ from textual.timer import Timer
 from textual.widgets import Footer, Input, Label, Static
 
 from . import about, configtest, prefs, retry, tips
+from .account import AccountScreen
+from .checks import CheckScreen, ConnectionCheck, ServersTest
 from .client import NO_METHOD, ApiClient, ApiError, ApiGone, Declined
 from .frame import (
     ClosesOnce,
@@ -48,13 +50,14 @@ from .popup import ErrorScreen, error_words, short_words
 from .render import (
     alert_line,
     error_code,
+    error_message,
     failure,
     needs_settings,
     old_name_line,
 )
 from .screens import AddScreen, MailScreen, PlanScreen
 from .scroll import ScrollPane
-from .sections import AccountScreen, FiltersScreen
+from .sections import FiltersScreen
 from .settings import SaveSettingsScreen, home_words
 from .text import block, one_line
 from .themes import CSS as THEME_CSS
@@ -71,6 +74,11 @@ TOAST_SECONDS = 5.0
 # The global commands the "mailctl stopped" screen leaves on: only the way
 # out, since nothing else has an API to talk to (section 3.10).
 WHILE_STOPPED = {"quit", "quit_now"}
+
+# The global commands that need mailctl started, with its settings (#527).
+CHECKS: dict[str, type[CheckScreen]] = {
+    each.ACTION: each for each in (ConnectionCheck, ServersTest)
+}
 
 
 # ############################################################################
@@ -223,6 +231,16 @@ def account_words(reply: dict) -> tuple[str, str]:
     return user or host, host
 
 
+# ----------------------------------------------------------------------------
+def failed_words(heading: str) -> str:
+    """That what an error popup's ``heading`` names failed, in a line:
+    ``Reading the folders failed``."""
+    first, _, rest = heading.partition(" ")
+    doing = {"Read": "Reading", "Open": "Opening"}.get(first, first)
+
+    return f"{doing} {rest} failed"
+
+
 # ############################################################################
 # The app
 # ############################################################################
@@ -296,6 +314,10 @@ class MailctlApp(App[None]):
         self.alert_toast_until = 0.0
         self.old_name = ""
         self.start_failure = ""
+        # What mailctl said as it refused to start, whole, for Account.
+        self.start_refusal = ""
+        # Whether ``initialize`` has been answered.
+        self.started = False
         # The first-run line, once a request has been refused for want of
         # settings: every section shows it in place of its work.
         self.needs_settings = ""
@@ -366,16 +388,36 @@ class MailctlApp(App[None]):
             if command.screen == ANYWHERE and action_name(command.action) == (
                 action
             ):
-                return offered(command, self.capabilities)
+                if not offered(command, self.capabilities):
+                    return False
+
+                return None if self.why(action) else True
 
         return True
+
+    # ------------------------------------------------------------------------
+    def why(self, action: str) -> str | None:
+        """Why the global command ``action`` cannot be used now, if it
+        cannot: the checks need a mailctl that has started (#527)."""
+        if action not in CHECKS:
+            return None
+
+        if self.needs_settings:
+            return "mailctl needs settings first."
+
+        if self.start_failure:
+            return "mailctl couldn't start; Account says why."
+
+        return None if self.started else "mailctl is still starting."
 
     # ------------------------------------------------------------------------
     @work(group="start")
     async def start(self) -> None:
         try:
             await self.client.start()
-            reply = await self.client.request("initialize")
+            reply = await self.client.request(
+                "initialize", doing="Starting mailctl"
+            )
 
         except ApiGone as exc:
             # One that could not start at all: the API's ending, once it
@@ -393,14 +435,20 @@ class MailctlApp(App[None]):
 
             # Kept for a section not yet shown; a popup says it whole.
             self.start_failure = short_words(exc, "Couldn't start mailctl")
+            self.start_refusal = error_message(exc)
+            self.show_account()
 
-            if isinstance(self.screen, Framed):
+            if (
+                isinstance(self.screen, Framed)
+                and not self.screen.SAYS_TROUBLE
+            ):
                 self.screen.show_status(self.start_failure, attention=True)
 
             self.show_error("Start mailctl", exc)
 
             return
 
+        self.started = True
         self.capabilities = reply.get("capabilities", {})
         self.account, self.host = account_words(reply)
         self.old_name = old_name_line(reply.get("old_name"))
@@ -409,6 +457,7 @@ class MailctlApp(App[None]):
             self.show_message(self.old_name)
 
         self.refresh_bindings()
+        self.show_account()
 
         mail = self.mail_screen()
 
@@ -425,6 +474,12 @@ class MailctlApp(App[None]):
                 return screen
 
         return None
+
+    # ------------------------------------------------------------------------
+    def show_account(self) -> None:
+        """Who mailctl is connected as, or why it is not, on Account."""
+        if self.account_screen is not None:
+            self.account_screen.show_connection()
 
     # ------------------------------------------------------------------------
     def filters_status(self, words: str, waiting: bool = False) -> None:
@@ -446,7 +501,8 @@ class MailctlApp(App[None]):
         try:
             document = await retry.retrying(
                 lambda _attempt: self.logging_in(
-                    lambda: self.client.request("filter.list"), None
+                    lambda: self.client.request("filter.list", doing=doing),
+                    None,
                 ),
                 doing,
                 lambda words: self.filters_status(words, waiting=True),
@@ -541,7 +597,7 @@ class MailctlApp(App[None]):
         """The error popup, over the screen up now, ``then`` in place of
         the key that tries ``again``, and ``also`` after either; one saying
         the same is not opened twice, as two reads failing on one connection
-        would."""
+        would. While a check is up it is a line there instead."""
         why, next_step = error_words(exc, "" if then else again)
         then = " ".join(words for words in (next_step, then, also) if words)
 
@@ -549,7 +605,56 @@ class MailctlApp(App[None]):
             if isinstance(screen, ErrorScreen) and screen.lines[0][1] == why:
                 return
 
-        self.push_screen(ErrorScreen(heading, why, then))
+        check = self.started and retry.may_be_silent(exc)
+        said = error_message(exc) if isinstance(exc, ApiError) else why
+        self.open_error(
+            ErrorScreen(heading, why, then, check),
+            f"{said} {also}".strip(),
+        )
+
+    # ------------------------------------------------------------------------
+    def open_error(self, popup: ErrorScreen, words: str = "") -> None:
+        """Open ``popup`` over the screen up now; or, over a check still
+        up, whose answer it would hide, add ``words`` there (#527)."""
+        for screen in self.screen_stack:
+            if isinstance(screen, CheckScreen):
+                words = words or popup.lines[0][1]
+                screen.add_failure(f"{failed_words(popup.heading)}: {words}")
+
+                return
+
+        def answered(answer: str | None) -> None:
+            if answer == "check":
+                self.push_screen(ConnectionCheck())
+
+        self.push_screen(popup, answered)
+
+    # ------------------------------------------------------------------------
+    def action_check_connection(self) -> None:
+        self.open_check("check_connection")
+
+    # ------------------------------------------------------------------------
+    def action_test_servers(self) -> None:
+        self.open_check("test_servers")
+
+    # ------------------------------------------------------------------------
+    def open_check(self, action: str) -> None:
+        """Open a check over the section's screen shown, whatever it is
+        doing; never over a popup, so a second Enter on the way here opens
+        no second one (#527)."""
+        if isinstance(self.screen, Framed) and self.why(action) is None:
+            self.push_screen(CHECKS[action]())
+
+    # ------------------------------------------------------------------------
+    async def action_mark_when(self) -> None:
+        """Go to the choice of when opening a message marks it read."""
+        if not isinstance(self.screen, Framed):
+            return
+
+        await self.action_section("account")
+
+        if isinstance(self.screen, AccountScreen):
+            self.screen.go_to_choice()
 
     # ------------------------------------------------------------------------
     async def on_event(self, event: events.Event) -> None:
@@ -601,10 +706,11 @@ class MailctlApp(App[None]):
 
         for mode in ("mail", "filters", "account"):
             for screen in self._screen_stacks.get(mode, []):
-                if isinstance(screen, Framed):
+                if isinstance(screen, Framed) and not screen.SAYS_TROUBLE:
                     screen.show_status(self.needs_settings)
 
         self.refresh_bindings()
+        self.show_account()
         await self.switch_mode("account")
 
     # ------------------------------------------------------------------------
@@ -754,6 +860,9 @@ class MailctlApp(App[None]):
         """The settings file now says what ``keys`` are in force."""
         for key in keys:
             self.prefs.settings[key] = plan.values[key]
+
+        if self.account_screen is not None:
+            self.account_screen.show_kept()
 
         names = " and ".join(
             [", ".join(keys[:-1]), keys[-1]] if len(keys) > 1 else keys
@@ -1038,6 +1147,9 @@ class MailctlApp(App[None]):
         stopped, self.stopped = self.stopped, None
         self.client = self.new_client()
         self.start_failure = ""
+        self.start_refusal = ""
+        self.started = False
+        self.show_account()
 
         if stopped is not None and stopped.is_attached:
             await stopped.dismiss()

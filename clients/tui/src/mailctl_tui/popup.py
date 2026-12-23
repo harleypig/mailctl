@@ -219,19 +219,43 @@ class CeilingScreen(LimitScreen):
 
 class ErrorScreen(Popup):
     """A request that failed where only the user can go on: what was
-    asked as its heading, mailctl's words, and how to go on (#584)."""
+    asked as its heading, mailctl's words, and how to go on (#584). With
+    ``check``, where a server may not be answering, it offers the check of
+    the connection, and is dismissed with ``"check"`` for it: the menus do
+    not open over a popup (#527)."""
 
     SCREEN = ERROR
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(ERROR)]
 
     # ------------------------------------------------------------------------
-    def __init__(self, heading: str, why: str, then: str = ""):
+    def __init__(
+        self, heading: str, why: str, then: str = "", check: bool = False
+    ):
         lines = [("error-why", why)]
+        item = command(ERROR, "check")
 
         if then:
             lines.append(("error-then", then))
 
-        super().__init__(heading, lines)
+        super().__init__(
+            heading,
+            lines,
+            ((("check", f"{item.description}  {item.key}"),) if check else ()),
+        )
+        self.check = check
+
+    # ------------------------------------------------------------------------
+    def check_action(
+        self, action: str, parameters: tuple[object, ...]
+    ) -> bool | None:
+        if action == "check" and not self.check:
+            return False
+
+        return super().check_action(action, parameters)
+
+    # ------------------------------------------------------------------------
+    def action_check(self) -> None:
+        self.dismiss("check")
 
     # ------------------------------------------------------------------------
     def go_on(self, then: str) -> None:

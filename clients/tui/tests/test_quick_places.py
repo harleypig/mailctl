@@ -11,11 +11,11 @@ from typing import NamedTuple
 import pytest
 from conftest import PLAN, find, open_find, reach, settle
 from mailctl_tui.about import AboutScreen
+from mailctl_tui.account import AccountScreen
 from mailctl_tui.app import StoppedScreen
 from mailctl_tui.folders import FolderChangeScreen
 from mailctl_tui.frame import KeyMapScreen
 from mailctl_tui.matches import FolderSelect
-from mailctl_tui.sections import AccountScreen
 from mailctl_tui.tree import FolderTree
 from test_app import ALERT
 from test_delete import uids

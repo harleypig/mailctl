@@ -4,8 +4,9 @@ forms, popups and screens taller than the terminal."""
 from textual.actions import SkipAction
 from textual.containers import ScrollableContainer, VerticalScroll
 from textual.widget import Widget
+from textual.widgets import RichLog
 
-__all__ = ["ScrollPane", "TextPane", "move_soon"]
+__all__ = ["AlertLog", "ScrollPane", "TextPane", "move_soon"]
 
 
 # ----------------------------------------------------------------------------
@@ -57,3 +58,24 @@ class ScrollPane(VerticalScroll, TextPane):
     """The contents of a form, a popup or a screen, scrolled up and down
     only, by the same keys as a :class:`TextPane` (#655 - quick presses
     lost elsewhere)."""
+
+
+class AlertLog(RichLog):
+    """The mail server's alerts, one after another, whose keys add up as a
+    :class:`TextPane`'s do (#655)."""
+
+    # ------------------------------------------------------------------------
+    def action_scroll_down(self) -> None:
+        move_soon(self, 1)
+
+    # ------------------------------------------------------------------------
+    def action_scroll_up(self) -> None:
+        move_soon(self, -1)
+
+    # ------------------------------------------------------------------------
+    def action_page_down(self) -> None:
+        move_soon(self, self.scrollable_content_region.height)
+
+    # ------------------------------------------------------------------------
+    def action_page_up(self) -> None:
+        move_soon(self, -self.scrollable_content_region.height)

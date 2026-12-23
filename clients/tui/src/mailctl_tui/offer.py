@@ -23,6 +23,7 @@ __all__ = [
     "CANT_EDIT",
     "CEILING",
     "CHANGE",
+    "CHECK",
     "COMMANDS",
     "DELETE",
     "ENTER",
@@ -90,6 +91,7 @@ FOLDER_CHANGE = "folder-change"
 CHANGE = "filter-change"
 PLACE = "filter-place"
 ABOUT = "about"
+CHECK = "check"
 STOPPED = "stopped"
 MENU = "menu"
 ANYWHERE = "anywhere"
@@ -714,6 +716,26 @@ COMMANDS: tuple[Command, ...] = (
     Command(APPLY, "escape", "stop", "Stop", menu="Go", group=1),
     Command(APPLY, "escape", "back", "Back", menu="Go", group=1),
     Command(ACCOUNT, "escape", "back", "Back", menu="Go", group=1),
+    # The checks have keys here alone; c and t are other commands' on the
+    # other sections, where Help has both below, keyless (#527).
+    Command(
+        ACCOUNT,
+        "c",
+        "check_connection",
+        "Check the connection",
+        path="config test",
+        menu="Help",
+        group=1,
+    ),
+    Command(
+        ACCOUNT,
+        "t",
+        "test_servers",
+        "Test the servers",
+        path="server test",
+        menu="Help",
+        group=1,
+    ),
     # q closes the key map, as it closes less and man's help; Ctrl+Q
     # still quits from it.
     Command(KEYS, "escape", "back", "Back"),
@@ -740,6 +762,8 @@ COMMANDS: tuple[Command, ...] = (
     Command(FOLDER_ALIAS, "y", "create", "Create it anyway"),
     # A request that failed where only the user can go on (#584).
     Command(ERROR, "escape", "back", "Close"),
+    # Where the failure can mean a server is not answering (#527).
+    Command(ERROR, "c", "check", "Check the connection"),
     # Mail's search form, on the filter form's keys where they do the same;
     # clearing lists the folder whole (#584).
     Command(FIND, "escape", "back", "Close"),
@@ -788,6 +812,11 @@ COMMANDS: tuple[Command, ...] = (
     # terminal (#612).
     Command(ABOUT, "escape", "back", "Close"),
     *scroll_keys(ABOUT),
+    # The check of the connection and the test of the servers: Escape stops
+    # one still running, and Ctrl+R runs it again (#527).
+    Command(CHECK, "escape", "back", "Close"),
+    Command(CHECK, "ctrl+r", "again", "Run it again"),
+    *scroll_keys(CHECK),
     Command(STOPPED, "ctrl+r", "restart", "Start it again"),
     # An open menu's own keys; Up, Down, Enter and Escape act in it, Left
     # and Right go to the menu beside it.
@@ -820,6 +849,24 @@ COMMANDS: tuple[Command, ...] = (
     ),
     Command(ANYWHERE, None, "show_tip", "Show a tip", menu="Help"),
     Command(ANYWHERE, None, "about", "About", menu="Help"),
+    Command(
+        ANYWHERE,
+        None,
+        "check_connection",
+        "Check the connection",
+        path="config test",
+        menu="Help",
+        group=1,
+    ),
+    Command(
+        ANYWHERE,
+        None,
+        "test_servers",
+        "Test the servers",
+        path="server test",
+        menu="Help",
+        group=1,
+    ),
     # The theme has no key of its own; the View menu and the command list
     # reach it (D16).
     *(
@@ -832,6 +879,15 @@ COMMANDS: tuple[Command, ...] = (
             group=1,
         )
         for choice, words in THEME_NAMES.items()
+    ),
+    Command(
+        ANYWHERE,
+        None,
+        "mark_when",
+        "When to mark mail read",
+        requires="mark",
+        menu="View",
+        group=2,
     ),
     Command(
         ANYWHERE,
