@@ -19,6 +19,15 @@ from conftest import CAPABILITIES, FILTERS, SIZE, digest, reach, settle
 from mailctl_tui import render
 from mailctl_tui.about import AboutScreen
 from mailctl_tui.app import PasswordScreen, StoppedScreen
+from mailctl_tui.change import (
+    PlaceScreen,
+    movement,
+    moving,
+    removal,
+    removing,
+    switched,
+    switching,
+)
 from mailctl_tui.client import NO_METHOD, ApiError
 from mailctl_tui.find import FindScreen
 from mailctl_tui.frame import KeyMapScreen, MenuBar, menu_entries, menus_shown
@@ -152,6 +161,53 @@ async def about_too_old() -> dict:
 
 
 # ----------------------------------------------------------------------------
+def filter_changes() -> dict:
+    """Every question asked before a filter is changed, and the place to
+    move one to, with all a plan may add to them (#521)."""
+    on = FILTERS["filters"][0]
+    off = FILTERS["filters"][1]
+    also = {
+        "diff": {"reformats": True},
+        "filterset": "managesieve",
+        "active": "other",
+        "activate": True,
+    }
+    named = {"broad": "all-lists", "narrow": "all-lists"}
+    move = {
+        "filter": "all-lists",
+        "from_position": 2,
+        "to_position": 1,
+        "count": 2,
+    }
+
+    return {
+        "turn off": switched(
+            switching(on), {"filter": "all-lists", "enable": False}, on
+        ),
+        "turn on": switched(
+            switching(off), {"filter": "announce", "enable": True, **also}, off
+        ),
+        "remove a filter": removal(removing(on), {"filter": "all-lists"}, on),
+        "place": PlaceScreen([("all-lists", False), ("announce", True)], 0, 0),
+        "move a filter, nothing found": movement(moving(on), move, on),
+        **{
+            f"move a filter, {certainty}": movement(
+                moving(on),
+                {
+                    **move,
+                    "placement": {
+                        each: [{**named, "certainty": certainty}]
+                        for each in ("dead_on_arrival", "starves")
+                    },
+                },
+                on,
+            )
+            for certainty in ("certain", "possible")
+        },
+    }
+
+
+# ----------------------------------------------------------------------------
 def popups() -> dict:
     """Each popup but can't-edit's, built as the code that opens it
     builds it, a refusal and a failed connection for the error popup's
@@ -228,6 +284,7 @@ def popups() -> dict:
             )
         },
         "refused": ErrorScreen("Read the folders", *error_words(refused)),
+        **filter_changes(),
         "find": FindScreen({}, (["INBOX"], ["Lists"])),
         "no connection": ErrorScreen(
             "Read the folders", *error_words(lost, "Ctrl+R")

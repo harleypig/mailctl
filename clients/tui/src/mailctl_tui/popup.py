@@ -11,7 +11,8 @@ shape before it throws changes away (:class:`ResetScreen`), as it does
 before a filter creates a folder under a name the mail server gives one of
 its own (:class:`FolderAliasScreen`). Mail's search form is one too
 (``find.FindScreen``), as are what is asked before a message is deleted
-or moved (:mod:`.remove`).
+or moved (:mod:`.remove`) and before a filter is turned on or off, removed
+or moved (:mod:`.change`).
 """
 
 from typing import ClassVar
@@ -214,6 +215,14 @@ class ErrorScreen(Popup):
             lines.append(("error-then", then))
 
         super().__init__(heading, lines)
+
+    # ------------------------------------------------------------------------
+    def go_on(self, then: str) -> None:
+        """Say ``then`` of how to go on, in place of what was said."""
+        self.lines = [self.lines[0], ("error-then", then)]
+
+        for line in self.query("#error-then").results(Static):
+            line.update(Text(then))
 
 
 # ----------------------------------------------------------------------------

@@ -28,8 +28,9 @@ __all__ = [
     "edit_form",
     "finding_marks",
     "has_source",
+    "in_quotes",
+    "in_words",
     "on_cell",
-    "readable",
     "then_cell",
     "view_lines",
     "when_cell",
@@ -50,6 +51,11 @@ TEST_WORDS = {
 }
 
 SEEN = "\\seen"
+
+# The steps ``then_cell`` and ``then_fields`` have words for.
+STEPS_IN_WORDS = frozenset(
+    ("file", "flag", "unflag", "keep", "discard", "stop")
+)
 
 # The view's grid, as the form's: a section's heading at column 2, labels
 # at column 4, values two past the longest label, column 18 at least.
@@ -87,7 +93,12 @@ def broken(item: dict, marks: dict[str, str]) -> bool:
     """Whether the filter is broken: one that can never run, as a finding
     says for certain, or one mailctl cannot read back. The heading counts
     these and ``!`` goes to them, so the two always agree; a filter that
-    only may not run is marked ``?`` and is neither (#584)."""
+    only may not run is marked ``?`` and is neither (#584). One that is off
+    is never broken: mailctl sends no document for any filter that is off
+    (#521)."""
+    if item.get("disabled"):
+        return False
+
     return marks.get(str(item.get("name", ""))) == "!" or not readable(item)
 
 
@@ -114,6 +125,24 @@ def criteria_of(item: dict) -> dict | None:
 
 
 # ----------------------------------------------------------------------------
+def tests_of(item: dict) -> list[tuple[str, str, list[str]]]:
+    """Each of the filter's tests, for one with no document: its header,
+    its match type and its values. A test of several values is one for each
+    where any test will do, as a document has them (#521)."""
+    found = []
+
+    for test in item.get("tests", []) or []:
+        header = one_line(str(test.get("header", "")))
+        kind = str(test.get("match_type", ""))
+        keys = [str(key) for key in test.get("keys", []) or []]
+        each = [[key] for key in keys]
+        split = item.get("combinator") == "anyof"
+        found += [(header, kind, some) for some in (each if split else [keys])]
+
+    return found
+
+
+# ----------------------------------------------------------------------------
 def when_cell(item: dict) -> str:
     """When the filter acts, short: from its document where there is one
     (D9), else from its tests, ``+ more`` for what mailctl cannot put in
@@ -137,16 +166,11 @@ def when_cell(item: dict) -> str:
 
         return joiner.join(parts)
 
-    parts = []
-
-    for test in item.get("tests", []) or []:
-        kind = str(test.get("match_type", ""))
-        keys = " or ".join(one_line(str(key)) for key in test.get("keys", []))
-        parts.append(
-            f"{one_line(str(test.get('header', '')))} "
-            f"{SHORT.get(kind, one_line(kind))} {keys}"
-        )
-
+    parts = [
+        f"{header} {SHORT.get(kind, one_line(kind))} "
+        f"{' or '.join(one_line(key) for key in keys)}"
+        for header, kind, keys in tests_of(item)
+    ]
     joiner = " and " if item.get("combinator") == "allof" else " or "
     line = joiner.join(parts)
 
@@ -348,15 +372,17 @@ def when_fields(item: dict) -> list[tuple[str, str]]:
             )
         ]
 
-        for test in item.get("tests", []) or []:
-            kind = str(test.get("match_type", ""))
-            keys = " or ".join(in_quotes(key) for key in test.get("keys", []))
-            found.append(
-                (
-                    one_line(str(test.get("header", ""))),
-                    f"{TEST_WORDS.get(kind, one_line(kind))} {keys}",
-                )
-            )
+        tests = tests_of(item)
+        kinds = {kind for _, kind, _ in tests}
+        every = IN_EVERY_ROW.get(min(kinds)) if len(kinds) == 1 else None
+
+        if every:
+            found.append(("In every row", every))
+
+        for header, kind, keys in tests:
+            values = " or ".join(in_quotes(key) for key in keys)
+            words = f"{TEST_WORDS.get(kind, one_line(kind))} "
+            found.append((header, values if every else words + values))
 
         if names := item.get("unmodelled"):
             found.append(
@@ -513,16 +539,35 @@ def readable(item: dict) -> bool:
 
 
 # ----------------------------------------------------------------------------
+def in_words(item: dict) -> bool:
+    """Whether the filter can be shown as When and Then: one mailctl reads
+    back, or one that is off, which it never does, where it sends every
+    part of it in words (#521)."""
+    if readable(item):
+        return True
+
+    return bool(
+        item.get("disabled")
+        and item.get("tests")
+        and not item.get("unmodelled")
+        and all(
+            step.get("kind") in STEPS_IN_WORDS
+            for step in item.get("steps", []) or []
+        )
+    )
+
+
+# ----------------------------------------------------------------------------
 def view_lines(
     item: dict, document: dict, width: int, raw: bool
 ) -> list[Text]:
     """The view of ``item``, the filter set ``document`` it came in, at
     ``width``, a blank line under the line over it: When and Then, or,
     ``raw``, its code alone, as a message is readable or its raw source.
-    Not its name, state or place, which its row shows (#584). One mailctl
-    cannot read back is shown only raw, even where its parts could be put
-    in words."""
-    if not readable(item) or (raw and has_source(item)):
+    Not its name, state or place, which its row shows (#584). One that is
+    on and mailctl cannot read back is shown only raw, even where its parts
+    could be put in words."""
+    if not in_words(item) or (raw and has_source(item)):
         return raw_lines(item, width)
 
     when = when_fields(item)

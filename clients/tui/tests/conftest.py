@@ -75,6 +75,13 @@ FILTERS = {
             "actions": ["fileinto"],
             "steps": [{"kind": "file", "argument": None, "creates": False}],
             "unmodelled": [],
+            # As mailctl sends every filter that is off (#521).
+            "document": None,
+            "document_error": {
+                "code": "filter_not_modelled",
+                "message": "filter 'announce' cannot be opened for editing: "
+                "it is switched off",
+            },
         },
     ],
     "findings": [
@@ -92,6 +99,7 @@ FILTERS = {
 # Every capability the add form gates on, declared, as mxroute does.
 CAPABILITIES = {
     "ordering": True,
+    "disable": True,
     "stop": True,
     "rule_sets": True,
     "folder_visibility": True,

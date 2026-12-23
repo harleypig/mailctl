@@ -6,6 +6,7 @@ and Account say they are not built yet, and where the command line does
 what they will (#513).
 """
 
+from collections.abc import Callable
 from typing import ClassVar
 
 from rich.text import Text
@@ -18,6 +19,18 @@ from textual.widgets import DataTable, RichLog, Rule, Static
 
 from . import tips
 from .apply import FiltersApplyScreen
+from .change import (
+    GONE,
+    Change,
+    PlaceScreen,
+    movement,
+    moving,
+    removal,
+    removing,
+    reordered,
+    switched,
+    switching,
+)
 from .client import ApiError, ApiGone
 from .filterview import (
     FilterText,
@@ -26,13 +39,13 @@ from .filterview import (
     edit_form,
     finding_marks,
     has_source,
+    in_words,
     on_cell,
-    readable,
     then_cell,
     view_lines,
     when_cell,
 )
-from .fit import cut, fill
+from .fit import cut, fill, kept_top, scroll_to_top
 from .frame import Framed
 from .offer import (
     ACCOUNT,
@@ -44,13 +57,15 @@ from .offer import (
     FOLDERS,
     bindings,
     command,
+    key_words,
     list_keys,
     widget_bindings,
 )
-from .popup import Popup
+from .popup import ErrorScreen, Popup
+from .render import error_code, failure
 from .screens import FiltersAddScreen
 from .text import one_line
-from .wait import Stopped
+from .wait import Stopped, Wait
 
 __all__ = [
     "AccountScreen",
@@ -205,8 +220,17 @@ class CantEditScreen(Popup):
         self.item = item
         self.lines = [("cant-edit-why", cant_edit(item))]
 
+        if item.get("disabled") and in_words(item):
+            key = key_words(str(command(FILTERS, "switch").key))
+            self.lines.append(
+                (
+                    "cant-edit-on",
+                    f"{key} turns it on, and then it can be edited.",
+                )
+            )
+
         # Such a filter is shown under the list only as its code.
-        if has_source(item):
+        elif has_source(item):
             self.lines.append(
                 (
                     "cant-edit-code",
@@ -235,6 +259,9 @@ class FiltersScreen(Framed):
 
     # Below this width the list drops When; the pane has it (D17).
     NARROW = 70
+
+    # What waits while a filter is being changed, beside another change.
+    HELD = ("add", "edit", "apply", "reload")
 
     # The fewest rows the list is given: its heading and one filter.
     FEWEST = 2
@@ -295,6 +322,9 @@ class FiltersScreen(Framed):
         self.raw = False
         # The form an edit opened: it may rename the filter.
         self.form: FiltersAddScreen | None = None
+        # Whether a filter is being turned on or off, removed or moved,
+        # from the key to the answer (#521).
+        self.changing = False
         # The list's height where a drag of the line began, while it goes
         # on.
         self.drag_from: int | None = None
@@ -374,6 +404,11 @@ class FiltersScreen(Framed):
 
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
+        # The question about a change would open over what these open, and
+        # take a key typed there for its answer (#521).
+        if self.changing and action in self.HELD:
+            return False
+
         if action in ("apply", "open"):
             return bool(self.highlighted())
 
@@ -389,7 +424,14 @@ class FiltersScreen(Framed):
             # One mailctl cannot read back shows only its code (#584).
             item = self.highlighted_filter()
 
-            return has_source(item) and readable(item)
+            return has_source(item) and in_words(item)
+
+        if action in ("switch", "move_filter", "remove"):
+            return (
+                bool(self.highlighted())
+                and not self.busy
+                and (action != "move_filter" or len(self.names) > 1)
+            )
 
         if action in ("previous", "next"):
             return self.step_to(action) is not None
@@ -401,6 +443,20 @@ class FiltersScreen(Framed):
             )
 
         return True
+
+    # ------------------------------------------------------------------------
+    @property
+    def busy(self) -> bool:
+        """Whether mailctl is at work for this screen."""
+        return self.changing or self.wait is not None
+
+    # ------------------------------------------------------------------------
+    @property
+    def filter_on(self) -> bool:
+        """The menu's switch: whether the filter highlighted is on."""
+        item = self.highlighted_filter()
+
+        return bool(item) and not item.get("disabled")
 
     # ------------------------------------------------------------------------
     def highlighted_filter(self) -> dict:
@@ -445,6 +501,210 @@ class FiltersScreen(Framed):
         """Apply the highlighted filter to mail already here."""
         if name := self.highlighted():
             self.app.push_screen(FiltersApplyScreen(name))
+
+    # ------------------------------------------------------------------------
+    def action_switch(self) -> None:
+        """Turn the highlighted filter off, or on where it is off."""
+        self.start_change(switching)
+
+    # ------------------------------------------------------------------------
+    def action_move_filter(self) -> None:
+        self.start_change(moving)
+
+    # ------------------------------------------------------------------------
+    def action_remove(self) -> None:
+        self.start_change(removing)
+
+    # ------------------------------------------------------------------------
+    def start_change(self, kind: Callable[[dict], Change]) -> None:
+        item = self.highlighted_filter()
+
+        if not item or self.busy:
+            return
+
+        self.changing = True
+        self.refresh_bindings()
+        self.carry_out(kind(item), item)
+
+    # ------------------------------------------------------------------------
+    @work(group="change")
+    async def carry_out(self, change: Change, item: dict) -> None:
+        """Plan ``change`` to the filter ``item``, ask, carry it out, and
+        read the filters again (#521)."""
+        agreed = False
+
+        try:
+            if (planned := await self.agreed(change, item)) is None:
+                return
+
+            plan_id, plan = planned
+
+            # Another client did it first.
+            if not plan.get("changes"):
+                self.discarding(plan_id)
+                self.read_again(lambda: change.already)
+
+                return
+
+            agreed = True
+            result = await self.ask(
+                f"{change.method}.execute",
+                {"plan_id": plan_id},
+                doing=change.doing,
+                write=True,
+            )
+            self.read_again(
+                lambda: change.done_words(
+                    plan, result, self.highlighted() == change.name
+                ),
+                done=change.done,
+            )
+
+        except Stopped:
+            return
+
+        except (ApiError, ApiGone) as exc:
+            self.change_failed(exc, change, agreed)
+
+        finally:
+            self.changing = False
+            self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    async def agreed(
+        self, change: Change, item: dict
+    ) -> tuple[str, dict] | None:
+        """The plan for ``change``, by its id, once the user has said yes to
+        it, or one that would change nothing, unasked; None where they said
+        no, the plan discarded. A move's place is chosen first, and a no to
+        its plan goes back to choosing."""
+        moves = change.action == "move_filter"
+        ask = {"switch": switched, "remove": removal}.get(
+            change.action, movement
+        )
+        start = place = self.names.index(change.name)
+
+        while True:
+            params: dict = {"name": change.name}
+
+            if moves:
+                chosen = await self.question(
+                    PlaceScreen(self.names_and_off(), start, place)
+                )
+
+                if chosen is None:
+                    return None
+
+                place = int(chosen)
+                params["placement"] = self.placement(start, place)
+
+            reply = await self.ask(
+                f"{change.method}.plan", params, doing="Planning the change"
+            )
+            plan_id = str(reply.get("plan_id", ""))
+            plan = (reply.get("document") or {}).get("plan") or {}
+
+            if not plan.get("changes"):
+                return plan_id, plan
+
+            screen = ask(change, plan, item)
+
+            if await self.question(screen, plan_id) == "carry_out":
+                return plan_id, plan
+
+            self.discarding(plan_id)
+
+            if not moves:
+                return None
+
+    # ------------------------------------------------------------------------
+    def names_and_off(self) -> list[tuple[str, bool]]:
+        """Each filter's name, and whether it is off."""
+        filters = (self.mailctl.filters or {}).get("filters", []) or []
+
+        return [
+            (str(item.get("name", "")), bool(item.get("disabled")))
+            for item in filters
+            if isinstance(item, dict)
+        ]
+
+    # ------------------------------------------------------------------------
+    def placement(self, start: int, place: int) -> dict:
+        """Where the filter at ``start`` goes to be at ``place``, as
+        ``filter.move.plan`` takes it."""
+        if place == 0:
+            return {"where": "first"}
+
+        if place == len(self.names) - 1:
+            return {"where": "last"}
+
+        above = reordered(self.names, start, place)[place - 1]
+
+        return {"where": "after", "filter": above}
+
+    # ------------------------------------------------------------------------
+    def change_failed(
+        self, exc: ApiError | ApiGone, change: Change, agreed: bool
+    ) -> None:
+        """Say why ``change`` was not made, and read the filters again
+        where they are not as listed, or, once it was ``agreed``, may not
+        be."""
+        code = error_code(exc) if isinstance(exc, ApiError) else ""
+
+        if code == "filterset_changed" or code in GONE:
+            words = f"{change.undone}: the filter set changed."
+            check = "The filters are read again. Check them"
+            popup = ErrorScreen(change.heading, failure(exc), f"{check}.")
+
+            def say() -> str:
+                # Where the filter is gone, the key would change another.
+                if change.name in self.names:
+                    popup.go_on(f"{check}, then press {change.key} again.")
+
+                return words
+
+            self.show_status(words, attention=True)
+            self.app.push_screen(popup)
+            self.read_again(say, attention=True)
+
+            return
+
+        self.failed(
+            exc,
+            change.heading,
+            change.couldnt,
+            change.key,
+            also="The change may have been made, so the filters are read "
+            "again."
+            if agreed
+            else "",
+        )
+
+        if agreed and isinstance(exc, ApiError):
+            self.read_again_saying_so()
+
+    # ------------------------------------------------------------------------
+    def read_again_saying_so(self) -> None:
+        """Read the filters again, what the tip row says now kept on it."""
+        words, attention = self.note_words, self.attention
+        self.read_again(lambda: words, attention=attention)
+
+    # ------------------------------------------------------------------------
+    def ran_anyway(self, wait: Wait, result: object) -> None:
+        """A change stopped too late has still been made; a plan made after
+        its stop is wanted by nobody."""
+        if wait.write:
+            self.read_again_saying_so()
+
+        elif wait.call.method.endswith(".plan") and isinstance(result, dict):
+            self.discarding(str(result.get("plan_id", "")))
+
+    # ------------------------------------------------------------------------
+    def failed_anyway(self, wait: Wait) -> None:
+        """A change that had begun when it was stopped, and then failed,
+        may have been made."""
+        if wait.write:
+            self.read_again_saying_so()
 
     # ------------------------------------------------------------------------
     def action_open(self) -> None:
@@ -531,15 +791,10 @@ class FiltersScreen(Framed):
                 return
 
     # ------------------------------------------------------------------------
-    def move_to(self, name: str) -> None:
-        """The cursor on the filter ``name``, where it is listed."""
-        if name in self.names:
-            self.query_one("#filters", DataTable).move_cursor(
-                row=self.names.index(name)
-            )
-
-    # ------------------------------------------------------------------------
     def why(self, action: str) -> str | None:
+        if self.changing and action in self.HELD:
+            return "waiting for mailctl; Esc stops it."
+
         if action == "back":
             return (
                 "this is the first screen of Filters; 1 to 4 go to a section."
@@ -553,6 +808,17 @@ class FiltersScreen(Framed):
 
         if action == "edit":
             return cant_edit(self.highlighted_filter())
+
+        if action in ("switch", "move_filter", "remove"):
+            if self.busy:
+                return "waiting for mailctl; Esc stops it."
+
+            if self.names:
+                return "there is only one filter."
+
+            does = {"switch": "turn on or off", "move_filter": "move"}
+
+            return f"there is no filter to {does.get(action, action)}."
 
         if action == "next_finding":
             return "No filter here is broken."
@@ -584,9 +850,12 @@ class FiltersScreen(Framed):
     def show_filters(self, document: dict) -> None:
         """Lay out ``filter.list``'s document in the order it sends the
         filters, which is the order the server tries them: nothing here
-        sorts (#584). The filter shown stays highlighted, under its new
-        name where an edit renamed it."""
-        was = self.shown
+        sorts (#584). The filter highlighted stays so, on its line of the
+        screen, under its new name where an edit renamed it; where it is
+        gone, the nearest one still listed is (#521)."""
+        table = self.query_one("#filters", DataTable)
+        was = self.highlighted()
+        old, old_row = self.names, table.cursor_row
         filters = [
             item
             for item in document.get("filters", []) or []
@@ -609,26 +878,44 @@ class FiltersScreen(Framed):
             "dim" if item.get("disabled") else "" for item in filters
         ]
         self.heading = self.counted(document)
-        self.query_one("#filters", DataTable).set_class(not filters, "empty")
-        self.lay_out()
-        self.show_status(
-            f"Read {len(filters)} filter{'' if len(filters) == 1 else 's'}."
-        )
         renamed = self.form.editing if self.form is not None else None
 
         if was and was not in self.names and renamed in self.names:
-            self.shown = str(renamed)
-            self.move_to(self.shown)
+            was = str(renamed)
+            old = [*old[:old_row], was, *old[old_row + 1 :]]
 
-        elif was in self.names:
-            self.move_to(was)
+        row = self.nearest(old, old_row)
+        top = kept_top(table, row)
+        table.set_class(not filters, "empty")
+        self.lay_out()
+        table.move_cursor(row=row)
 
-        elif was:
+        if was:
+            # The table knows its new height, so how far it scrolls, only
+            # once it is drawn.
+            table.call_after_refresh(scroll_to_top, table, top)
+
+        self.show_status(
+            f"Read {len(filters)} filter{'' if len(filters) == 1 else 's'}."
+        )
+
+        if was and was not in self.names:
             self.show_status(
                 f'"{one_line(was)}" is no longer in the filter set.'
             )
 
         self.draw()
+
+    # ------------------------------------------------------------------------
+    def nearest(self, old: list[str], row: int) -> int:
+        """The row now of the filter that was at ``row`` of ``old``; where
+        it is gone, of the first still listed below it there, else above
+        it, else the top."""
+        for name in [*old[row:], *reversed(old[:row])]:
+            if name in self.names:
+                return self.names.index(name)
+
+        return 0
 
     # ------------------------------------------------------------------------
     def counted(self, document: dict) -> str:
@@ -873,11 +1160,25 @@ class FiltersScreen(Framed):
 
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="reload")
-    async def read_again(self) -> None:
-        """Read the filters again, the wait shown here."""
+    async def read_again(
+        self,
+        say: Callable[[], str] | None = None,
+        attention: bool = False,
+        done: str = "",
+    ) -> None:
+        """Read the filters again, the wait shown here. After a change,
+        ``say`` gives what the tip row says once they are listed, and
+        ``done`` what was done, for a list left as it was before (#521)."""
+        stale = (
+            f"{done}, but the list is out of date. "
+            f"{key_words(str(command(FILTERS, 'reload').key))} reloads."
+            if done
+            else ""
+        )
+
         try:
             document = await self.ask(
-                "filter.list", doing="Reading the filters"
+                "filter.list", doing="Reading the filters", if_stopped=stale
             )
 
         except Stopped:
@@ -891,9 +1192,15 @@ class FiltersScreen(Framed):
                 exc, "Read the filters", "Couldn't read the filters", "Ctrl+R"
             )
 
+            if stale:
+                self.show_status(stale, attention=True)
+
             return
 
         self.mailctl.show_filters(document)
+
+        if say is not None:
+            self.show_status(say(), attention=attention)
 
 
 class NotBuilt(Framed):

@@ -13,6 +13,7 @@ import json
 import os
 import sys
 
+import pytest
 from conftest import (
     API_CHILD,
     SIZE,
@@ -24,11 +25,14 @@ from conftest import (
     settle,
 )
 from mailctl_tui.app import MailctlApp, PasswordScreen
+from mailctl_tui.change import ChangeScreen, PlaceScreen
 from mailctl_tui.frame import menu_entries
 from mailctl_tui.matches import MatchRow
 from mailctl_tui.offer import COMMANDS
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
+from mailctl_tui.sections import FiltersScreen
 from test_app import _holds, cells, to_filters
+from test_filter_view import pane
 from test_flow import rows, search, shown, steps
 
 PASSWORD_KEYS = list("real-api-Pa55-41d0")
@@ -40,6 +44,16 @@ if header :contains "from" "boss@example.com"
 \tfileinto "INBOX.Boss";
 \tstop;
 }
+"""
+
+
+# A second filter, which would never run under the first.
+TWO = f"""{ROUNDCUBE}# rule:[boss-lunch]
+if header :contains "from" "boss@example.com"
+{{
+\tfileinto "INBOX.Lunch";
+\tstop;
+}}
 """
 
 
@@ -257,3 +271,111 @@ async def test_the_first_scope_against_the_real_api(tmp_path):
     assert "# rule:[keep-boss]" in stored
     assert '"noreply@github.com"' in stored
     assert state["logins"] == 2
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("action", ["switch", "remove", "move"])
+async def test_a_filter_changed_through_the_real_api(tmp_path, action):
+    """Off and on, removed, and moved (#521): the filter set the server
+    holds is what the list then shows, and each change left a backup of the
+    one before it. An off filter comes with no ``document``, and is still
+    shown in words and not counted as broken. Break: count one with no
+    ``document`` as broken, or send ``before`` for ``after``."""
+    app = real_api(tmp_path)
+    state_file = tmp_path / "state.json"
+    state = json.loads(state_file.read_text(encoding="utf-8"))
+    state["scripts"]["managesieve"] = TWO
+    state_file.write_text(json.dumps(state), encoding="utf-8")
+
+    def stored() -> str:
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+
+        return state["scripts"]["managesieve"]
+
+    def backups() -> list[str]:
+        return [
+            path.read_text(encoding="utf-8")
+            for path in (tmp_path / "backups").rglob("*")
+            if path.is_file()
+        ]
+
+    async with app.run_test(size=SIZE) as pilot:
+        await reach(pilot, app, PasswordScreen)
+        await pilot.press(*PASSWORD_KEYS)
+        await pilot.press("enter")
+        await settle(pilot, lambda: app.folders is not None)
+        await to_filters(pilot, app)
+        await settle(pilot, lambda: len(cells(app)) == 2)
+        screen = app.screen
+        assert isinstance(screen, FiltersScreen)
+
+        async def says(words: str) -> None:
+            await settle(pilot, lambda: screen.note_words == words)
+            await settle(pilot, lambda: not screen.busy)
+
+        # boss-lunch can never run under keep-boss.
+        assert "(2 filters, 1 broken)" in screen.heading
+
+        if action == "switch":
+            await pilot.press("t")
+            await reach(pilot, app, ChangeScreen)
+            await pilot.press("y")
+            await says("Turned off. t turns it on again.")
+
+            assert app.filters is not None
+
+            off = app.filters["filters"][0]
+
+            assert off["disabled"] and off["document"] is None
+            assert [row[1] for row in cells(app)] == ["off", "on"]
+            assert screen.heading.endswith("(2 filters)")
+            assert any("When" in line for line in pane(app))
+            assert "if false" in stored()
+            assert backups() == [TWO]
+
+            await pilot.press("t")
+            await reach(pilot, app, ChangeScreen)
+            await pilot.press("y")
+            await says("Turned on. t turns it off again.")
+
+            assert [row[1] for row in cells(app)] == ["on", "on !"]
+            assert "if false" not in stored()
+            assert len(backups()) == 2
+
+        elif action == "remove":
+            for name, left in (("keep-boss", 1), ("boss-lunch", 0)):
+                await pilot.press("delete")
+                await reach(pilot, app, ChangeScreen)
+                await pilot.press("y")
+                await says(f'Removed "{name}". A backup was kept.')
+
+                assert len(screen.names) == left
+                assert f"# rule:[{name}]" not in stored()
+
+            assert len(backups()) == 2
+            assert TWO in backups()
+
+        else:
+            await pilot.press("m")
+            await reach(pilot, app, PlaceScreen)
+            await pilot.press("down", "enter")
+            await reach(pilot, app, ChangeScreen)
+
+            assert isinstance(app.screen, ChangeScreen)
+            assert (
+                "change-1",
+                '! It would never run there: "boss-lunch" takes all its '
+                "mail first.",
+            ) in app.screen.lines
+
+            await pilot.press("y")
+            await says("Moved to 2 of 2.")
+
+            assert [row[2] for row in cells(app)] == [
+                "boss-lunch",
+                "keep-boss",
+            ]
+            assert stored().index("[boss-lunch]") < stored().index(
+                "[keep-boss]"
+            )
+            assert backups() == [TWO]

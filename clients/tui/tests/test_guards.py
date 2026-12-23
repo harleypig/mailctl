@@ -20,12 +20,13 @@ from pathlib import Path
 
 import mailctl_tui
 import pytest
-from conftest import FILTERS, SIZE, reach, settle
+from conftest import CAPABILITIES, FILTERS, SIZE, reach, settle
 from mailctl_tui import app as app_module
 from mailctl_tui import frame as frame_module
 from mailctl_tui.about import AboutScreen
 from mailctl_tui.app import MailctlApp, PasswordScreen, StoppedScreen
 from mailctl_tui.apply import ApplyScreen, FiltersApplyScreen
+from mailctl_tui.change import ChangeScreen, PlaceScreen
 from mailctl_tui.filterview import FilterText
 from mailctl_tui.find import FindField, FindName, FindScreen, FindValue
 from mailctl_tui.frame import GatedCommands, KeyMapScreen, MenuScreen
@@ -217,6 +218,8 @@ SCREENS = (
     MoveScreen,
     SubfolderScreen,
     AboutScreen,
+    ChangeScreen,
+    PlaceScreen,
 )
 
 # The widgets that bind keys to their own actions, and the screen each is
@@ -548,7 +551,7 @@ async def test_the_command_list_guard_catches_a_withheld_command(
     planted = Command(ANYWHERE, "m", "mark", "Mark", requires="mark")
     monkeypatch.setattr(app_module, "COMMANDS", (*COMMANDS, planted))
     monkeypatch.setattr(frame_module, "COMMANDS", (*COMMANDS, planted))
-    scene.write(capabilities={"mark": False}, filters=FILTERS)
+    scene.write(capabilities={**CAPABILITIES, "mark": False}, filters=FILTERS)
 
     class Planted(MailctlApp):
         def action_mark(self) -> None:

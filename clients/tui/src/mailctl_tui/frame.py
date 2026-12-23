@@ -11,12 +11,13 @@ Textual's own commands.
 """
 
 import asyncio
+import contextlib
 from collections.abc import Awaitable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from rich.text import Text
-from textual import events, on
+from textual import events, on, work
 from textual.actions import parse
 from textual.app import ComposeResult
 from textual.await_complete import AwaitComplete
@@ -52,7 +53,14 @@ from .offer import (
     offered,
 )
 from .text import one_line
-from .wait import SHOW_AFTER, Stopped, Wait, stopped_words, wait_line
+from .wait import (
+    NOTHING_CHANGED,
+    SHOW_AFTER,
+    Stopped,
+    Wait,
+    stopped_words,
+    wait_line,
+)
 
 if TYPE_CHECKING:
     from .app import MailctlApp
@@ -883,15 +891,63 @@ class Framed(Gated):
         again: str = "",
         then: str = "",
         in_place: bool = False,
+        also: str = "",
     ) -> None:
         """A request that failed where only the user can go on: said in
         full in a popup over the screen, and ``short`` left on the status
         line, until the next key after it closes; or nowhere, where the
         screen says it ``in_place``. ``again`` names the key that tries
-        again; ``then``, how to go on, where no key does (#584)."""
+        again; ``then``, how to go on, where no key does (#584); ``also``,
+        what the popup adds to either."""
         self.mailctl.failed(
-            self, exc, heading, short, again, then, in_place=in_place
+            self,
+            exc,
+            heading,
+            short,
+            again,
+            then,
+            in_place=in_place,
+            also=also,
         )
+
+    # ------------------------------------------------------------------------
+    @work(group="discard")
+    async def discarding(self, plan_id: str) -> None:
+        """Tell the API that nobody will carry out the plan ``plan_id``."""
+        # A plan the API no longer holds needs no discarding.
+        with contextlib.suppress(ApiError, ApiGone):
+            await self.mailctl.client.request(
+                "plan.discard", {"plan_id": plan_id}
+            )
+
+    # ------------------------------------------------------------------------
+    def on_screen_resume(self) -> None:
+        self.mailctl.check_tip()
+
+    # ------------------------------------------------------------------------
+    def may_ask(self, *plan_ids: str) -> bool:
+        """Whether a question may open over this screen: not once the user
+        has opened something else over it, the command list say, where the
+        next letter typed would answer it. The plans ``plan_ids`` are then
+        discarded, and the tip row says that nothing was changed (#521)."""
+        if self.is_active:
+            return True
+
+        for plan_id in filter(None, plan_ids):
+            self.discarding(plan_id)
+
+        self.show_status(NOTHING_CHANGED)
+
+        return False
+
+    # ------------------------------------------------------------------------
+    async def question(self, popup: Screen[Any], *plan_ids: str) -> Any:
+        """Open ``popup``, about ``plan_ids``, and return its answer;
+        ``Stopped`` is raised where it may not open."""
+        if not self.may_ask(*plan_ids):
+            raise Stopped
+
+        return await self.app.push_screen_wait(popup)
 
     # ------------------------------------------------------------------------
     def on_key(self, event: events.Key) -> None:

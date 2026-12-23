@@ -12,7 +12,15 @@ from dataclasses import dataclass
 
 from rich.cells import cell_len
 
-from .offer import ANYWHERE, FILTERS, MAIL, command, key_words, offered
+from .offer import (
+    ANYWHERE,
+    COMMANDS,
+    FILTERS,
+    MAIL,
+    command,
+    key_words,
+    offered,
+)
 
 __all__ = ["FILTERS_TIPS", "TIPS", "TIP_SECONDS", "Tip", "fits", "own"]
 
@@ -36,11 +44,22 @@ class Tip:
         )
 
     # ------------------------------------------------------------------------
-    def applies(self, capabilities: dict, filters_read: bool) -> bool:
-        """Whether every command it names is offered; one about Filters
-        waits until the filters have been read."""
+    def applies(
+        self, capabilities: dict, filters_read: bool, showing: str = ""
+    ) -> bool:
+        """Whether every command it names is offered, and none has a key
+        that is another command's on the screen ``showing`` (#521); one
+        about Filters waits until the filters have been read."""
         for screen, action in self.keys:
-            if not offered(command(screen, action), capabilities):
+            named = command(screen, action)
+
+            if not offered(named, capabilities):
+                return False
+
+            if screen not in (ANYWHERE, showing) and any(
+                item.screen == showing and item.key == named.key
+                for item in COMMANDS
+            ):
                 return False
 
             if screen == FILTERS and not filters_read:

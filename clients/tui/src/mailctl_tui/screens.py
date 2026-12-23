@@ -45,7 +45,7 @@ from . import popup, render, retry
 from .apply import ApplyScreen
 from .client import ApiError, ApiGone
 from .find import FindScreen
-from .fit import fill
+from .fit import fill, kept_top, scroll_to_top
 from .frame import Framed, Gated
 from .matches import (
     FILTER_VERSION,
@@ -1302,7 +1302,7 @@ class MailScreen(Framed):
         table = self.query_one("#messages", DataTable)
         place = None if self.unshown else self.kept_place(listing)
         row, still_listed = place or (0, False)
-        top = self.kept_top(row) if place else 0
+        top = kept_top(table, row) if place else 0
         self.listing = listing
         self.listed = asked
         self.unshown = False
@@ -1313,7 +1313,7 @@ class MailScreen(Framed):
         if place:
             # The table knows its new height, so how far it scrolls, only
             # once it is drawn.
-            table.call_after_refresh(self.scroll_list, top)
+            table.call_after_refresh(scroll_to_top, table, top)
 
         self.show_steady(self.listing_steady())
         self.show_where()
@@ -1364,28 +1364,6 @@ class MailScreen(Framed):
                 return rows[uid], item is messages[row]
 
         return 0, not messages
-
-    # ------------------------------------------------------------------------
-    def kept_top(self, row: int) -> int:
-        """The first row to show, so the highlight, going to ``row``, stays
-        on its line of the screen. A list at its top stays there while the
-        highlight still fits, so new mail shows."""
-        table = self.query_one("#messages", DataTable)
-        top = table.scroll_offset.y
-        fits = table.scrollable_content_region.height - table.header_height
-
-        if top == 0 and row < fits:
-            return 0
-
-        return max(0, row - (table.cursor_row - top))
-
-    # ------------------------------------------------------------------------
-    def scroll_list(self, top: int) -> None:
-        """Show the list from row ``top``, and the highlight whatever it
-        has moved to since."""
-        table = self.query_one("#messages", DataTable)
-        table.scroll_to(y=top, animate=False, immediate=True, force=True)
-        table.move_cursor(row=table.cursor_row)
 
     # ------------------------------------------------------------------------
     def mark_folder(self, folder: str, stay: bool = False) -> None:
@@ -2103,7 +2081,7 @@ class MailScreen(Framed):
         else:
             # Another client marked it first; an execute of a plan that
             # changes nothing is refused.
-            self.discard_plan(plan_id)
+            self.discarding(plan_id)
 
         self.show_marked(key, mark, on)
 
@@ -2312,12 +2290,12 @@ class MailScreen(Framed):
 
             if scope is None and (asks or plan.get("discard") is not False):
                 listed = action == "delete_listed"
-                answer = await self.app.push_screen_wait(
-                    DeleteScreen(plan, listed)
+                answer = await self.question(
+                    DeleteScreen(plan, listed), plan_id
                 )
 
                 if answer != "delete":
-                    self.discard_plan(plan_id)
+                    self.discarding(plan_id)
                     self.show_status("Nothing was deleted.")
 
                     return
@@ -2387,7 +2365,7 @@ class MailScreen(Framed):
 
             except (Stopped, ApiError, ApiGone) as exc:
                 for scope in scopes:
-                    self.discard_plan(scope.plan_id)
+                    self.discarding(scope.plan_id)
 
                 if (
                     recounted_once
@@ -2439,14 +2417,16 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     async def ask_scope(self, listed: Scope, every: Scope) -> Scope:
-        answer = await self.app.push_screen_wait(
-            DeleteScopeScreen(listed, every, self.in_search)
+        answer = await self.question(
+            DeleteScopeScreen(listed, every, self.in_search),
+            listed.plan_id,
+            every.plan_id,
         )
         chosen = {"listed": listed, "all": every}.get(answer or "")
 
         for scope in (listed, every):
             if scope is not chosen:
-                self.discard_plan(scope.plan_id)
+                self.discarding(scope.plan_id)
 
         if chosen is None:
             self.show_status("Nothing was deleted.")
@@ -2476,7 +2456,7 @@ class MailScreen(Framed):
                 ):
                     raise
 
-                answer = await self.app.push_screen_wait(
+                answer = await self.question(
                     DeleteLimitScreen(count, fields.get("limit"))
                 )
 
@@ -2675,7 +2655,7 @@ class MailScreen(Framed):
             "mail.delete.plan",
             "mail.move.plan",
         ) and isinstance(result, dict):
-            self.discard_plan(str(result.get("plan_id", "")))
+            self.discarding(str(result.get("plan_id", "")))
 
     # ------------------------------------------------------------------------
     def failed_anyway(self, wait: Wait) -> None:
@@ -2683,15 +2663,6 @@ class MailScreen(Framed):
         so the list is read again, unless it is being read now."""
         if wait.write and not self.busy:
             self.list_again(self.listed)
-
-    # ------------------------------------------------------------------------
-    @work(group="discard")
-    async def discard_plan(self, plan_id: str) -> None:
-        # A plan the API no longer holds needs no discarding.
-        with contextlib.suppress(ApiError, ApiGone):
-            await self.mailctl.client.request(
-                "plan.discard", {"plan_id": plan_id}
-            )
 
     # ------------------------------------------------------------------------
     def action_add_like(self) -> None:
@@ -3650,9 +3621,13 @@ class AddScreen(Framed):
         self.show_status("")
         plan_id = str(reply.get("plan_id", ""))
         document = reply.get("document", {})
+        plan_ids = (plan_id, edit.rename_id if edit else "")
+
+        if not self.may_ask(*plan_ids):
+            return
 
         if not await self.folder_name_accepted(document.get("plan", {})):
-            await self.discard_plans(plan_id, edit.rename_id if edit else "")
+            await self.discard_plans(*plan_ids)
 
             return
 

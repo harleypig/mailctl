@@ -9,12 +9,14 @@ real value.
 """
 
 import pytest
-from conftest import name_it, reach, settle
+from conftest import CAPABILITIES, name_it, reach, settle
 from mailctl_tui import tips
-from mailctl_tui.frame import MenuScreen
+from mailctl_tui.frame import KeyMapScreen, MenuScreen
+from mailctl_tui.offer import MAIL
 from mailctl_tui.screens import AddScreen, MailScreen
 from mailctl_tui.sections import AccountScreen, FiltersScreen, FoldersScreen
 from mailctl_tui.tips import TIPS, fits
+from test_filter_view import five, on_filters
 from test_flow import open_form
 
 SMALL = (80, 24)
@@ -198,6 +200,74 @@ async def test_tips_turn_one_whole_tip_at_a_time(scene):
             assert fits(words, 80)
 
         assert sorted(seen) == sorted(texts)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("over", [False, True], ids=["", "under a popup"])
+async def test_no_tip_names_a_key_that_does_something_else_here(scene, over):
+    """A round in Filters, where ``t``, ``a``, ``u``, ``m`` and Delete are
+    not Mail's (#521); in Mail each is shown. Break: show every tip in every
+    section, or judge it by the popup on top."""
+    scene.write(capabilities=CAPABILITIES, filters=five())
+    app = scene.app()
+    wrong = {
+        tip.text()
+        for tip in TIPS
+        for screen, action in tip.keys
+        if (screen, action)
+        in {(MAIL, a) for a in ("tree", "add_like", "delete", "source")}
+    }
+
+    assert len(wrong) == 4
+
+    def a_round() -> set[str]:
+        seen = set()
+
+        for _ in range(len(TIPS) * 2):
+            app.action_show_tip()
+            seen.add(app.notice)
+
+        return seen
+
+    async with app.run_test(size=SMALL) as pilot:
+        await settle(pilot, lambda: app.filters is not None)
+
+        assert wrong <= a_round()
+
+        await on_filters(pilot, app)
+
+        if over:
+            await pilot.press("question_mark")
+            await reach(pilot, app, KeyMapScreen)
+
+        seen = a_round()
+
+        assert not seen & wrong
+        # Its own keys, and one of Mail's that it does not use.
+        assert any("In Filters, x applies" in each for each in seen)
+        assert any("deletes every message listed" in each for each in seen)
+
+
+# ----------------------------------------------------------------------------
+async def test_a_tip_wrong_in_the_next_section_goes_with_the_key(scene):
+    """Break: leave Mail's tip on the row until its time is up."""
+    scene.write(capabilities=CAPABILITIES, filters=five())
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await settle(pilot, lambda: app.filters is not None)
+        app.next_tip = next(
+            i for i, tip in enumerate(TIPS) if "folder tree" in tip.words
+        )
+        app.reminders = []
+        app.action_show_tip()
+
+        assert "hides the folder tree" in app.notice
+
+        await on_filters(pilot, app)
+
+        assert "hides the folder tree" not in app.notice
+        assert app.notice.startswith("Tip:")
 
 
 # ----------------------------------------------------------------------------

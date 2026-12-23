@@ -61,6 +61,15 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   where absent) with ``refusal_fields``; from its ``refuse_from``th
   request on, where that is given, and every one otherwise; up to its
   ``refuse_until``th, where that is given, and answered after it;
+- ``filter.enable``, ``filter.disable``, ``filter.remove`` and
+  ``filter.move``, each a ``.plan`` and an ``.execute``, are worked out
+  from the filters as they stand and kept under ``f-1``, ``f-2``, and on;
+  one carried out shows in every later ``filter.list``. ``change_plan``:
+  what each of their plans holds beside that, as a move's ``placement``;
+- ``elsewhere``: another client's change to the filters: ``filters``, the
+  document held from the ``from``th request (the first, where absent) of
+  the method ``on`` names. A plan made before it is refused when carried
+  out, as mailctl refuses one;
 - ``rename_plan``: the ``filter.rename.plan`` document, kept under the id
   ``r-1``, and ``rename_result``: what ``filter.rename.execute`` returns;
 - ``filters_after``: the ``filter.list`` document once any ``execute``
@@ -91,6 +100,7 @@ The password itself is never written, printed, or kept: no method takes
 one.
 """
 
+import copy
 import hashlib
 import json
 import os
@@ -114,6 +124,12 @@ ABOUT = {
     "protocol": 1,
     "json_version": 2,
 }
+
+
+# The two requests of each change to a filter as it stands.
+CHANGED = ("enable", "disable", "remove", "move")
+CHANGE_PLANS = [f"filter.{action}.plan" for action in CHANGED]
+CHANGE_EXECUTES = [f"filter.{action}.execute" for action in CHANGED]
 
 
 # ----------------------------------------------------------------------------
@@ -560,6 +576,139 @@ def removal_result(plan: dict) -> dict:
 
 
 # ----------------------------------------------------------------------------
+def form_of(item: dict) -> dict:
+    """The ``document`` mailctl sends for a filter that is on."""
+    tests, steps = item["tests"], item["steps"]
+    actions: dict = {"stop": item["stops"]}
+
+    for step in steps:
+        if step["kind"] == "file":
+            actions["move_to"] = step["argument"]
+
+        elif step["kind"] == "flag":
+            actions["flags"] = str(step["argument"]).split()
+
+        elif step["kind"] == "discard":
+            actions["discard"] = True
+
+    return {
+        "filter": {
+            "version": 1,
+            "criteria": {
+                "match": "any" if item["combinator"] == "anyof" else "all",
+                "compare": tests[0]["match_type"],
+                "terms": [
+                    {"header": test["header"], "value": value}
+                    for test in tests
+                    for value in test["keys"]
+                ],
+            },
+        },
+        "actions": actions,
+    }
+
+
+# ----------------------------------------------------------------------------
+def filter_change(scene: dict, held: dict, method: str, params: dict) -> dict:
+    """The document ``method`` returns for a plan to change one filter of
+    ``held``, or its refusal, as mailctl/utilities words them."""
+    name = params["name"]
+    names = [item["name"] for item in held["filters"]]
+    command = method.removesuffix(".plan").replace(".", " ")
+
+    if not names:
+        raise Refused(
+            f"filter set {held['filterset']!r} is empty", "filterset_empty", {}
+        )
+
+    if name not in names:
+        raise Refused(
+            f"no filter named {name!r} in the active filter set. Known "
+            f"filters: {', '.join(names)}",
+            "no_such_filter",
+            {"filter": name},
+        )
+
+    at = names.index(name)
+    plan: dict = {
+        "command": command,
+        "filter": name,
+        "changes": True,
+        "diff": {"label": "stub", "text": "+a\n-b", "reformats": False},
+        "filterset": held["filterset"],
+        "active": held["filterset"],
+        "activate": True,
+    }
+
+    if command in ("filter enable", "filter disable"):
+        plan["enable"] = command == "filter enable"
+        plan["changes"] = held["filters"][at]["disabled"] == plan["enable"]
+
+    elif command == "filter move":
+        others = [each for each in names if each != name]
+        placement = params["placement"]
+        to = {"first": 0, "last": len(others)}.get(placement["where"])
+
+        if to is None:
+            to = others.index(placement["filter"])
+            to += placement["where"] == "after"
+
+        plan |= {
+            "from_position": at + 1,
+            "to_position": to + 1,
+            "count": len(names),
+            "changes": to != at,
+            "placement": {"dead_on_arrival": [], "starves": []},
+        }
+
+    if not plan["changes"]:
+        plan["diff"] = None
+
+    return {"version": 2, "plan": {**plan, **scene.get("change_plan", {})}}
+
+
+# ----------------------------------------------------------------------------
+def filters_changed(scene: dict, held: dict, plan: dict) -> dict:
+    """``held`` once ``plan`` is carried out, as ``filter.list`` sends it:
+    numbered again, and with the scene's findings that still can be."""
+    held = copy.deepcopy(held)
+    filters = held["filters"]
+    at = [item["name"] for item in filters].index(plan["filter"])
+
+    if plan["command"] == "filter remove":
+        del filters[at]
+
+    elif plan["command"] == "filter move":
+        filters.insert(plan["to_position"] - 1, filters.pop(at))
+
+    else:
+        item = filters[at]
+        item["disabled"] = not plan["enable"]
+        item["document"] = form_of(item) if plan["enable"] else None
+        item["document_error"] = (
+            None
+            if plan["enable"]
+            else {
+                "code": "filter_not_modelled",
+                "message": f"filter {item['name']!r} cannot be opened for "
+                "editing: it is switched off",
+            }
+        )
+
+    for number, item in enumerate(filters, 1):
+        item["position"] = number
+
+    running = {item["name"] for item in filters if not item["disabled"]}
+    held["findings"] = [
+        found
+        for found in scene["filters"].get("findings", [])
+        if {found["broad"], found["narrow"]} <= running
+    ]
+
+    return held
+
+
+# ----------------------------------------------------------------------------
 def main() -> int:
     scene = json.loads(SCENE.read_text(encoding="utf-8"))
     called: list[str] = []
@@ -568,6 +717,12 @@ def main() -> int:
     removed: set[int] = set()
     marks: dict[str, dict] = {}
     marked: dict[int, dict[str, bool]] = {}
+    # The filters, once a change here or elsewhere has made them other than
+    # the scene's; how many changes that is; and each plan, with how many
+    # there had been when it was made.
+    held: dict | None = None
+    changes = 0
+    changes_planned: dict[str, tuple[dict, int]] = {}
 
     for name, flag in (
         ("read_elsewhere", "\\Seen"),
@@ -612,6 +767,14 @@ def main() -> int:
                 send(cancelled(ident))
 
                 continue
+
+        elsewhere = scene.get("elsewhere", {})
+
+        if method == elsewhere.get("on") and len(
+            GIVEN[method]
+        ) == elsewhere.get("from", 1):
+            held = elsewhere["filters"]
+            changes += 1
 
         if method == scene.get("alerts_on", "filter.list"):
             for alert in scene.get("alerts", []):
@@ -683,6 +846,62 @@ def main() -> int:
 
             if executed and "filters_after" in scene:
                 result = scene["filters_after"]
+
+            if held is not None:
+                result = held
+
+        elif method in CHANGE_PLANS:
+            try:
+                document = filter_change(
+                    scene, held or scene["filters"], method, params
+                )
+
+            except Refused as exc:
+                send(refusal(ident, *exc.args))
+
+                continue
+
+            plan_id = f"f-{len(changes_planned) + 1}"
+            changes_planned[plan_id] = (document["plan"], changes)
+            plans.add(plan_id)
+            result = {"plan_id": plan_id, "document": document}
+
+        elif method in CHANGE_EXECUTES:
+            if params.get("plan_id") not in plans:
+                send(refusal(ident, "no plan with that id", "plan_unknown"))
+
+                continue
+
+            plans.discard(params["plan_id"])
+            plan, seen_then = changes_planned[params["plan_id"]]
+            filterset = plan["filterset"]
+
+            if seen_then != changes:
+                send(
+                    refusal(
+                        ident,
+                        f"the filter set {filterset!r} changed on the server "
+                        "after this change was planned, so nothing was sent "
+                        "and the change made there is kept. Plan the change "
+                        "again against what it holds now.",
+                        "filterset_changed",
+                    )
+                )
+
+                continue
+
+            held = filters_changed(scene, held or scene["filters"], plan)
+            changes += 1
+            result = {
+                "version": 2,
+                "result": {
+                    "command": plan["command"],
+                    "filter": plan["filter"],
+                    "filterset": filterset,
+                    "activated": True,
+                    "backup": f"/backups/{filterset}-1.sieve",
+                },
+            }
 
         elif method == "filter.rename.plan":
             plans.add("r-1")

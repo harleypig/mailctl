@@ -35,7 +35,8 @@ def made(
     disabled: bool = False,
     compare: str = "contains",
 ) -> dict:
-    """A filter as ``filter.list`` sends one mailctl can read back."""
+    """A filter as ``filter.list`` sends one mailctl can read back; one
+    that is off with no ``document``, as mailctl sends every one (#521)."""
     actions: dict = {"stop": stops}
 
     for kind, argument in steps:
@@ -48,7 +49,7 @@ def made(
         elif kind == "discard":
             actions["discard"] = True
 
-    return {
+    built: dict = {
         "position": position,
         "name": name,
         "disabled": disabled,
@@ -86,7 +87,18 @@ def made(
             },
             "actions": actions,
         },
+        "document_error": None,
     }
+
+    if disabled:
+        built["document"] = None
+        built["document_error"] = {
+            "code": "filter_not_modelled",
+            "message": f"filter {name!r} cannot be opened for editing: it is "
+            "switched off",
+        }
+
+    return built
 
 
 FIVE = {
@@ -671,14 +683,19 @@ async def test_the_filter_menu_on_the_list(scene):
             ("Open filter", "Enter"),
             ("Add a filter...", "a"),
             ("Edit filter...", "e"),
+            ("Filter on...", "t"),
+            ("Move in the order...", "m"),
             ("Apply to mail already here...", "x"),
             ("Raw source", "u"),
             ("Next broken filter", "!"),
             ("Previous filter", "Left"),
             ("Next filter", "Right"),
+            ("Remove filter...", "Delete"),
             ("Reload", "Ctrl+R"),
         ]
         assert [e.command.group for e in entries] == [
+            0,
+            0,
             0,
             0,
             0,
@@ -688,9 +705,10 @@ async def test_the_filter_menu_on_the_list(scene):
             1,
             1,
             2,
+            3,
         ]
         # The first filter: nothing before it.
-        assert [e.usable for e in entries][6:8] == [False, True]
+        assert [e.usable for e in entries][8:10] == [False, True]
 
 
 # ----------------------------------------------------------------------------
