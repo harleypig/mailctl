@@ -8,6 +8,7 @@ crosses the same boundary a user's TUI does.
 import hashlib
 import json
 import os
+import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -308,6 +309,40 @@ class Scene:
             [sys.executable, str(STUB)],
             env={**os.environ, "STUB_SCENE": str(self.path)},
         )
+
+
+# ----------------------------------------------------------------------------
+def pytest_addoption(parser) -> None:
+    parser.addoption(
+        "--shard",
+        metavar="K/N",
+        help="run only the Kth of N equal parts of the suite; CI runs each "
+        "part in a job of its own",
+    )
+
+
+# ----------------------------------------------------------------------------
+def pytest_collection_modifyitems(config, items) -> None:
+    """Keep every Nth test for ``--shard K/N`` (#641). The slow tests sit
+    together in a few files, so dealing the tests out one at a time keeps
+    the parts even with no list of files or times to maintain."""
+    shard = config.getoption("--shard")
+
+    if shard is None:
+        return
+
+    match = re.fullmatch(r"(\d+)/(\d+)", shard)
+
+    if not match or not 1 <= int(match[1]) <= int(match[2]):
+        raise pytest.UsageError(
+            f"--shard takes K/N, with K from 1 to N, not {shard!r}"
+        )
+
+    part, parts = int(match[1]) - 1, int(match[2])
+    config.hook.pytest_deselected(
+        items=[t for i, t in enumerate(items) if i % parts != part]
+    )
+    items[:] = items[part::parts]
 
 
 # ----------------------------------------------------------------------------

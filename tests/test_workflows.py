@@ -124,6 +124,30 @@ def test_the_test_gate_needs_every_other_job():
     assert jobs["test"]["if"] == "always()"
 
 
+def test_the_test_gate_accepts_only_success():
+    # Red if a needed job's result goes unread, or anything but success
+    # passes: a matrix with a failed or cancelled version or shard reports
+    # failure or cancelled, never success (#641).
+    gate = _load("test.yml")["jobs"]["test"]
+    read = {
+        step["env"]["RESULT"]
+        for step in gate["steps"]
+        if step["run"] == 'test "$RESULT" = success'
+    }
+    assert read == {f"${{{{ needs.{job}.result }}}}" for job in _needs(gate)}
+
+
+def test_the_tui_shards_cover_the_suite():
+    # Red if a shard is dropped, or the count changes in some shards and
+    # not others: part of the TUI's suite would stop running (#641).
+    tui = _load("test.yml")["jobs"]["tui"]
+    shards = tui["strategy"]["matrix"]["shard"]
+    assert shards == [f"{k}/{len(shards)}" for k in range(1, len(shards) + 1)]
+    [step] = [s for s in tui["steps"] if "make testtui" in s.get("run", "")]
+    assert step["env"]["SHARD"] == "${{ matrix.shard }}"
+    assert "--shard $SHARD" in step["run"]
+
+
 # ----------------------------------------------------------------------------
 # Every job, every workflow.
 

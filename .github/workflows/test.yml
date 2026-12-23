@@ -128,17 +128,21 @@ jobs:
   # The TUI (clients/tui/, ADR 0009), on the oldest and newest Python the
   # package supports. mailctl is installed beside it because one of its
   # tests drives the real API. ruff already covers it, in the Lint job.
+  #
+  # Each version's suite is dealt out over the shards, one job each. Adding
+  # a shard means renumbering them all: tests/test_workflows.py holds the
+  # list to 1/N through N/N.
   tui:
-    name: TUI (${{ matrix.python }})
+    name: TUI (${{ matrix.python }}, ${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    # Measured 2026-12-22: 9.88 minutes at worst over 2 local runs of the
-    # suite, 615 tests where there were 160 (#584). No single test explains
-    # it: the slowest takes 22 seconds, and CI ran at the same pace.
-    timeout-minutes: 15
+    # Measured 2026-12-23: the 680 tests took 14.56 minutes in one job at
+    # worst, spread over the whole suite, so a quarter is about 4 (#641).
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         python: ['3.11', '3.14']
+        shard: ['1/4', '2/4', '3/4', '4/4']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -157,13 +161,16 @@ jobs:
       # whose pyright configuration resolves imports from the root .venv.
       - run: python -m venv .venv
       - run: .venv/bin/pip install -e '.[dev]' -e './clients/tui[dev]'
-      - if: github.event_name != 'pull_request' && steps.pip-cache.outputs.cache-hit != 'true'
+      # The shards share one key, so one of them saves it.
+      - if: github.event_name != 'pull_request' && matrix.shard == '1/4' && steps.pip-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/.cache/pip
           key: ${{ steps.pip-cache.outputs.cache-primary-key }}
       - name: Type check and test
-        run: make testtui TESTARGS=-q
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: make testtui TESTARGS="-q --durations=10 --shard $SHARD"
 
   # The branch ruleset requires a check named exactly "Test", and a matrix
   # job reports one check per version under its own name. This job is that

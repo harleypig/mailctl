@@ -116,8 +116,9 @@ docstring. Read the file before adding to it.
   jobs in order (Push needs Gate, Run needs Push, Promote needs Run), the
   release's gate step able to refuse, only a tag push publishing, `latest`
   the gate's decision, a dispatch in its own concurrency group, `Lint` and
-  `Test` present with `Test` needing every other job in `test.yml`, and
-  every job on one runner image, with a timeout, keeping no checkout
+  `Test` present with `Test` needing every other job in `test.yml` and
+  accepting nothing but success from each, the TUI's shards numbered 1/N
+  through N/N ([#641][i641]), and every job on one runner image, with a timeout, keeping no checkout
   credential ([#497][i497]). The set of workflows is globbed, and checked
   to be read.
 - **The Makefile targets** (`test_make_typecheck.py`,
@@ -180,3 +181,4 @@ nothing. A new guard needs one too.
 [i497]: https://github.com/harleypig/mailctl/issues/497
 [adr7]: ../../adr/0007-interfaces-utilities-session-provider-layering.md
 [adr6]: ../../adr/0006-two-layer-component-and-provider-architecture.md
+[i641]: https://github.com/harleypig/mailctl/issues/641
