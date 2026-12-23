@@ -12,7 +12,15 @@ from rich.cells import cell_len
 from rich.text import Text
 from textual.widgets import DataTable
 
-__all__ = ["ELLIPSIS", "budget", "cut", "fill", "kept_top", "scroll_to_top"]
+__all__ = [
+    "ELLIPSIS",
+    "budget",
+    "cut",
+    "cut_middle",
+    "fill",
+    "kept_top",
+    "scroll_to_top",
+]
 
 ELLIPSIS = "…"
 
@@ -32,6 +40,24 @@ def cut(words: str, width: int) -> str:
     text.truncate(width, overflow="ellipsis")
 
     return text.plain
+
+
+# ----------------------------------------------------------------------------
+def cut_middle(words: str, width: int) -> str:
+    """``words`` in ``width`` columns, ``…`` where its middle is cut: both
+    ends of a folder's full name tell it from another (#526)."""
+    if cell_len(words) <= width:
+        return words
+
+    after = (width - 1) // 2
+    start = Text(words)
+    start.truncate(width - 1 - after, overflow="crop")
+    end = len(words)
+
+    while end and cell_len(words[end - 1 :]) <= after:
+        end -= 1
+
+    return f"{start.plain}{ELLIPSIS}{words[end:]}"
 
 
 # ----------------------------------------------------------------------------

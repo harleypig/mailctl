@@ -20,7 +20,7 @@ from .offer import FILTER_KEYS, widget_bindings
 from .render import quoted
 from .screens import FiltersAddScreen
 from .scroll import TextPane
-from .text import block, one_line
+from .text import block, in_quotes, one_line
 
 __all__ = [
     "FilterText",
@@ -350,12 +350,6 @@ def at_spaces(line: str, room: int) -> list[str]:
     rows.append(row.rstrip(" "))
 
     return rows
-
-
-# ----------------------------------------------------------------------------
-def in_quotes(value: object) -> str:
-    """A value in double quotes, so a space at either end shows (D10)."""
-    return f'"{one_line(str(value))}"'
 
 
 # ----------------------------------------------------------------------------

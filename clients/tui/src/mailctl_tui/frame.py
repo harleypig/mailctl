@@ -16,6 +16,7 @@ from collections.abc import Awaitable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+from rich.cells import cell_len
 from rich.text import Text
 from textual import events, on, work
 from textual.actions import parse
@@ -658,6 +659,9 @@ class Framed(Gated):
         text-wrap: nowrap;
         text-overflow: ellipsis;
     }
+    Framed #place.-noted {
+        max-width: 100%;
+    }
     Framed #status {
         width: 1fr;
         color: $text-muted;
@@ -719,6 +723,17 @@ class Framed(Gated):
     def where(self) -> str:
         """Where in the section the screen is, for the status line."""
         return ""
+
+    # ------------------------------------------------------------------------
+    def place_room(self) -> int:
+        """The columns there are for where the screen is: its usual share
+        of the status line, or more where the words after it, as a wait's,
+        leave more (#526)."""
+        # The line's padding, and the gap after where the screen is.
+        line = self.app.size.width - 2
+        usual = line * 60 // 100 - 2
+
+        return max(usual, line - 2 - cell_len(self.status_shown()))
 
     # ------------------------------------------------------------------------
     def show_where(self) -> None:

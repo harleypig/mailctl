@@ -56,6 +56,14 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   ``mail.search`` and ``mail.view``. ``read_elsewhere`` and
   ``flagged_elsewhere``: UIDs listed as unread, or not flagged, that
   another client has read or flagged since the first search;
+- ``folder.create``, ``folder.rename``, ``folder.subscribe`` and
+  ``folder.unsubscribe``, each a ``.plan`` and an ``.execute``, are worked
+  out from ``folders`` as they stand, refusals included, and kept under
+  ``n-1``, ``n-2``, and on; one carried out shows in every later
+  ``folder.list``, and a rename in the listing's folder and the filters
+  too. ``folder_plan``: what each of their plans holds beside that, as an
+  ``alias``, ``filters`` or ``missing_parents``; ``folder_result``: what
+  each of their results does, as a rename's ``ok`` false;
 - ``refuse``: a method name to answer with a refusal, as mailctl words
   one, from ``refusal_message``, coded ``refusal_code`` (``refused``
   where absent) with ``refusal_fields``; from its ``refuse_from``th
@@ -130,6 +138,11 @@ ABOUT = {
 CHANGED = ("enable", "disable", "remove", "move")
 CHANGE_PLANS = [f"filter.{action}.plan" for action in CHANGED]
 CHANGE_EXECUTES = [f"filter.{action}.execute" for action in CHANGED]
+
+# The two requests of each change to a folder.
+FOLDER_CHANGED = ("create", "rename", "subscribe", "unsubscribe")
+FOLDER_PLANS = [f"folder.{action}.plan" for action in FOLDER_CHANGED]
+FOLDER_EXECUTES = [f"folder.{action}.execute" for action in FOLDER_CHANGED]
 
 
 # ----------------------------------------------------------------------------
@@ -709,6 +722,168 @@ def filters_changed(scene: dict, held: dict, plan: dict) -> dict:
 
 
 # ----------------------------------------------------------------------------
+def full_name(folders: dict, name: str) -> str:
+    """A folder's name on the server, as mailctl works it out: under the
+    account's prefix, unless it is already."""
+    prefix = folders.get("prefix") or folders.get("server_prefix") or ""
+    known = [item["name"] for item in folders["folders"]]
+
+    return name if name in known or name.startswith(prefix) else prefix + name
+
+
+# ----------------------------------------------------------------------------
+def inside(folders: dict, folder: str, name: str) -> bool:
+    return name == folder or name.startswith(folder + folders["delimiter"])
+
+
+# ----------------------------------------------------------------------------
+def files_into(item: dict) -> list[str]:
+    """The folders the filter ``item`` puts mail in."""
+    return [
+        step["argument"]
+        for step in item.get("steps", [])
+        if step["kind"] == "file" and step["argument"]
+    ]
+
+
+# ----------------------------------------------------------------------------
+def folder_change(scene: dict, held: dict, method: str, params: dict) -> dict:
+    """The document ``method`` returns for a plan to change a folder, or
+    its refusal, as mailctl/utilities words them."""
+    folders = scene["folders"]
+    known = {item["name"]: item for item in folders["folders"]}
+    command = method.removesuffix(".plan").replace(".", " ")
+    name = full_name(folders, params.get("folder") or params["new"])
+    alike = [
+        each
+        for each in known
+        if each.casefold() == name.casefold() and each != name
+    ]
+    plan: dict = {"command": command, "changes": True}
+
+    if command == "folder create":
+        if alike:
+            raise Refused(
+                f"no folder {name!r}, but {alike[0]!r} is there",
+                "folder_case_variant",
+                {"folder": name},
+            )
+
+        plan |= {
+            "changes": name not in known,
+            "folder": {
+                "requested": params["folder"],
+                "folder": name,
+                "status": "exists" if name in known else "create",
+                "subscribe": True,
+            },
+            "missing_parents": [],
+            "alias": None,
+        }
+
+    elif command == "folder rename":
+        old = params["old"]
+
+        if old not in known or name in known:
+            raise Refused(f"cannot rename {old!r}", "folder_exists", {})
+
+        moved = [each for each in known if inside(folders, old, each)]
+        plan |= {
+            "old": old,
+            "new": name,
+            "folders": [
+                {"old": each, "new": name + each[len(old) :]}
+                for each in sorted(moved, key=lambda each: each != old)
+            ],
+            "filters": [
+                {
+                    "filter": item["name"],
+                    "old": folder,
+                    "new": name + folder[len(old) :],
+                }
+                for item in held["filters"]
+                for folder in files_into(item)
+                if inside(folders, old, folder)
+            ],
+            "missing_parents": [],
+            "alias": None,
+            "diff": None,
+            "filterset": held.get("filterset"),
+            "active": held.get("filterset"),
+            "activate": True,
+        }
+
+    else:
+        subscribe = command == "folder subscribe"
+
+        if name not in known:
+            raise Refused(f"no folder {name!r}", "no_such_folder", {})
+
+        now = known[name].get("subscribed", True)
+        plan |= {
+            "changes": now != subscribe,
+            "folder": name,
+            "subscribe": subscribe,
+            "subscribed_now": now,
+        }
+
+    return {"version": 2, "plan": {**plan, **scene.get("folder_plan", {})}}
+
+
+# ----------------------------------------------------------------------------
+def folder_changed(scene: dict, held: dict, plan: dict) -> tuple[dict, dict]:
+    """Carry ``plan`` out on the scene's folders and listing. Returns its
+    result, and ``held`` as the filters now read."""
+    folders = scene["folders"]
+    items = folders["folders"]
+    result: dict = {"command": plan["command"]}
+
+    if plan["command"] == "folder create":
+        name = plan["folder"]["folder"]
+        result |= {"folder": name, "subscribed": True, "subscribe_error": None}
+        result |= scene.get("folder_result", {})
+        items.append({"name": name, "subscribed": result["subscribed"]})
+
+        return result, held
+
+    if plan["command"] != "folder rename":
+        for item in items:
+            if item["name"] == plan["folder"]:
+                item["subscribed"] = plan["subscribe"]
+
+        return result | {
+            "folder": plan["folder"],
+            "subscribed": plan["subscribe"],
+        }, held
+
+    old, new = plan["old"], plan["new"]
+
+    def now(name: str) -> str:
+        return new + name[len(old) :] if inside(folders, old, name) else name
+
+    for item in items:
+        item["name"] = now(item["name"])
+
+    scene["listing"]["folder"] = now(scene["listing"]["folder"])
+    held = copy.deepcopy(held)
+
+    for item in held["filters"]:
+        for step in item.get("steps", []):
+            if step["kind"] == "file" and step["argument"]:
+                step["argument"] = now(step["argument"])
+
+    return result | {
+        "old": old,
+        "new": new,
+        "backup": "/backups/stub-1.sieve" if plan["filters"] else None,
+        "subscription_errors": [],
+        "ok": True,
+        "checks": [],
+        **scene.get("folder_result", {}),
+    }, held
+
+
+# ----------------------------------------------------------------------------
 def main() -> int:
     scene = json.loads(SCENE.read_text(encoding="utf-8"))
     called: list[str] = []
@@ -723,6 +898,7 @@ def main() -> int:
     held: dict | None = None
     changes = 0
     changes_planned: dict[str, tuple[dict, int]] = {}
+    folder_plans: dict[str, dict] = {}
 
     for name, flag in (
         ("read_elsewhere", "\\Seen"),
@@ -902,6 +1078,36 @@ def main() -> int:
                     "backup": f"/backups/{filterset}-1.sieve",
                 },
             }
+
+        elif method in FOLDER_PLANS and "folders" in scene:
+            try:
+                document = folder_change(
+                    scene, held or scene["filters"], method, params
+                )
+
+            except Refused as exc:
+                send(refusal(ident, *exc.args))
+
+                continue
+
+            plan_id = f"n-{len(folder_plans) + 1}"
+            folder_plans[plan_id] = document["plan"]
+            plans.add(plan_id)
+            result = {"plan_id": plan_id, "document": document}
+
+        elif method in FOLDER_EXECUTES:
+            if params.get("plan_id") not in plans:
+                send(refusal(ident, "no plan with that id", "plan_unknown"))
+
+                continue
+
+            plans.discard(params["plan_id"])
+            done, held = folder_changed(
+                scene,
+                held or scene["filters"],
+                folder_plans[params["plan_id"]],
+            )
+            result = {"version": 2, "result": done}
 
         elif method == "filter.rename.plan":
             plans.add("r-1")

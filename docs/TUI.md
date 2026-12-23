@@ -5,9 +5,9 @@ starts `mailctl-api` and shows only what the API returns. It is a package
 of its own, in `clients/tui/`, so installing mailctl never pulls in its
 terminal library; why it is built this way is [ADR 0009][adr9].
 
-It has four sections, named with their number keys on every screen:
-**1 Mail**, **2 Filters**, **3 Folders** and **4 Account**. It opens on
-Mail, and each section stays where you left it when you go to another.
+It has three sections, each with a number key: **1 Mail**, **2 Filters**
+and **3 Account**. It opens on Mail, and each section stays where you left
+it when you go to another.
 **Filters** lists the filters in the active filter set, in the order they
 run, what each one does, and the ones that cannot fire where they are.
 In Filters you can also change the highlighted filter:
@@ -26,9 +26,9 @@ before every change. The TUI cannot restore a backup yet; use
 the meantime, nothing is sent, and the TUI reads them again so you can
 check them before you try again.
 
-Folders and Account are not built in the TUI yet, and each says which
-`mailctl` commands do their work meanwhile. **Mail** finds a message and
-makes a filter for mail like it:
+Account is not built in the TUI yet, and says which `mailctl` commands do
+its work meanwhile. **Mail** finds a message and makes a filter for mail
+like it:
 
 * **Search** (`s` goes to the fields) a folder, or your default one when
   the field is left empty, optionally for mail whose From or Subject holds
@@ -72,6 +72,25 @@ makes a filter for mail like it:
   and the diff. `y` saves it, backing the filter set up first and saying
   where; Escape cancels, and nothing is saved. The mail already
   delivered is left alone; `mailctl filter apply` acts on that.
+
+You can also change your folders, with the cursor in Mail's folder tree or,
+from anywhere in Mail, with the Folder menu:
+
+* **Make a folder** (`N`). Choose the folder to put it under, or "Top
+  level", and type its name. The TUI adds the mail server's separator and
+  shows the full name as you type.
+* **Rename a folder** (`e`), or move it under another one. Its mail, and
+  the folders inside it, go with it. mailctl changes every filter in use
+  that puts mail there, and backs the filters up first; the question names
+  each one.
+* **Hide a folder in webmail** (`w`), or show it there again. This happens
+  at once, since it touches no mail. A hidden folder stays in the tree,
+  marked `~`, and filters still put mail in it.
+
+Making or renaming a folder asks first: at that question, `y` goes ahead,
+and Enter or Escape goes back to the name with nothing changed. The TUI
+does not rename the inbox, a folder the server uses (such as Trash or
+Junk), or a folder that holds one of those. It cannot delete a folder.
 
 `?` lists every key of the screen you are on, and `Ctrl+P` lists what you
 can do there, searchable by its name or by the `mailctl` command that does

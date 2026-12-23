@@ -31,8 +31,9 @@ __all__ = [
     "FILTER_KEYS",
     "FILTER_STEPS",
     "FIND",
-    "FOLDERS",
     "FOLDER_ALIAS",
+    "FOLDER_CHANGE",
+    "FOLDER_NAME",
     "KEYS",
     "LIST_KEYS",
     "MAIL",
@@ -69,7 +70,6 @@ MAIL = "mail"
 ADD = "add"
 PLAN = "plan"
 APPLY = "apply"
-FOLDERS = "folders"
 ACCOUNT = "account"
 KEYS = "keys"
 SETTINGS = "settings"
@@ -83,6 +83,8 @@ FIND = "find"
 DELETE = "delete"
 MOVE = "move"
 SUBFOLDER = "subfolder"
+FOLDER_NAME = "folder-name"
+FOLDER_CHANGE = "folder-change"
 CHANGE = "filter-change"
 PLACE = "filter-place"
 ABOUT = "about"
@@ -90,13 +92,12 @@ STOPPED = "stopped"
 MENU = "menu"
 ANYWHERE = "anywhere"
 
-# The four sections, in the order of their number keys: each a Textual
+# The three sections, in the order of their number keys: each a Textual
 # mode, with its own stack of screens. Mail is first, and the TUI opens
 # on it.
 SECTIONS: tuple[tuple[str, str], ...] = (
     ("mail", "Mail"),
     ("filters", "Filters"),
-    ("folders", "Folders"),
     ("account", "Account"),
 )
 
@@ -342,6 +343,47 @@ COMMANDS: tuple[Command, ...] = (
     ),
     Command(MAIL, None, "open_all", "Open all folders", menu="Folder"),
     Command(MAIL, None, "close_all", "Close all folders", menu="Folder"),
+    # What changes the folder the tree's cursor is on: their keys are the
+    # tree's own (TREE), since e and w beside a message would read as the
+    # message's (#526).
+    Command(
+        MAIL,
+        None,
+        "new_folder",
+        "New folder...",
+        path="folder create",
+        menu="Folder",
+        group=1,
+        menu_key="N",
+        pane=TREE_PANE,
+        listed=True,
+    ),
+    Command(
+        MAIL,
+        None,
+        "rename_folder",
+        "Rename folder...",
+        path="folder rename",
+        menu="Folder",
+        group=1,
+        menu_key="e",
+        pane=TREE_PANE,
+        listed=True,
+    ),
+    Command(
+        MAIL,
+        None,
+        "toggle_webmail",
+        "Shown in webmail",
+        requires="folder_visibility",
+        path="folder subscribe|unsubscribe",
+        menu="Folder",
+        group=1,
+        menu_key="w",
+        pane=TREE_PANE,
+        checked="webmail_shown",
+        listed=True,
+    ),
     # Reads the folders and the listing shown again; the name Filters'
     # Ctrl+R has.
     Command(
@@ -351,7 +393,7 @@ COMMANDS: tuple[Command, ...] = (
         "Reload",
         path="folder list",
         menu="Folder",
-        group=1,
+        group=2,
     ),
     # The message highlighted, which the pane already shows: Enter on the
     # list goes into it, as Open filter does on Filters (#584).
@@ -615,7 +657,6 @@ COMMANDS: tuple[Command, ...] = (
     Command(APPLY, "p", "replan", "Make a fresh plan", menu="Filter"),
     Command(APPLY, "escape", "stop", "Stop", menu="Go", group=1),
     Command(APPLY, "escape", "back", "Back", menu="Go", group=1),
-    Command(FOLDERS, "escape", "back", "Back", menu="Go", group=1),
     Command(ACCOUNT, "escape", "back", "Back", menu="Go", group=1),
     # q closes the key map, as it closes less and man's help; Ctrl+Q
     # still quits from it.
@@ -661,6 +702,13 @@ COMMANDS: tuple[Command, ...] = (
     Command(MOVE, "escape", "back", "Close"),
     # A new folder inside another, for the filter form (#634).
     Command(SUBFOLDER, "escape", "back", "Close"),
+    # A folder named, to create or rename it from the tree; and the
+    # question mailctl's plan for it asks, whose words scroll (#526).
+    Command(FOLDER_NAME, "escape", "back", "Close"),
+    Command(FOLDER_CHANGE, "escape", "back", "Close"),
+    Command(FOLDER_CHANGE, "y", "carry_out", "Do it"),
+    Command(FOLDER_CHANGE, "up", "up", "Up"),
+    Command(FOLDER_CHANGE, "down", "down", "Down"),
     # Asked before a filter is turned on or off, removed or moved; and the
     # place to move it to, chosen by carrying it through the list (#521).
     Command(CHANGE, "escape", "back", "Close"),
@@ -762,6 +810,7 @@ ENTER: tuple[Command, ...] = (
     Command(FIND, "enter", "submit", "Search"),
     Command(MOVE, "enter", "submit", "Move it there"),
     Command(SUBFOLDER, "enter", "submit", "Use this folder"),
+    Command(FOLDER_NAME, "enter", "submit", "Show what it does"),
     Command(MAIL, "enter", "select_cursor", "Open"),
     Command(ADD, "enter", "submit", "Save filter..."),
 )
@@ -834,6 +883,16 @@ TREE: tuple[Command, ...] = (
     Command(MAIL, "k", "cursor_up", DOWN_UP),
     Command(MAIL, "g", "scroll_home", FIRST_LAST),
     Command(MAIL, "G", "scroll_end", FIRST_LAST),
+    # The screen's own commands on the folder the cursor is on (#526).
+    Command(MAIL, "N", "screen.new_folder", "New folder..."),
+    Command(MAIL, "e", "screen.rename_folder", "Rename folder..."),
+    Command(
+        MAIL,
+        "w",
+        "screen.toggle_webmail",
+        "Shown in webmail",
+        requires="folder_visibility",
+    ),
 )
 
 # How a key is written for the user, where Textual's name is not it.

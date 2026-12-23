@@ -9,7 +9,7 @@ terminal, as the CLI does.
 
 import re
 
-__all__ = ["block", "one_line"]
+__all__ = ["block", "in_quotes", "one_line"]
 
 UNSAFE = re.compile(r"[\x00-\x1f\x7f-\x9f‪-‮⁦-⁩\ud800-\udfff]")
 
@@ -41,3 +41,9 @@ def block(value: str) -> str:
     and tabs pass, every other control character is escaped, and a line
     break written as CRLF becomes a newline."""
     return UNSAFE_IN_BLOCK.sub(_escape, value).replace("\r\n", "\n")
+
+
+# ----------------------------------------------------------------------------
+def in_quotes(value: object) -> str:
+    """A value in double quotes, so a space at either end shows (D10)."""
+    return f'"{one_line(str(value))}"'

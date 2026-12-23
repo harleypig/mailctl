@@ -177,6 +177,14 @@ FEATURES:
   a backup back. A filter that is off is no longer counted as broken, and
   is now shown in words, as the others are. Reading the filters again
   keeps your place in the list.
+* **The TUI creates, renames, and shows or hides folders** ([#526]). In
+  Mail's folder tree, `N` makes a folder and `e` renames one or moves it
+  under another; the Folder menu has both too. Each shows the folder's
+  full name on the mail server and changes nothing until you press `y`. A
+  rename names every filter it will change, and mailctl backs the filters
+  up first. `w` hides a folder in webmail, or shows it again, at once; a
+  hidden folder stays in the tree, marked `~`. The TUI refuses to rename
+  the inbox, a folder the server uses, or a folder that holds one of them.
 * **The TUI's filter form can name a new folder inside one you have**
   ([#634]). "New subfolder..." in the folder list asks for the new
   folder's name and which folder to put it under, and joins the two with
@@ -263,11 +271,11 @@ ENHANCEMENTS:
   A release published after a higher one, such as a fix to an older minor
   line, gets its `X.Y.Z` and `X.Y` tags and leaves `latest` on the higher
   release. Before this, every release moved `latest`.
-* **The TUI has four sections, a key map and a command list** ([#513]). `1`
-  Mail, `2` Filters, `3` Folders and `4` Account are in the Go menu, and
-  each keeps its place when you go to another. It opens on Mail; the filter
-  list is under Filters. Folders and Account are not built yet, and say
-  which `mailctl` commands do their work meanwhile. `?` lists the keys of
+* **The TUI has three sections, a key map and a command list** ([#513]).
+  `1` Mail, `2` Filters and `3` Account are in the Go menu, and each keeps
+  its place when you go to another. It opens on Mail; the filter list is
+  under Filters. Account is not built yet, and says which `mailctl`
+  commands do its work meanwhile. `?` lists the keys of
   the screen you are on, `Ctrl+P` lists what you can do there, by name or by
   the `mailctl` command that does the same, and a key you cannot use yet is
   shown dimmed and says why when pressed. The menu bar names the account; a
@@ -2605,6 +2613,7 @@ NOTES:
 [#521]: https://github.com/harleypig/mailctl/issues/521
 [#523]: https://github.com/harleypig/mailctl/issues/523
 [#524]: https://github.com/harleypig/mailctl/issues/524
+[#526]: https://github.com/harleypig/mailctl/issues/526
 [#608]: https://github.com/harleypig/mailctl/issues/608
 [#635]: https://github.com/harleypig/mailctl/issues/635
 [#641]: https://github.com/harleypig/mailctl/issues/641

@@ -26,10 +26,16 @@ from conftest import (
 )
 from mailctl_tui.app import MailctlApp, PasswordScreen
 from mailctl_tui.change import ChangeScreen, PlaceScreen
+from mailctl_tui.folders import FolderChangeScreen, FolderNameScreen
 from mailctl_tui.frame import menu_entries
 from mailctl_tui.matches import MatchRow
 from mailctl_tui.offer import COMMANDS
-from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
+from mailctl_tui.screens import (
+    AddScreen,
+    FolderTree,
+    MailScreen,
+    PlanScreen,
+)
 from mailctl_tui.sections import FiltersScreen
 from test_app import _holds, cells, to_filters
 from test_filter_view import pane
@@ -379,3 +385,96 @@ async def test_a_filter_changed_through_the_real_api(tmp_path, action):
                 "[keep-boss]"
             )
             assert backups() == [TWO]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("action", ["create", "rename", "webmail"])
+async def test_a_folder_changed_through_the_real_api(tmp_path, action):
+    """Created, renamed, and hidden then shown (#526): what the mailbox is
+    asked to do, and what it holds when the folders are read again. A
+    rename changes the filter that puts mail there, a backup kept first.
+    Break: send the rename the name without its parent, or carry a plan
+    out before it is agreed."""
+    app = real_api(tmp_path)
+    state_file = tmp_path / "state.json"
+    state = json.loads(state_file.read_text(encoding="utf-8"))
+    state["marked"] = {"INBOX.Boss": "\\HasNoChildren"}
+    state["imap_caps"] = ["NAMESPACE"]
+    state_file.write_text(json.dumps(state), encoding="utf-8")
+
+    def held() -> dict:
+        return json.loads(state_file.read_text(encoding="utf-8"))
+
+    def writes() -> list[list]:
+        return held().get("imap_writes", [])
+
+    async with app.run_test(size=SIZE) as pilot:
+        await reach(pilot, app, PasswordScreen)
+        await pilot.press(*PASSWORD_KEYS)
+        await pilot.press("enter")
+        screen = app.mail_screen()
+        assert screen is not None
+        tree = screen.query_one("#tree", FolderTree)
+        await settle(pilot, lambda: "INBOX.Boss" in tree.folders)
+        await settle(pilot, lambda: bool(screen.listing) and not screen.busy)
+        tree.focus()
+        tree.reveal("INBOX.Boss")
+        await settle(pilot, lambda: screen.focused is tree)
+        await pilot.pause()
+
+        async def says(words: str) -> None:
+            await settle(pilot, lambda: screen.note_words == words)
+            await settle(pilot, lambda: not screen.busy)
+
+        if action == "webmail":
+            assert tree.folders["INBOX.Boss"].hidden
+
+            await pilot.press("w")
+            await says("Shown in webmail. w hides it again.")
+
+            assert not tree.folders["INBOX.Boss"].hidden
+            assert writes() == [["subscribe_folder", "INBOX.Boss"]]
+
+            await pilot.press("w")
+            await says(
+                "Hidden in webmail; mail still arrives. w shows it again."
+            )
+
+            assert tree.folders["INBOX.Boss"].hidden
+            assert writes()[1:] == [["unsubscribe_folder", "INBOX.Boss"]]
+
+            return
+
+        await pilot.press("N" if action == "create" else "e")
+        await reach(pilot, app, FolderNameScreen)
+        await pilot.press("ctrl+u", *"Work", "enter")
+        await reach(pilot, app, FolderChangeScreen)
+
+        assert writes() == []
+
+        await pilot.press("y")
+        await reach(pilot, app, MailScreen)
+
+        if action == "create":
+            await says('Created "INBOX.Boss.Work".')
+
+            assert "INBOX.Boss.Work" in tree.folders
+            assert writes()[0] == ["create_folder", "INBOX.Boss.Work"]
+
+            return
+
+        await says("Renamed; 1 filter changed. A backup was kept.")
+
+        assert "INBOX.Work" in tree.folders
+        assert "INBOX.Boss" not in tree.folders
+        assert ["rename_folder", "INBOX.Boss", "INBOX.Work"] in writes()
+
+        stored = held()["scripts"]["managesieve"]
+
+        assert 'fileinto "INBOX.Work"' in stored
+        assert "INBOX.Boss" not in stored
+        assert [
+            path.read_text(encoding="utf-8")
+            for path in (tmp_path / "backups").rglob("*")
+            if path.is_file()
+        ] == [ROUNDCUBE]

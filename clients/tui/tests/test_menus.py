@@ -24,6 +24,7 @@ from mailctl_tui.about import AboutScreen
 from mailctl_tui.app import PasswordScreen
 from mailctl_tui.change import ChangeScreen, PlaceScreen
 from mailctl_tui.find import FindScreen
+from mailctl_tui.folders import FolderChangeScreen, FolderNameScreen
 from mailctl_tui.frame import (
     CommandScreen,
     KeyMapScreen,
@@ -618,6 +619,10 @@ OVERLAYS = {
     ),
     "PlaceScreen": lambda app: PlaceScreen(
         [("github", False), ("old-work", True)], 0, 1
+    ),
+    "FolderNameScreen": lambda app: FolderNameScreen(FOLDERS, "INBOX"),
+    "FolderChangeScreen": lambda app: FolderChangeScreen(
+        "New folder", ['Create "Lists"?'], "Create it", "create it"
     ),
     "ErrorScreen": lambda app: ErrorScreen(
         "Read the folders", "mailctl refused: no", "Ctrl+R tries again."

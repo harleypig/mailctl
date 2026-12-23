@@ -6,7 +6,9 @@ held, one of the three opened over the screen, and the answer typed."""
 import pytest
 from conftest import CAPABILITIES, reach, settle
 from mailctl_tui import screens
+from mailctl_tui.folders import FolderNameScreen
 from mailctl_tui.frame import CommandScreen, KeyMapScreen, MenuScreen
+from mailctl_tui.screens import MailScreen
 from mailctl_tui.sections import FiltersScreen
 from mailctl_tui.wait import Wait
 from test_delete import IN_TRASH, SMALL, idle, scenery, sent, start
@@ -14,6 +16,8 @@ from test_delete_all import ready, scene_of
 from test_filter_change import KEYS, METHODS, PlaceScreen
 from test_filter_view import five, on_filters, shown_at
 from test_flow import open_form
+from test_folder_actions import on_folder
+from test_folder_actions import scenery as folder_scene
 from test_folder_alias import alias_plan, plan_it
 from test_follow import listing, message, shows
 
@@ -190,6 +194,31 @@ async def test_the_limit_stays_on_a_letter_typed_over_it(scene, overlay):
         await idle(pilot, app)
 
         assert sent(scene, "mail.delete.plan") == 1
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("size", [SMALL, (60, 20)], ids=["80x24", "60x20"])
+@pytest.mark.parametrize("overlay", OVERLAYS)
+@pytest.mark.parametrize(
+    ("key", "method"), [("N", "folder.create"), ("e", "folder.rename")]
+)
+async def test_no_folder_changes_on_a_letter_typed_over_it(
+    scene, size, overlay, key, method
+):
+    """Check 17 of #526. Break: open the folder's question whatever is over
+    Mail."""
+    folder_scene(scene, hold=f"{method}.plan")
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await on_folder(pilot, app, "Lists")
+        await pilot.press(key)
+        await reach(pilot, app, FolderNameScreen)
+        await pilot.press("ctrl+u", *"New", "enter")
+        await reach(pilot, app, MailScreen)
+        await typed_over(pilot, app, scene, overlay, "y")
+        await settle(pilot, lambda: all_dropped(scene))
+        await idle(pilot, app)
 
 
 # ############################################################################

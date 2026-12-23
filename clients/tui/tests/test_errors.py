@@ -16,7 +16,7 @@ from mailctl_tui.apply import ApplyScreen
 from mailctl_tui.frame import Framed
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
-from mailctl_tui.sections import AccountScreen, FiltersScreen, FoldersScreen
+from mailctl_tui.sections import AccountScreen, FiltersScreen
 from test_flow import (
     error_popup,
     open_form,
@@ -29,7 +29,7 @@ from test_flow import (
 from test_legibility import text
 from test_save_apply import SMALL, apply_plan, drawn_inside, saved
 
-SECTIONS = ("Mail", "Filters", "Folders", "Account")
+SECTIONS = ("Mail", "Filters", "Account")
 
 
 # ----------------------------------------------------------------------------
@@ -58,8 +58,7 @@ async def test_the_status_line_names_no_section_and_no_account(scene):
 
         for key, screen in (
             ("2", FiltersScreen),
-            ("3", FoldersScreen),
-            ("4", AccountScreen),
+            ("3", AccountScreen),
             ("1", MailScreen),
         ):
             await pilot.press(key)
