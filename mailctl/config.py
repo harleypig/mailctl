@@ -536,10 +536,11 @@ class Config:
 
         if sources:
             kind, value, origin = sources[0]
-            self._password = self._resolve_source(kind, value)
-            self._password_origin = origin
+            password = self._resolve_source(kind, value)
 
         elif self.prompter is not None:
+            origin = Source(PROMPT)
+
             # Input that ends before an answer is no password, not a crash.
             try:
                 answer = self.prompter(
@@ -549,26 +550,37 @@ class Config:
             except EOFError:
                 raise _no_password(prompt_ended=True) from None
 
+            except UnicodeDecodeError:
+                # Its text shows a byte of what was typed, and where.
+                raise MailctlError(
+                    "the password given is not valid UTF-8, so nothing was "
+                    "sent; give it again",
+                    code="credentials_not_utf8",
+                    fields={"which": "password"},
+                ) from None
+
             if answer is None:
                 raise _no_password()
 
-            self._password = (
-                answer if isinstance(answer, Secret) else Secret(answer)
-            )
-            self._password_origin = Source(PROMPT)
+            password = answer if isinstance(answer, Secret) else Secret(answer)
 
         else:
             raise _no_password()
 
-        if not self._password:
+        # The password is kept only once it is known not to be empty: the
+        # next connection would send an empty one without asking again.
+        if not password:
             raise _no_password()
 
-        return self._password
+        self._password, self._password_origin = password, origin
+
+        return password
 
     # ------------------------------------------------------------------------
     def forget_prompted_password(self) -> None:
         """Drop a password the prompt supplied, so the next connection asks
-        again; a server that refused it would otherwise refuse every retry.
+        again; one that failed (``password_refused``) would otherwise fail
+        every retry.
 
         One from a file, a command, or a setting is kept: asking again
         cannot change it, and re-running a command could have side effects.
@@ -736,13 +748,13 @@ def read_env_file(path: Path) -> EnvFile:
             f"the env file cannot be read -- "
             f"{exc.strerror or type(exc).__name__}",
             code="env_file_unreadable",
-        ) from exc
+        ) from None
 
     except UnicodeDecodeError as exc:
         raise MailctlError(
             f"the env file is not valid UTF-8 -- {exc.reason}",
             code="env_file_not_utf8",
-        ) from exc
+        ) from None
 
     env_file = EnvFile(path=path)
 
@@ -864,15 +876,20 @@ def check_password_file_mode(path: Path) -> None:
     that it silently ignores the file; this names it and stops, because
     here the file was asked for by name and ignoring it would send the
     caller down the rest of the ladder without saying so.
+
+    Where the path cannot be read, it is not named, and the original error
+    is not chained: the path may be a password given in the wrong place.
+    After that check the file exists, so its path is named.
     """
     try:
         mode = path.stat().st_mode & 0o777
 
     except OSError as exc:
         raise MailctlError(
-            f"{path}: cannot read password file -- {exc}",
+            f"the password file cannot be read -- "
+            f"{exc.strerror or type(exc).__name__}",
             code="password_file_unreadable",
-        ) from exc
+        ) from None
 
     if not mode & 0o077:
         return
@@ -892,8 +909,7 @@ def expand_path(value: str) -> Path:
 
     Both are ordinary things to write in a config file, and neither is
     expanded by anything else there (nor by the shell in
-    ``--password-file=~/pw``). An unset variable is left as written, so
-    the "cannot read" error names the literal path and the cause shows.
+    ``--password-file=~/pw``). An unset variable is left as written.
     """
     return Path(os.path.expandvars(value)).expanduser()
 
@@ -912,7 +928,8 @@ def read_password_file(path: Path) -> Secret:
     half-written file takes, and the same unexplainable auth failure is
     the alternative.
 
-    No error here quotes the file's contents, only its path.
+    No error here quotes the file's contents, only the path of a file that
+    exists.
     """
     check_password_file_mode(path)
 
@@ -921,7 +938,8 @@ def read_password_file(path: Path) -> Secret:
 
     except OSError as exc:
         raise MailctlError(
-            f"{path}: cannot read password file -- {exc}",
+            f"the password file {path} cannot be read -- "
+            f"{exc.strerror or type(exc).__name__}",
             code="password_file_unreadable",
         ) from exc
 
@@ -929,7 +947,7 @@ def read_password_file(path: Path) -> Secret:
         raise MailctlError(
             f"{path}: password file is not valid UTF-8 -- {exc.reason}",
             code="password_file_not_utf8",
-        ) from exc
+        ) from None
 
     value = strip_one_newline(raw)
 
@@ -960,9 +978,19 @@ def run_password_command(command: str) -> Secret:
     Split with ``shlex`` and run without a shell so the password can never
     be re-expanded by one. On failure only the exit status and the program
     name are reported: a credential helper's stderr is not a safe thing to
-    echo, since it may quote the value it was asked for.
+    echo, since it may quote the value it was asked for. The program is
+    named only once it has run: until then the command may be a password
+    given in the wrong place.
     """
-    argv = shlex.split(command)
+    try:
+        argv = shlex.split(command)
+
+    except ValueError:
+        raise MailctlError(
+            "the password command cannot be split into words: a quote is "
+            "never closed, or it ends in a backslash",
+            code="password_command_invalid",
+        ) from None
 
     if not argv:
         raise MailctlError(
@@ -977,14 +1005,18 @@ def run_password_command(command: str) -> Secret:
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            # A byte that is not text is kept as a lone surrogate, and
+            # refused below only where it is in the line that is read.
+            errors="surrogateescape",
             check=False,
         )
 
     except OSError as exc:
         raise MailctlError(
-            f"password command {argv[0]!r} could not be run -- {exc}",
+            f"the password command could not be run -- "
+            f"{exc.strerror or type(exc).__name__}",
             code="password_command_failed",
-        ) from exc
+        ) from None
 
     if completed.returncode != 0:
         raise MailctlError(
@@ -1002,7 +1034,31 @@ def run_password_command(command: str) -> Secret:
             code="password_command_no_output",
         )
 
+    try:
+        value.encode("utf-8")
+
+    except UnicodeEncodeError:
+        raise MailctlError(
+            f"password command {argv[0]!r} printed a line that is not valid "
+            f"UTF-8 (it is not shown, as it may be the credential)",
+            code="password_command_not_utf8",
+        ) from None
+
     return Secret(value)
+
+
+# ----------------------------------------------------------------------------
+def password_refused(error: MailctlError) -> bool:
+    """Whether ``error`` says the password cannot log in, so every retry
+    with it fails: the server refused it, or it could not be sent. A
+    username that could not be sent says nothing of the password."""
+    if error.code == "auth_failed":
+        return True
+
+    return (
+        error.code in ("credentials_not_ascii", "credentials_not_utf8")
+        and error.fields.get("which") == "password"
+    )
 
 
 # ----------------------------------------------------------------------------

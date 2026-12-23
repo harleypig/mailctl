@@ -39,7 +39,13 @@ from pathlib import Path
 from typing import Any, NoReturn, TextIO, TypeGuard
 
 from .. import MailctlError, __version__, engine, json_output, utilities
-from ..config import SIEVE_TLS_MODES, Config, Secret, load_config
+from ..config import (
+    SIEVE_TLS_MODES,
+    Config,
+    Secret,
+    load_config,
+    password_refused,
+)
 from ..criteria import Criteria, dump_filter, load_filter
 from ..json_output import PROTOCOL_VERSION
 from ..utilities.events import ScriptBackedUp, ServerAlert
@@ -365,9 +371,9 @@ class Server:
         except MailctlError as exc:
             self._diagnose(ident, name)
 
-            # A server that refused a prompted password refuses it on every
-            # retry, so the next connection asks again.
-            if exc.code == "auth_failed" and self.config is not None:
+            # A prompted password that was refused, or could not be sent,
+            # fails every retry, so the next connection asks again.
+            if self.config is not None and password_refused(exc):
                 self.config.forget_prompted_password()
 
             data = json_output.error(str(exc), exc.code, exc.fields)

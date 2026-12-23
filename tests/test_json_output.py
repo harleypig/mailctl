@@ -422,6 +422,66 @@ def test_a_refused_provider_or_env_file_never_quotes_its_value(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("json_flag", [[], ["--json"]], ids=["text", "json"])
+@pytest.mark.parametrize(
+    ("option", "value", "code"),
+    [
+        ("--password-cmd", SENTINEL, "password_command_failed"),
+        ("--password-cmd", f"{SENTINEL} more", "password_command_failed"),
+        ("--password-cmd", f"{SENTINEL}/x", "password_command_failed"),
+        ("--password-cmd", f"{SENTINEL}'", "password_command_invalid"),
+        ("--password-file", SENTINEL, "password_file_unreadable"),
+        ("--password-file", f"~/{SENTINEL}", "password_file_unreadable"),
+        ("--password-file", f"{SENTINEL}/x", "password_file_unreadable"),
+        ("--env-file", SENTINEL, "env_file_unreadable"),
+    ],
+)
+def test_a_password_given_as_a_command_or_a_file_is_never_quoted(
+    option, value, code, json_flag, capsys, monkeypatch, tmp_path
+):
+    """#663: nothing by that name exists, so it may be a password in the
+    wrong place. Red if the message, or the traceback ``--debug`` shows,
+    names it: the operating system's own error does."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MAILCTL_HOST", "mail.example.com")
+    monkeypatch.setenv("MAILCTL_USER", "me@example.com")
+
+    argv = ["--debug", "filter", "list", option, value, *json_flag]
+
+    assert cli.main(argv) == 1
+
+    out, err = capsys.readouterr()
+
+    assert "Traceback" in err
+    assert SENTINEL not in out + err
+
+    if json_flag:
+        assert json.loads(err.splitlines()[-1])["error"]["code"] == code
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("option", ["--password-file", "--env-file"])
+def test_a_credential_file_that_is_not_utf8_shows_none_of_its_bytes(
+    option, capsys, monkeypatch, tmp_path
+):
+    """#663: the decoding error names the byte it stopped at and where."""
+    monkeypatch.setenv("MAILCTL_HOST", "mail.example.com")
+    monkeypatch.setenv("MAILCTL_USER", "me@example.com")
+    path = tmp_path / "secret"
+    path.write_bytes(f"MAILCTL_PASSWORD={SENTINEL}".encode() + b"\xff\n")
+    path.chmod(0o600)
+
+    assert cli.main(["--debug", "filter", "list", option, str(path)]) == 1
+
+    err = capsys.readouterr().err
+
+    assert "Traceback" in err
+
+    for fragment in (SENTINEL, "0xff", "position"):
+        assert fragment not in err
+
+
+# ----------------------------------------------------------------------------
 def test_a_failure_line_carries_the_errors_fields(capsys, monkeypatch):
     """#374: a script reading the --json line learns what the API's client
     does -- here which setting was bad -- from the same mapping. Red while

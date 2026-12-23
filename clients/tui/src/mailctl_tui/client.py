@@ -375,6 +375,18 @@ class ApiClient:
                 "error": {"code": 1, "message": "declined"},
             }
 
+        except Exception as exc:
+            # Let through, asyncio would print it, and it may hold what was
+            # typed; and the API would wait for a reply that never comes.
+            reply = {
+                "jsonrpc": "2.0",
+                "id": ident,
+                "error": {
+                    "code": 1,
+                    "message": f"unexpected {type(exc).__name__}",
+                },
+            }
+
         with contextlib.suppress(ApiGone):
             await self._send(reply)
 
