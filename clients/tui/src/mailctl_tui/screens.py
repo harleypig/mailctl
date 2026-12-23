@@ -1710,12 +1710,6 @@ class MailScreen(Framed):
         between the count and the plans has them counted once more.
         Declined, ``Stopped`` is raised."""
         folder = params["folder"]
-        named = render.quoted(folder)
-        doing = (
-            f"Counting what matches in {named}"
-            if self.in_search
-            else f"Counting the messages in {named}"
-        )
 
         for recounted_once in (False, True):
             found = await self.ask(
@@ -1726,7 +1720,7 @@ class MailScreen(Framed):
                     "limit": None,
                     "previews": False,
                 },
-                doing=doing,
+                doing="Counting",
                 if_stopped="Nothing was deleted.",
             )
             uids = [item.get("uid") for item in found.get("messages", [])]
@@ -1933,14 +1927,24 @@ class MailScreen(Framed):
             )
 
         elif changing and action == "delete_listed":
-            then = "Some may already have gone, so the list is read again."
+            then = (
+                "Some of the messages may already be gone, so the list is "
+                "read again."
+            )
+
+        if action == "move_message":
+            short = "Couldn't move the message"
+
+        elif action == "delete_listed":
+            short = "Couldn't delete them"
+
+        else:
+            short = "Couldn't delete it"
 
         self.failed(
             exc,
             heading(action),
-            "Couldn't move the message"
-            if action == "move_message"
-            else "Couldn't delete it",
+            short,
             key_words(command(MAIL, action).key or ""),
             then,
         )

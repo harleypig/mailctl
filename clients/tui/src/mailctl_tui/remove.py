@@ -243,6 +243,10 @@ class DeleteScopeScreen(Popup):
         width: auto;
         padding: 0 1 0 0;
     }
+    DeleteScopeScreen > Vertical > #scope-typed-row {
+        /* Tight, so Close stays on a screen of 20 lines. */
+        margin: 0;
+    }
     DeleteScopeScreen #scope-typed {
         width: 12;
         margin-right: 1;
@@ -259,9 +263,9 @@ class DeleteScopeScreen(Popup):
         holds = (
             f"{total} match this search in {folder}."
             if search
-            else f"{folder} holds {total}."
+            else f"{folder} holds {render.messages_words(total)}."
         )
-        rest = f"{listed.left} of them not listed"
+        rest = f"{listed.left} not listed"
         self.choices = [
             (f"The {listed.count} listed", "listed"),
             (
@@ -277,7 +281,7 @@ class DeleteScopeScreen(Popup):
             "all": f"Move all {total}  {go}",
         }
         super().__init__(
-            heading("delete_listed"),
+            "Delete messages",
             [
                 ("scope-what", f"{listed.count} {are} listed. {holds}"),
                 ("scope-keys", self.key_lines()),
@@ -302,37 +306,38 @@ class DeleteScopeScreen(Popup):
 
         if scope is None:
             return (
-                f"Both are over the {self.scopes['listed'].limit} mailctl "
-                "deletes in one run; choosing one raises the limit for this "
-                "run."
+                "Choose which to delete. mailctl deletes at most "
+                f"{self.scopes['listed'].limit} in one run; either choice "
+                "raises that for this run."
             )
 
         every = self.chosen == "all"
         them = f"all {scope.count}" if every else f"the {scope.count} listed"
+        one = scope.count == 1 and not every
+        close = f"or Close to keep {'it' if one else 'them'}."
 
         if not scope.for_good:
             key = key_words(str(command(DELETE, "delete").key))
             trash = self.folder_words(scope.plan.get("destination"))
-            words = f"Press {key} to move {them} to {trash}, or Close to keep "
-            words += "them."
+            words = f"Press {key} to move {them} to {trash}, {close}"
 
         else:
             key = key_words(str(command(DELETE, "delete_for_good").key))
             words = (
                 f"Type {scope.count}, then press capital {key} to delete "
-                "them all for good. They cannot be brought back."
+                f"them all for good, {close} They cannot be brought back."
                 if every
-                else f"Press capital {key} to delete {them} for good. They "
-                f"cannot be brought back. A lower-case {key.lower()} does "
-                "nothing."
+                else f"Press capital {key} to delete {them} for good, {close} "
+                f"{'It' if one else 'They'} cannot be brought back. A "
+                f"lower-case {key.lower()} does nothing."
             )
 
         if scope.limit is None:
             return words
 
         return (
-            f"That is over the {scope.limit} mailctl deletes in one run; "
-            f"choosing it raises the limit for this run. {words}"
+            f"mailctl deletes at most {scope.limit} in one run; this choice "
+            f"raises that for this run. {words}"
         )
 
     # ------------------------------------------------------------------------
@@ -393,6 +398,9 @@ class DeleteScopeScreen(Popup):
     def on_radio_set_changed(self, event: RadioSet.Changed) -> None:
         event.stop()
         self.chosen = self.query_one("#scope", RadioChoice).value
+        # A count typed for one choice never stands for a later one.
+        self.query_one("#scope-typed", Input).value = ""
+        self.query_one("#scope-first", Static).update("")
         self.show_choice()
 
         if self.typing:

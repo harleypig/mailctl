@@ -143,9 +143,9 @@ FEATURES:
 * **Deleting all listed in the TUI can take every match** ([#635]). When
   more messages match than the list shows, `X` counts them and asks once:
   only the ones listed, or all of them. A folder's own list offers the
-  same, for every message in the folder. It starts on the ones listed.
-  Choosing more than mailctl deletes in one run raises the limit for that
-  run. Deleting all of them for good takes their count typed, then a
+  same, for every message in the folder. The question starts on the ones
+  listed. Choosing more than mailctl deletes in one run raises the limit
+  for that run. To delete all of them for good, type their count, then a
   capital `Y`.
 * **The TUI's Filters shows each filter whole, and adds and edits them**
   ([#584], [#521], [#523]). The list says whether each filter is on, what

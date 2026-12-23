@@ -7,12 +7,13 @@ import json
 
 import pytest
 from conftest import find, reach, settle
-from mailctl_tui import screens
+from mailctl_tui import render, screens
 from mailctl_tui.matches import RadioChoice
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.remove import (
     DeleteScopeScreen,
     DeleteScreen,
+    Scope,
 )
 from mailctl_tui.screens import MailScreen
 from test_app import PasswordScreen
@@ -161,13 +162,13 @@ async def test_one_popup_counts_them_and_y_takes_those_listed(scene, search):
         assert (
             "20 messages are listed. 45 match this search in 'INBOX.Lists'."
             if search
-            else "20 messages are listed. 'INBOX.Lists' holds 45."
+            else "20 messages are listed. 'INBOX.Lists' holds 45 messages."
         ) in drawn
         assert "(•) The 20 listed" in drawn
         assert (
-            "( ) All 45 that match, 25 of them not listed"
+            "( ) All 45 that match, 25 not listed"
             if search
-            else "( ) All 45 in the folder, 25 of them not listed"
+            else "( ) All 45 in the folder, 25 not listed"
         ) in drawn
         assert search or "match" not in popup_text(app)
         assert (
@@ -188,7 +189,7 @@ async def test_one_popup_counts_them_and_y_takes_those_listed(scene, search):
         assert scene.params("plan.discard") == [{"plan_id": "d-2"}]
         assert (
             "Moved 20 messages to Deleted Items. "
-            + ("25 more match." if search else "25 more are in the folder.")
+            + ("25 more match." if search else "25 are left.")
         ) in shown(app, "Notice")
         assert ("filter" in scene.params("mail.search")[-1]) is search
 
@@ -258,14 +259,13 @@ async def test_all_over_the_limit_is_said_only_while_it_is_chosen(scene):
         await ready(pilot, app, scene)
         popup = await asked(pilot, app)
 
-        assert "over the" not in words(app)
+        assert "at most" not in words(app)
 
         await choose_all(pilot, popup)
 
         assert (
-            "That is over the 500 mailctl deletes in one run; choosing it "
-            "raises the limit for this run. Press y to move all 620"
-            in words(app)
+            "mailctl deletes at most 500 in one run; this choice raises "
+            "that for this run. Press y to move all 620" in words(app)
         )
         assert scene.params("mail.delete.plan")[-1]["max_messages"] == 620
 
@@ -273,7 +273,7 @@ async def test_all_over_the_limit_is_said_only_while_it_is_chosen(scene):
         await settle(pilot, lambda: popup.chosen == "listed")
         await pilot.pause()
 
-        assert "over the" not in words(app)
+        assert "at most" not in words(app)
         assert executed(scene) == []
 
 
@@ -289,10 +289,10 @@ async def test_with_both_over_the_limit_neither_is_chosen(scene):
 
         assert "(•)" not in text(app)
         assert (
-            "Both are over the 500 mailctl deletes in one run; choosing one "
-            "raises the limit for this run." in words(app)
+            "Choose which to delete. mailctl deletes at most 500 in one run; "
+            "either choice raises that for this run." in words(app)
         )
-        assert "Move" not in words(app).split("Both are over")[1]
+        assert "Move" not in words(app).split("Choose which")[1]
 
         await pilot.press("y", "Y")
         await pilot.pause(0.1)
@@ -325,8 +325,9 @@ async def test_those_listed_go_for_good_on_a_capital_y(scene):
         popup = await asked(pilot, app)
 
         assert (
-            "Press capital Y to delete the 20 listed for good. They cannot "
-            "be brought back. A lower-case y does nothing." in words(app)
+            "Press capital Y to delete the 20 listed for good, or Close to "
+            "keep them. They cannot be brought back. A lower-case y does "
+            "nothing." in words(app)
         )
         assert not popup.query_one("#delete", Button).display
         assert not popup.query_one("#scope-typed-row").display
@@ -447,10 +448,7 @@ async def test_escape_stops_the_count(scene, answer):
         await pilot.press("X")
         await settle(
             pilot,
-            lambda: (
-                "Counting what matches in 'INBOX.Lists' ..."
-                in shown(app, "#status")
-            ),
+            lambda: "Counting ..." in shown(app, "#status"),
         )
         await pilot.press("escape")
         await settle(pilot, lambda: len(cancelled(scene)) == 1)
@@ -665,7 +663,7 @@ async def test_a_failure_part_way_says_some_may_be_gone(scene):
         await pilot.press("y")
         await reach(pilot, app, ErrorScreen)
 
-        assert "Some may already have gone" in popup_text(app)
+        assert "Some of the messages may already be gone" in popup_text(app)
 
         await settle(pilot, lambda: sent(scene, "mail.search") == 4)
 
@@ -695,7 +693,7 @@ async def test_a_refused_search_is_never_what_is_deleted(scene):
 
         await asked(pilot, app)
 
-        assert "'INBOX.Lists' holds 45." in words(app)
+        assert "'INBOX.Lists' holds 45 messages." in words(app)
         assert "filter" not in scene.params("mail.search")[-1]
 
         await pilot.press("y")
@@ -745,11 +743,11 @@ async def test_it_all_fits_over_the_limit_in_a_long_folder(
             await pilot.pause()
             drawn = words(app)
 
-            assert "Delete all listed" in drawn
+            assert "Delete messages" in drawn
             assert "1000 messages are listed." in drawn
             assert "The 1000 listed" in drawn
             assert "All 1374" in drawn
-            assert "374 of them not listed" in drawn
+            assert "374 not listed" in drawn
             assert "Close Esc" in drawn
 
         await pilot.press("enter")
@@ -771,6 +769,214 @@ async def test_it_all_fits_over_the_limit_in_a_long_folder(
         else:
             assert "or Close to keep them." in drawn
             await settle(pilot, lambda: "Move all 1374 y" in words(app))
+
+
+# ----------------------------------------------------------------------------
+def scopes(listed: int, total: int, limit=None, **plan) -> tuple[Scope, Scope]:
+    """The two choices as mailctl would plan them, for good unless the
+    ``plan`` says otherwise."""
+    plan = {"folder": LONG, "discard": True, **plan}
+
+    return (
+        Scope("d-1", {**plan, "count": listed}, total - listed),
+        Scope("d-2", {**plan, "count": total}, 0, limit),
+    )
+
+
+# ----------------------------------------------------------------------------
+async def put_up(pilot, app, popup) -> None:
+    await settle(pilot, lambda: isinstance(app.screen, MailScreen))
+    await idle(pilot, app)
+    app.push_screen(popup)
+    await reach(pilot, app, DeleteScopeScreen)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("search", [True, False], ids=["search", "folder"])
+async def test_the_tallest_popup_fits_at_60_columns(scene, search):
+    """Checks 17, 18 and 23: five digits, for good, all chosen, over the
+    limit. Break: give the count's row its line above again and lengthen
+    the choice, and this goes red."""
+    scene_of(scene)
+    app = scene.app()
+    popup = DeleteScopeScreen(*scopes(20, 12345, 500), search)
+    every = (
+        "All 12345 that match, 12325 not listed"
+        if search
+        else "All 12345 in the folder, 12325 not listed"
+    )
+
+    async with app.run_test(size=NARROW) as pilot:
+        await put_up(pilot, app, popup)
+        await settle(pilot, lambda: f"( ) {every} " in text(app))
+
+        assert "Delete messages" in text(app)
+
+        await choose_all(pilot, popup)
+        await pilot.press("Y")
+        await settle(pilot, lambda: "Type 12345 first." in text(app))
+        await settle(pilot, lambda: "Close  Esc" in text(app))
+        drawn = words(app)
+
+        assert f"(•) {every} " in text(app)
+        assert "( ) The 20 listed" in drawn
+        assert (
+            "mailctl deletes at most 500 in one run; this choice raises that "
+            "for this run. Type 12345, then press capital Y to delete them "
+            "all for good, or Close to keep them. They cannot be brought "
+            "back." in drawn
+        )
+        assert "Type 12345 to confirm: ║" in text(app)
+        assert "Delete messages" in text(app)
+        assert popup.query_one("#scope-typed-row").styles.margin.top == 0
+
+
+# ----------------------------------------------------------------------------
+async def test_a_count_typed_never_outlives_its_choice(scene):
+    """Check 19, a wrong count and then the right one. Break: keep the
+    field as it was, and this goes red."""
+    scene_of(scene, delete_mode="discard")
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await ready(pilot, app, scene)
+        popup = await asked(pilot, app)
+        field = popup.query_one("#scope-typed", Input)
+
+        for typed in ("44", "45"):
+            await choose_all(pilot, popup)
+            await settle(pilot, lambda: app.focused is field)
+
+            if typed == "44":
+                await pilot.press("Y")
+                await settle(pilot, lambda: "Type 45 first." in words(app))
+
+            await pilot.press(*typed)
+            await settle(pilot, lambda t=typed: field.value == t)
+
+            if typed == "44":
+                await pilot.press("Y")
+                await settle(pilot, lambda: "Type 45 first." in words(app))
+
+            await pilot.press("shift+tab", "up", "enter")
+            await settle(pilot, lambda: popup.chosen == "listed")
+            await choose_all(pilot, popup)
+            await settle(pilot, lambda: app.focused is field)
+
+            assert field.value == ""
+            assert "Type 45 first." not in words(app)
+
+            await pilot.press("Y")
+            await settle(pilot, lambda: "Type 45 first." in words(app))
+
+            assert app.screen is popup
+            assert executed(scene) == []
+
+            await pilot.press("shift+tab", "up", "enter")
+            await settle(pilot, lambda: popup.chosen == "listed")
+            # Empty all along, so no change of the field takes it away.
+            await choose_all(pilot, popup)
+
+            assert "Type 45 first." not in words(app)
+
+            await pilot.press("shift+tab", "up", "enter")
+            await settle(pilot, lambda: popup.chosen == "listed")
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("size", "folder"), [(SMALL, LONG), (NARROW, "INBOX.Lists")]
+)
+@pytest.mark.parametrize("search", [True, False], ids=["search", "folder"])
+async def test_the_count_says_how_to_stop_it_whole(
+    scene, size, folder, search
+):
+    """Check 20, at 80 columns in a folder with a long name too. Break:
+    name the folder in the wait, and this goes red."""
+    scene_of(
+        scene,
+        listing=held(45, folder),
+        hold="mail.search",
+        hold_with="previews",
+    )
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await ready(pilot, app, scene, search=search)
+        await pilot.press("X")
+        await settle(pilot, lambda: "Counting ..." in text(app))
+
+        assert "Esc stops it" in text(app)
+
+        await pilot.press("escape")
+        await idle(pilot, app)
+
+
+# ----------------------------------------------------------------------------
+async def test_the_note_of_what_is_left_is_whole_at_60_columns(scene):
+    """Check 21. Break: say it at length, and this goes red."""
+    scene_of(scene)
+    app = scene.app()
+
+    async with app.run_test(size=NARROW) as pilot:
+        await ready(pilot, app, scene, search=False)
+        await asked(pilot, app)
+        await pilot.press("y")
+        await settle(
+            pilot,
+            lambda: (
+                "Moved 20 messages to Deleted Items. 25 are left. "
+                in text(app)
+            ),
+        )
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("key", "says"),
+    [("X", "Couldn't delete them:"), ("delete", "Couldn't delete it:")],
+)
+async def test_a_failed_delete_says_how_many_it_was_of(scene, key, says):
+    """Check 22. Break: say "it" of both, or "them", and this goes red."""
+    scene_of(scene, refuse="mail.delete.execute", refusal_message="it stopped")
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await ready(pilot, app, scene)
+
+        if key == "X":
+            await asked(pilot, app)
+            await pilot.press("y")
+
+        else:
+            await pilot.press(key)
+
+        await reach(pilot, app, ErrorScreen)
+
+        lead = str(app.mail_screen().note_words)
+        assert lead.startswith(says)
+        assert (
+            "Some of the messages may already be gone, so the list is read "
+            "again." in popup_text(app)
+        ) is (key == "X")
+
+
+# ----------------------------------------------------------------------------
+def test_one_listed_is_an_it():
+    """Break: say "them" of one message."""
+    for_good = DeleteScopeScreen(*scopes(1, 45), True)
+    trash = DeleteScopeScreen(
+        *scopes(1, 45, discard=False, destination="Trash"), True
+    )
+
+    assert for_good.lines[1][1] == (
+        "Press capital Y to delete the 1 listed for good, or Close to keep "
+        "it. It cannot be brought back. A lower-case y does nothing."
+    )
+    assert trash.lines[1][1] == (
+        "Press y to move the 1 listed to 'Trash', or Close to keep it."
+    )
+    assert render.left_words(1, False) == "1 is left."
 
 
 # ----------------------------------------------------------------------------
@@ -813,7 +1019,7 @@ async def test_the_real_count_reads_no_message_text(tmp_path):
         assert counted
         assert texts(before)
         assert texts(counted) == []
-        assert "holds 60." in popup_text(app)
+        assert "holds 60 messages." in popup_text(app)
 
         await pilot.press("y")
         await idle(pilot, app)
