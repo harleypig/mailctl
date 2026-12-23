@@ -31,6 +31,10 @@ all eight ([#641][i641]). The split is `--shard K/N` (`conftest.py`): every
 Nth test, starting at the Kth. `test_shard.py` checks that the parts
 together run each test exactly once. `make testtui TESTARGS='--shard 1/4'`
 runs one part by hand.
+**CI runs each part in four processes** (`-n 4`, pytest-xdist,
+[#674][i674]), and `make testtui TESTARGS='-n 4'` does the same here;
+without it the run is one process. So a test must not depend on another
+having run before it, nor on having the machine to itself.
 A test waits for a pushed screen to mount (`conftest.reach`) before it
 presses a key or queries the screen: one on the stack but not yet
 mounted has no children and no focus, and a key pressed then is lost
@@ -143,3 +147,4 @@ checking nothing.
 [i381]: https://github.com/harleypig/mailctl/issues/381
 [i513]: https://github.com/harleypig/mailctl/issues/513
 [i641]: https://github.com/harleypig/mailctl/issues/641
+[i674]: https://github.com/harleypig/mailctl/issues/674

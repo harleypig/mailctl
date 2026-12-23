@@ -136,15 +136,19 @@ jobs:
   # package supports. mailctl is installed beside it because one of its
   # tests drives the real API. ruff already covers it, in the Lint job.
   #
-  # Each version's suite is dealt out over the shards, one job each. Adding
-  # a shard means renumbering them all: tests/test_workflows.py holds the
-  # list to 1/N through N/N.
+  # Each version's suite is dealt out over the shards, one job each, and
+  # each job runs its share in four processes, one per CPU of the runner: a
+  # TUI test mostly waits, for the screen to go idle after a key, so one
+  # process leaves the runner about two thirds idle (#674). When the suite
+  # outgrows this, add a shard. That means renumbering them all:
+  # tests/test_workflows.py holds the list to 1/N through N/N.
   tui:
     name: TUI (${{ matrix.python }}, ${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    # Measured 2026-12-23: 4.57 minutes at worst over the 8 jobs of one run,
-    # 686 tests (#641). As one job the suite took 14.56 minutes, and no
-    # single test explains that: the slowest takes 23 seconds.
+    # Measured 2026-12-23 over the 16 jobs of two runs, 1,512 tests: 3.27
+    # minutes at worst in four processes. In one process a job had reached
+    # 9.4 minutes; the suite had doubled in a day, and no single test
+    # explains the time: the slowest takes 23 seconds (#674).
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -179,7 +183,7 @@ jobs:
       - name: Type check and test
         env:
           SHARD: ${{ matrix.shard }}
-        run: make testtui TESTARGS="-q --durations=10 --shard $SHARD"
+        run: make testtui TESTARGS="-q --durations=10 -n 4 --shard $SHARD"
 
   # The branch ruleset requires a check named exactly "Test", and a matrix
   # job reports one check per entry under its own name. This job is that
