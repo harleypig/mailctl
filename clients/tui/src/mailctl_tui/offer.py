@@ -174,6 +174,25 @@ class Command:
     listed: bool = False
 
 
+# ----------------------------------------------------------------------------
+def scroll_keys(screen: str) -> tuple[Command, ...]:
+    """The keys that scroll the words of the popup ``screen``: not ``j``
+    and ``k``, since a popup takes letters as answers (#655)."""
+    return (
+        Command(screen, "up", "words('scroll_up')", "Up"),
+        Command(screen, "down", "words('scroll_down')", "Down"),
+        *(
+            Command(screen, key, f"words('{way}')", described, shown=False)
+            for key, way, described in (
+                ("pageup", "page_up", "Up a page"),
+                ("pagedown", "page_down", "Down a page"),
+                ("home", "scroll_home", "Top"),
+                ("end", "scroll_end", "Bottom"),
+            )
+        ),
+    )
+
+
 # Escape stops what a screen waits on while it waits, and is Back the rest
 # of the time: two commands on one key, of which only one is ever offered
 # (``Gated.check_action``), so the footer names what Escape will do (#514).
@@ -707,8 +726,7 @@ COMMANDS: tuple[Command, ...] = (
     Command(FOLDER_NAME, "escape", "back", "Close"),
     Command(FOLDER_CHANGE, "escape", "back", "Close"),
     Command(FOLDER_CHANGE, "y", "carry_out", "Do it"),
-    Command(FOLDER_CHANGE, "up", "up", "Up"),
-    Command(FOLDER_CHANGE, "down", "down", "Down"),
+    *scroll_keys(FOLDER_CHANGE),
     # Asked before a filter is turned on or off, removed or moved; and the
     # place to move it to, chosen by carrying it through the list (#521).
     Command(CHANGE, "escape", "back", "Close"),
@@ -723,11 +741,10 @@ COMMANDS: tuple[Command, ...] = (
     Command(PLACE, "end", "last", "Last"),
     Command(PLACE, "G", "last", "Last", shown=False),
     Command(PLACE, "enter", "show", "Show the change"),
-    # Help's About; Up and Down scroll it where it is taller than the
+    # Help's About, which scrolls where it is taller than the
     # terminal (#612).
     Command(ABOUT, "escape", "back", "Close"),
-    Command(ABOUT, "up", "up", "Up"),
-    Command(ABOUT, "down", "down", "Down"),
+    *scroll_keys(ABOUT),
     Command(STOPPED, "ctrl+r", "restart", "Start it again"),
     # An open menu's own keys; Up, Down, Enter and Escape act in it, Left
     # and Right go to the menu beside it.

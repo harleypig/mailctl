@@ -234,9 +234,10 @@ class FolderNameScreen(SubfolderScreen):
 class FolderChangeScreen(Popup):
     """Asked before a folder's plan is carried out: ``what`` it does, a
     paragraph each, then the last line and the buttons, which stay in sight
-    however long the paragraphs are; Up and Down scroll those. Close, the
-    button the focus starts on, changes nothing; ``y`` or the button,
-    ``label``, carries it out. Dismissed with ``carry_out`` or None."""
+    however long the paragraphs are; Up, Down, PgUp, PgDn, Home and End
+    scroll those. Close, the button the focus starts on, changes nothing;
+    ``y`` or the button, ``label``, carries it out. Dismissed with
+    ``carry_out`` or None."""
 
     SCREEN = FOLDER_CHANGE
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(FOLDER_CHANGE)]
@@ -292,19 +293,11 @@ class FolderChangeScreen(Popup):
             return
 
         up, down = (
-            key_words(str(command(FOLDER_CHANGE, way).key))
-            for way in ("up", "down")
+            key_words(str(command(FOLDER_CHANGE, f"words('{way}')").key))
+            for way in ("scroll_up", "scroll_down")
         )
         last.update(Text(f"{up} and {down} scroll. {self.last}"))
         pane.styles.height = max(1, room - rows(last))
-
-    # ------------------------------------------------------------------------
-    def action_up(self) -> None:
-        self.query_one(TextPane).action_scroll_up()
-
-    # ------------------------------------------------------------------------
-    def action_down(self) -> None:
-        self.query_one(TextPane).action_scroll_down()
 
     # ------------------------------------------------------------------------
     def action_carry_out(self) -> None:

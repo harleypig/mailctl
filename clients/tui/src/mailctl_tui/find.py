@@ -36,6 +36,7 @@ from .matches import (
 )
 from .offer import FIND, bindings, command, enter_binding, key_words
 from .popup import Popup
+from .scroll import ScrollPane
 
 __all__ = ["FindField", "FindName", "FindRow", "FindScreen", "FindValue"]
 
@@ -168,7 +169,7 @@ class FindScreen(Popup):
 
     # ------------------------------------------------------------------------
     def compose_lines(self) -> ComposeResult:
-        with VerticalScroll(can_focus=False):
+        with ScrollPane(can_focus=False):
             yield self.when
             yield from row(
                 "Folder",
