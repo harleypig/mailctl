@@ -81,12 +81,17 @@ jobs:
   # (tests/live/) is gated behind MAILCTL_LIVE and is deliberately NOT run
   # here -- it needs credentials for a real MXroute account, and CI is the
   # last place those belong.
+  #
+  # Each version runs the suite at both ends of the sievelib bound, one job
+  # each: SieveClient overrides sievelib's privates, and the install alone
+  # only ever picks the newest.
   tests:
-    name: Test (${{ matrix.python }})
+    name: Test (${{ matrix.python }}, sievelib ${{ matrix.sievelib }})
     runs-on: ubuntu-24.04
-    # Measured 2026-12-17 over the last 40 Tests runs: 4.82 minutes at
-    # worst (3.14), 3.80 to 3.90 median. No single test explains it; it is
-    # the whole suite run twice, once per end of the sievelib bound (#489).
+    # Measured 2026-12-23 over 153 jobs in 40 Tests runs: 3.70 minutes at
+    # worst for one pass and its setup. No Python version and no test
+    # explains the spread: a pass took 1.8 to 3.3 minutes depending on the
+    # runner, and every version had fast and slow runs (#671).
     timeout-minutes: 7
     strategy:
       # One version failing says nothing about the others, so let each
@@ -94,6 +99,7 @@ jobs:
       fail-fast: false
       matrix:
         python: ['3.11', '3.12', '3.13', '3.14']
+        sievelib: ['newest', '1.5.0']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -111,19 +117,20 @@ jobs:
       # make test runs .venv/bin/pytest, as it does for a person.
       - run: python -m venv .venv
       - run: .venv/bin/pip install -e '.[dev]'
-      - if: github.event_name != 'pull_request' && steps.pip-cache.outputs.cache-hit != 'true'
+      - name: Install the oldest sievelib allowed
+        if: matrix.sievelib != 'newest'
+        env:
+          SIEVELIB: ${{ matrix.sievelib }}
+        run: .venv/bin/pip install "sievelib==$SIEVELIB"
+      # Each version's two jobs share one cache key, so only one of them
+      # saves the cache.
+      - if: github.event_name != 'pull_request' && matrix.sievelib == 'newest' && steps.pip-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/.cache/pip
           key: ${{ steps.pip-cache.outputs.cache-primary-key }}
       - name: Test
         run: make test TESTARGS=-q
-      # The floor of the sievelib bound, which the install above never
-      # picks: SieveClient overrides its privates, so both ends run.
-      - name: Test on the oldest sievelib allowed
-        run: |
-          .venv/bin/pip install 'sievelib==1.5.0'
-          make test TESTARGS=-q
 
   # The TUI (clients/tui/, ADR 0009), on the oldest and newest Python the
   # package supports. mailctl is installed beside it because one of its
