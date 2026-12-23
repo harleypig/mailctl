@@ -36,7 +36,7 @@ from mailctl_tui.themes import THEMES, Toggle
 from rich.cells import cell_len
 from rich.color import Color
 from test_flow import open_form, open_plan, ready, search, shown
-from test_wording import popups, provider_words
+from test_wording import close_popup, popups, provider_words
 from textual.command import CommandPalette
 from textual.containers import VerticalScroll
 from textual.widgets import DataTable, Input, Label
@@ -238,7 +238,7 @@ async def every_screen(pilot, app, scene, check) -> dict[str, list[str]]:
         await reach(pilot, app, type(popup))
         await pilot.pause(0.1)
         look(name)
-        await pilot.press("escape")
+        await close_popup(pilot, popup)
         await reach(pilot, app, FiltersScreen)
 
     await pilot.press("escape")

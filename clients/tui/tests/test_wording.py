@@ -33,6 +33,7 @@ from mailctl_tui.popup import (
 from mailctl_tui.remove import DeleteLimitScreen, DeleteScreen, MoveScreen
 from mailctl_tui.screens import PlanScreen
 from mailctl_tui.sections import AccountScreen, CantEditScreen, FiltersScreen
+from mailctl_tui.subfolder import ParentFolder, SubfolderScreen
 from test_flow import held_message, open_plan, ready, shown
 from test_guards import listed
 from textual.widgets import (
@@ -192,12 +193,40 @@ def popups() -> dict:
         "about": AboutScreen(about_answer),
         "about, too old": AboutScreen(about_too_old),
         "move, typed": MoveScreen({}, "INBOX", None),
+        **{
+            f"subfolder, {state}": SubfolderScreen(
+                {"delimiter": ".", "folders": [{"name": "Lists.GitHub"}]},
+                parent,
+                name,
+            )
+            for state, parent, name in (
+                ("no parent", "", ""),
+                ("no name", "Lists", ""),
+                ("separator", "Lists", "a.b"),
+                ("new", "Lists", "a"),
+                ("there", "Lists", "GitHub"),
+                ("capitals", "Lists", "github"),
+            )
+        },
         "refused": ErrorScreen("Read the folders", *error_words(refused)),
         "find": FindScreen({}, (["INBOX"], ["Lists"])),
         "no connection": ErrorScreen(
             "Read the folders", *error_words(lost, "Ctrl+R")
         ),
     }
+
+
+# ----------------------------------------------------------------------------
+async def close_popup(pilot, popup) -> None:
+    """Escape out of ``popup``: twice where New subfolder opened its list,
+    since the first closes only the list (#634)."""
+    if isinstance(popup, SubfolderScreen) and not popup.parent_folder:
+        parent = popup.query_one(ParentFolder)
+        await settle(pilot, lambda: parent.expanded)
+        await pilot.press("escape")
+        await settle(pilot, lambda: not parent.expanded)
+
+    await pilot.press("escape")
 
 
 # ----------------------------------------------------------------------------
@@ -271,7 +300,7 @@ async def collect(scene) -> dict[str, list[str]]:
             app.push_screen(popup)
             await reach(pilot, app, type(popup))
             seen[name] = words_on(app.screen)
-            await pilot.press("escape")
+            await close_popup(pilot, popup)
             await reach(pilot, app, FiltersScreen)
 
         await pilot.press("escape")

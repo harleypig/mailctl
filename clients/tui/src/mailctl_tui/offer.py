@@ -46,6 +46,7 @@ __all__ = [
     "SETTINGS",
     "SET_CHANGED",
     "STOPPED",
+    "SUBFOLDER",
     "TREE",
     "Command",
     "bindings",
@@ -79,6 +80,7 @@ ERROR = "error"
 FIND = "find"
 DELETE = "delete"
 MOVE = "move"
+SUBFOLDER = "subfolder"
 ABOUT = "about"
 STOPPED = "stopped"
 MENU = "menu"
@@ -596,6 +598,8 @@ COMMANDS: tuple[Command, ...] = (
     Command(DELETE, "y", "delete", "Delete"),
     Command(DELETE, "Y", "delete_for_good", "Delete for good"),
     Command(MOVE, "escape", "back", "Close"),
+    # A new folder inside another, for the filter form (#634).
+    Command(SUBFOLDER, "escape", "back", "Close"),
     # Help's About; Up and Down scroll it where it is taller than the
     # terminal (#612).
     Command(ABOUT, "escape", "back", "Close"),
@@ -682,6 +686,7 @@ COMMANDS: tuple[Command, ...] = (
 ENTER: tuple[Command, ...] = (
     Command(FIND, "enter", "submit", "Search"),
     Command(MOVE, "enter", "submit", "Move it there"),
+    Command(SUBFOLDER, "enter", "submit", "Use this folder"),
     Command(MAIL, "enter", "select_cursor", "Open"),
     Command(ADD, "enter", "submit", "Save filter..."),
 )

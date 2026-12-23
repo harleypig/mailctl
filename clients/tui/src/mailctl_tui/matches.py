@@ -34,6 +34,7 @@ __all__ = [
     "DIVIDER",
     "FILTER_VERSION",
     "NEW_FOLDER",
+    "NEW_SUBFOLDER",
     "NO_FOLDER",
     "OTHER",
     "OTHER_FOLDER",
@@ -86,14 +87,17 @@ OTHER_WORDS = "Other header..."
 # NUL, which no folder's name can hold, so none is ever taken for one.
 NO_FOLDER = "\x00 none"
 NEW_FOLDER = "\x00 new"
+NEW_SUBFOLDER = "\x00 new subfolder"
 OTHER_FOLDER = "\x00 other"
 
 NO_FOLDER_WORDS = "Don't move it"
 NEW_FOLDER_WORDS = "New folder..."
+NEW_SUBFOLDER_WORDS = "New subfolder..."
 OTHER_FOLDER_WORDS = "Other folder..."
 
-# Beside either: short enough for one row beside a scroll bar.
+# Beside them: short enough for one row beside a scroll bar.
 TYPE_IT = "you type it"
+IN_A_FOLDER = "in a folder"
 
 # The overlay's width, and the column its values start in, inside its
 # border and padding.
@@ -173,14 +177,19 @@ def grouped(
 
 
 # ----------------------------------------------------------------------------
-def folder_choices(folders: FolderGroups) -> list[Choice]:
+def folder_choices(
+    folders: FolderGroups, subfolders: bool = False
+) -> list[Choice]:
     """The folder drop-down's entries: no folder, every folder, and a
     folder that does not exist yet, typed (#523), which comes before the
-    user's, so it is reached without passing them all (#584)."""
-    return [
-        (NO_FOLDER, NO_FOLDER_WORDS, ""),
-        *grouped(folders, ((NEW_FOLDER, NEW_FOLDER_WORDS, TYPE_IT),)),
-    ]
+    user's, so it is reached without passing them all (#584); after it,
+    with ``subfolders``, one inside another folder (#634)."""
+    new: list[Choice] = [(NEW_FOLDER, NEW_FOLDER_WORDS, TYPE_IT)]
+
+    if subfolders:
+        new.append((NEW_SUBFOLDER, NEW_SUBFOLDER_WORDS, IN_A_FOLDER))
+
+    return [(NO_FOLDER, NO_FOLDER_WORDS, ""), *grouped(folders, tuple(new))]
 
 
 # ----------------------------------------------------------------------------
@@ -284,10 +293,27 @@ class HeaderSelect(ListSelect):
 
 class FolderSelect(ListSelect):
     """The folder a filter moves mail to: every folder the account has, by
-    its full name, and ``New folder...`` to type one it has not (#523)."""
+    its full name, ``New folder...`` to type one it has not (#523), and
+    ``New subfolder...``, which opens a popup and is never the value."""
 
     PROMPT = NO_FOLDER_WORDS.lower()
     NAME_WIDTH = 40
+
+    class SubfolderAsked(Message):
+        """``New subfolder...`` was chosen."""
+
+    # ------------------------------------------------------------------------
+    def on_select_overlay_update_selection(
+        self, event: SelectOverlay.UpdateSelection
+    ) -> None:
+        if self.entries[event.option_index][0] != NEW_SUBFOLDER:
+            return
+
+        event.stop()
+        event.prevent_default()
+        self.focus()
+        self.expanded = False
+        self.post_message(self.SubfolderAsked())
 
 
 class SearchFolder(ListSelect):
@@ -345,8 +371,7 @@ class FolderCell(Horizontal):
         self.typing = not listed
 
     # ------------------------------------------------------------------------
-    @staticmethod
-    def entries(folders: FolderGroups) -> list[Choice]:
+    def entries(self, folders: FolderGroups) -> list[Choice]:
         """The list's entries."""
         raise NotImplementedError
 
