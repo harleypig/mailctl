@@ -945,11 +945,13 @@ async def test_a_long_list_keeps_its_line(scene, size):
 
     async with app.run_test(size=size) as pilot:
         screen = await on_filters(pilot, app)
-        await shown_at(pilot, app, 10)
+        # From below, so it is on one of the list's lines but the last,
+        # where moving the highlight alone would leave it.
+        await shown_at(pilot, app, 24)
         await shown_at(pilot, app, 19)
         top = table(screen).scroll_offset.y
 
-        assert 0 < top < 19
+        assert 0 < top <= 19
 
         await ask(pilot, app, "t")
         await pilot.press("y")
