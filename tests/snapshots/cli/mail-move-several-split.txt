@@ -1,0 +1,12 @@
+$ mailctl mail move 1 2 --yes Lists
+exit: SystemExit(2)
+--- stdout
+
+--- stderr
+usage: mailctl [-h] [--version] [--verbose] [--debug] [--provider PROVIDER]
+               [--env-file [PATH]]
+               {mail,folder,filter,filterset,server,config,version,help} ...
+mailctl: error: unrecognized arguments: 1 word
+
+--- sieve calls
+--- imap calls

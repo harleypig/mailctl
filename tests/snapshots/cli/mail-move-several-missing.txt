@@ -1,0 +1,13 @@
+$ mailctl mail move 2 99 Lists --yes
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: no message with uid 99 in 'INBOX'; nothing was changed
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (2, 99))
+('logout',)

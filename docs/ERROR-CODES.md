@@ -108,8 +108,8 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 |------|-------|
 | `uid_below_one` | a UID is below 1 |
 | `no_such_message` | the folder holds no message with that UID; `fields` name the folder and the UIDs |
-| `no_uids` | `mail mark` or `mail delete` was given no UID |
-| `move_same_folder` | `mail move` was asked to move a message into the folder it is in, or `mail delete --trash` was given messages already in the trash folder |
+| `no_uids` | `mail mark`, `mail move`, or `mail delete` was given no UID |
+| `move_same_folder` | `mail move` was asked to move one or more messages into the folder they are already in, or `mail delete --trash` was given messages already in the trash folder |
 | `no_trash_folder` | `mail delete` has no trash folder to move messages to: the server marks none, and `trash_folder` is unset, or names a folder that is missing or cannot hold mail; or the one the server marks cannot hold mail. Nothing was deleted |
 | `uidvalidity_out_of_range` | a UIDVALIDITY is not a number the server could give |
 | `uidvalidity_changed` | the folder has been renumbered since the UIDs were read |
@@ -235,7 +235,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `move_failed` | moving messages failed |
 | `copy_failed` | copying messages failed |
 | `delete_failed` | deleting messages failed |
-| `partial_execution` | a pass over existing mail stopped part-way |
+| `partial_execution` | a pass over existing mail, or a move or delete of several messages, stopped part-way |
 | `filterset_list_failed` | listing the filter sets failed |
 | `filterset_read_failed` | reading a filter set failed |
 | `filterset_not_utf8` | the filter set is not UTF-8 |
@@ -244,6 +244,14 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `filterset_upload_failed` | storing a filter set failed |
 | `filterset_activate_failed` | activating a filter set, or leaving none active, failed |
 | `internal_error` | a guard on mailctl's own use of itself; only a bug reaches it |
+
+**A `mail move`, `mail delete`, or `filter apply` of several messages that
+fails once started says which it reached.** The error's `fields` then hold
+three lists of UIDs: `done`, the ones finished; `failed`, the ones being
+sent when it failed, which may or may not have been changed; and `left`, the
+ones never sent. The code is `partial_execution` where any were done, and
+otherwise the failure's own: `move_failed`, `delete_failed`, or
+`flags_failed`. A `filter apply` that copies, with `--keep`, names none.
 
 **A mail server that stops answering ends in one of these codes, not in a
 wait with no end.** mailctl gives up when the server sends nothing for 15

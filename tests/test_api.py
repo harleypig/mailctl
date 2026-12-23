@@ -2970,6 +2970,16 @@ def test_group_parameters_are_refused_as_parameters(start):
         ("mail.mark.plan", {"uids": [1], "keywords": [1]}),
         ("mail.move.plan", {"uid": 1}),
         ("mail.move.plan", {"destination": "INBOX.Lists"}),
+        (
+            "mail.move.plan",
+            {"uid": 1, "uids": [1], "destination": "INBOX.Lists"},
+        ),
+        ("mail.move.plan", {"uids": 1, "destination": "INBOX.Lists"}),
+        ("mail.move.plan", {"uids": ["1"], "destination": "INBOX.Lists"}),
+        (
+            "mail.move.plan",
+            {"uids": [1], "destination": "INBOX.Lists", "max_messages": -1},
+        ),
         ("mail.move.plan", {"uid": "1", "destination": "INBOX.Lists"}),
         ("mail.move.plan", {"uid": 1, "destination": "INBOX.Lists", "yes": 1}),
         ("mail.delete.plan", {}),
@@ -3504,6 +3514,124 @@ def test_mail_move_plans_then_moves_the_one_message_once(start):
     assert "sieve_connects" not in client.read_state()
 
 
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("uids", [[2, 1], [2]], ids=["two", "one"])
+def test_mail_move_plans_then_moves_a_group_once(start, uids):
+    """#647: red if the plan writes, if execute sends more than one MOVE,
+    if the id runs twice, or if a group of one is answered as ``uid`` is,
+    so a client would have two shapes to read."""
+    client = initialized(start)
+    planned = client.request(
+        "mail.move.plan", {"uids": uids, "destination": "Lists"}
+    )["result"]
+    plan = planned["document"]["plan"]
+
+    assert set(plan) == {
+        "command",
+        "changes",
+        "folder",
+        "uidvalidity",
+        "destination",
+        "count",
+        "messages",
+    }
+    assert (plan["command"], plan["changes"]) == ("mail move", True)
+    assert (plan["folder"], plan["destination"]) == ("INBOX", "INBOX.Lists")
+    assert plan["count"] == len(uids)
+    assert [item["uid"] for item in plan["messages"]] == uids
+    assert "imap_writes" not in client.read_state()
+
+    execute = ("mail.move.execute", {"plan_id": planned["plan_id"]})
+    done = client.request(*execute)["result"]["result"]
+
+    assert done == {
+        "command": "mail move",
+        "folder": "INBOX",
+        "destination": "INBOX.Lists",
+        "uids": uids,
+        "moved": len(uids),
+    }
+    assert client.read_state()["imap_writes"] == [
+        ["move", uids, "INBOX.Lists"]
+    ]
+    assert refusal(client.request(*execute))["code"] == "plan_unknown"
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("params", "code", "fields"),
+    [
+        pytest.param({"uids": []}, "no_uids", {}, id="none"),
+        pytest.param(
+            {"uids": [1, 99]},
+            "no_such_message",
+            {"folder": "INBOX", "uids": [99]},
+            id="one-missing",
+        ),
+        pytest.param(
+            {"uids": [1, 2], "max_messages": 1},
+            "max_messages",
+            {"count": 2, "limit": 1},
+            id="over-ceiling",
+        ),
+        pytest.param(
+            {"uid": 1, "max_messages": 0},
+            "max_messages",
+            {"count": 1, "limit": 0},
+            id="one-over-ceiling",
+        ),
+        pytest.param(
+            {"uids": [1, 2], "destination": "INBOX"},
+            "move_same_folder",
+            {"folder": "INBOX", "uids": [1, 2]},
+            id="same-folder",
+        ),
+        pytest.param(
+            {"uids": [1, 2], "destination": "Nowhere"},
+            "no_such_folder",
+            {"operation": "folder list"},
+            id="no-folder",
+        ),
+    ],
+)
+def test_mail_move_refuses_the_whole_group(start, params, code, fields):
+    client = initialized(start)
+    error = refusal(
+        client.request("mail.move.plan", {"destination": "Lists", **params})
+    )
+
+    assert error["code"] == code
+    assert fields.items() <= error["fields"].items()
+    assert "imap_writes" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+def test_a_group_move_that_stops_part_way_names_each_uid(start):
+    """#647: red if a client cannot tell from the error which messages
+    moved, which may have, and which were never sent."""
+    uids = list(range(1, 601))
+    client = initialized(start, messages={str(uid): BOSS_MAIL for uid in uids})
+    planned = client.request(
+        "mail.move.plan",
+        {"uids": uids, "destination": "Lists", "max_messages": 600},
+    )["result"]
+
+    state = client.read_state()
+    state["move_fails"] = 300
+    client.write_state(state)
+
+    error = refusal(
+        client.request("mail.move.execute", {"plan_id": planned["plan_id"]})
+    )
+
+    assert error["code"] == "partial_execution"
+    assert error["fields"] == {
+        "done": uids[:250],
+        "failed": uids[250:500],
+        "left": uids[500:],
+    }
+
+
 # A folder the server marks as holding deleted mail.
 TRASH = {"Bin": "\\Trash"}
 
@@ -3604,6 +3732,7 @@ def test_mail_delete_refuses_the_whole_plan(start, marked, params, code):
     ("method", "params"),
     [
         ("mail.move", {"uid": 1, "destination": "INBOX.Lists"}),
+        ("mail.move", {"uids": [1, 2], "destination": "INBOX.Lists"}),
         ("mail.delete", {"uids": [1]}),
         ("mail.delete", {"uids": [1], "discard": True}),
     ],
@@ -3635,6 +3764,7 @@ def test_mail_move_and_delete_refuse_a_folder_renumbered_since_the_plan(
     ("method", "params"),
     [
         ("mail.move.plan", {"uid": 1, "destination": "INBOX.Lists"}),
+        ("mail.move.plan", {"uids": [1, 2], "destination": "INBOX.Lists"}),
         ("mail.delete.plan", {"uids": [1]}),
     ],
 )

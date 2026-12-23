@@ -800,6 +800,11 @@ JSON_SCENARIOS = {
         ],
         {},
     ),
+    # #647: several UIDs get 'count' and 'messages', not one 'message'.
+    "mail-move-several-dry-json": (
+        ["mail", "move", "3", "1", "Lists", "--dry-run", "--json"],
+        {},
+    ),
     "mail-delete-dry-json": (
         ["mail", "delete", "2", "--dry-run", "--json"],
         WITH_TRASH,
@@ -1548,6 +1553,41 @@ SCENARIOS = {
     ),
     "mail-move-uidvalidity-yes": (
         ["mail", "move", "2", "Lists", "--uidvalidity", CURRENT, "--yes"],
+        {},
+    ),
+    # #647: several at once, in one MOVE, or refused whole. The folder is
+    # the last word, so options may stand before the UIDs or after it.
+    "mail-move-several-dry": (
+        ["mail", "move", "3", "1", "Lists", "--dry-run"],
+        {},
+    ),
+    "mail-move-several-yes": (
+        ["mail", "move", "--yes", "3", "1", "3", "Lists"],
+        {},
+    ),
+    "mail-move-several-notty": (["mail", "move", "3", "1", "Lists"], {}),
+    "mail-move-several-missing": (
+        ["mail", "move", "2", "99", "Lists", "--yes"],
+        {},
+    ),
+    "mail-move-several-same-folder": (
+        ["mail", "move", "1", "2", "INBOX", "--yes"],
+        {},
+    ),
+    "mail-move-several-stale-uidvalidity": (
+        ["mail", "move", "1", "2", "Lists", "--uidvalidity", STALE, "--yes"],
+        {},
+    ),
+    "mail-move-overcap": (
+        ["mail", "move", "1", "2", "Lists", "--max-messages", "1", "--yes"],
+        {},
+    ),
+    # One UID may still have an option between it and the folder.
+    "mail-move-split-yes": (["mail", "move", "2", "--yes", "Lists"], {}),
+    # A folder split from its UIDs by an option is refused, moving nothing:
+    # '2' would otherwise be the folder.
+    "mail-move-several-split": (
+        ["mail", "move", "1", "2", "--yes", "Lists"],
         {},
     ),
     # #548: a delete moves to the marked trash folder; --discard, and a

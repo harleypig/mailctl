@@ -1,4 +1,4 @@
-"""Moving one message and deleting several: ``utilities.move_delete``, over
+"""Moving and deleting messages by UID: ``utilities.move_delete``, over
 the mxroute transport and the conftest IMAP double.
 
 Planning reads and never writes, and refuses a UID the folder does not
@@ -10,6 +10,7 @@ checks the folder's UIDVALIDITY again, then sends the one write.
 from dataclasses import replace
 
 import pytest
+from imapclient.exceptions import IMAPClientError
 from utilities_support import DEFAULT_UIDVALIDITY
 
 from mailctl import MailctlError
@@ -126,6 +127,232 @@ def test_moving_into_the_folder_it_is_in_is_refused(
 
     assert caught.value.code == "move_same_folder"
     assert caught.value.fields == {"folder": "INBOX", "uid": 2}
+
+
+# ############################################################################
+# Moving a group (#647)
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def group(sessions, uids, destination: str = "INBOX.Lists", **options):
+    return move_delete.plan_move_group(
+        sessions, "INBOX", uids, destination, **options
+    )
+
+
+# ----------------------------------------------------------------------------
+def test_a_group_plan_reads_each_message_once_and_writes_nothing(
+    sessions, mailbox
+):
+    """Red if a UID given twice is counted twice, or the order is lost."""
+    plan = group(sessions, [3, 1, 3], "Lists")
+
+    assert (plan.mail.source, plan.mail.destination) == (
+        "INBOX",
+        "INBOX.Lists",
+    )
+    assert plan.mail.uids == [3, 1]
+    assert plan.mail.count == 2
+    assert plan.mail.moves and not plan.mail.discard
+    assert plan.mail.uidvalidity == DEFAULT_UIDVALIDITY
+    assert ("fetch", (3, 1)) in mailbox.calls
+    assert ("select_folder", "INBOX", False) not in mailbox.calls
+    assert writes(mailbox) == set()
+
+
+# ----------------------------------------------------------------------------
+def test_executing_a_group_sends_one_move_of_all_of_it(sessions, mailbox):
+    result = move_delete.execute_move_group(sessions, group(sessions, [3, 1]))
+
+    assert result.moved == 2
+    assert ("move", (3, 1), "INBOX.Lists") in mailbox.calls
+    assert mailbox.names().count("move") == 1
+    assert writes(mailbox) == {"move"}
+
+
+# ----------------------------------------------------------------------------
+def test_a_group_of_one_sends_what_moving_one_message_does(sessions, mailbox):
+    """Red if a group of one reaches the server any other way."""
+    before = len(mailbox.calls)
+    one = move_delete.plan_move(sessions, "INBOX", 2, "INBOX.Lists")
+    move_delete.execute_message(sessions, one)
+    middle = len(mailbox.calls)
+
+    # The one-message move left INBOX selected; start the group alike.
+    sessions.transport.uidvalidity("INBOX.Lists")
+    start = len(mailbox.calls)
+    plan = group(sessions, [2])
+    move_delete.execute_move_group(sessions, plan)
+
+    assert plan.mail == one
+    assert mailbox.calls[start:] == mailbox.calls[before:middle]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("uids", "options", "code", "fields"),
+    [
+        pytest.param([], {}, "no_uids", {}, id="none"),
+        pytest.param([1, 0], {}, "uid_below_one", {"uid": 0}, id="below-one"),
+        pytest.param(
+            [1, 98, 2, 99],
+            {},
+            "no_such_message",
+            {"folder": "INBOX", "uids": [98, 99]},
+            id="gone",
+        ),
+        pytest.param(
+            [1, 2],
+            {"destination": "Archive"},
+            "no_such_folder",
+            {"operation": "folder list"},
+            id="no-folder",
+        ),
+        pytest.param(
+            [1, 2],
+            {"destination": "inbox"},
+            "move_same_folder",
+            {"folder": "INBOX", "uids": [1, 2]},
+            id="same-folder",
+        ),
+        pytest.param(
+            [1, 2],
+            {"uidvalidity": STALE},
+            "uidvalidity_changed",
+            None,
+            id="stale",
+        ),
+    ],
+)
+def test_a_group_is_refused_whole(
+    sessions, mailbox, uids, options, code, fields
+):
+    """Red if the messages that could move are moved."""
+    with pytest.raises(MailctlError) as caught:
+        group(sessions, uids, **options)
+
+    assert caught.value.code == code
+    assert fields is None or caught.value.fields == fields
+    assert "create_folder" not in mailbox.names()
+    assert writes(mailbox) == set()
+
+
+# ----------------------------------------------------------------------------
+def test_a_group_over_the_ceiling_is_refused_reading_none(sessions, mailbox):
+    """Red if some are moved, or a repeated UID counts toward it."""
+    assert group(sessions, [1, 2, 1], max_messages=2).mail.count == 2
+
+    before = mailbox.names().count("fetch")
+
+    with pytest.raises(MailctlError) as caught:
+        group(sessions, [1, 2, 3], max_messages=2)
+
+    assert caught.value.code == "max_messages"
+    assert (caught.value.fields["count"], caught.value.fields["limit"]) == (
+        3,
+        2,
+    )
+    assert mailbox.names().count("fetch") == before
+    assert writes(mailbox) == set()
+
+
+# ----------------------------------------------------------------------------
+def test_one_message_is_held_to_a_ceiling_of_none(sessions, mailbox):
+    with pytest.raises(MailctlError) as caught:
+        move_delete.plan_move(
+            sessions, "INBOX", 2, "INBOX.Lists", max_messages=0
+        )
+
+    assert caught.value.code == "max_messages"
+    assert "fetch" not in mailbox.names()
+
+
+# ----------------------------------------------------------------------------
+def test_executing_a_group_checks_the_ceiling_again(sessions, mailbox):
+    """Red if execute trusts the plan rather than counting it."""
+    plan = replace(group(sessions, [1, 2]), max_messages=1)
+
+    with pytest.raises(MailctlError) as caught:
+        move_delete.execute_move_group(sessions, plan)
+
+    assert caught.value.code == "max_messages"
+    assert writes(mailbox) == set()
+
+
+# ----------------------------------------------------------------------------
+def fail_move_of(fake_imap, uid: int) -> None:
+    """Refuse the one MOVE that takes ``uid``."""
+    move = fake_imap.move
+
+    def refusing(uids, destination):
+        if uid in uids:
+            raise IMAPClientError("over quota")
+
+        move(uids, destination)
+
+    fake_imap.move = refusing
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("at", "code", "done", "failed", "left"),
+    [
+        pytest.param(
+            1, "move_failed", (1, 1), (1, 251), (251, 601), id="first-batch"
+        ),
+        pytest.param(
+            251,
+            "partial_execution",
+            (1, 251),
+            (251, 501),
+            (501, 601),
+            id="second-batch",
+        ),
+        pytest.param(
+            600,
+            "partial_execution",
+            (1, 501),
+            (501, 601),
+            (601, 601),
+            id="last-batch",
+        ),
+    ],
+)
+def test_a_group_that_stops_part_way_names_what_moved_and_what_did_not(
+    sessions, mailbox, at, code, done, failed, left
+):
+    """Red if a message is in none of the three lists or in two, if a batch
+    is sent after the one that failed, or if the message advises running
+    the same UIDs again, which is refused once any of them has gone."""
+    mailbox.messages = {uid: note(uid) for uid in range(1, 601)}
+    plan = group(sessions, range(1, 601), max_messages=600)
+    fail_move_of(mailbox, at)
+
+    with pytest.raises(MailctlError) as caught:
+        move_delete.execute_move_group(sessions, plan)
+
+    assert caught.value.code == code
+    assert caught.value.fields == {
+        "done": list(range(*done)),
+        "failed": list(range(*failed)),
+        "left": list(range(*left)),
+    }
+    assert [
+        uid for call in mailbox.calls if call[0] == "move" for uid in call[1]
+    ] == list(range(*done))
+
+    said = str(caught.value)
+
+    assert "over quota" in said
+    assert f"{len(range(*done))} of 600 message(s) were moved" in said
+    assert "Re-running" not in said
+
+    # Nothing is said of messages left where none were.
+    count = len(range(*left))
+    untouched = f"The remaining {count} were not touched."
+    assert (untouched in said) is bool(count)
+    assert ("not touched" in said) is bool(count)
 
 
 # ############################################################################
@@ -336,6 +563,67 @@ def test_executing_a_delete_checks_the_ceiling_again(sessions, mailbox):
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("discard", "call", "code", "did", "unsure"),
+    [
+        pytest.param(
+            False,
+            "move",
+            "move_failed",
+            "moved to 'Bin'",
+            "in either folder, or in both",
+            id="to-trash",
+        ),
+        pytest.param(
+            True,
+            "uid_expunge",
+            "delete_failed",
+            "deleted from 'INBOX'",
+            "still there and marked deleted",
+            id="for-good",
+        ),
+    ],
+)
+@pytest.mark.parametrize("batch", [1, 2, 3])
+def test_a_delete_that_stops_part_way_does_not_advise_the_same_uids_again(
+    sessions, mailbox, monkeypatch, discard, call, code, did, unsure, batch
+):
+    """Red if it says running the same command again is safe: the UIDs
+    already gone would refuse it. The codes are the transport's own."""
+    mailbox.messages = {uid: note(uid) for uid in range(1, 601)}
+    plan = delete(sessions, range(1, 601), discard=discard, max_messages=600)
+    write = getattr(mailbox, call)
+    sent = []
+
+    def refusing(*args):
+        sent.append(args)
+
+        if len(sent) == batch:
+            raise IMAPClientError("over quota")
+
+        write(*args)
+
+    monkeypatch.setattr(mailbox, call, refusing)
+
+    with pytest.raises(MailctlError) as caught:
+        move_delete.execute_delete(sessions, plan)
+
+    said = str(caught.value)
+    done = 250 * (batch - 1)
+    left = max(600 - 250 * batch, 0)
+
+    assert caught.value.code == (code if batch == 1 else "partial_execution")
+    assert caught.value.fields["done"] == list(range(1, done + 1))
+    assert caught.value.fields["left"] == list(range(601 - left, 601))
+    assert "over quota" in said
+    assert f"{done} of 600 message(s) were {did}" in said
+    assert unsure in said
+    assert (f"remaining {left} were not touched" in said) is bool(left)
+    assert ("not touched" in said) is bool(left)
+    assert "Re-running" not in said
+
+
+# ----------------------------------------------------------------------------
 def test_a_long_list_is_read_a_page_at_a_time(sessions, mailbox):
     """Red if every UID goes in one FETCH, past what a server's command
     line may hold."""
@@ -349,7 +637,7 @@ def test_a_long_list_is_read_a_page_at_a_time(sessions, mailbox):
 
 
 # ############################################################################
-# Refusals common to both
+# Refusals common to all
 # ############################################################################
 
 
@@ -357,6 +645,7 @@ PLANS = {
     "move": lambda sessions, uid, **pin: move_delete.plan_move(
         sessions, "INBOX", uid, "INBOX.Lists", **pin
     ),
+    "group": lambda sessions, uid, **pin: group(sessions, [uid], **pin),
     "delete": lambda sessions, uid, **pin: delete(sessions, [uid], **pin),
     "discard": lambda sessions, uid, **pin: delete(
         sessions, [uid], discard=True, **pin
@@ -364,6 +653,7 @@ PLANS = {
 }
 EXECUTES = {
     "move": move_delete.execute_message,
+    "group": move_delete.execute_move_group,
     "delete": move_delete.execute_delete,
     "discard": move_delete.execute_delete,
 }

@@ -1062,7 +1062,9 @@ class ImapSession:
         next starts, so a failure leaves whole chunks done and later ones
         untouched. Flags go first within a chunk because a move invalidates
         the UIDs the flag call would otherwise use. A failure after the
-        first chunk raises :class:`PartialExecution` with the counts.
+        first chunk raises :class:`PartialExecution` with the counts. Of
+        several messages, the error's ``fields`` name the UIDs ``done``,
+        those of the chunk that ``failed``, and those ``left`` unsent.
 
         Nothing here asks the user anything: whether a plan should run at
         all is the caller's decision, already made by the time this is
@@ -1076,13 +1078,27 @@ class ImapSession:
         flags = [flag.encode() for flag in plan.flags]
         done = MailActionResult()
 
+        sent = 0
+
         for chunk in chunked(plan.uids):
             try:
                 step = self._execute_chunk(plan, chunk, flags)
 
             except MailctlError as exc:
-                if not (done.flagged or done.moved or done.deleted):
+                if plan.count == 1:
                     raise
+
+                reached = {
+                    **exc.fields,
+                    "done": plan.uids[:sent],
+                    "failed": chunk,
+                    "left": plan.uids[sent + len(chunk) :],
+                }
+
+                if not sent:
+                    raise MailctlError(
+                        str(exc), code=exc.code, fields=reached
+                    ) from exc
 
                 fallback = (
                     plan.moves
@@ -1096,8 +1112,10 @@ class ImapSession:
                     fallback,
                     plan.destination,
                     code="partial_execution",
+                    fields=reached,
                 ) from exc
 
+            sent += len(chunk)
             done = MailActionResult(
                 flagged=done.flagged + step.flagged,
                 moved=done.moved + step.moved,
