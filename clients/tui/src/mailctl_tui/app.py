@@ -23,7 +23,7 @@ from rich.text import Text
 from textual import events, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
-from textual.command import Provider
+from textual.command import CommandPalette, Provider
 from textual.containers import Vertical, VerticalScroll
 from textual.reactive import reactive
 from textual.screen import ModalScreen, Screen
@@ -33,6 +33,8 @@ from textual.widgets import Footer, Input, Label, Static
 from . import about, configtest, prefs, retry, tips
 from .client import NO_METHOD, ApiClient, ApiError, ApiGone, Declined
 from .frame import (
+    ClosesOnce,
+    CommandScreen,
     Framed,
     Gated,
     GatedCommands,
@@ -75,7 +77,7 @@ WHILE_STOPPED = {"quit", "quit_now"}
 # ############################################################################
 
 
-class PasswordScreen(ModalScreen[str | None]):
+class PasswordScreen(ModalScreen[str | None], ClosesOnce):
     """Asks for the password the API needs, masked.
 
     It hands the value to whoever pushed it and keeps nothing: the field
@@ -759,6 +761,11 @@ class MailctlApp(App[None]):
             under = under.under
 
         self.push_screen(KeyMapScreen(under))
+
+    # ------------------------------------------------------------------------
+    def action_command_palette(self) -> None:
+        if not isinstance(self.screen, CommandPalette):
+            self.push_screen(CommandScreen(id="--command-palette"))
 
     # ------------------------------------------------------------------------
     def action_about(self) -> None:

@@ -16,17 +16,25 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from rich.text import Text
-from textual import events
+from textual import events, on
 from textual.actions import parse
 from textual.app import ComposeResult
+from textual.await_complete import AwaitComplete
 from textual.binding import BindingType
-from textual.command import DiscoveryHit, Hit, Hits, Provider
+from textual.command import (
+    CommandPalette,
+    DiscoveryHit,
+    Hit,
+    Hits,
+    Provider,
+)
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.dom import DOMNode
+from textual.message import Message
 from textual.screen import ModalScreen, Screen
 from textual.timer import Timer
 from textual.widget import Widget
-from textual.widgets import Rule, Static
+from textual.widgets import Input, OptionList, Rule, Static
 
 from . import retry
 from .client import ApiError, ApiGone
@@ -50,6 +58,8 @@ if TYPE_CHECKING:
     from .app import MailctlApp
 
 __all__ = [
+    "ClosesOnce",
+    "CommandScreen",
     "Framed",
     "Gated",
     "GatedCommands",
@@ -78,11 +88,33 @@ def action_name(action: str) -> str:
 
 
 # ############################################################################
+# Closing
+# ############################################################################
+
+
+class ClosesOnce(Screen):
+    """A screen that closes itself and never the one under it.
+
+    Textual's ``dismiss`` closes whichever screen is on top, so a second
+    Enter queued before this one had gone closed the screen underneath,
+    or ended the app where that was the last (#645). Name it after a
+    Textual screen among the bases: Textual takes its styles from the
+    first."""
+
+    # ------------------------------------------------------------------------
+    def dismiss(self, result: Any = None) -> AwaitComplete:
+        if not self.is_active:
+            return AwaitComplete.nothing()
+
+        return super().dismiss(result)
+
+
+# ############################################################################
 # Gating
 # ############################################################################
 
 
-class Gated(Screen):
+class Gated(ClosesOnce):
     """A screen whose keys are its commands in ``offer.COMMANDS``. One the
     provider does not offer is hidden; one the screen, as it stands, has
     no use for is dimmed, and pressing it says why (R5, D5)."""
@@ -1106,6 +1138,23 @@ class GatedCommands(Provider):
                 )
 
 
+# Textual's own CommandPalette and Screen differ in how their private
+# handlers are declared, which pyright reports of any class with both.
+class CommandScreen(  # pyright: ignore[reportIncompatibleMethodOverride]
+    CommandPalette, ClosesOnce
+):
+    """The command list itself: Textual's, run once however quickly Enter
+    is pressed again (#645)."""
+
+    # ------------------------------------------------------------------------
+    @on(Input.Submitted)
+    @on(OptionList.OptionSelected)
+    def chosen(self, event: Message) -> None:
+        # Textual's own handlers run the command each time they are told.
+        if not self.is_active:
+            event.prevent_default()
+
+
 # ############################################################################
 # The menus
 # ############################################################################
@@ -1339,6 +1388,10 @@ class MenuScreen(Gated, ModalScreen[None]):
     async def action_choose(self) -> None:
         """Run the entry the cursor is on, as its key does, on the screen
         under the menu; one not usable now says why on its status line."""
+        # The second click of a double click, the menu closed by the first.
+        if not self.is_active:
+            return
+
         listing = self.query_one(MenuList)
 
         if not listing.entries:
