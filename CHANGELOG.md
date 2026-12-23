@@ -156,7 +156,9 @@ FEATURES:
   it to mail already there** ([#584], [#524]). After a save, or with `x`
   on Filters, choose the open folder, the default one, or every folder.
   It shows how many messages match and what would happen to them, and
-  changes nothing until you confirm.
+  changes nothing until you confirm. Where it would delete mail for
+  good, it takes a capital `Y`, and a lower-case `y` does nothing
+  ([#632]).
 * **The TUI has a settings file of your own, and remembers the rest**
   ([#584]). It reads `~/.config/mailctl/tui.toml` and changes it only
   when you choose View, Save settings to file, which shows the change
@@ -2498,6 +2500,7 @@ NOTES:
 [#584]: https://github.com/harleypig/mailctl/issues/584
 [#616]: https://github.com/harleypig/mailctl/issues/616
 [#625]: https://github.com/harleypig/mailctl/issues/625
+[#632]: https://github.com/harleypig/mailctl/issues/632
 [#612]: https://github.com/harleypig/mailctl/issues/612
 [#609]: https://github.com/harleypig/mailctl/issues/609
 [#551]: https://github.com/harleypig/mailctl/issues/551

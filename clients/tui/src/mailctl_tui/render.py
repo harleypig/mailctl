@@ -30,6 +30,7 @@ __all__ = [
     "applied_words",
     "apply_button",
     "apply_count",
+    "apply_discards",
     "apply_doing",
     "apply_effect",
     "apply_lines",
@@ -822,6 +823,17 @@ def apply_count(plan: dict) -> int:
 
 
 # ----------------------------------------------------------------------------
+def apply_discards(plan: dict) -> bool:
+    """Whether the plan deletes at least one message for good. Its mail
+    says so, not its actions, since one that also keeps deletes nothing;
+    anything but a plain False there is read as deleting."""
+    return any(
+        item.get("count") and item.get("discard") is not False
+        for item in apply_sources(plan)
+    )
+
+
+# ----------------------------------------------------------------------------
 def apply_effect(plan: dict) -> tuple[str, str]:
     """What applying does to each message, in the actions' own verbs: the
     phrase for the plan (``moves them to 'Orders'``) and the button's
@@ -831,7 +843,7 @@ def apply_effect(plan: dict) -> tuple[str, str]:
     seen = any(str(flag).lower() == SEEN for flag in actions.get("flags", []))
     marks = "marks them read" if seen else "flags them"
 
-    if actions.get("discard"):
+    if apply_discards(plan):
         return "deletes them", "Delete"
 
     if actions.get("fileinto") and actions.get("keep"):
@@ -922,8 +934,13 @@ def apply_lines(plan: dict, now: datetime) -> list[str]:
             f"{messages_words(count)} match {where}. Applying {phrase}."
         )
 
-        if plan.get("actions", {}).get("discard"):
-            lines.append("mailctl cannot bring a deleted message back.")
+        if apply_discards(plan):
+            lines += [
+                "mailctl cannot bring a deleted message back.",
+                "",
+                "Press capital Y to delete them for good, or Back to keep "
+                "them. A lower-case y does nothing.",
+            ]
 
     messages = [
         item
@@ -973,12 +990,11 @@ def apply_lines(plan: dict, now: datetime) -> list[str]:
 
 
 # ----------------------------------------------------------------------------
-def apply_button(plan: dict, key: str = "y") -> str:
+def apply_button(plan: dict) -> str:
     """The button that carries the plan out: its count and its verb."""
     _phrase, verb = apply_effect(plan)
-    words = f"{verb} {messages_words(apply_count(plan))}"
 
-    return f"{words}  {key}" if key else words
+    return f"{verb} {messages_words(apply_count(plan))}  y"
 
 
 # ----------------------------------------------------------------------------
@@ -993,8 +1009,8 @@ def apply_prompt(plan: dict) -> str:
     if not plan.get("changes"):
         return "Enter or Esc looks somewhere else."
 
-    if plan.get("actions", {}).get("discard"):
-        return "Type the count, then Tab to the button; Esc goes back."
+    if apply_discards(plan):
+        return "Capital Y deletes them for good; Enter or Esc keeps them."
 
     return "y carries it out; Enter or Esc goes back and changes nothing."
 

@@ -2,9 +2,10 @@
 
 The filter acts by its name, as the server holds it: where to look, then
 ``filter.apply.plan``'s counts and the first messages, then a decision that
-starts on Back and needs ``y``, then ``filter.apply.execute``. A filter
-that deletes asks for the count to be typed first. Nothing moves until the
-plan has been shown, and Enter alone never carries it out (#584 D7).
+starts on Back and needs ``y``, then ``filter.apply.execute``. A plan that
+deletes mail for good needs a capital ``Y`` instead (#632). Nothing moves
+until the plan has been shown, and Enter alone never carries it out (#584
+D7).
 """
 
 import contextlib
@@ -16,7 +17,7 @@ from textual import work
 from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.containers import Horizontal, VerticalScroll
-from textual.widgets import Button, Input, OptionList, Static
+from textual.widgets import Button, OptionList, Static
 from textual.widgets.option_list import Option
 
 from . import render
@@ -51,17 +52,6 @@ class ApplyScreen(Framed):
     }
     ApplyScreen #apply-text {
         margin-top: 1;
-    }
-    ApplyScreen #typed {
-        width: 12;
-    }
-    ApplyScreen #typed-row {
-        height: auto;
-        margin-top: 1;
-    }
-    ApplyScreen #typed-row Static {
-        width: auto;
-        padding: 0 1 0 0;
     }
     ApplyScreen #apply-actions {
         height: auto;
@@ -119,10 +109,6 @@ class ApplyScreen(Framed):
                 markup=False,
             )
 
-            with Horizontal(id="typed-row", classes="hidden"):
-                yield Static("", id="typed-label", markup=False)
-                yield Input(id="typed", type="integer")
-
         with Horizontal(id="apply-actions"):
             yield Button(
                 f"Back  {key_words('escape')}", id="apply-back", compact=True
@@ -159,8 +145,12 @@ class ApplyScreen(Framed):
 
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
-        if action == "apply":
-            return self.state == self.PLANNED and self.can_apply()
+        if action in ("apply", "apply_for_good"):
+            return (
+                self.state == self.PLANNED
+                and self.can_apply()
+                and (action == "apply_for_good") is self.discards()
+            )
 
         if action == "raise_limit":
             return self.state == self.PLANNED and bool(
@@ -177,14 +167,17 @@ class ApplyScreen(Framed):
 
     # ------------------------------------------------------------------------
     def why(self, action: str) -> str | None:
-        if action == "apply" and self.state == self.PLANNED:
-            if self.deletes() and not self.typed_right():
-                return f"type {self.count()} first to confirm deleting."
+        if action in ("apply", "apply_for_good"):
+            if self.state != self.PLANNED:
+                return "there is no plan to carry out yet."
 
-            return "this plan has nothing to carry out."
+            if not self.can_apply():
+                return "this plan has nothing to carry out."
 
-        if action == "apply":
-            return "there is no plan to carry out yet."
+            if self.discards():
+                return "this deletes mail for good, so it takes a capital Y."
+
+            return "this plan deletes nothing; y carries it out."
 
         if action == "raise_limit":
             return "the plan is within the limit."
@@ -252,7 +245,6 @@ class ApplyScreen(Framed):
         self.plan, self.plan_id = {}, ""
         self.set_state(self.CHOOSE)
         self.query_one("#where").remove_class("hidden")
-        self.query_one("#typed-row").add_class("hidden")
         self.query_one("#apply-go").add_class("hidden")
         self.say(
             "Look where? This only looks. Nothing changes until you confirm "
@@ -265,25 +257,16 @@ class ApplyScreen(Framed):
     # ------------------------------------------------------------------------
     def show_plan(self) -> None:
         """The plan: the count and what applying does, the first messages,
-        and the decision, on Back."""
+        and the decision, on Back. A plan that deletes mail for good has no
+        button that does it, for Enter or a click to press."""
         self.set_state(self.PLANNED)
         self.query_one("#where").add_class("hidden")
         self.say("\n".join(render.apply_lines(self.plan, datetime.now())))
         go = self.query_one("#apply-go", Button)
-        typed = self.query_one("#typed-row")
-        self.query_one("#typed", Input).value = ""
 
-        if self.can_apply() or (self.deletes() and self.count()):
+        if self.wanted("apply"):
             go.label = Text(render.apply_button(self.plan))
             go.remove_class("hidden")
-
-        typed.set_class(not self.deletes() or not self.ready(), "hidden")
-
-        if self.deletes() and self.ready():
-            self.query_one("#typed-label", Static).update(
-                Text(f"Type {self.count()} to confirm:")
-            )
-            go.label = Text(render.apply_button(self.plan, key=""))
 
         self.query_one("#apply-back", Button).focus()
         self.show_prompt(render.apply_prompt(self.plan))
@@ -302,44 +285,22 @@ class ApplyScreen(Framed):
         return render.apply_count(self.plan)
 
     # ------------------------------------------------------------------------
-    def ready(self) -> bool:
+    def can_apply(self) -> bool:
         """Whether the plan changes something and is within the limit."""
         return bool(self.plan.get("changes")) and not self.plan.get(
             "over_limit"
         )
 
     # ------------------------------------------------------------------------
-    def deletes(self) -> bool:
-        return bool((self.plan.get("actions") or {}).get("discard"))
-
-    # ------------------------------------------------------------------------
-    def typed_right(self) -> bool:
-        return self.query_one("#typed", Input).value.strip() == str(
-            self.count()
-        )
-
-    # ------------------------------------------------------------------------
-    def can_apply(self) -> bool:
-        """Whether the plan may be carried out now: it changes something,
-        is within the limit, and a delete has had its count typed."""
-        return self.ready() and (not self.deletes() or self.typed_right())
-
-    # ------------------------------------------------------------------------
-    def on_input_changed(self, event: Input.Changed) -> None:
-        event.stop()
-        self.refresh_bindings()
-
-    # ------------------------------------------------------------------------
-    def on_input_submitted(self, event: Input.Submitted) -> None:
-        # Enter alone never carries a plan out (D7): y or the button does.
-        event.stop()
+    def discards(self) -> bool:
+        return render.apply_discards(self.plan)
 
     # ------------------------------------------------------------------------
     def on_button_pressed(self, event: Button.Pressed) -> None:
         event.stop()
 
         if event.button.id == "apply-go":
-            if self.state == self.PLANNED and self.can_apply():
+            if self.wanted("apply"):
                 self.action_apply()
 
             elif reason := self.why("apply"):
@@ -370,7 +331,7 @@ class ApplyScreen(Framed):
     # ------------------------------------------------------------------------
     def action_raise_limit(self) -> None:
         """Plan again with the ceiling at the count; the plan still needs
-        ``y``."""
+        its own key."""
         self.raise_to(self.count())
 
     # ------------------------------------------------------------------------
@@ -383,10 +344,13 @@ class ApplyScreen(Framed):
         self.make_plan(self.asked)
 
     # ------------------------------------------------------------------------
+    def action_apply_for_good(self) -> None:
+        self.action_apply()
+
+    # ------------------------------------------------------------------------
     def action_apply(self) -> None:
         self.set_state(self.APPLYING)
         self.query_one("#apply-go").add_class("hidden")
-        self.query_one("#typed-row").add_class("hidden")
         self.say(
             f"{render.apply_doing(self.plan)} ...\n"
             "What has been changed stays changed if you stop."

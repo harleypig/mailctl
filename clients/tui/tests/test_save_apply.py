@@ -9,17 +9,18 @@ import re
 
 import pytest
 from conftest import SIZE, reach, settle
-from mailctl_tui.apply import ApplyScreen
-from mailctl_tui.frame import MenuScreen
+from mailctl_tui.apply import ApplyScreen, FiltersApplyScreen
+from mailctl_tui.frame import GatedCommands, MenuScreen, key_map
 from mailctl_tui.popup import CeilingScreen, ErrorScreen, SetChangedScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from mailctl_tui.sections import FiltersScreen
 from test_flow import error_popup, open_form, open_plan, ready, shown
 from test_menus import entries, open_menu, screen_text
 from test_waits import cancel_ids, request_id
+from test_wording import provider_words, words_on
 from textual.command import CommandPalette
 from textual.containers import VerticalScroll
-from textual.widgets import Button, Input, Static
+from textual.widgets import Button, Static
 
 SMALL = (80, 24)
 
@@ -120,7 +121,7 @@ def apply_plan(
         "uidvalidity": 9,
         "destination": "INBOX.GitHub",
         "flags": [],
-        "discard": False,
+        "discard": bool(actions and actions["discard"]),
         "moves": count,
         "copies": 0,
         "count": count,
@@ -157,6 +158,19 @@ DELETES = {
     "flags": [],
     "keep": False,
     "stop": None,
+}
+
+DELETED = {
+    "version": 2,
+    "result": {
+        "command": "filter apply",
+        "source": "INBOX",
+        "destination": "",
+        "flagged": 0,
+        "moved": 0,
+        "deleted": 14,
+        "copied": 0,
+    },
 }
 
 APPLIED = {
@@ -313,41 +327,147 @@ async def test_apply_is_offered_on_filters_for_the_highlighted_filter(scene):
 
 
 # ----------------------------------------------------------------------------
-async def test_a_filter_that_deletes_asks_for_the_count_typed(scene):
-    """y does nothing until the count is typed; then it carries the plan
-    out. Break: let y delete before the count is typed and this goes
-    red."""
-    scene.flow(apply_plans=[apply_plan(actions=DELETES)], apply_result=APPLIED)
+async def from_the_save(pilot, app) -> None:
+    """Where to look, after a filter is saved."""
+    await saved(pilot, app)
+    await pilot.press("enter")
+    await reach(pilot, app, ApplyScreen)
+
+
+# ----------------------------------------------------------------------------
+async def from_filters(pilot, app) -> None:
+    """Where to look, for the filter highlighted on Filters."""
+    await ready(pilot, app)
+    await pilot.press("2")
+    await reach(pilot, app, FiltersScreen)
+    await settle(pilot, lambda: bool(app.screen.highlighted()))
+    await pilot.press("x")
+    await reach(pilot, app, FiltersApplyScreen)
+
+
+STARTS = {"after a save": from_the_save, "from Filters": from_filters}
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("start", list(STARTS))
+async def test_an_apply_that_discards_takes_a_capital_y(scene, start):
+    """From each place an apply is started (#632): the plan says mail is
+    gone for good and which key does it; a lower-case ``y`` does nothing,
+    Enter and Escape go back, and only ``Y`` carries it out. No button
+    stands for that key. Break: take ``y`` for it, or focus a button that
+    does it, and this goes red."""
+    scene.flow(apply_plans=[apply_plan(actions=DELETES)], apply_result=DELETED)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await STARTS[start](pilot, app)
+
+        for number, key in enumerate(("enter", "escape"), 1):
+            await planned(pilot, app, scene, number)
+
+            drawn = " ".join(screen_text(app).split())
+
+            assert "Applying deletes them." in drawn
+            assert "cannot bring a deleted message back" in drawn
+            assert (
+                "Press capital Y to delete them for good, or Back to keep "
+                "them. A lower-case y does nothing."
+            ) in drawn
+            assert app.screen.prompt_words == (
+                "Capital Y deletes them for good; Enter or Esc keeps them."
+            )
+            assert provider_words(words_on(app.screen)) == []
+
+            await pilot.press("y")
+            app.screen.query_one("#apply-go", Button).press()
+            await pilot.pause(0.1)
+
+            assert app.screen.state == ApplyScreen.PLANNED
+            assert [
+                button.id
+                for button in app.screen.query(Button)
+                if button.display
+            ] == ["apply-back"]
+
+            await pilot.press(key)
+            await settle(pilot, lambda: app.screen.state == ApplyScreen.CHOOSE)
+
+        assert scene.params("filter.apply.execute") == []
+
+        await planned(pilot, app, scene, 3)
+        await pilot.press("Y")
+        await settle(pilot, lambda: app.screen.state == ApplyScreen.DONE)
+
+        assert "14 messages deleted" in shown(app, "#apply-text")
+
+    assert scene.params("filter.apply.execute") == [{"plan_id": "a-3"}]
+
+
+# ----------------------------------------------------------------------------
+async def test_no_list_of_commands_carries_a_discard_out(scene):
+    """Enter on an entry of the Filter menu or of the command list would
+    do without Shift what ``Y`` does, so neither offers it; the menu's own
+    entry says which key does. The key map lists ``Y``. Break: give the
+    command a menu, or list it with Ctrl+P, and this goes red."""
+    scene.flow(apply_plans=[apply_plan(actions=DELETES)])
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
-        await saved(pilot, app)
-        await pilot.press("enter")
-        await reach(pilot, app, ApplyScreen)
+        await from_the_save(pilot, app)
         await planned(pilot, app, scene)
+        await open_menu(pilot, app, "alt+f", "Filter")
 
-        assert "Applying deletes them." in shown(app, "#apply-text")
-        assert "cannot bring a deleted message back" in shown(
-            app, "#apply-text"
-        )
-        assert shown(app, "#typed-label") == "Type 14 to confirm:"
+        assert not any("Delete" in line for line in entries(app))
+
+        await pilot.press("escape")
+        await reach(pilot, app, ApplyScreen)
+
+        listed = GatedCommands(app.screen).entries()
+        names = {item.action for item, _target in listed}
+
+        assert "replan" not in names
+        assert "back" in names
+        assert not {"apply", "apply_for_good"} & names
+
+        rows = dict(dict(key_map(app, app.screen))["This screen"])
+
+        assert rows["Y"] == "Delete the mail for good"
 
         await pilot.press("y")
-        app.screen.query_one("#apply-go", Button).press()
-        await pilot.pause()
+        await pilot.pause(0.1)
 
-        assert app.screen.state == ApplyScreen.PLANNED
         assert shown(app, "Notice") == (
-            "Not yet: type 14 first to confirm deleting."
+            "y Carry out the plan: this deletes mail for good, so it takes "
+            "a capital Y."
         )
 
-        app.screen.query_one("#typed", Input).focus()
-        await pilot.press("1", "4", "enter")
-        await pilot.pause()
+    assert scene.params("filter.apply.execute") == []
+
+
+# ----------------------------------------------------------------------------
+async def test_a_filter_that_deletes_but_discards_nothing_takes_y(scene):
+    """What the plan says of the mail decides, not the filter's actions: a
+    filter that deletes and keeps only marks its mail, and ``y`` carries it
+    out, with ``Y`` doing nothing. Break: read ``actions`` for it, and this
+    goes red."""
+    plan = apply_plan(actions={**DELETES, "keep": True, "flags": ["\\Seen"]})
+    plan["plan"]["mail"]["discard"] = False
+    scene.flow(apply_plans=[plan], apply_result=APPLIED)
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await from_the_save(pilot, app)
+        await planned(pilot, app, scene)
+
+        assert "Applying marks them read." in shown(app, "#apply-text")
+        assert "capital" not in screen_text(app)
+
+        await pilot.press("Y")
+        await pilot.pause(0.1)
 
         assert app.screen.state == ApplyScreen.PLANNED
+        assert scene.params("filter.apply.execute") == []
 
-        app.screen.query_one("#apply-back", Button).focus()
         await pilot.press("y")
         await settle(pilot, lambda: app.screen.state == ApplyScreen.DONE)
 

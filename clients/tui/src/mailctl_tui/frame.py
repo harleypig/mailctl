@@ -1018,7 +1018,7 @@ class GatedCommands(Provider):
             if item.key is None and item.screen != ANYWHERE:
                 continue
 
-            if item.retired:
+            if item.retired or item.key_only:
                 continue
 
             target: DOMNode
