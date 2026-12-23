@@ -629,25 +629,42 @@ async def test_the_status_line_is_one_line_cut_short(scene):
 # ----------------------------------------------------------------------------
 async def test_leaving_mail_while_a_message_opens_stops_it(scene):
     """The request is cancelled, and its late answer opens nothing over
-    another section. Break: switch without ``leave`` and the message is
-    pushed onto Filters, so this goes red."""
-    scene.flow(hold="mail.view")
+    another section; back on Mail the message is read afresh (#659 - the
+    re-read taken for the late answer). Break: switch without ``leave``,
+    or let a stopped read's answer through to the pane, and this goes
+    red."""
+    scene.flow(hold="mail.view", hold_deaf=True)
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
         await search(pilot, app)
+        mail = app.screen
         await pilot.press("enter")
-        await settle(pilot, lambda: scene.seen().get("held") == "mail.view")
+        await settle(
+            pilot,
+            lambda: scene.seen().get("held") == "mail.view" and mail.opening,
+        )
+        late = mail.wait.call.future
         await go(pilot, app, "2", "filters")
-        scene.release()
         await settle(pilot, lambda: bool(scene.params("$/cancelRequest")))
-        await pilot.pause(0.3)
 
+        assert not late.done()
+
+        scene.release()
+        await settle(pilot, late.done)
+        await settle(pilot, lambda: mail.read_worker.is_finished)
+        await pilot.pause()
+
+        assert late.result()["message"]["uid"] == 41
         assert isinstance(app.screen, FiltersScreen)
+        assert not mail.message
+        assert len(scene.params("mail.view")) == 1
 
         await go(pilot, app, "1", "mail")
+        await settle(pilot, lambda: bool(mail.message))
 
-        assert not getattr(app.screen, "message", None)
+        assert app.screen is mail
+        assert len(scene.params("mail.view")) == 2
 
 
 # ############################################################################

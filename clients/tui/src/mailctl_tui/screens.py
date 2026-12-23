@@ -91,7 +91,7 @@ from .remove import (
     Scope,
     heading,
 )
-from .scroll import TextPane
+from .scroll import ScrollPane, TextPane
 from .subfolder import SubfolderScreen, parent_for
 from .text import block, one_line
 from .themes import Toggle
@@ -3615,7 +3615,7 @@ class AddScreen(Framed):
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
-        with VerticalScroll():
+        with ScrollPane():
             yield Static(Text(self.heading()), id="add-title", markup=False)
 
             if self.note:
@@ -4422,7 +4422,7 @@ class PlanScreen(Framed):
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
-        with VerticalScroll():
+        with ScrollPane():
             yield Static(Text(self.heading()), id="plan-title", markup=False)
             yield Static(Text(self.summary()), id="summary", markup=False)
             yield section("warnings", "\n".join(self.warnings()))

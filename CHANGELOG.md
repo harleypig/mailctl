@@ -410,6 +410,15 @@ BUG FIXES:
   and the filter shown on Filters. In the folder tree, Home pressed just
   after End, or `g` after `G`, no longer leaves the highlight out of
   sight.
+* **Quick key presses count in the rest of the TUI too** ([#655]). Up,
+  Down, PgUp and PgDn pressed faster than the screen was redrawn counted
+  as one press in the key map (`?`), the forms that add a filter and find
+  mail, the screens that show a filter's changes and apply it, and the
+  "mailctl stopped" screen. So did Up and Down in Help's About, and PgUp
+  and PgDn in the lists of server alerts. Each press now counts.
+* **PgUp, PgDn, Home and End scroll two more of the TUI's popups**
+  ([#655]): Help's About, and the question asked before a folder is made
+  or renamed. Before, only Up and Down scrolled them.
 
 NOTES:
 
@@ -2632,4 +2641,5 @@ NOTES:
 [#646]: https://github.com/harleypig/mailctl/issues/646
 [#645]: https://github.com/harleypig/mailctl/issues/645
 [#652]: https://github.com/harleypig/mailctl/issues/652
+[#655]: https://github.com/harleypig/mailctl/issues/655
 [#647]: https://github.com/harleypig/mailctl/issues/647

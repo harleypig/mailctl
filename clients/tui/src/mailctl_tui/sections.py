@@ -63,6 +63,7 @@ from .offer import (
 from .popup import ErrorScreen, Popup
 from .render import error_code, failure
 from .screens import FiltersAddScreen
+from .scroll import move_soon
 from .text import one_line
 from .wait import Stopped, Wait
 
@@ -111,6 +112,27 @@ class FilterList(DataTable):
         # one highlighted it does nothing more (#584).
         if meta.get("row") != self.cursor_row:
             await super()._on_click(event)
+
+
+class AlertLog(RichLog):
+    """The mail server's alerts, one after another, whose keys add up as a
+    :class:`.scroll.TextPane`'s do (#655)."""
+
+    # ------------------------------------------------------------------------
+    def action_scroll_down(self) -> None:
+        move_soon(self, 1)
+
+    # ------------------------------------------------------------------------
+    def action_scroll_up(self) -> None:
+        move_soon(self, -1)
+
+    # ------------------------------------------------------------------------
+    def action_page_down(self) -> None:
+        move_soon(self, self.scrollable_content_region.height)
+
+    # ------------------------------------------------------------------------
+    def action_page_up(self) -> None:
+        move_soon(self, -self.scrollable_content_region.height)
 
 
 class ListEdge(Rule):
@@ -335,7 +357,7 @@ class FiltersScreen(Framed):
             yield FilterList(
                 id="filters", cursor_type="row", zebra_stripes=True
             )
-            yield RichLog(id="alerts", markup=False, wrap=True)
+            yield AlertLog(id="alerts", markup=False, wrap=True)
             yield ListEdge(id="between")
 
             with FilterText(id="filter-view"):
@@ -1277,7 +1299,7 @@ class AccountScreen(NotBuilt):
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
         yield from super().compose_body()
-        yield RichLog(id="account-alerts", markup=False, wrap=True)
+        yield AlertLog(id="account-alerts", markup=False, wrap=True)
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:

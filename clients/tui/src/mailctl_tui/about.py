@@ -28,6 +28,7 @@ from .client import NO_METHOD, ApiClient, ApiError, ApiGone, Declined
 from .offer import ABOUT, bindings
 from .popup import Popup
 from .render import error_message
+from .scroll import ScrollPane
 from .text import one_line
 
 __all__ = [
@@ -363,7 +364,7 @@ class AboutScreen(Popup):
 
     # ------------------------------------------------------------------------
     def compose_lines(self) -> ComposeResult:
-        with VerticalScroll():
+        with ScrollPane():
             yield from super().compose_lines()
 
     # ------------------------------------------------------------------------
@@ -386,11 +387,3 @@ class AboutScreen(Popup):
             words = f"{self.API}\n  Not available: {unavailable(exc)}"
 
         self.query_one("#about-api", Static).update(Text(words))
-
-    # ------------------------------------------------------------------------
-    def action_down(self) -> None:
-        self.query_one(VerticalScroll).scroll_down()
-
-    # ------------------------------------------------------------------------
-    def action_up(self) -> None:
-        self.query_one(VerticalScroll).scroll_up()
