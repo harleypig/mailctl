@@ -437,6 +437,8 @@ class MailScreen(Framed):
         # shown or hidden, from its key to its answer, the question it may
         # ask between the two included.
         self.removing = False
+        # The delete or the move last sent to be carried out.
+        self.carrying_out = ""
         # The folder being renamed, its new name, and the separator between
         # names, until the folders are read again (#526).
         self.renamed: tuple[str, str, str] | None = None
@@ -2402,6 +2404,7 @@ class MailScreen(Framed):
                     doing = f"Deleting {render.messages_words(count)}"
 
             changing = True
+            self.carrying_out = action
             self.removed(
                 await self.ask(
                     "mail.delete.execute",
@@ -2609,6 +2612,7 @@ class MailScreen(Framed):
                 doing=doing,
             )
             changing = True
+            self.carrying_out = "move_message"
             self.removed(
                 await self.ask(
                     "mail.move.execute",
@@ -2672,6 +2676,7 @@ class MailScreen(Framed):
 
             count = int(plan.get("count") or 0)
             changing = True
+            self.carrying_out = "move_listed"
             self.removed(
                 await self.ask(
                     "mail.move.execute",
@@ -2708,8 +2713,10 @@ class MailScreen(Framed):
         self, exc: ApiError | ApiGone, action: str, changing: bool
     ) -> None:
         """Say why a delete or a move failed, and how to go on. A list out
-        of date is read again, and so is one whose change had begun."""
+        of date is read again, and so is one whose change had begun, the
+        folders first where it failed part way."""
         code = render.error_code(exc)
+        part_way = render.part_way(exc)
         stale = code in LIST_STALE
         then = ""
 
@@ -2746,10 +2753,10 @@ class MailScreen(Framed):
             short = "Couldn't move the message"
 
         elif action == "move_listed":
-            short = "Couldn't move them"
+            short = f"Couldn't move them{' all' if part_way else ''}"
 
         elif action == "delete_listed":
-            short = "Couldn't delete them"
+            short = f"Couldn't delete them{' all' if part_way else ''}"
 
         else:
             short = "Couldn't delete it"
@@ -2762,8 +2769,23 @@ class MailScreen(Framed):
             then,
         )
 
-        # A change that failed part way may have taken some of them.
-        if stale or changing:
+        if part_way:
+            self.read_what_is_left()
+
+        elif stale or changing:
+            self.list_again(self.listed)
+
+    # ------------------------------------------------------------------------
+    @work(exclusive=True, group="folders")
+    async def read_what_is_left(self) -> None:
+        """Read the folders again, for their counts, and then the list, some
+        of whose messages may have gone; the list alone is left as it is
+        where the user has asked for another meanwhile."""
+        reading = self.wait is not None and not self.opening
+        searched = self.searched
+        await self.folders_again(lambda: "")
+
+        if self.searched is searched and not reading:
             self.list_again(self.listed)
 
     # ------------------------------------------------------------------------
@@ -2797,24 +2819,20 @@ class MailScreen(Framed):
             self.drop(set(uids), left)
 
         if say:
-            if left:
-                more = f" {render.left_words(left, self.in_search)}"
-                # The row's padding is two columns.
-                room = self.size.width - 2 - cell_len(more)
-                words = render.removed_words(result, room) + more
-
-            else:
-                words = render.removed_words(result)
-
-            self.show_status(words)
+            more = (
+                f" {render.left_words(left, self.in_search)}" if left else ""
+            )
+            # The row's padding is two columns.
+            room = self.size.width - 2 - cell_len(more)
+            self.show_status(render.removed_words(result, room) + more)
 
     # ------------------------------------------------------------------------
     def drop(self, uids: set, left: int | None = None) -> None:
         """Take ``uids`` out of the list, reading it again only where
         nothing is left of a list that had more, or where ``left``, how
-        many more its search finds, is known. The
-        highlight stays on its message, or goes to the next one left, or
-        the last, and the pane follows it."""
+        many more its search finds, is known. The highlight stays on its
+        message, or goes to the next one left, or the last, and the pane
+        follows it."""
         messages = self.listing.get("messages", [])
         table = self.query_one("#messages", DataTable)
         above = messages[: table.cursor_row]
@@ -2855,12 +2873,19 @@ class MailScreen(Framed):
             self.discarding(str(result.get("plan_id", "")))
 
     # ------------------------------------------------------------------------
-    def failed_anyway(self, wait: Wait) -> None:
-        """A delete or a move stopped partway may have taken some of them,
-        so the list is read again, unless it is being read now; a folder's
-        change may have been made, so the folders are."""
+    def failed_anyway(self, wait: Wait, exc: ApiError) -> None:
+        """A delete or a move that failed after a stop may have taken some
+        of them, so the list is read again, unless it is being read now;
+        one of a group that failed part way says so in full, as one nobody
+        stopped does. A folder's change may have been made, so the folders
+        are read."""
         if wait.write and wait.call.method.startswith("folder."):
             self.read_folders_quietly()
+
+        elif render.part_way(exc):
+            words = self.note_words
+            self.remove_failed(exc, self.carrying_out, True)
+            self.show_status(words, attention=True)
 
         elif wait.write and not self.busy:
             self.list_again(self.listed)

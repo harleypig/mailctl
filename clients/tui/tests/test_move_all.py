@@ -6,15 +6,19 @@ design's, by number."""
 import json
 import re
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from conftest import reach, settle
 from mailctl_tui import screens
+from mailctl_tui.client import ApiError
 from mailctl_tui.frame import CommandScreen, MenuScreen
 from mailctl_tui.matches import DIVIDER, RadioChoice
+from mailctl_tui.offer import MAIL
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.remove import (
+    DeleteScopeScreen,
     MoveFolder,
     MoveLimitScreen,
     MoveListedField,
@@ -25,7 +29,9 @@ from mailctl_tui.remove import (
     Scope,
 )
 from mailctl_tui.screens import MailScreen
+from mailctl_tui.tips import TIPS, fits
 from mailctl_tui.tree import FolderTree
+from mailctl_tui.wait import PART_WAY
 from rich.cells import cell_len
 from test_app import PasswordScreen
 from test_delete import (
@@ -52,6 +58,9 @@ SIZES = pytest.mark.parametrize(
 SEARCH = pytest.mark.parametrize(
     "search", [True, False], ids=["search", "folder"]
 )
+
+# What a group that failed part way names.
+FAILED = {"done": [45], "failed": [44], "left": [43]}
 
 # As FOLDERS, the folder searched holding what the scenes list.
 COUNTED = {
@@ -1048,43 +1057,141 @@ async def test_escape_stops_the_count_and_the_plan(scene, hold, says, answer):
 
 
 # ----------------------------------------------------------------------------
-@pytest.mark.parametrize("partway", [False, True], ids=["done", "part way"])
-async def test_a_move_stopped_once_sent_says_what_came_of_it(scene, partway):
-    """Finished anyway, the rows leave the list; failed part way, it is
-    read again and not called finished. Break: ignore the answer to a
-    stopped move, or word every one of them as finished."""
-    refused: dict[str, Any] = {
-        "refuse": "mail.move.execute",
-        "refusal_message": "could not move them all",
-        "refusal_code": "partial_execution",
-    }
-    scene_of(
-        scene,
-        hold="mail.move.execute",
-        cancel_answer="result",
-        **(refused if partway else {}),
-    )
+async def test_a_move_stopped_once_sent_finishes(scene):
+    """The rows leave the list, and it is not called stopped. Break: ignore
+    the answer to a stopped move."""
+    scene_of(scene, hold="mail.move.execute", cancel_answer="result")
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
         await listed(pilot, app, scene)
-        await to_archive(pilot, app, MoveScopeScreen)
-        await pilot.press("y")
-        await settle(
-            pilot, lambda: "Moving 20 messages ..." in shown(app, "#status")
-        )
-        await pilot.press("escape")
+        await stop_moving(pilot, app)
         await settle(pilot, lambda: sent(scene, "mail.search") == 4)
         await idle(pilot, app)
 
-        assert uids(app) == (
-            list(range(45, 25, -1)) if partway else list(range(25, 5, -1))
-        )
+        assert uids(app) == list(range(25, 5, -1))
         assert app.screen.note_words == (
-            "Some mail may have been changed. mailctl could not move them all"
-            if partway
-            else "It had already started writing, so it finished."
+            "It had already started writing, so it finished."
         )
+
+
+# ----------------------------------------------------------------------------
+async def stop_moving(pilot, app) -> None:
+    await to_archive(pilot, app, MoveScopeScreen)
+    await pilot.press("y")
+    await settle(
+        pilot, lambda: "Moving 20 messages ..." in shown(app, "#status")
+    )
+    await pilot.press("escape")
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("key", "method", "short", "then"),
+    [
+        (
+            "M",
+            "mail.move.execute",
+            "Couldn't move them all: it stopped part way.",
+            "Some of the messages may already have moved, so the list is "
+            "read again.",
+        ),
+        (
+            "X",
+            "mail.delete.execute",
+            "Couldn't delete them all: it stopped part way.",
+            "Some of the messages may already be gone, so the list is read "
+            "again.",
+        ),
+    ],
+)
+@pytest.mark.parametrize("stopped", [False, True], ids=["alone", "stopped"])
+async def test_a_group_that_fails_part_way_is_not_called_refused(
+    scene, key, method, short, then, stopped
+):
+    """In a popup, whether or not it was being stopped; the folders are
+    read again, then the list. Break: call it refused; say it on the tip
+    row alone; or read only the list."""
+    held_by: dict[str, Any] = {"hold": method, "cancel_answer": "result"}
+    scene_of(
+        scene,
+        refuse=method,
+        refusal_message="over quota -- stopped part-way",
+        refusal_code="mail_failed",
+        refusal_fields=FAILED,
+        **(held_by if stopped else {}),
+    )
+    app = scene.app()
+
+    async with app.run_test(size=NARROW) as pilot:
+        await listed(pilot, app, scene)
+        folders = sent(scene, "folder.list")
+
+        if key == "M":
+            await to_archive(pilot, app, MoveScopeScreen)
+
+        else:
+            await pilot.press("X")
+            await reach(pilot, app, DeleteScopeScreen)
+
+        await pilot.press("y")
+
+        if stopped:
+            await settle(pilot, lambda: scene.seen().get("held") == method)
+            await pilot.press("escape")
+
+        heading, lines = await error_popup(pilot, app)
+
+        assert heading.startswith("Move" if key == "M" else "Delete")
+        assert lines == [
+            "Some mail may have been changed. mailctl said: over quota -- "
+            "stopped part-way",
+            then,
+        ]
+
+        await settle(pilot, lambda: sent(scene, "mail.search") == 4)
+
+        assert sent(scene, "folder.list") == folders + 1
+
+        note = app.mail_screen().note_words
+
+        assert note == (PART_WAY if stopped else short)
+        assert cell_len(note) <= 58
+
+        await pilot.press("escape")
+        await idle(pilot, app)
+
+        assert uids(app) == list(range(45, 25, -1))
+
+
+# ----------------------------------------------------------------------------
+async def test_a_late_failure_leaves_the_folder_opened_since(scene):
+    """The list being read meanwhile is the one that stays. Break: read the
+    old list again whatever was asked for since."""
+    scene_of(scene, hold="mail.search", hold_from=3)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await listed(pilot, app, scene)
+        mail = app.mail_screen()
+        mail.search({"folder": "Archive"})
+        await settle(pilot, lambda: scene.seen().get("held") == "mail.search")
+        folders = sent(scene, "folder.list")
+        mail.carrying_out = "move_listed"
+        mail.failed_anyway(
+            SimpleNamespace(write=False),
+            ApiError(1, "no", {"error": {"code": "no", "fields": FAILED}}),
+        )
+        await reach(pilot, app, ErrorScreen)
+        searches = scene.params("mail.search")
+        scene.release()
+        await settle(pilot, lambda: sent(scene, "folder.list") > folders)
+        await pilot.press("escape")
+        await idle(pilot, app)
+        await pilot.pause(0.3)
+
+        assert scene.params("mail.search") == searches
+        assert mail.listed == {"folder": "Archive"}
 
 
 # ############################################################################
@@ -1157,6 +1264,40 @@ async def test_folders_that_differ_at_the_end_read_differently(scene, size):
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("key", ["M", "m"])
+@SIZES
+async def test_the_list_shows_both_ends_of_a_long_folder_name(
+    scene, size, key
+):
+    """Two folders alike but for their ends; ``m`` moves to the one chosen
+    at once. One of 50 columns shows whole. Break: cut the end off, or cut
+    at 40."""
+    whole = "INBOX." + "w" * 44
+    first = FOLDERS["folders"][0]
+    names = [whole, f"{LONG}.Invoices", f"{LONG}.Receipts"]
+    more = [{**first, "name": name} for name in names]
+    folders = {**COUNTED, "folders": [*COUNTED["folders"], *more]}
+    scene_of(scene, folders=folders)
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await listed(pilot, app, scene)
+        await pilot.press(key)
+        await reach(
+            pilot, app, MoveListedToScreen if key == "M" else MoveScreen
+        )
+        await settle(pilot, lambda: isinstance(app.focused, SelectOverlay))
+        await pilot.press("end")
+        await settle(pilot, lambda: ".Receipts" in text(app))
+
+        drawn = text(app)
+
+        assert "Invoices" in drawn
+        assert whole in drawn
+        assert len([r for r in drawn.splitlines() if "INBOX.Cust" in r]) == 2
+
+
+# ----------------------------------------------------------------------------
 async def test_a_long_folder_name_leaves_room_for_how_many_are_left(scene):
     """At 60 columns the row still says what was left, and both ends of
     the name. Break: put the name in the row whole."""
@@ -1185,6 +1326,41 @@ async def test_a_long_folder_name_leaves_room_for_how_many_are_left(scene):
         assert "…" in row
         assert "ence. 25 more match." in row
         assert cell_len(row.strip()) == 58
+
+
+# ----------------------------------------------------------------------------
+async def test_a_long_folder_name_keeps_its_end_when_all_are_moved(scene):
+    """Break: cut the row's end, and the folder's with it."""
+    name = "INBOX.Customers.Northern-Region.Correspondence"
+    first = FOLDERS["folders"][0]
+    folders = {
+        **COUNTED,
+        "folders": [*COUNTED["folders"], {**first, "name": name}],
+    }
+    scene_of(scene, total=20, folders=folders)
+    app = scene.app()
+
+    async with app.run_test(size=NARROW) as pilot:
+        await listed(pilot, app, scene)
+        await which_folder(pilot, app)
+        await pilot.press(*"cust", "enter")
+        await reach(pilot, app, MoveListedScreen)
+        await pilot.press("y")
+        await settle(pilot, lambda: "Moved 20 messages to " in text(app))
+
+        row = next(r for r in text(app).splitlines() if "Moved 20" in r)
+
+        assert "…" in row
+        assert row.strip().endswith("ondence.")
+        assert cell_len(row.strip()) == 58
+
+
+# ----------------------------------------------------------------------------
+def test_the_tip_shows_at_60_columns():
+    """Break: put back a word."""
+    tip = next(each for each in TIPS if (MAIL, "move_listed") in each.keys)
+
+    assert fits(tip.text(), 60)
 
 
 # ----------------------------------------------------------------------------
@@ -1460,8 +1636,11 @@ async def test_a_real_list_over_the_ceiling_asks_to_raise_it(tmp_path):
 # ----------------------------------------------------------------------------
 async def test_a_real_move_that_fails_part_way_shows_what_is_left(tmp_path):
     """Checks 31 and 30's reading of the list: mailctl moves 250 at a time,
-    and the second lot is refused. Break: leave the list as it was."""
-    app, builds = real_mail(tmp_path, 300, move_fails=1)
+    and the second lot is refused. Break: leave the list, or the counts
+    in the folder tree, as they were."""
+    app, builds = real_mail(
+        tmp_path, 300, move_fails=1, imap_caps=["LIST-STATUS"]
+    )
 
     async with app.run_test(size=SMALL) as pilot:
         await on_real_mail(pilot, app)
@@ -1470,6 +1649,7 @@ async def test_a_real_move_that_fails_part_way_shows_what_is_left(tmp_path):
         await pilot.press("y")
         await reach(pilot, app, ErrorScreen)
 
+        assert "Some mail may have been changed." in popup_text(app)
         assert "Some of the messages may already have moved" in popup_text(app)
 
         await pilot.press("escape")
@@ -1478,8 +1658,34 @@ async def test_a_real_move_that_fails_part_way_shows_what_is_left(tmp_path):
         )
         await idle(pilot, app)
 
+        assert messages_in(app, "INBOX") == 50
+        assert messages_in(app, "INBOX.Lists") == 252
+
     assert len(builds("INBOX")) == 50
     assert len(builds("INBOX.Lists")) == 250
+
+
+# ----------------------------------------------------------------------------
+async def test_a_real_move_that_fails_in_its_first_lot_is_not_refused(
+    tmp_path,
+):
+    """mailctl gives it the failure's own code, not one of its own. Break:
+    tell a group that failed part way by its code."""
+    app, builds = real_mail(tmp_path, 5, move_fails=1)
+
+    async with app.run_test(size=SMALL) as pilot:
+        await on_real_mail(pilot, app)
+        await to_lists(pilot, app, MoveListedScreen)
+        await pilot.press("y")
+        _heading, lines = await error_popup(pilot, app)
+
+        assert lines[0].startswith("Some mail may have been changed. ")
+        assert "0 of 5" in lines[0]
+
+        await pilot.press("escape")
+        await idle(pilot, app)
+
+    assert builds("INBOX") == {1, 2, 3, 4, 5}
 
 
 # ----------------------------------------------------------------------------

@@ -24,7 +24,6 @@ from .text import in_quotes, one_line
 
 __all__ = [
     "APPLY_STOPPED",
-    "PARTWAY",
     "actions",
     "activation",
     "alert_line",
@@ -54,6 +53,7 @@ __all__ = [
     "needs_care",
     "needs_settings",
     "old_name_line",
+    "part_way",
     "placement",
     "plan_warnings",
     "quoted",
@@ -75,8 +75,6 @@ ANSWERED = "\\answered"
 # The code of an apply over several folders that stopped at one that
 # failed, the folders before it done.
 APPLY_STOPPED = "apply_stopped"
-# The code of any other change that did some of what was asked and failed.
-PARTWAY = "partial_execution"
 
 
 # ----------------------------------------------------------------------------
@@ -1095,7 +1093,7 @@ def applied_words(document: dict) -> str:
 
 
 # ----------------------------------------------------------------------------
-def removed_words(result: dict, room: int | None = None) -> str:
+def removed_words(result: dict, room: int) -> str:
     """What ``mail.delete.execute`` or ``mail.move.execute`` did: ``Moved
     to Trash.``, by the folder's own name; ``Deleted 37 messages for
     good.``. A folder's name too long for ``room`` columns loses its
@@ -1114,16 +1112,16 @@ def removed_words(result: dict, room: int | None = None) -> str:
     said = f"Moved{many} to "
     folder = one_line(str(result.get("destination") or ""))
 
-    if room is not None:
-        folder = cut_middle(folder, max(1, room - cell_len(said) - 1))
+    # The full stop takes a column too.
+    room = max(1, room - cell_len(said) - 1)
 
-    return f"{said}{folder}."
+    return f"{said}{cut_middle(folder, room)}."
 
 
 # ----------------------------------------------------------------------------
 def left_words(left: int, search: bool) -> str:
-    """How many a delete of those listed left: ``430 more match.``, or,
-    for a folder's own list, ``430 are left.``"""
+    """How many a delete or a move of those listed left: ``430 more
+    match.``, or, for a folder's own list, ``430 are left.``"""
     if search:
         return f"{left} more {'matches' if left == 1 else 'match'}."
 
@@ -1192,9 +1190,9 @@ def failure(exc: ApiError | ApiGone, again: str = "Ctrl+R") -> str:
     """An error as the API worded it; its message names no front-end's
     control, so it reads right here (ADR 0008 *Errors keep their codes*).
     A declined password prompt is worded by its code, naming ``again``,
-    the key that asks again on the screen showing it (D17); an apply that
-    stopped partway is not called a refusal, since it did some of what was
-    asked, and mailctl's words name each folder done or not (#625)."""
+    the key that asks again on the screen showing it (D17); a change that
+    stopped part way is not called a refusal, since it did some of what was
+    asked, and mailctl's words say what was done (#625, #647)."""
     if isinstance(exc, ApiError):
         if error_code(exc) == "password_declined":
             return f"No password given. {again} asks again."
@@ -1202,6 +1200,12 @@ def failure(exc: ApiError | ApiGone, again: str = "Ctrl+R") -> str:
         if error_code(exc) == APPLY_STOPPED:
             return (
                 "Some mail may have been changed. mailctl "
+                f"{error_message(exc)}"
+            )
+
+        if part_way(exc):
+            return (
+                "Some mail may have been changed. mailctl said: "
                 f"{error_message(exc)}"
             )
 
@@ -1221,6 +1225,14 @@ def error_message(exc: ApiError) -> str:
     )
 
     return one_line(str(message))
+
+
+# ----------------------------------------------------------------------------
+def part_way(exc: ApiError | ApiGone) -> bool:
+    """Whether a move or a delete of several messages failed once it had
+    begun: its ``fields`` then name those ``done``, if only none of them,
+    whatever its code. An apply says for itself what it did."""
+    return error_code(exc) != APPLY_STOPPED and "done" in error_fields(exc)
 
 
 # ----------------------------------------------------------------------------

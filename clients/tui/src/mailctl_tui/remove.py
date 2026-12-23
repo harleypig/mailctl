@@ -24,6 +24,7 @@ from . import render
 from .apply import CountField
 from .fit import cut, cut_middle
 from .matches import (
+    TEXT_WIDTH,
     FolderGroups,
     ListSelect,
     RadioChoice,
@@ -215,9 +216,8 @@ class DeleteLimitScreen(LimitScreen):
 
 @dataclass(frozen=True)
 class Scope:
-    """One answer to how many go: the plan that does it, how many
-    of the matches it leaves, and the limit it is over, if it is over
-    one."""
+    """One answer to how many go: the plan that does it, how many of the
+    matches it leaves, and the limit it is over, if it is over one."""
 
     plan_id: str
     plan: dict
@@ -310,8 +310,9 @@ class ScopeScreen(Popup):
 
     # ------------------------------------------------------------------------
     def choice_words(self, scope: Scope, them: str, one: bool) -> str:
-        """What the keys do with ``scope``, the choice, which are ``them``,
-        and only ``one`` message or not."""
+        """What the keys do with ``scope``, the choice: ``them`` names its
+        messages in the sentence, and ``one`` says it is a single
+        message."""
         raise NotImplementedError
 
     # ------------------------------------------------------------------------
@@ -532,7 +533,13 @@ class MoveFolder(ListSelect):
     with it."""
 
     PROMPT = "choose a folder"
-    NAME_WIDTH = 40
+    # The whole row, beside a scroll bar: nothing follows a name. Both its
+    # ends show, since choosing one with ``m`` moves the message at once.
+    NAME_WIDTH = TEXT_WIDTH - 3
+
+    # ------------------------------------------------------------------------
+    def fitted(self, words: str, width: int) -> str:
+        return cut_middle(words, width)
 
     # ------------------------------------------------------------------------
     def on_select_overlay_dismiss(self, event: SelectOverlay.Dismiss) -> None:

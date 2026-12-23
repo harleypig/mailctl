@@ -254,6 +254,11 @@ class ListSelect(Select[str]):
         }
 
     # ------------------------------------------------------------------------
+    def fitted(self, words: str, width: int) -> str:
+        """An entry's own words, in ``width`` columns of the list."""
+        return cut(words, width)
+
+    # ------------------------------------------------------------------------
     def _setup_options_renderables(self) -> None:
         listed: list[Option] = []
         width = self.NAME_WIDTH
@@ -262,10 +267,11 @@ class ListSelect(Select[str]):
             prompt = (
                 Text(words, style="dim")
                 if key == DIVIDER
-                else Text(cut(words, width - 1).ljust(width))
+                else Text(self.fitted(words, width - 1))
             )
 
             if beside:
+                prompt.append(" " * (width - len(prompt)))
                 prompt.append(cut(beside, TEXT_WIDTH - width), style="dim")
 
             listed.append(Option(prompt, disabled=key == DIVIDER))

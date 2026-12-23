@@ -720,7 +720,7 @@ class FiltersScreen(Framed):
             self.discarding(str(result.get("plan_id", "")))
 
     # ------------------------------------------------------------------------
-    def failed_anyway(self, wait: Wait) -> None:
+    def failed_anyway(self, wait: Wait, exc: ApiError) -> None:
         """A change that had begun when it was stopped, and then failed,
         may have been made."""
         if wait.write:

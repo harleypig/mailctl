@@ -262,11 +262,15 @@ def error_words(exc: ApiError | ApiGone, again: str = "") -> tuple[str, str]:
 def short_words(exc: ApiError | ApiGone, short: str, again: str = "") -> str:
     """What the status line keeps of ``exc`` once its popup closes:
     ``short``, what could not be done, and why in a word."""
-    why = (
-        "couldn't connect to the mail server"
-        if retry.connection_failed(exc)
-        else "mailctl refused"
-    )
+    if render.part_way(exc):
+        why = "it stopped part way"
+
+    elif retry.connection_failed(exc):
+        why = "couldn't connect to the mail server"
+
+    else:
+        why = "mailctl refused"
+
     words = f"{short}: {why}."
 
     return f"{words} {again} tries again." if again else words

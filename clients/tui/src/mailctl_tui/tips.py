@@ -123,8 +123,7 @@ TIPS: tuple[Tip, ...] = (
         ((MAIL, "delete"), (MAIL, "move_message")),
     ),
     Tip(
-        "Tip: {} moves every message listed, or all that match; it asks "
-        "first.",
+        "Tip: {} moves all listed, or all that match; it asks first.",
         ((MAIL, "move_listed"),),
     ),
     Tip(

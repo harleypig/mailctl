@@ -278,6 +278,7 @@ def imap_double() -> FakeIMAPClient:
 
         move(uids, destination)
         carry(client.selected, uids, destination)
+        hold_mail(client)
 
     client.move = moving
 

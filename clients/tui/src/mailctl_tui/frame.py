@@ -241,7 +241,7 @@ class Gated(ClosesOnce):
             self.ran_anyway(wait, answer)
 
         elif answer.code != CANCELLED:
-            self.failed_anyway(wait)
+            self.failed_anyway(wait, answer)
 
     # ------------------------------------------------------------------------
     def stopped_answer(self, words: str) -> None:
@@ -254,9 +254,9 @@ class Gated(ClosesOnce):
         that is more than the status line says."""
 
     # ------------------------------------------------------------------------
-    def failed_anyway(self, wait: Wait) -> None:
-        """A stopped request that had begun, and then failed: show what it
-        may have left."""
+    def failed_anyway(self, wait: Wait, exc: ApiError) -> None:
+        """A stopped request that had begun, and then failed with ``exc``:
+        show what it may have left."""
 
     # ------------------------------------------------------------------------
     def waiting(self, wait: Wait) -> None:
