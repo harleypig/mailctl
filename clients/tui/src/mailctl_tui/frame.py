@@ -30,7 +30,7 @@ from textual.command import (
     Hits,
     Provider,
 )
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Horizontal, Vertical
 from textual.dom import DOMNode
 from textual.message import Message
 from textual.screen import ModalScreen, Screen
@@ -53,6 +53,7 @@ from .offer import (
     key_words,
     offered,
 )
+from .scroll import ScrollPane
 from .text import one_line
 from .wait import (
     NOTHING_CHANGED,
@@ -1095,7 +1096,7 @@ class KeyMapScreen(Gated, ModalScreen[None]):
     # ------------------------------------------------------------------------
     def compose(self) -> ComposeResult:
         with Vertical():
-            with VerticalScroll():
+            with ScrollPane():
                 yield Static(self.lines(), id="key-map", markup=False)
 
             yield Static("Esc or ? closes it.", markup=False)

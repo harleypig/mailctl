@@ -21,7 +21,7 @@ from typing import ClassVar
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import BindingType
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, ScrollableContainer, Vertical
 from textual.screen import ModalScreen
 from textual.widget import Widget
 from textual.widgets import Button, Static
@@ -53,6 +53,7 @@ __all__ = [
     "LimitScreen",
     "Popup",
     "ResetScreen",
+    "ScrollingPopup",
     "SetChangedScreen",
     "alias_words",
     "also",
@@ -163,6 +164,16 @@ class Popup(Gated, ModalScreen[str | None]):
     def pressed(self, ident: str | None) -> None:
         """The button ``ident`` was pressed."""
         self.dismiss(None if ident == "close" else ident)
+
+
+class ScrollingPopup(Popup):
+    """A popup whose words are in a pane of :mod:`.scroll`, which the keys
+    of ``offer.scroll_keys`` move, the focus staying on the buttons."""
+
+    # ------------------------------------------------------------------------
+    async def action_words(self, way: str) -> None:
+        """Move the words as the pane's own action ``way`` does."""
+        await self.app.run_action(way, self.query_one(ScrollableContainer))
 
 
 class LimitScreen(Popup):

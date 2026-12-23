@@ -28,7 +28,7 @@ from .offer import (
     enter_binding,
     key_words,
 )
-from .popup import Popup, alias_words, also
+from .popup import ScrollingPopup, alias_words, also
 from .scroll import TextPane
 from .subfolder import ParentFolder, SubfolderName, SubfolderScreen
 from .text import in_quotes, one_line
@@ -231,7 +231,7 @@ class FolderNameScreen(SubfolderScreen):
 # ############################################################################
 
 
-class FolderChangeScreen(Popup):
+class FolderChangeScreen(ScrollingPopup):
     """Asked before a folder's plan is carried out: ``what`` it does, a
     paragraph each, then the last line and the buttons, which stay in sight
     however long the paragraphs are; Up and Down scroll those. Close, the
@@ -292,19 +292,11 @@ class FolderChangeScreen(Popup):
             return
 
         up, down = (
-            key_words(str(command(FOLDER_CHANGE, way).key))
-            for way in ("up", "down")
+            key_words(str(command(FOLDER_CHANGE, f"words('{way}')").key))
+            for way in ("scroll_up", "scroll_down")
         )
         last.update(Text(f"{up} and {down} scroll. {self.last}"))
         pane.styles.height = max(1, room - rows(last))
-
-    # ------------------------------------------------------------------------
-    def action_up(self) -> None:
-        self.query_one(TextPane).action_scroll_up()
-
-    # ------------------------------------------------------------------------
-    def action_down(self) -> None:
-        self.query_one(TextPane).action_scroll_down()
 
     # ------------------------------------------------------------------------
     def action_carry_out(self) -> None:

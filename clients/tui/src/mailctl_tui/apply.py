@@ -15,7 +15,7 @@ from rich.text import Text
 from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import BindingType
-from textual.containers import Horizontal, VerticalScroll
+from textual.containers import Horizontal
 from textual.widgets import Button, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
@@ -24,6 +24,7 @@ from .client import ApiError, ApiGone
 from .frame import Framed
 from .offer import APPLY, FILTERS, bindings, command, key_words
 from .popup import CeilingScreen
+from .scroll import ScrollPane
 from .wait import Stopped, Wait
 
 __all__ = ["ApplyScreen", "FiltersApplyScreen"]
@@ -120,7 +121,7 @@ class ApplyScreen(Framed):
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
-        with VerticalScroll():
+        with ScrollPane():
             yield Static(
                 Text(
                     f"Apply {render.quoted(self.name_applied)} to mail "

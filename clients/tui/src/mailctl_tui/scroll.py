@@ -1,9 +1,28 @@
-"""Text that scrolls by its keys: a message, and a filter read whole."""
+"""What scrolls by its keys: a message, a filter read whole, and the
+forms, popups and screens taller than the terminal."""
 
 from textual.actions import SkipAction
-from textual.containers import ScrollableContainer
+from textual.containers import ScrollableContainer, VerticalScroll
+from textual.widget import Widget
 
-__all__ = ["TextPane"]
+__all__ = ["ScrollPane", "TextPane", "move_soon"]
+
+
+# ----------------------------------------------------------------------------
+def move_soon(pane: Widget, rows: int) -> None:
+    """Move ``pane`` by ``rows`` after the next refresh, from where it is
+    by then."""
+    if not pane.allow_vertical_scroll:
+        raise SkipAction()
+
+    pane.call_after_refresh(_move_by, pane, rows)
+
+
+# ----------------------------------------------------------------------------
+def _move_by(pane: Widget, rows: int) -> None:
+    # From where a scroll still moving will end, not where it is now.
+    pane.app.animator.force_stop_animation(pane, "scroll_y")
+    pane.scroll_relative(y=rows, immediate=True)
 
 
 class TextPane(ScrollableContainer):
@@ -17,29 +36,23 @@ class TextPane(ScrollableContainer):
 
     # ------------------------------------------------------------------------
     def action_scroll_down(self) -> None:
-        self.move_soon(1)
+        move_soon(self, 1)
 
     # ------------------------------------------------------------------------
     def action_scroll_up(self) -> None:
-        self.move_soon(-1)
+        move_soon(self, -1)
 
     # ------------------------------------------------------------------------
     def action_page_down(self) -> None:
-        self.move_soon(self.scrollable_content_region.height)
+        move_soon(self, self.scrollable_content_region.height)
 
     # ------------------------------------------------------------------------
     def action_page_up(self) -> None:
-        self.move_soon(-self.scrollable_content_region.height)
+        move_soon(self, -self.scrollable_content_region.height)
 
-    # ------------------------------------------------------------------------
-    def move_soon(self, rows: int) -> None:
-        if not self.allow_vertical_scroll:
-            raise SkipAction()
 
-        self.call_after_refresh(self.move_by, rows)
-
-    # ------------------------------------------------------------------------
-    def move_by(self, rows: int) -> None:
-        # From where a scroll still moving will end, not where it is now.
-        self.app.animator.force_stop_animation(self, "scroll_y")
-        self.scroll_relative(y=rows, immediate=True)
+# Textual takes a widget's styles, and what a query finds it by, from its
+# first base alone, so the kind of widget it is comes before TextPane.
+class ScrollPane(VerticalScroll, TextPane):
+    """What a form, a popup or a screen holds, scrolled up and down only,
+    by the same keys (#655 - quick presses in the rest)."""

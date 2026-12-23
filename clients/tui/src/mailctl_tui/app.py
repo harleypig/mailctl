@@ -24,7 +24,7 @@ from textual import events, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
 from textual.command import CommandPalette, Provider
-from textual.containers import Vertical, VerticalScroll
+from textual.containers import Vertical
 from textual.reactive import reactive
 from textual.screen import ModalScreen, Screen
 from textual.timer import Timer
@@ -53,6 +53,7 @@ from .render import (
     old_name_line,
 )
 from .screens import AddScreen, MailScreen, PlanScreen
+from .scroll import ScrollPane
 from .sections import AccountScreen, FiltersScreen
 from .settings import SaveSettingsScreen, home_words
 from .text import block, one_line
@@ -180,7 +181,7 @@ class StoppedScreen(Gated):
 
     # ------------------------------------------------------------------------
     def compose(self) -> ComposeResult:
-        with VerticalScroll():
+        with ScrollPane():
             yield Static("mailctl stopped", id="stopped-title", markup=False)
             yield Static(Text(one_line(self.cause)), id="cause", markup=False)
 
