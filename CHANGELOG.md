@@ -323,6 +323,12 @@ BUG FIXES:
   longer claims that nothing was changed** ([#625]). It now says that some
   mail may have been changed, which folders were done, which one failed
   and why, and which were not started. Press `p` to make a fresh plan.
+* **Removing a match in the TUI's filter or search form no longer risks
+  closing the TUI with an error** ([#641]). For a moment after a match was
+  removed, the form still counted it. If the screen was redrawn just then,
+  the TUI stopped with a traceback. In that same moment a second `Ctrl+Y`
+  could also remove the only match left. And the only match left no longer
+  shows a Remove button, which did nothing.
 
 NOTES:
 
@@ -2537,3 +2543,4 @@ NOTES:
 [#524]: https://github.com/harleypig/mailctl/issues/524
 [#608]: https://github.com/harleypig/mailctl/issues/608
 [#635]: https://github.com/harleypig/mailctl/issues/635
+[#641]: https://github.com/harleypig/mailctl/issues/641

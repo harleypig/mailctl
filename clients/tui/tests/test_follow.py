@@ -8,6 +8,7 @@ go into the pane and back; and nothing is marked read.
 fake; a test about the settle patches it long.
 """
 
+import asyncio
 import copy
 import json
 
@@ -425,6 +426,31 @@ async def test_following_asks_for_nothing_that_marks_a_message_read(scene):
     }
     assert viewed(scene) == [41, 40, 39, 38]
     assert all(set(p) <= VIEW_PARAMS for p in scene.params("mail.view"))
+
+
+# ----------------------------------------------------------------------------
+async def test_a_search_is_not_taken_for_the_listing_before_it(scene):
+    """``test_flow.search`` waits for its own search's messages: with the
+    answer held, the listing Mail made as it started does not end the wait
+    (#641). Break: wait for any rows and this goes red."""
+    follow_scene(scene, hold="mail.search", hold_with="folder")
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await listed(pilot, app)
+        await shows(pilot, app, 41)
+        searching = asyncio.create_task(search(pilot, app))
+        await settle(pilot, lambda: scene.seen().get("held") == "mail.search")
+        # Longer than ``settle`` takes to look again.
+        await pilot.pause(0.2)
+
+        assert rows(app)
+        assert not searching.done()
+
+        scene.release()
+        await searching
+
+        assert app.screen.listing_doing == ""
 
 
 # ----------------------------------------------------------------------------

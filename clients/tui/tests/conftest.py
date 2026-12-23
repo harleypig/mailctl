@@ -504,9 +504,10 @@ async def open_find(pilot, app):
 
 
 # ----------------------------------------------------------------------------
-async def find(pilot, app, folder: str = "", sender: str = "") -> None:
+async def find(pilot, app, folder: str = "", sender: str = ""):
     """Search from the form, in ``folder``, typed where the list has it
-    not, or the one it opens on; its first value ``sender``."""
+    not, or the one it opens on; its first value ``sender``. Returns the
+    form, whose ``asked`` is the search it sent."""
     from mailctl_tui.find import FindField
     from mailctl_tui.matches import OTHER_FOLDER, MatchValue
 
@@ -532,6 +533,8 @@ async def find(pilot, app, folder: str = "", sender: str = "") -> None:
     await pilot.pause()
     await pilot.press("ctrl+s")
     await settle(pilot, lambda: not form.is_attached)
+
+    return form
 
 
 # ----------------------------------------------------------------------------
