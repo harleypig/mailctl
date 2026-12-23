@@ -17,10 +17,11 @@ required. Both come from the *Tests* workflow:
 - **`Lint`** is the lint job itself.
 - **`Test`** is a job that runs after every other job in *Tests* and
   passes only when each of them passed: `Lint`, every `Test (3.x)` and
-  every `TUI (3.x)`. A matrix job reports one check per Python version,
-  under its own name, so this one job is what the ruleset can require.
-  It runs even when a job before it failed, because a skipped required
-  check would count as passed.
+  every `TUI (3.x, K/4)`. A matrix job reports one check per entry, under
+  its own name, so this one job is what the ruleset can require. An entry
+  that failed, or was cancelled at its time limit, fails `Test`. `Test`
+  runs even when a job before it failed, because a skipped required check
+  would count as passed.
 
 The other workflows report on a pull request without blocking it. The
 container tier, the e2e tier and the image build all download a base
@@ -55,9 +56,13 @@ on `master`.
   matrix, from `requires-python` up): `make test`, then the same suite
   again with `sievelib==1.5.0`, the floor of its allowed range, since
   the install alone would only ever pick the newest.
-- **The TUI** (`TUI (3.x)`, on the oldest and newest Python the package
-  supports): `make testtui`, its pyright and its own tests, with mailctl
-  installed beside it because one test drives the real API.
+- **The TUI** (`TUI (3.x, K/4)`, on the oldest and newest Python the
+  package supports): `make testtui`, its pyright and its own tests, with
+  mailctl installed beside it because one test drives the real API. Its
+  tests take too long for one job, so each version's tests are split over
+  four jobs that run at once. `--shard K/4` runs every fourth test,
+  starting at the Kth. Each job lists its ten slowest tests at the end of
+  its log.
 - **`Test`**: the gate job above.
 
 ### Container tests
@@ -219,13 +224,13 @@ This section is generated from the workflow files in `.github/workflows/`. Do no
 - When a pull request is opened, updated with new commits or reopened →
   - the "Tests / Lint" check runs
   - the "Tests / Test (<python>)" check runs (once per matrix entry)
-  - the "Tests / TUI (<python>)" check runs (once per matrix entry)
-  - the "Tests / Test" check runs (after "Lint", "Test (<python>)" and "TUI (<python>)" finish; only when its condition holds)
+  - the "Tests / TUI (<python>, <shard>)" check runs (once per matrix entry)
+  - the "Tests / Test" check runs (after "Lint", "Test (<python>)" and "TUI (<python>, <shard>)" finish; only when its condition holds)
 - When commits are pushed to `master` →
   - the "Tests / Lint" check runs
   - the "Tests / Test (<python>)" check runs (once per matrix entry)
-  - the "Tests / TUI (<python>)" check runs (once per matrix entry)
-  - the "Tests / Test" check runs (after "Lint", "Test (<python>)" and "TUI (<python>)" finish; only when its condition holds)
+  - the "Tests / TUI (<python>, <shard>)" check runs (once per matrix entry)
+  - the "Tests / Test" check runs (after "Lint", "Test (<python>)" and "TUI (<python>, <shard>)" finish; only when its condition holds)
 
 ## Details
 
@@ -317,7 +322,7 @@ Runs on:
 
 ### Tests (`test.yml`)
 
-File digest: `sha256:14491c57910147d3`
+File digest: `sha256:90f2ed125ec8eeb0`
 
 Runs on:
 
@@ -332,17 +337,18 @@ Runs on:
 - Matrix:
   - `python`: `3.11`, `3.12`, `3.13` and `3.14`
 
-#### TUI (<python>) (`tui`)
+#### TUI (<python>, <shard>) (`tui`)
 
 - Matrix:
   - `python`: `3.11` and `3.14`
+  - `shard`: `1/4`, `2/4`, `3/4` and `4/4`
 
 #### Test (`test`)
 
 - Waits on: `lint`, `tests` and `tui`
 - Runs only when: `always()`
 
-<!-- END GENERATED CI DESCRIPTION sha256:3f7035a9f475426f -->
+<!-- END GENERATED CI DESCRIPTION sha256:239cb32e38762948 -->
 <!-- markdownlint-enable MD013 -->
 
 [#489]: https://github.com/harleypig/mailctl/issues/489
