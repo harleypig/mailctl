@@ -272,6 +272,12 @@ ENHANCEMENTS:
   missing ones and where to give them. If mailctl ends, one screen says so,
   with what it last wrote, and `Ctrl+R` starts it again. An empty folder, a
   search matching nothing and an empty filter set each say what to do next.
+* **The API's `mail.search` takes `previews`** ([#635]). With `false`, no
+  listed message's text is read and each `preview` is `""`, so a client can
+  count or name every match, with `limit: null`, without the cost of
+  reading them. It is `true` unless given, so nothing changes for a client
+  that does not send it. The API's guide now says what `more` means:
+  candidates left unexamined at the limit, not that more match.
 
 BUG FIXES:
 
@@ -2522,3 +2528,4 @@ NOTES:
 [#523]: https://github.com/harleypig/mailctl/issues/523
 [#524]: https://github.com/harleypig/mailctl/issues/524
 [#608]: https://github.com/harleypig/mailctl/issues/608
+[#635]: https://github.com/harleypig/mailctl/issues/635
