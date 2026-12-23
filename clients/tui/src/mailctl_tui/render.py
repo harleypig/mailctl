@@ -24,6 +24,7 @@ from .text import in_quotes, one_line
 
 __all__ = [
     "APPLY_STOPPED",
+    "LAST_MESSAGE",
     "actions",
     "activation",
     "alert_line",
@@ -1126,6 +1127,47 @@ def left_words(left: int, search: bool) -> str:
         return f"{left} more {'matches' if left == 1 else 'match'}."
 
     return f"{left} {'is' if left == 1 else 'are'} left."
+
+
+# What going further down says on the last message of them all (#623).
+LAST_MESSAGE = "This is the last message; there are no more."
+
+
+# ----------------------------------------------------------------------------
+def loaded_words(
+    more: int, top: int, may_be_more: bool, kept: bool, last: bool
+) -> str:
+    """What listing more messages brought, short enough for the tip row at
+    60 columns (#623): how many ``more`` below the first one listed before,
+    how many new above it, at the ``top``, whether there ``may_be_more``
+    still, whether the message highlighted is ``kept``, and whether it was
+    the ``last``."""
+    listed = f"{more} more message{'' if more == 1 else 's'} listed"
+
+    # Gone for certain only where the list now ends past where it was.
+    if not kept and (more or not may_be_more):
+        start = f"{listed}." if more else "There are no more messages."
+
+        return f"{start} The one you were on is gone."
+
+    if more and top:
+        ones = "one" if top == 1 else "ones"
+
+        return f"{listed}, and {top} new {ones} at the top."
+
+    if more:
+        return f"{listed}{'.' if may_be_more else '; there are no more.'}"
+
+    if top:
+        ends = (
+            "Down looks for more" if may_be_more else "there are no more below"
+        )
+
+        return (
+            f"{top} new message{'' if top == 1 else 's'} at the top; {ends}."
+        )
+
+    return LAST_MESSAGE if last else "There are no more messages."
 
 
 # ----------------------------------------------------------------------------

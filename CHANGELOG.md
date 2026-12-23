@@ -169,6 +169,13 @@ FEATURES:
   run raises the limit for that run, and the question says so. `m` still
   moves one message, and asks only for the folder. Its list of folders
   shows both ends of a long name.
+* **The TUI lists more messages when you go past the end of the list**
+  ([#623]). Down on the last message, or any other key that goes further
+  down, lists as many again as the search lists at a time, below the ones
+  already there, and you stay on the message you were on. Right on the last
+  message does the same, and so does "List more messages" in the Search
+  menu. The tip row says how many came, and whether any mail arrived at the
+  top meanwhile. Reload and "Search again" then keep the longer list.
 * **When moving or deleting many messages fails part way, the TUI says so**
   ([#647]). It says that some mail may have been changed, even if you had
   just pressed Escape to stop it, and reads the folders and the list again.
@@ -421,6 +428,9 @@ BUG FIXES:
   the TUI stopped with a traceback. In that same moment a second `Ctrl+Y`
   could also remove the only match left. And the only match left no longer
   shows a Remove button, which did nothing.
+* **Home and End work in the TUI's message list** ([#623]). They go to the
+  first and the last message listed, as `g` and `G` do; before, they did
+  nothing.
 * **Reloading in the TUI's Mail keeps your place** ([#646]). `Ctrl+R` and
   `n` leave the highlight on the message you were on, the focus where it
   was, and the message as far down as you had read it. Before, a reload
@@ -2647,6 +2657,7 @@ NOTES:
 [#547]: https://github.com/harleypig/mailctl/issues/547
 [#548]: https://github.com/harleypig/mailctl/issues/548
 [#584]: https://github.com/harleypig/mailctl/issues/584
+[#623]: https://github.com/harleypig/mailctl/issues/623
 [#634]: https://github.com/harleypig/mailctl/issues/634
 [#616]: https://github.com/harleypig/mailctl/issues/616
 [#625]: https://github.com/harleypig/mailctl/issues/625
