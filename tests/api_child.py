@@ -29,7 +29,8 @@ file's ``unreachable`` is set, neither server can be reached: each
 connection fails as a refused socket does, before any login, or, where it
 is ``"tls"``, fails its TLS handshake. ``only``, ``"mail"`` or
 ``"rules"``, keeps that to one of them. ``refuses`` names the halves whose
-server refuses every login.
+server refuses every login. A mail connection already open is reset at its
+next NOOP once that server is unreachable.
 
 The items each IMAP FETCH asks for are appended to the file's
 ``imap_fetches``, so a test can see what was never read.
@@ -269,6 +270,14 @@ def imap_double() -> FakeIMAPClient:
         client.calls.append(("login", user))
 
     client.login = login
+
+    def noop():
+        if unreachable("mail"):
+            raise ConnectionResetError("connection reset by peer")
+
+        return b"NOOP completed", []
+
+    client.noop = noop
 
     logout = client.logout
 

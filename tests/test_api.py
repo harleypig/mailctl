@@ -4081,7 +4081,8 @@ def test_a_partial_check_reports_each_server_on_its_own(start, only, how):
 
 # ----------------------------------------------------------------------------
 def test_a_partial_check_gives_the_error_the_refusal_would(start):
-    """Its advice included, which rides in ``fields``."""
+    """Red if the error in the document differs from the refusal's, its
+    advice in ``fields`` included."""
     client = initialized(start, unreachable=True, only="rules")
     refused = refusal(client.request("config.test"))
 
@@ -4142,8 +4143,8 @@ def test_a_partial_check_asks_again_for_a_password_a_server_refused(
 
 # ----------------------------------------------------------------------------
 def test_a_partial_check_asks_once_for_a_password_declined(start):
-    """Red if the second server asks for what the first was refused, or
-    either is said to have been tried."""
+    """Red if a declined password is asked for again for the second server,
+    or either server is said to have been tried."""
     client = initialized(start, configured=False)
     response = client.request("config.test", {"partial": True})
     report = response["result"]["test"]
@@ -4155,6 +4156,58 @@ def test_a_partial_check_asks_once_for_a_password_declined(start):
     assert report["rules"] == {"address": FILTER_AT, **NOT_TRIED}
     assert report["settings"]
     assert client.read_state().get("logins", 0) == 0
+
+
+# ----------------------------------------------------------------------------
+def test_a_partial_check_asks_a_mail_server_already_connected(start):
+    """The folder list and the capabilities are kept from the login, so red
+    if a second check answers from those for a server that has gone."""
+    client = initialized(start)
+
+    assert partial(client)["mail"]["connected"] is True
+
+    client.write_state(
+        {**client.read_state(), "unreachable": True, "only": "mail"}
+    )
+    report = partial(client)
+
+    assert report["mail"]["connected"] is False
+    assert report["mail"]["error"]["code"] == "connection_failed"
+
+
+# ----------------------------------------------------------------------------
+def test_a_partial_check_never_shows_a_password_it_cannot_send(start):
+    """The mail login sends ASCII only, and the character it stops at is one
+    of the password's."""
+    secret = f"{SENTINEL}-\u00e9"
+    client = initialized(start, configured=False, password=secret)
+    client.answer = {"result": {"password": secret}}
+    response = client.request("config.test", {"partial": True})
+    report = response["result"]["test"]
+
+    assert report["mail"]["error"]["code"] == "credentials_not_ascii"
+    assert report["rules"]["connected"] is True
+    assert SENTINEL not in json.dumps(response)
+    assert "\\u00e9" not in json.dumps(response)
+
+
+# ----------------------------------------------------------------------------
+def test_a_partial_check_never_shows_a_failing_command_s_output(
+    start, tmp_path
+):
+    """The command prints the password, then fails."""
+    helper = tmp_path / "helper"
+    helper.write_text(
+        f"#!/bin/sh\necho {SENTINEL}\necho {SENTINEL} >&2\nexit 3\n"
+    )
+    helper.chmod(0o700)
+    client = initialized(start, "--password-cmd", str(helper))
+    response = client.request("config.test", {"partial": True})
+    report = response["result"]["test"]
+
+    assert report["password"]["error"]["code"] == "password_command_failed"
+    assert report["mail"]["tried"] is report["rules"]["tried"] is False
+    assert SENTINEL not in json.dumps(response)
 
 
 # ----------------------------------------------------------------------------

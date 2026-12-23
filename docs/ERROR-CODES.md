@@ -60,7 +60,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | Code | Means |
 |------|-------|
 | `missing_settings` | a required setting, such as the host or the user, is not set |
-| `setting_invalid` | a setting's value is not one it takes, or a provider specific is malformed; `fields.setting` names it. On the API, `fields.option` also names the option where it was one of `mailctl-api`'s own arguments that could not be read |
+| `setting_invalid` | a setting's value is not one it takes, or a provider specific is malformed; `fields.setting` names it. On the API, where an argument to `mailctl-api` held a value that could not be read, `fields.option` also names the option |
 | `setting_not_read` | a setting the provider has no use for was given; `fields.setting` names it |
 | `unknown_provider` | the `provider` setting names no provider |
 | `config_invalid` | `config.toml` is not valid TOML |

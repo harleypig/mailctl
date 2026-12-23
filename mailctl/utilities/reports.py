@@ -355,23 +355,29 @@ def connection_facts(config: Config) -> list[Fact]:
 
 
 # ----------------------------------------------------------------------------
-def resolve_password(config: Config) -> tuple[str, MailctlError | None]:
+def resolve_password(
+    config: Config, *, named: bool | None = None
+) -> tuple[str, MailctlError | None]:
     """Read the password now, so the report says how reading it went.
 
     Returns the state to print and the error to raise once the settings
     have been shown. A source that is configured but unusable -- a file
     refused for its mode, a command that fails -- is reported as such
     rather than as "set" above its own refusal (#61).
+
+    ``named`` is whether the settings name an account some server can be
+    asked about; unless given, that takes both the host and the user.
     """
     state = config.password_state()
 
     # Asking for a password the run cannot use yet is backwards: with the
     # account unnamed, the prompt is left to the connection, which refuses
     # the missing setting before it asks (#457).
-    reads_host = "host" in provider_for(config).capabilities.settings
-    unnamed = not config.user or (reads_host and not config.host)
+    if named is None:
+        reads_host = "host" in provider_for(config).capabilities.settings
+        named = bool(config.user and (config.host or not reads_host))
 
-    if state == "unset" and unnamed:
+    if state == "unset" and not named:
         if config.prompter is None:
             return "unset", None
 

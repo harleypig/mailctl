@@ -606,12 +606,12 @@ def config_check(check) -> dict:
     """``config test`` where a failure is reported in place: the same
     settings, whatever the servers did, and each server's own answer.
 
-    ``connected`` is true only of a server that was tried, took the login
-    and answered; the mail half's report is there only then. ``tried`` is
-    false where nothing was sent to it, and ``address`` is where it is, its
-    host null where no setting gives one. An ``error`` is the document a
-    refusal carries, null where there is none; the password's says why
-    neither server was tried.
+    ``connected`` is true only of a server that answered this check,
+    perhaps on a connection already open; the mail half's report is there
+    only then. ``tried`` is false where nothing was sent to it, and
+    ``address`` is where it is, its host null where no setting gives one.
+    An ``error`` is the document a refusal carries, null where there is
+    none; the password's says why neither server was tried.
     """
     setup = _setup(check)
     setup["password"]["error"] = _failure(check.password_error)

@@ -178,9 +178,9 @@ def _say(words: str) -> None:
 
 # ----------------------------------------------------------------------------
 def _rejected(exc: ApiError | ApiGone) -> bool:
-    """Whether the API refused its command line, which a bad value for a
-    connection option is too: it is coded as a bad setting from anywhere
-    else, and only its ``option`` field tells them apart."""
+    """Whether the API refused its command line. A bad value for a
+    connection option counts: it has the same code as a bad setting from
+    anywhere else, and only its ``option`` field tells them apart."""
     return error_code(exc) == "invalid_arguments" or "option" in error_fields(
         exc
     )

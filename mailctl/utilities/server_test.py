@@ -162,8 +162,12 @@ def check_config(session: Session, config: Config) -> ConfigCheck:
     again by the second half. One typed at a prompt that either server
     refused is forgotten, so the next connection asks again.
     """
-    state, failure = resolve_password(config)
     addresses = session.dialect.addresses(config)
+
+    # One server may have a host where the other has none, and it alone is
+    # reason enough to ask now rather than once it is connected.
+    named = bool(config.user) and any(at.host for at in addresses.values())
+    state, failure = resolve_password(config, named=named)
     mail, rules = HalfCheck(addresses[MAIL]), HalfCheck(addresses[RULES])
     probe = None
 
@@ -176,7 +180,7 @@ def check_config(session: Session, config: Config) -> ConfigCheck:
         # password the first one refused.
         try:
             rules, _ = _check(rules, lambda: probe_rules(session))
-            mail, probe = _check(mail, lambda: probe_mail(session))
+            mail, probe = _check(mail, lambda: _ask_mail(session))
             state = config.password_state()
 
         finally:
@@ -197,6 +201,16 @@ def check_config(session: Session, config: Config) -> ConfigCheck:
         folder_visibility=session.capabilities.folder_visibility,
         rules=rules,
     )
+
+
+# ----------------------------------------------------------------------------
+def _ask_mail(session: Session) -> MailProbe:
+    """The mail half's report, from a server that answered just now: on a
+    connection already open the report is made of what the login read, so
+    a NOOP goes first."""
+    session.transport.mail_noop()
+
+    return probe_mail(session)
 
 
 # ----------------------------------------------------------------------------
