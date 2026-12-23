@@ -7,6 +7,7 @@ Driven against the stub at 80x24, as the design's checks are written.
 
 import asyncio
 import copy
+from typing import Any
 
 import pytest
 from conftest import FILTERS, LIKE, MESSAGE, PLAN, pick, reach, settle
@@ -478,8 +479,9 @@ async def test_a_row_on_its_way_out_is_not_a_match(scene, monkeypatch):
         when.mark_single()
         seen["single"] = when.has_class("-single")
         # A header chosen just before, its word arriving only now.
-        cell = second.query_one(HeaderSelect)
-        when.on_select_changed(Select.Changed(cell, "Subject"))
+        # Any: the message's types are its Select's, which cannot be named.
+        changed: Any = Select.Changed
+        when.on_select_changed(changed(self, "Subject"))
         # A second Remove in the same moment: the only match left stays.
         when.remove_row(first)
         seen["rows after"] = when.rows()
