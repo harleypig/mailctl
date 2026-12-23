@@ -227,17 +227,17 @@ class Reader(TextPane):
     OWN_KEYS = READER_KEYS
     BINDINGS: ClassVar[list[BindingType]] = [*widget_bindings(READER_KEYS)]
 
-    class Resized(Message):
-        """The pane has another size, whatever gave it that."""
-
-    # ------------------------------------------------------------------------
-    def on_resize(self) -> None:
-        self.post_message(self.Resized())
-
     # Those above that scroll, and Textual's own.
     SCROLL_KEYS = frozenset(
         ["j", "k", "g", "G", "up", "down", "home", "end", "pageup", "pagedown"]
     )
+
+    class Resized(Message):
+        """The pane's size has changed, whatever the cause."""
+
+    # ------------------------------------------------------------------------
+    def on_resize(self) -> None:
+        self.post_message(self.Resized())
 
     class Touched(Message):
         """The user scrolled or clicked in the message, whether or not
@@ -944,7 +944,7 @@ class MailScreen(Framed):
             if self.highlighted_key() is None:
                 return "the list is empty; choose a folder first."
 
-            return "u leaves the source first."
+            return "the raw source is shown; u leaves it."
 
         if self.busy:
             return "waiting for mailctl; Esc stops it."
@@ -1896,17 +1896,14 @@ class MailScreen(Framed):
         """The headers the preferences name, or every one, then a blank
         line before the body; none named, and nothing at all."""
         self.drawn_width = self.query_one("#reader", Reader).size.width
+        width = self.beside_bar(self.drawn_width)
 
         if self.every_header:
-            words = render.every_header(
-                self.message, self.beside_bar(self.drawn_width)
-            )
+            words = render.every_header(self.message, width)
 
         else:
             words = render.header_block(
-                self.message,
-                self.mailctl.prefs.headers,
-                max(20, self.drawn_width - 2),
+                self.message, self.mailctl.prefs.headers, width
             )
 
         return words + "\n" if words else ""

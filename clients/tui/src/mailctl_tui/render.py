@@ -11,7 +11,6 @@ provider*: a filter and a filter set, never the host's own terms.
 """
 
 import re
-import textwrap
 from datetime import datetime
 from email.utils import getaddresses, parseaddr, parsedate_to_datetime
 from urllib.parse import unquote
@@ -319,7 +318,7 @@ def header_block(message: dict, names: list[str], width: int) -> str:
         lines.append(f"{one_line(label) + ':':<{pad}} {shown[0]}")
         lines += [f"{'':<{pad}} {line}" for line in shown[1:]]
 
-    return "\n".join(lines + other_lines(message))
+    return "\n".join(lines + other_lines(message, width))
 
 
 # ----------------------------------------------------------------------------
@@ -343,7 +342,7 @@ def every_header(message: dict, width: int) -> str:
         named = [line for name in names for line in fold(name, width)]
 
     lines = [
-        *fold("Every header; h goes back to the short headers.", width, ""),
+        *fold("Every header; h brings back the short list.", width, ""),
         *fold(f"Folder: {one_line(str(message.get('folder', '')))}", width),
         *named,
         "",
@@ -359,8 +358,8 @@ def every_header(message: dict, width: int) -> str:
     if not headers:
         lines.append("This message has no headers.")
 
-    if others := other_lines(message):
-        lines += ["", *(line for each in others for line in fold(each, width))]
+    if others := other_lines(message, width):
+        lines += ["", *others]
 
     return "\n".join(lines)
 
@@ -399,9 +398,10 @@ def fold(words: str, width: int, indent: str = "  ") -> list[str]:
 
 
 # ----------------------------------------------------------------------------
-def other_lines(message: dict) -> list[str]:
+def other_lines(message: dict, width: int) -> list[str]:
     """What the headers do not say, a line each: the message's other
-    marks, its attachments, and that its text was made from HTML."""
+    marks, its attachments, and that its text was made from HTML. One wider
+    than ``width`` goes on, indented."""
     lines = []
     marks = [
         word.capitalize() if index == 0 else word
@@ -428,7 +428,7 @@ def other_lines(message: dict) -> list[str]:
     if message.get("body_from_html"):
         lines.append("Shown from the message's HTML; u shows the source.")
 
-    return lines
+    return [part for line in lines for part in fold(line, width)]
 
 
 # A List-Id's description, if any, and its identifier (RFC 2919); and the
@@ -481,7 +481,7 @@ def value_lines(label: str, value: str, room: int) -> list[str]:
     """``value`` wrapped to ``room`` columns, at most three lines: an
     address list ending in how many addresses are left out, any other
     value in ``…``."""
-    lines = textwrap.wrap(value, room) or [""]
+    lines = fold(value, room, "")
 
     if len(lines) <= HEADER_LINES:
         return lines
@@ -494,9 +494,7 @@ def value_lines(label: str, value: str, room: int) -> list[str]:
 
         for kept in range(len(addresses) - 1, 0, -1):
             rest = f"… and {len(addresses) - kept} more"
-            shown = textwrap.wrap(
-                ", ".join(addresses[:kept]) + ", " + rest, room
-            )
+            shown = fold(", ".join(addresses[:kept]) + ", " + rest, room, "")
 
             if len(shown) <= HEADER_LINES:
                 return shown
@@ -509,7 +507,10 @@ def value_lines(label: str, value: str, room: int) -> list[str]:
 
 # ----------------------------------------------------------------------------
 def cut_line(line: str, room: int) -> str:
-    return (line[: room - 1] if len(line) >= room else line) + "…"
+    while cell_len(line) >= room:
+        line = line[:-1]
+
+    return f"{line}…"
 
 
 # ----------------------------------------------------------------------------

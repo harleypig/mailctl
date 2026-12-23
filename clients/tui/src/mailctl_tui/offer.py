@@ -436,7 +436,8 @@ COMMANDS: tuple[Command, ...] = (
         menu="Message",
     ),
     Command(MAIL, "u", "source", "Raw source", menu="Message", checked="raw"),
-    # What names the message, and its headers whole, in the message pane.
+    # Shows the message's folder, UID and UIDVALIDITY, and every header
+    # whole, in the message pane.
     Command(
         MAIL,
         None,

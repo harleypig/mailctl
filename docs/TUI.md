@@ -48,8 +48,8 @@ like it:
   message, and marks nothing read. `h` again brings back the short list and
   the line you were reading. In the folder tree `h` closes a folder instead;
   from there, choose "Every header" in the Message menu. Above the headers
-  are the message's folder, UID and UIDVALIDITY, which name it to the
-  command line:
+  are the message's folder, UID and UIDVALIDITY, which name this message in
+  a `mailctl` command:
 
   ```sh
   mailctl mail view 26 --folder INBOX.Lists --uidvalidity 1700

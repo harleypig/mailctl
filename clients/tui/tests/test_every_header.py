@@ -6,7 +6,7 @@ The checks are the design's, by number."""
 import json
 
 import pytest
-from conftest import reach, settle
+from conftest import keep_settings, reach, settle
 from mailctl_tui import render, screens
 from mailctl_tui.frame import CommandPalette, key_map
 from mailctl_tui.screens import MessageList, Reader
@@ -38,8 +38,8 @@ HEADERS = [
     ("X-Empty", ""),
 ]
 
-TOP = "Every header; h goes back to the short headers."
-LEAVE = "u leaves the source first."
+TOP = "Every header; h brings back the short list."
+LEAVE = "the raw source is shown; u leaves it."
 EMPTY = "the list is empty; choose a folder first."
 SMALL = (80, 24)
 
@@ -140,14 +140,12 @@ async def test_h_shows_every_header_and_h_again_the_short_list(
 
         blank = lines.index("")
 
-        # The scroll bar leaves the pane two columns short of this at
-        # 60x20.
-        assert " ".join(lines[: blank - 2]) == TOP
-        assert lines[blank - 2 : blank] == [
+        assert lines[:blank] == [
+            TOP,
             "Folder: INBOX.Lists",
             f"UID: {FIRST}  UIDVALIDITY: 1700",
         ]
-        assert pane(app)[0] == f" {lines[0]}"
+        assert pane(app)[0] == f" {TOP}"
 
         named = [
             line.split(":")[0] for line in lines[blank:] if line[:1].strip()
@@ -220,7 +218,7 @@ def test_a_message_that_says_little():
     }
 
     assert render.every_header(message, 60).split("\n") == [
-        "Every header; h goes back to the short headers.",
+        TOP,
         "Folder: INBOX",
         "UID: 7  UIDVALIDITY: the server gives none",
         "",
@@ -228,8 +226,7 @@ def test_a_message_that_says_little():
         "",
         "Shown from the message's HTML; u shows the source.",
     ]
-    assert render.every_header(message, 24).split("\n")[2:8] == [
-        "headers.",
+    assert render.every_header(message, 24).split("\n")[2:7] == [
         "Folder: INBOX",
         "UID: 7",
         "UIDVALIDITY: the server",
@@ -688,6 +685,53 @@ async def test_every_line_fits_beside_the_scroll_bar(scene, size, side):
         assert max(map(cell_len, lines)) <= room
         assert widget.size.height == len(lines)
         assert len(starts) == len(HEADERS)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("side", [False, True], ids=["stacked", "side"])
+async def test_the_short_headers_wrap_beside_the_scroll_bar(scene, size, side):
+    """Check 30, on the first message and after a resize. Break: wrap to
+    the pane's whole width, or break a word that fits a line."""
+    keep_settings(layout="side" if side else "stacked")
+    subject = "a-hyphenated-word of 件名 text " * 3 + "x" * 50
+    headers_of(
+        scene, [("From", "GitHub <noreply@github.com>"), ("Subject", subject)]
+    )
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        mail = await ready(pilot, app)
+        widget, reader = mail.query_one("#headers"), mail.query_one(Reader)
+
+        for width, height in (size, (size[0] + 7, size[1])):
+            await pilot.resize_terminal(width, height)
+            await still(pilot, app)
+            await settle(pilot, lambda: mail.drawn_width == reader.size.width)
+            await settle(pilot, lambda: reader.show_vertical_scrollbar)
+
+            lines = headers(app)
+            value = widget.content_size.width - len("Subject: ")
+
+            assert mail.side is side
+            assert widget.size.height == len(lines)
+            assert max(map(cell_len, lines)) <= widget.content_size.width
+
+            start = lines.index(
+                next(each for each in lines if each.startswith("Subject:"))
+            )
+            shown = [each[9:] for each in lines[start : start + 3]]
+
+            later = lines[start + 1 : start + 3]
+
+            assert not [each for each in later if each[:9].strip()]
+            assert not [each for each in shown if each.startswith(" ")]
+
+            # A piece of a word is only of one too long for a line.
+            words = subject.split()
+            long = [each for each in words if cell_len(each) > value]
+
+            for word in " ".join(shown).rstrip("…").split()[:-1]:
+                assert word in words or [each for each in long if word in each]
 
 
 # ----------------------------------------------------------------------------

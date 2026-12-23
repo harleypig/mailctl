@@ -173,8 +173,8 @@ FEATURES:
   list or the message puts every header, whole and as sent, in place of the
   short list, and `h` again goes back to the line you were reading. It stays
   on from message to message. Above the headers are the message's folder, UID
-  and UIDVALIDITY, which the command line names a message by. "Every header"
-  in the Message menu does the same.
+  and UIDVALIDITY, which you give to `mailctl` to name that message. "Every
+  header" in the Message menu does the same.
 * **When moving or deleting many messages fails part way, the TUI says so**
   ([#647]). It says that some mail may have been changed, even if you had
   just pressed Escape to stop it, and reads the folders and the list again.
