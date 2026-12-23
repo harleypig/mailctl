@@ -26,6 +26,11 @@ makes a filter for mail like it:
   it again until you have been on another message. To wait before a
   message is marked, or never to mark one by itself, set
   `mark_read_after` (below). An attachment is named, never saved.
+* **Flag** a message (`f`) to come back to it, from the list or the
+  message; `f` again unflags it. The list's first column says `u` for
+  unread or `r` for read, then `f` if the message is flagged, and an open
+  message has a "Flagged" line under its headers. Flagging does not mark a
+  message read.
 * **Reload** (`Ctrl+R`) reads the folders and the list again and keeps
   your place: the same message stays highlighted, and scrolled as far
   down as you had read. If that message is gone, the highlight goes to

@@ -136,6 +136,10 @@ FEATURES:
   list does not. `U` switches a message between read and unread. Set
   `mark_read_after` in `tui.toml` to wait up to 60 seconds first, with
   the seconds left shown, or to `"never"` to leave marking to `U`.
+* **`f` flags a message in the TUI** ([#520]), from the list or the
+  message, and pressing it again unflags it. A flagged message has an `f`
+  after its `u` or `r` in the list, and a "Flagged" line under its
+  headers.
 * **Search in the TUI is a popup form** ([#584]), opened with `/`. It
   finds mail by any header or by the message's text, with as many rows as
   you want, in the folder you choose. `n` runs the same search again.
@@ -2573,6 +2577,7 @@ NOTES:
 [#514]: https://github.com/harleypig/mailctl/issues/514
 [#515]: https://github.com/harleypig/mailctl/issues/515
 [#519]: https://github.com/harleypig/mailctl/issues/519
+[#520]: https://github.com/harleypig/mailctl/issues/520
 [#530]: https://github.com/harleypig/mailctl/issues/530
 [#579]: https://github.com/harleypig/mailctl/issues/579
 [#521]: https://github.com/harleypig/mailctl/issues/521

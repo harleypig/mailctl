@@ -53,8 +53,9 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   from every later ``mail.search``;
 - ``mail.mark.plan`` is worked out from ``listing`` too, and kept under
   ``m-1``, ``m-2``, and on; a mark carried out shows in every later
-  ``mail.search``. ``read_elsewhere``: UIDs listed as unread that another
-  client has read since the first search;
+  ``mail.search`` and ``mail.view``. ``read_elsewhere`` and
+  ``flagged_elsewhere``: UIDs listed as unread, or not flagged, that
+  another client has read or flagged since the first search;
 - ``refuse``: a method name to answer with a refusal, as mailctl words
   one, from ``refusal_message``, coded ``refusal_code`` (``refused``
   where absent) with ``refusal_fields``; from its ``refuse_from``th
@@ -335,10 +336,10 @@ def search_document(
     params: dict,
     away: set[int],
     number: int,
-    marked: dict[int, bool],
+    marked: dict[int, dict[str, bool]],
 ) -> dict:
     """The ``mail.search`` document, the scene's ``number``th, with those
-    ``away`` left out and those ``marked`` read or unread as they are."""
+    ``away`` left out and those ``marked`` with the flags they have."""
     listing = scene["listing"]
     arrives = scene.get("arrives")
     there = [
@@ -357,6 +358,11 @@ def search_document(
         and (
             "filter" not in params
             or item["uid"] in scene.get("found", [item["uid"]])
+        )
+        and (
+            "filter" not in params
+            or not scene.get("find_flagged")
+            or "\\Flagged" in flags_now(item, marked)
         )
     ]
     limit = params.get("limit", scene.get("page"))
@@ -378,18 +384,31 @@ def search_document(
 
 
 # ----------------------------------------------------------------------------
-def flags_now(item: dict, marked: dict[int, bool]) -> list[str]:
-    if item["uid"] not in marked:
-        return item["flags"]
+def flags_now(item: dict, marked: dict[int, dict[str, bool]]) -> list[str]:
+    """The item's flags, each one ``marked`` set or cleared since."""
+    now = marked.get(item["uid"], {})
+    kept = [flag for flag in item["flags"] if flag not in now]
 
-    kept = [flag for flag in item["flags"] if flag != "\\Seen"]
+    return [*kept, *(flag for flag, on in now.items() if on)]
 
-    return [*kept, "\\Seen"] if marked[item["uid"]] else kept
+
+# ----------------------------------------------------------------------------
+def asked_marks(params: dict) -> dict[str, bool]:
+    """The flags a ``mail.mark.plan`` names, each to be set or cleared; one
+    it leaves out is left alone."""
+    names = {"read": "\\Seen", "flagged": "\\Flagged"}
+
+    return {
+        flag: params[name] for name, flag in names.items() if name in params
+    }
 
 
 # ----------------------------------------------------------------------------
 def mark_plan(
-    scene: dict, params: dict, away: set[int], marked: dict[int, bool]
+    scene: dict,
+    params: dict,
+    away: set[int],
+    marked: dict[int, dict[str, bool]],
 ) -> dict:
     """The document ``mail.mark.plan`` returns, or its refusal, as
     mailctl/utilities/flags.py decides them."""
@@ -408,32 +427,33 @@ def mark_plan(
             {"folder": params["folder"], "uids": missing},
         )
 
-    changing = [
-        uid
+    asked = asked_marks(params)
+
+    if not asked:
+        raise Refused("nothing to mark", "no_marks", {})
+
+    sets = [flag for flag, on in asked.items() if on]
+    clears = [flag for flag, on in asked.items() if not on]
+    messages = [
+        {
+            "uid": uid,
+            "flags": held[uid],
+            "set": [flag for flag in sets if flag not in held[uid]],
+            "clear": [flag for flag in clears if flag in held[uid]],
+        }
         for uid in params["uids"]
-        if ("\\Seen" in held[uid]) is not params["read"]
     ]
-    flag = ["\\Seen"]
-    gains, loses = (flag, []) if params["read"] else ([], flag)
 
     return {
         "version": 2,
         "plan": {
             "command": "mail mark",
-            "changes": bool(changing),
+            "changes": any(each["set"] or each["clear"] for each in messages),
             "folder": params["folder"],
             "uidvalidity": listing["uidvalidity"],
-            "set": gains,
-            "clear": loses,
-            "messages": [
-                {
-                    "uid": uid,
-                    "flags": held[uid],
-                    "set": gains if uid in changing else [],
-                    "clear": loses if uid in changing else [],
-                }
-                for uid in params["uids"]
-            ],
+            "set": sets,
+            "clear": clears,
+            "messages": messages,
         },
     }
 
@@ -547,7 +567,15 @@ def main() -> int:
     removals: dict[str, dict] = {}
     removed: set[int] = set()
     marks: dict[str, dict] = {}
-    marked = dict.fromkeys(scene.get("read_elsewhere", []), True)
+    marked: dict[int, dict[str, bool]] = {}
+
+    for name, flag in (
+        ("read_elsewhere", "\\Seen"),
+        ("flagged_elsewhere", "\\Flagged"),
+    ):
+        for uid in scene.get(name, []):
+            marked.setdefault(uid, {})[flag] = True
+
     executed = False
     logged_in = False
     threading.Thread(target=read_lines, daemon=True).start()
@@ -701,6 +729,13 @@ def main() -> int:
                 str(params.get("uid")), scene.get("message")
             )
 
+            if result and "message" in result:
+                shown = result["message"]
+                result = {
+                    **result,
+                    "message": {**shown, "flags": flags_now(shown, marked)},
+                }
+
         elif method == "folder.list" and "folders" in scene:
             result = counted(scene["folders"], bool(params.get("counts")))
 
@@ -770,7 +805,10 @@ def main() -> int:
                 continue
 
             plan_id = f"m-{len(marks) + 1}"
-            marks[plan_id] = {**document["plan"], "read": params["read"]}
+            marks[plan_id] = {
+                **document["plan"],
+                "asked": asked_marks(params),
+            }
             plans.add(plan_id)
             result = {"plan_id": plan_id, "document": document}
 
@@ -789,15 +827,16 @@ def main() -> int:
 
                 continue
 
-            uids = [item["uid"] for item in plan["messages"]]
-            marked.update(dict.fromkeys(uids, plan["read"]))
+            for item in plan["messages"]:
+                marked.setdefault(item["uid"], {}).update(plan["asked"])
+
             result = {
                 "version": 2,
                 "result": {
                     "command": "mail mark",
                     "folder": plan["folder"],
-                    "added": len(uids) if plan["read"] else 0,
-                    "removed": 0 if plan["read"] else len(uids),
+                    "added": sum(bool(m["set"]) for m in plan["messages"]),
+                    "removed": sum(bool(m["clear"]) for m in plan["messages"]),
                 },
             }
 

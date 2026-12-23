@@ -550,10 +550,10 @@ async def test_the_filter_list_fits_and_cuts_with_an_ellipsis(scene):
 
 # ----------------------------------------------------------------------------
 async def test_the_listing_keeps_the_state_on_screen(scene):
-    """R19. At 80x24 with long From values, the state, one letter under
-    no heading (#584), is on screen for every message row, and nothing
-    scrolls sideways. Break: let From take its natural width, and this
-    goes red."""
+    """R19. At 80x24 with long From values, the state, a letter or two
+    under no heading (#584, #520), is on screen for every message row, and
+    nothing scrolls sideways. Break: let From take its natural width, and
+    this goes red."""
     long = (
         "Someone With A Very Long Display Name Indeed, Truly "
         "<someone@example.com>"
@@ -571,7 +571,7 @@ async def test_the_listing_keeps_the_state_on_screen(scene):
         await search(pilot, app)
         table = app.screen.query_one("#messages", DataTable)
 
-        assert headings(table)[0] == ""
+        assert headings(table)[0].strip() == ""
         assert table.max_scroll_x == 0
 
         lines = text(app).splitlines()

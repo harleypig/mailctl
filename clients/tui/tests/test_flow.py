@@ -173,14 +173,14 @@ async def test_a_search_sends_what_was_typed_and_shows_the_document(scene):
                 "[repo] New issue",
             ],
             [
-                "r",
+                "rf",
                 render.short_date("2026-10-28T19:01:44", now),
                 "Boss",
                 "Lunch",
             ],
         ]
         assert [str(column.label) for column in table_columns(app)] == [
-            "",
+            "  ",
             "Date",
             "From",
             "Subject",

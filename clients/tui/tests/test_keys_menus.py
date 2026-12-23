@@ -246,6 +246,7 @@ def test_every_command_with_a_menu_is_in_it_on_its_own_screen():
         "add_like": "Message",
         "source": "Message",
         "toggle_unread": "Message",
+        "toggle_flag": "Message",
         "tree": "View",
         "wider": "View",
         "narrower": "View",

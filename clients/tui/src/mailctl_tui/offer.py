@@ -350,6 +350,16 @@ COMMANDS: tuple[Command, ...] = (
         menu="Message",
         checked="message_unread",
     ),
+    Command(
+        MAIL,
+        "f",
+        "toggle_flag",
+        "Flagged",
+        requires="mark",
+        path="mail mark",
+        menu="Message",
+        checked="message_flagged",
+    ),
     # The message before or after the one highlighted, which the pane
     # follows: Left and Right on the list and on the message (#584, the
     # operator's fifth note).
