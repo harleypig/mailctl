@@ -169,6 +169,12 @@ FEATURES:
   run raises the limit for that run, and the question says so. `m` still
   moves one message, and asks only for the folder. Its list of folders
   shows both ends of a long name.
+* **The TUI shows every header of a message** ([#624]). `h` in the message
+  list or the message puts every header, whole and as sent, in place of the
+  short list, and `h` again goes back to the line you were reading. It stays
+  on from message to message. Above the headers are the message's folder, UID
+  and UIDVALIDITY, which you give to `mailctl` to name that message. "Every
+  header" in the Message menu does the same.
 * **The TUI lists more messages when you go past the end of the list**
   ([#623]). Down on the last message, or any other key that goes further
   down, lists the next ones below, as many as the search lists at a time,
@@ -427,6 +433,8 @@ BUG FIXES:
   the TUI stopped with a traceback. In that same moment a second `Ctrl+Y`
   could also remove the only match left. And the only match left no longer
   shows a Remove button, which did nothing.
+* **Resizing the TUI's window keeps your place in a message** ([#624]).
+  Before, it went back to the top.
 * **Home and End work in the TUI's message list** ([#623]). They go to the
   first and the last message listed, as `g` and `G` do; before, they did
   nothing.
@@ -2658,6 +2666,7 @@ NOTES:
 [#584]: https://github.com/harleypig/mailctl/issues/584
 [#623]: https://github.com/harleypig/mailctl/issues/623
 [#634]: https://github.com/harleypig/mailctl/issues/634
+[#624]: https://github.com/harleypig/mailctl/issues/624
 [#616]: https://github.com/harleypig/mailctl/issues/616
 [#625]: https://github.com/harleypig/mailctl/issues/625
 [#632]: https://github.com/harleypig/mailctl/issues/632

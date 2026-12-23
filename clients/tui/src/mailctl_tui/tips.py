@@ -116,6 +116,10 @@ TIPS: tuple[Tip, ...] = (
         ((MAIL, "source"), (MAIL, "source")),
     ),
     Tip(
+        "Tip: {} shows every header of the message, and its UID.",
+        ((MAIL, "screen.every_header"),),
+    ),
+    Tip(
         "Tip: {} starts a filter from the message you are reading.",
         ((MAIL, "add_like"),),
     ),
