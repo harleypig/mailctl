@@ -286,6 +286,7 @@ def test_every_command_with_a_menu_is_in_it_on_its_own_screen():
         "delete_listed": "Message",
         "next_message": "Message",
         "previous_message": "Message",
+        "list_more": "Search",
         "stop": "Go",
         "back": "Go",
         "quit": "Go",
@@ -481,9 +482,10 @@ async def test_h_and_l_open_close_and_move_in_the_tree(scene):
 # ----------------------------------------------------------------------------
 async def test_the_key_map_lists_the_new_keys_by_focus(scene):
     """Check 41. The list focused: ``/``, ``n`` once it applies, ``j,
-    k``, ``g, G`` and ``<``, ``>``, ``=``; the tree focused: Space, ``+,
-    -`` and ``l`` and ``h``. Break: list the tree's keys whatever has the
-    focus, or print Textual's names for them, and this goes red."""
+    k``, ``g, G, Home, End`` and ``<``, ``>``, ``=``; the tree focused:
+    Space, ``+, -`` and ``l`` and ``h``. Break: list the tree's keys
+    whatever has the focus, or print Textual's names for them, and this
+    goes red."""
     scene.flow(folders=FOLDERS)
     app = scene.app()
 
@@ -496,7 +498,7 @@ async def test_the_key_map_lists_the_new_keys_by_focus(scene):
         here = dict(key_map(app, mail))["This screen"]
         keys = {keys for keys, _words in here}
 
-        assert {"/", "n", "j, k", "g, G", "<", ">", "="} <= keys
+        assert {"/", "n", "j, k", "g, G, Home, End", "<", ">", "="} <= keys
         assert "Space" not in keys
         assert not any("_" in each for each in keys)
 

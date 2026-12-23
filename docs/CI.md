@@ -16,12 +16,12 @@ required. Both come from the *Tests* workflow:
 
 - **`Lint`** is the lint job itself.
 - **`Test`** is a job that runs after every other job in *Tests* and
-  passes only when each of them passed: `Lint`, every `Test (3.x)` and
-  every `TUI (3.x, K/4)`. A matrix job reports one check per entry, under
-  its own name, so this one job is what the ruleset can require. An entry
-  that failed, or was cancelled at its time limit, fails `Test`. `Test`
-  runs even when a job before it failed, because a skipped required check
-  would count as passed.
+  passes only when each of them passed: `Lint`, every
+  `Test (3.x, sievelib V)` and every `TUI (3.x, K/4)`. A matrix job
+  reports one check per entry, under its own name, so this one job is
+  what the ruleset can require. An entry that failed, or was cancelled at
+  its time limit, fails `Test`. `Test` runs even when a job before it
+  failed, because a skipped required check would count as passed.
 
 The other workflows report on a pull request without blocking it. The
 container tier, the e2e tier and the image build all download a base
@@ -52,10 +52,11 @@ on `master`.
   `run:` scripts, and zizmor for security findings. Both linters run
   through `.pre-commit-config.yaml`, so their versions are pinned in one
   place; zizmor runs offline.
-- **The unit tier** (`Test (3.x)`, one job per Python version in the
-  matrix, from `requires-python` up): `make test`, then the same suite
-  again with `sievelib==1.5.0`, the floor of its allowed range, since
-  the install alone would only ever pick the newest.
+- **The unit tier** (`Test (3.x, sievelib V)`, two jobs per Python
+  version in the matrix, from `requires-python` up): `make test`, once
+  with the newest sievelib allowed and once with `sievelib==1.5.0`, the
+  floor of its allowed range, since the install alone would only ever
+  pick the newest.
 - **The TUI** (`TUI (3.x, K/4)`, on the oldest and newest Python the
   package supports): `make testtui`, its pyright and its own tests, with
   mailctl installed beside it because one test drives the real API. Its
@@ -119,10 +120,11 @@ single test explains the slowdown. To list every limit with its comment:
 grep -n -B4 'timeout-minutes' .github/workflows/*.yml
 ```
 
-The one set close to its measurement is `Test (3.x)`: 7 minutes, against
-a worst case of 4.82 minutes over the 40 *Tests* runs read on
-2026-12-17. Its time is the whole suite run twice per job, not one slow
-test ([#489]).
+How long a job takes depends on the runner it lands on: the same unit
+tests took between 1.8 and 3.3 minutes in the 40 *Tests* runs read on
+2026-12-23, and every Python version had both fast and slow runs
+([#671]). So compare a slow job
+with its other runs before blaming the version it names.
 
 ## How every workflow is set up
 
@@ -223,14 +225,14 @@ This section is generated from the workflow files in `.github/workflows/`. Do no
   - the "Publish image / Promote" check runs (after "Gate", "Push by digest" and "Run (<platform>)" finish)
 - When a pull request is opened, updated with new commits or reopened →
   - the "Tests / Lint" check runs
-  - the "Tests / Test (<python>)" check runs (once per matrix entry)
+  - the "Tests / Test (<python>, sievelib <sievelib>)" check runs (once per matrix entry)
   - the "Tests / TUI (<python>, <shard>)" check runs (once per matrix entry)
-  - the "Tests / Test" check runs (after "Lint", "Test (<python>)" and "TUI (<python>, <shard>)" finish; only when its condition holds)
+  - the "Tests / Test" check runs (after "Lint", "Test (<python>, sievelib <sievelib>)" and "TUI (<python>, <shard>)" finish; only when its condition holds)
 - When commits are pushed to `master` →
   - the "Tests / Lint" check runs
-  - the "Tests / Test (<python>)" check runs (once per matrix entry)
+  - the "Tests / Test (<python>, sievelib <sievelib>)" check runs (once per matrix entry)
   - the "Tests / TUI (<python>, <shard>)" check runs (once per matrix entry)
-  - the "Tests / Test" check runs (after "Lint", "Test (<python>)" and "TUI (<python>, <shard>)" finish; only when its condition holds)
+  - the "Tests / Test" check runs (after "Lint", "Test (<python>, sievelib <sievelib>)" and "TUI (<python>, <shard>)" finish; only when its condition holds)
 
 ## Details
 
@@ -322,7 +324,7 @@ Runs on:
 
 ### Tests (`test.yml`)
 
-File digest: `sha256:90f2ed125ec8eeb0`
+File digest: `sha256:856d123d1d29d05c`
 
 Runs on:
 
@@ -332,10 +334,11 @@ Runs on:
 
 #### Lint (`lint`)
 
-#### Test (<python>) (`tests`)
+#### Test (<python>, sievelib <sievelib>) (`tests`)
 
 - Matrix:
   - `python`: `3.11`, `3.12`, `3.13` and `3.14`
+  - `sievelib`: `newest` and `1.5.0`
 
 #### TUI (<python>, <shard>) (`tui`)
 
@@ -348,10 +351,10 @@ Runs on:
 - Waits on: `lint`, `tests` and `tui`
 - Runs only when: `always()`
 
-<!-- END GENERATED CI DESCRIPTION sha256:239cb32e38762948 -->
+<!-- END GENERATED CI DESCRIPTION sha256:1ea7cff58b6f194f -->
 <!-- markdownlint-enable MD013 -->
 
-[#489]: https://github.com/harleypig/mailctl/issues/489
+[#671]: https://github.com/harleypig/mailctl/issues/671
 [dependabot]: ../.github/dependabot.yml
 [gate]: ../scripts/publish_gate.py
 [publish]: ../RELEASING.md#what-a-tag-publishes

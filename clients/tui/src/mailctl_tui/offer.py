@@ -565,6 +565,17 @@ COMMANDS: tuple[Command, ...] = (
         path="mail search",
         menu="Search",
     ),
+    # What Down on the last message does, and the mouse's way to do it: no
+    # key of its own to show (#623).
+    Command(
+        MAIL,
+        None,
+        "list_more",
+        "List more messages",
+        path="mail search",
+        menu="Search",
+        listed=True,
+    ),
     # Escape leaves a search from the list and the tree; in the message it
     # goes to the list first, so no key shows there (#636).
     Command(
@@ -896,11 +907,18 @@ def step_keys(screen: str, noun: str, suffix: str = "") -> tuple[Command, ...]:
     )
 
 
-# Mail's list's keys, and the message's steps.
+# Mail's list's keys, and the message's steps. Textual's own Home and End go
+# to a table's first and last column, which a list of rows has no use for.
 MESSAGE_STEPS = step_keys(MAIL, "message", "_message")
 # Not the screen's key: in the tree, h closes a folder (#624).
 EVERY_HEADER = Command(MAIL, "h", "screen.every_header", "Every header")
-LIST_KEYS = (*list_keys(MAIL), *MESSAGE_STEPS, EVERY_HEADER)
+LIST_KEYS = (
+    *list_keys(MAIL),
+    Command(MAIL, "home", "scroll_top", FIRST_LAST),
+    Command(MAIL, "end", "scroll_bottom", FIRST_LAST),
+    *MESSAGE_STEPS,
+    EVERY_HEADER,
+)
 
 
 # ----------------------------------------------------------------------------
