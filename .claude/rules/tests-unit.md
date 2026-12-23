@@ -118,9 +118,9 @@ docstring. Read the file before adding to it.
   the gate's decision, a dispatch in its own concurrency group, `Lint` and
   `Test` present with `Test` needing every other job in `test.yml` and
   accepting nothing but success from each, the TUI's shards numbered 1/N
-  through N/N ([#641][i641]), and every job on one runner image, with a timeout, keeping no checkout
-  credential ([#497][i497]). The set of workflows is globbed, and checked
-  to be read.
+  through N/N ([#641][i641]), and every job on one runner image, with a
+  timeout, keeping no checkout credential ([#497][i497]). The set of
+  workflows is globbed, and checked to be read.
 - **The Makefile targets** (`test_make_typecheck.py`,
   `test_make_install.py`, `test_make_pytest.py`) — each target run from a
   copy of the Makefile alone with a stand-in tool on `PATH`: refused

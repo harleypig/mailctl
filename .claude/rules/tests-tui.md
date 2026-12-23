@@ -27,9 +27,10 @@ mailctl, which `make install` does (CONVENTIONS.md › *Toolchain &
 reproducibility*). CI runs the
 same two steps on 3.11 and 3.14, each version's tests split over four
 jobs, `TUI (3.11, 1/4)` and so on, and the required `Test` check waits on
-all eight ([#641][i641]). The split is `--shard K/N` (`conftest.py`), every
-Nth test from the Kth, which `test_shard.py` holds to running each test
-exactly once; `make testtui TESTARGS='--shard 1/4'` runs one part by hand.
+all eight ([#641][i641]). The split is `--shard K/N` (`conftest.py`): every
+Nth test, starting at the Kth. `test_shard.py` checks that the parts
+together run each test exactly once. `make testtui TESTARGS='--shard 1/4'`
+runs one part by hand.
 A test waits for a pushed screen to mount (`conftest.reach`) before it
 presses a key or queries the screen: one on the stack but not yet
 mounted has no children and no focus, and a key pressed then is lost

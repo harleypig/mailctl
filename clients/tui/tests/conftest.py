@@ -324,8 +324,8 @@ def pytest_addoption(parser) -> None:
 # ----------------------------------------------------------------------------
 def pytest_collection_modifyitems(config, items) -> None:
     """Keep every Nth test for ``--shard K/N`` (#641). The slow tests sit
-    together in a few files, so dealing the tests out one at a time keeps
-    the parts even with no list of files or times to maintain."""
+    together in a few files, so dealing the tests out one at a time
+    balances the parts, with no list of files or times to maintain."""
     shard = config.getoption("--shard")
 
     if shard is None:

@@ -18,10 +18,10 @@ required. Both come from the *Tests* workflow:
 - **`Test`** is a job that runs after every other job in *Tests* and
   passes only when each of them passed: `Lint`, every `Test (3.x)` and
   every `TUI (3.x, K/4)`. A matrix job reports one check per entry, under
-  its own name, so this one job is what the ruleset can require. One that
-  failed, or was cancelled at its time limit, fails `Test`.
-  It runs even when a job before it failed, because a skipped required
-  check would count as passed.
+  its own name, so this one job is what the ruleset can require. An entry
+  that failed, or was cancelled at its time limit, fails `Test`. `Test`
+  runs even when a job before it failed, because a skipped required check
+  would count as passed.
 
 The other workflows report on a pull request without blocking it. The
 container tier, the e2e tier and the image build all download a base
@@ -59,9 +59,10 @@ on `master`.
 - **The TUI** (`TUI (3.x, K/4)`, on the oldest and newest Python the
   package supports): `make testtui`, its pyright and its own tests, with
   mailctl installed beside it because one test drives the real API. Its
-  tests take too long for one job, so each version's are split over four
-  that run at once, and `--shard K/4` runs every fourth test, starting at
-  the Kth. Each job lists its ten slowest tests at the end of its log.
+  tests take too long for one job, so each version's tests are split over
+  four jobs that run at once. `--shard K/4` runs every fourth test,
+  starting at the Kth. Each job lists its ten slowest tests at the end of
+  its log.
 - **`Test`**: the gate job above.
 
 ### Container tests
@@ -321,7 +322,7 @@ Runs on:
 
 ### Tests (`test.yml`)
 
-File digest: `sha256:bcbd69aed214c79b`
+File digest: `sha256:90f2ed125ec8eeb0`
 
 Runs on:
 
@@ -347,7 +348,7 @@ Runs on:
 - Waits on: `lint`, `tests` and `tui`
 - Runs only when: `always()`
 
-<!-- END GENERATED CI DESCRIPTION sha256:322e2d45af9553c8 -->
+<!-- END GENERATED CI DESCRIPTION sha256:239cb32e38762948 -->
 <!-- markdownlint-enable MD013 -->
 
 [#489]: https://github.com/harleypig/mailctl/issues/489
