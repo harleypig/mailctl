@@ -62,6 +62,7 @@ __all__ = [
     "saved_lines",
     "sender",
     "short_date",
+    "state_mark",
     "steps",
 ]
 
@@ -224,13 +225,28 @@ def read_mark(item: dict) -> str:
 
 
 # ----------------------------------------------------------------------------
-def flags_marked(item: dict, read: bool) -> list:
-    """A message's flags once it is marked read, or unread."""
+def is_flagged(item: dict) -> bool:
+    return FLAGGED in {str(flag).lower() for flag in item.get("flags", [])}
+
+
+# ----------------------------------------------------------------------------
+def state_mark(item: dict) -> str:
+    """The list's state column: read or unread, then ``f`` if flagged."""
+    return read_mark(item) + ("f" if is_flagged(item) else "")
+
+
+# ----------------------------------------------------------------------------
+def flags_marked(item: dict, mark: str, on: bool) -> list:
+    """A message's flags once ``mark``, ``read`` or ``flagged`` as
+    ``mail.mark.plan`` names them, is set or cleared."""
+    name = {"read": "\\Seen", "flagged": "\\Flagged"}[mark]
     kept = [
-        flag for flag in item.get("flags", []) if str(flag).lower() != SEEN
+        flag
+        for flag in item.get("flags", [])
+        if str(flag).lower() != name.lower()
     ]
 
-    return [*kept, "\\Seen"] if read else kept
+    return [*kept, name] if on else kept
 
 
 # ----------------------------------------------------------------------------

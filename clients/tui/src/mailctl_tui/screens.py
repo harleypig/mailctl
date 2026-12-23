@@ -268,7 +268,9 @@ class MailScreen(Framed):
 
     # The list's columns: the state, one letter with no heading, and the
     # date keep their width; From and Subject share the rest (R19).
-    HEADINGS = ("", "Date", "From", "Subject")
+    # The first is blank and as wide as the longest state, so the columns
+    # after it stay put when a message is flagged (#520).
+    HEADINGS = ("  ", "Date", "From", "Subject")
     WEIGHTS = (0, 0, 2, 3)
     CAPS = (None, None, 18, None)
 
@@ -749,7 +751,7 @@ class MailScreen(Framed):
             (
                 str(item.get("uid")),
                 (
-                    render.read_mark(item),
+                    render.state_mark(item),
                     render.short_date(item.get("received"), now),
                     render.sender(item.get("from")),
                     one_line(str(item.get("subject") or "")),
@@ -809,7 +811,7 @@ class MailScreen(Framed):
         if action in ("toggle_folder", "open_all", "close_all"):
             return self.folders_read
 
-        if action == "toggle_unread" and self.counting:
+        if action in ("toggle_unread", "toggle_flag") and self.counting:
             return True
 
         if self.busy:
@@ -824,7 +826,7 @@ class MailScreen(Framed):
         if action == "open":
             return self.shown is not None
 
-        if action in ("delete", "toggle_unread"):
+        if action in ("delete", "toggle_unread", "toggle_flag"):
             # Not from the tree, where it would read as the folder's.
             return (
                 self.highlighted_key() is not None
@@ -868,11 +870,12 @@ class MailScreen(Framed):
             "delete_listed",
             "move_message",
             "toggle_unread",
+            "toggle_flag",
         ):
             if self.highlighted_key() is None:
                 return "the list is empty; choose a folder first."
 
-            if action == "toggle_unread":
+            if action in ("toggle_unread", "toggle_flag"):
                 return (
                     "it marks a message, not a folder; Tab goes to the list."
                 )
@@ -1814,7 +1817,7 @@ class MailScreen(Framed):
         return text
 
     # ------------------------------------------------------------------------
-    # Marking read and unread
+    # Marking read and unread, and flagging
     # ------------------------------------------------------------------------
 
     # ------------------------------------------------------------------------
@@ -1900,8 +1903,8 @@ class MailScreen(Framed):
         )
 
     # ------------------------------------------------------------------------
-    def mark_key(self) -> str:
-        return key_words(command(MAIL, "toggle_unread").key or "")
+    def mark_key(self, action: str = "toggle_unread") -> str:
+        return key_words(command(MAIL, action).key or "")
 
     # ------------------------------------------------------------------------
     def count(self) -> None:
@@ -1952,6 +1955,15 @@ class MailScreen(Framed):
         return item is not None and render.read_mark(item) == "u"
 
     # ------------------------------------------------------------------------
+    @property
+    def message_flagged(self) -> bool:
+        """Whether the message highlighted is flagged, for its menu entry."""
+        key = self.highlighted_key()
+        item = self.listed_item(key) if key is not None else None
+
+        return item is not None and render.is_flagged(item)
+
+    # ------------------------------------------------------------------------
     def listed_item(self, key: tuple) -> dict | None:
         """The message ``key`` names, where it is still listed."""
         folder, uidvalidity, uid = key
@@ -1998,41 +2010,104 @@ class MailScreen(Framed):
             if asked and key == self.highlighted_key():
                 self.kept_unread = None if read else key
 
-            folder, uidvalidity, uid = key
-            params: dict = {"folder": folder, "uids": [uid], "read": read}
-
-            if uidvalidity is not None:
-                params["uidvalidity"] = uidvalidity
+            word = "read" if read else "unread"
 
             try:
-                reply = await self.in_background("mail.mark.plan", params)
-                plan_id = str(reply.get("plan_id", ""))
-                plan = (reply.get("document") or {}).get("plan") or {}
-                changes = plan.get("changes") is not False
-
-                if changes:
-                    await self.in_background(
-                        "mail.mark.execute", {"plan_id": plan_id}
-                    )
-
-                else:
-                    # Another client marked it first; an execute of a plan
-                    # that changes nothing is refused.
-                    self.discard_plan(plan_id)
+                changes = await self.send_mark(key, "read", read)
 
             except (ApiError, ApiGone) as exc:
-                self.mark_failed(exc, key, read, asked)
+                # A folder mailctl refuses one in marks nothing more by
+                # itself until it is listed again.
+                if not (
+                    render.error_code(exc) in LIST_STALE
+                    or isinstance(exc, ApiGone)
+                    or retry.connection_failed(exc)
+                ):
+                    self.marks_refused = key[0]
+
+                self.mark_failed(
+                    exc,
+                    key,
+                    f"Mark {word}",
+                    f"Couldn't mark it {word}",
+                    self.mark_key(),
+                    asked,
+                )
 
                 return
 
-            self.show_marked(key, read)
-
             # On another message by now, the key would not undo this.
             if (changes or asked) and key == self.highlighted_key():
-                self.show_status(
-                    f"Marked {'read' if read else 'unread'}. "
-                    f"{self.mark_key()} undoes."
+                self.show_status(f"Marked {word}. {self.mark_key()} undoes.")
+
+    # ------------------------------------------------------------------------
+    def action_toggle_flag(self) -> None:
+        if (key := self.highlighted_key()) is not None:
+            self.flag(key)
+
+    # ------------------------------------------------------------------------
+    @work(group="mark")
+    async def flag(self, key: tuple) -> None:
+        """Flag the message ``key`` names, or unflag it, whichever it is
+        not when its turn comes; in the background, as :meth:`mark` (#520).
+        Unlike there, a refusal does not stop messages being marked read
+        by opening them: a server may keep one mark and not the other."""
+        async with self.mark_turn:
+            item = self.listed_item(key)
+
+            if item is None:
+                return
+
+            on = not render.is_flagged(item)
+            word = "flag" if on else "unflag"
+            again = self.mark_key("toggle_flag")
+
+            try:
+                await self.send_mark(key, "flagged", on)
+
+            except (ApiError, ApiGone) as exc:
+                self.mark_failed(
+                    exc,
+                    key,
+                    f"{word.capitalize()} message",
+                    f"Couldn't {word} it",
+                    again,
+                    asked=True,
                 )
+
+                return
+
+            # On another message by now, the key would not undo this.
+            if key == self.highlighted_key():
+                self.show_status(f"{word.capitalize()}ged. {again} undoes.")
+
+    # ------------------------------------------------------------------------
+    async def send_mark(self, key: tuple, mark: str, on: bool) -> bool:
+        """Set or clear ``mark``, as ``mail.mark.plan`` names it, on the
+        message ``key`` names, and show it. Returns whether that changed
+        anything on the server."""
+        folder, uidvalidity, uid = key
+        params: dict = {"folder": folder, "uids": [uid], mark: on}
+
+        if uidvalidity is not None:
+            params["uidvalidity"] = uidvalidity
+
+        reply = await self.in_background("mail.mark.plan", params)
+        plan_id = str(reply.get("plan_id", ""))
+        plan = (reply.get("document") or {}).get("plan") or {}
+        changes = plan.get("changes") is not False
+
+        if changes:
+            await self.in_background("mail.mark.execute", {"plan_id": plan_id})
+
+        else:
+            # Another client marked it first; an execute of a plan that
+            # changes nothing is refused.
+            self.discard_plan(plan_id)
+
+        self.show_marked(key, mark, on)
+
+        return changes
 
     # ------------------------------------------------------------------------
     async def in_background(self, method: str, params: dict) -> Any:
@@ -2049,48 +2124,85 @@ class MailScreen(Framed):
         return reply
 
     # ------------------------------------------------------------------------
-    def show_marked(self, key: tuple, read: bool) -> None:
-        """Redraw the one row, now ``read`` or unread, the list left where
-        it is and not read again."""
+    def show_marked(self, key: tuple, mark: str, on: bool) -> None:
+        """Redraw the one row, ``mark`` now set or cleared, the list left
+        where it is and not read again; and the message's headers, where it
+        is the one shown and they say so."""
+        if mark == "flagged" and key == self.shown and self.message:
+            self.message["flags"] = render.flags_marked(self.message, mark, on)
+            self.redraw_headers()
+
         item = self.listed_item(key)
 
         if item is None:
             return
 
-        item["flags"] = render.flags_marked(item, read)
+        item["flags"] = render.flags_marked(item, mark, on)
         table = self.query_one("#messages", DataTable)
         row = table.get_row_index(str(key[2]))
         style = self.row_style(item)
 
         for column, cell in enumerate(table.get_row_at(row)):
-            words = cell.plain if column else render.read_mark(item)
+            words = cell.plain if column else render.state_mark(item)
             table.update_cell_at(
                 Coordinate(row, column), Text(words, style=style)
             )
 
     # ------------------------------------------------------------------------
+    def redraw_headers(self) -> None:
+        """The headers again, a line more or less, the text being read kept
+        on its line of the screen; at the top, the headers are what is
+        read. Hidden behind the raw source, they are drawn on leaving it."""
+        if self.raw:
+            return
+
+        headers = self.query_one("#headers", Static)
+        reader = self.query_one("#reader", Reader)
+        old = str(headers.render()).count("\n")
+        new = self.headers()
+        headers.update(Text(new))
+
+        if not (top := reader.scroll_target_y):
+            return
+
+        top += new.count("\n") - old
+        reader.scroll_to(y=top, animate=False, immediate=True, force=True)
+
+        # At the text's end there is no such line until the new one is
+        # laid out.
+        if reader.scroll_target_y < top:
+            reader.call_after_refresh(
+                reader.scroll_to,
+                y=top,
+                animate=False,
+                immediate=True,
+                force=True,
+            )
+
+    # ------------------------------------------------------------------------
     def mark_failed(
-        self, exc: ApiError | ApiGone, key: tuple, read: bool, asked: bool
+        self,
+        exc: ApiError | ApiGone,
+        key: tuple,
+        heading: str,
+        short: str,
+        again: str,
+        asked: bool,
     ) -> None:
         """Say why a mark failed: on the tip row, and in a popup too where
-        the user ``asked`` for it. A folder mailctl refuses one in marks
-        nothing more by itself until it is listed again."""
-        word = "read" if read else "unread"
-        short = f"Couldn't mark it {word}"
+        the user ``asked`` for it. ``again`` is the key that tries again."""
         stale = render.error_code(exc) in LIST_STALE
-        # On another message by now, the key would not try this one again.
-        again = self.mark_key() if key == self.highlighted_key() else ""
-        reload = key_words(command(MAIL, "reload").key or "")
 
-        if not (
-            stale or isinstance(exc, ApiGone) or retry.connection_failed(exc)
-        ):
-            self.marks_refused = key[0]
+        # On another message by now, the key would not try this one again.
+        if key != self.highlighted_key():
+            again = ""
+
+        reload = key_words(command(MAIL, "reload").key or "")
 
         if asked:
             self.failed(
                 exc,
-                f"Mark {word}",
+                heading,
                 short,
                 again,
                 f"The list is out of date; {reload} reloads it."

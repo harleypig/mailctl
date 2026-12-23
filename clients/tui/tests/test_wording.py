@@ -15,7 +15,7 @@ import copy
 import re
 
 import pytest
-from conftest import FILTERS, SIZE, digest, reach, settle
+from conftest import CAPABILITIES, FILTERS, SIZE, digest, reach, settle
 from mailctl_tui import render
 from mailctl_tui.about import AboutScreen
 from mailctl_tui.app import PasswordScreen, StoppedScreen
@@ -271,7 +271,7 @@ async def collect(scene) -> dict[str, list[str]]:
         },
         "actions": {"stop": True},
     }
-    scene.flow(filters=filters)
+    scene.flow(filters=filters, capabilities={**CAPABILITIES, "mark": True})
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
