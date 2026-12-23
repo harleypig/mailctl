@@ -445,7 +445,16 @@ def test_a_setting_refused_reaches_the_client_with_a_code(
 @pytest.mark.parametrize(
     ("argv", "code", "fields"),
     [
-        (["--imap-port", "many"], "setting_invalid", {"setting": "imap_port"}),
+        (
+            ["--imap-port", "many"],
+            "setting_invalid",
+            {"setting": "imap_port", "option": "--imap-port"},
+        ),
+        (
+            ["--sieve-tls", "Sentinel-7f3a"],
+            "setting_invalid",
+            {"setting": "sieve_tls", "option": "--sieve-tls"},
+        ),
         (["--pasword", "Sentinel-7f3a"], "invalid_arguments", {}),
         (["--fol", "INBOX"], "invalid_arguments", {}),
     ],
@@ -3989,6 +3998,183 @@ def test_config_test_is_refused_as_server_test_is_when_a_half_fails(start):
 
     assert config["code"] == server["code"] == "connection_failed"
     assert config["fields"] == server["fields"]
+
+
+# ----------------------------------------------------------------------------
+def partial(client: ChildClient) -> dict:
+    """``config.test`` with ``partial``: its ``test``, which no failure of
+    a server may turn into an error."""
+    response = client.request("config.test", {"partial": True})
+
+    assert "result" in response, response
+
+    return response["result"]["test"]
+
+
+MAIL_AT = {"host": "mail.example.com", "port": 993}
+FILTER_AT = {"host": "mail.example.com", "port": 4190}
+UP = {"connected": True, "tried": True, "error": None}
+NOT_TRIED = {"connected": False, "tried": False, "error": None}
+
+# The parts of the document that need no connection.
+SETUP = ["provider", "sources", "settings", "password", "connection"]
+
+
+# ----------------------------------------------------------------------------
+def test_a_partial_check_with_both_servers_up_adds_to_the_plain_one(start):
+    """#608: red if ``partial`` drops or changes a key of the document the
+    check answers without it."""
+    client = initialized(start)
+    report = partial(client)
+    plain = client.request("config.test")["result"]["test"]
+
+    assert report == {
+        **plain,
+        "password": {**plain["password"], "error": None},
+        "mail": {"address": MAIL_AT, **UP, **plain["mail"]},
+        "rules": {"address": FILTER_AT, **UP},
+    }
+    assert plain["rules"] == {"connected": True}
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("how", [True, "tls"])
+@pytest.mark.parametrize("only", ["rules", "mail", None])
+def test_a_partial_check_reports_each_server_on_its_own(start, only, how):
+    """#608: red if a server that fails takes the settings or the other
+    server's answer with it, or if one that failed reads as connected."""
+    client = initialized(start)
+    plain = client.request("config.test")["result"]["test"]
+
+    down = initialized(
+        start, unreachable=how, **({} if only is None else {"only": only})
+    )
+    report = partial(down)
+
+    assert {key: report[key] for key in SETUP} == {
+        key: plain[key] for key in SETUP
+    } | {"password": {**plain["password"], "error": None}}
+
+    for half, at in (("mail", MAIL_AT), ("rules", FILTER_AT)):
+        assert report[half]["address"] == at
+
+        if only not in (half, None):
+            assert report[half]["connected"] is True
+            assert report[half]["error"] is None
+
+            continue
+
+        assert set(report[half]) == {"address", "connected", "tried", "error"}
+        assert report[half]["connected"] is False
+        assert report[half]["tried"] is True
+
+        error = report[half]["error"]
+
+        assert error["code"] == (
+            "tls_failed" if how == "tls" else "connection_failed"
+        )
+        assert f"{at['host']}:{at['port']}" in error["message"]
+
+    if only == "rules":
+        assert report["mail"]["folders"] == 3
+
+
+# ----------------------------------------------------------------------------
+def test_a_partial_check_gives_the_error_the_refusal_would(start):
+    """Its advice included, which rides in ``fields``."""
+    client = initialized(start, unreachable=True, only="rules")
+    refused = refusal(client.request("config.test"))
+
+    assert partial(client)["rules"]["error"] == refused
+    assert refused["fields"]["advice"] == "try_setting"
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("refuses", [["mail"], ["rules"], ["mail", "rules"]])
+def test_a_partial_check_reports_a_refused_login(start, refuses):
+    """#608: each server is asked, and neither the document nor stderr
+    holds the password it was asked with."""
+    client = initialized(
+        start, "--debug", password=SENTINEL, log=True, refuses=refuses
+    )
+    response = client.request("config.test", {"partial": True})
+    report = response["result"]["test"]
+
+    for half in ("mail", "rules"):
+        error = report[half]["error"]
+
+        assert report[half]["connected"] is (half not in refuses)
+        assert (error and error["code"]) == (
+            "auth_failed" if half in refuses else None
+        )
+
+    assert client.read_state()["logins"] == 2
+    assert SENTINEL not in json.dumps(response)
+
+    client.request("shutdown")
+
+    assert SENTINEL.encode() not in client.close()[1]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("refuses", [["mail"], ["rules"]])
+def test_a_partial_check_asks_again_for_a_password_a_server_refused(
+    start, refuses
+):
+    """A mistyped password must not be kept for the next request, though
+    nothing was refused; and one request asks once for both servers."""
+    client = initialized(
+        start, configured=False, password=SENTINEL, refuses=refuses
+    )
+    client.answer = {"result": {"password": SENTINEL}}
+    first = client.request("config.test", {"partial": True})
+    asked = client.prompted
+    second = client.request("config.test", {"partial": True})
+
+    assert (asked, client.prompted) == (1, 2)
+    assert first["result"]["test"]["password"] == {
+        "state": "set",
+        "source": {"kind": "prompt", "name": None, "path": None},
+        "error": None,
+    }
+    assert SENTINEL not in json.dumps([first, second])
+
+
+# ----------------------------------------------------------------------------
+def test_a_partial_check_asks_once_for_a_password_declined(start):
+    """Red if the second server asks for what the first was refused, or
+    either is said to have been tried."""
+    client = initialized(start, configured=False)
+    response = client.request("config.test", {"partial": True})
+    report = response["result"]["test"]
+
+    assert client.prompted == 1
+    assert report["password"]["state"] == "not usable"
+    assert report["password"]["error"]["code"] == "password_declined"
+    assert report["mail"] == {"address": MAIL_AT, **NOT_TRIED}
+    assert report["rules"] == {"address": FILTER_AT, **NOT_TRIED}
+    assert report["settings"]
+    assert client.read_state().get("logins", 0) == 0
+
+
+# ----------------------------------------------------------------------------
+def test_a_partial_check_reports_a_password_file_it_cannot_read(
+    start, tmp_path
+):
+    """The file is named by the error alone: the source is the kind of
+    setting that named it."""
+    missing = tmp_path / "no-such-password"
+    client = initialized(start, "--password-file", str(missing))
+    report = partial(client)
+
+    assert report["password"]["error"]["code"] == "password_file_unreadable"
+    assert str(missing) in report["password"]["error"]["message"]
+    assert report["password"]["source"] == {
+        "kind": "flag",
+        "name": "--password-file",
+        "path": None,
+    }
+    assert report["mail"]["tried"] is report["rules"]["tried"] is False
 
 
 # ----------------------------------------------------------------------------

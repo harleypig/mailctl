@@ -65,6 +65,7 @@ from .model import (
     UNFLAG,
     ActionSpec,
     ActionStep,
+    Address,
     Capability,
     CountSupport,
     DeliveryCreate,
@@ -126,6 +127,7 @@ __all__ = [
     "WRITE",
     "ActionSpec",
     "ActionStep",
+    "Address",
     "Capability",
     "CountSupport",
     "DeliveryCreate",
@@ -649,6 +651,12 @@ class Dialect(ABC):
         Each fact names the settings it reports, so the front-end can say
         where they came from.
         """
+
+    @classmethod
+    @abstractmethod
+    def addresses(cls, config: Config) -> dict[str, Address]:
+        """The address each half connects to, keyed by ``MAIL`` and
+        ``RULES``; needs no connection."""
 
     @classmethod
     @abstractmethod

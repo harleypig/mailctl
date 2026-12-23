@@ -1,4 +1,5 @@
-"""Everything ``server test`` reports, gathered as one record.
+"""Everything ``server test`` reports, gathered as one record, and what
+``config test`` can still tell where a server fails.
 
 Read-only. The rule half is asked what it supports and which rule sets it
 holds, the mail half for its folder shape and what its capabilities mean
@@ -7,12 +8,14 @@ both. A front-end that lays the report out as it goes can call the same
 probes one by one; this is for one that wants the whole of it at once.
 """
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from typing import TypeVar
 
 from .. import MailctlError
 from ..config import Config
 from ..engine import Session
-from ..providers.base import ExtensionState, Fact
+from ..providers.base import MAIL, RULES, Address, ExtensionState, Fact
 from . import baseline as baselines
 from .reports import (
     MailProbe,
@@ -21,11 +24,20 @@ from .reports import (
     probe_mail,
     probe_rules,
     report_extensions,
+    resolve_password,
     wording,
 )
 from .server_report import unrecognised_servers
 
-__all__ = ["ServerTest", "examine_servers"]
+__all__ = [
+    "ConfigCheck",
+    "HalfCheck",
+    "ServerTest",
+    "check_config",
+    "examine_servers",
+]
+
+_T = TypeVar("_T")
 
 
 @dataclass(frozen=True)
@@ -71,14 +83,9 @@ def examine_servers(session: Session, config: Config) -> ServerTest:
     except MailctlError as exc:
         failure = exc
 
-    settings = ("provider", "host", "user", "source_folder")
-
-    if "host" not in session.capabilities.settings:
-        settings = tuple(name for name in settings if name != "host")
-
     return ServerTest(
         config=config,
-        settings=settings,
+        settings=_shown_settings(session),
         password_state=config.password_state(),
         endpoints=connection_facts(config),
         rules=rules,
@@ -90,3 +97,120 @@ def examine_servers(session: Session, config: Config) -> ServerTest:
         baseline_error=failure,
         notes=tuple(wording(config).notes),
     )
+
+
+# ----------------------------------------------------------------------------
+def _shown_settings(session: Session) -> tuple[str, ...]:
+    """The settings a report shows, in order: the host only where the
+    provider reads one."""
+    settings = ("provider", "host", "user", "source_folder")
+
+    if "host" not in session.capabilities.settings:
+        settings = tuple(name for name in settings if name != "host")
+
+    return settings
+
+
+# ############################################################################
+# The configuration check that goes on past a server that fails
+# ############################################################################
+
+
+@dataclass(frozen=True)
+class HalfCheck:
+    """How one server answered. ``tried`` is false where nothing was sent
+    to it, for want of a setting (``error`` says which) or of a password
+    (``ConfigCheck.password_error`` says why)."""
+
+    address: Address
+    tried: bool = False
+    error: MailctlError | None = None
+
+    # ------------------------------------------------------------------------
+    @property
+    def connected(self) -> bool:
+        return self.tried and self.error is None
+
+
+@dataclass(frozen=True)
+class ConfigCheck:
+    """What ``check_config`` found.
+
+    ``mail_probe`` is None unless the mail server answered.
+    ``password_error`` is why no password could be read, and then neither
+    server was tried. The rest is as in :class:`ServerTest`.
+    """
+
+    config: Config
+    settings: tuple[str, ...]
+    password_state: str
+    password_error: MailctlError | None
+    endpoints: list[Fact]
+    mail: HalfCheck
+    mail_probe: MailProbe | None
+    folder_visibility: bool
+    rules: HalfCheck
+
+
+# ----------------------------------------------------------------------------
+def check_config(session: Session, config: Config) -> ConfigCheck:
+    """Try both halves, whatever the first one answers, and report each
+    one's failure rather than raise it.
+
+    The password is read once, before either half: one that cannot be
+    read, or that whoever was asked declined to give, is not asked for
+    again by the second half. One typed at a prompt that either server
+    refused is forgotten, so the next connection asks again.
+    """
+    state, failure = resolve_password(config)
+    addresses = session.dialect.addresses(config)
+    mail, rules = HalfCheck(addresses[MAIL]), HalfCheck(addresses[RULES])
+    probe = None
+
+    if failure is None:
+        # The rule half first: a server may hold back the login after a
+        # refused one, as Dovecot does, and the rule half's short read
+        # timeout would report that wait as a lost connection (#608).
+        #
+        # In a finally: a cancel between the halves must not keep a
+        # password the first one refused.
+        try:
+            rules, _ = _check(rules, lambda: probe_rules(session))
+            mail, probe = _check(mail, lambda: probe_mail(session))
+            state = config.password_state()
+
+        finally:
+            if any(
+                half.error is not None and half.error.code == "auth_failed"
+                for half in (mail, rules)
+            ):
+                config.forget_prompted_password()
+
+    return ConfigCheck(
+        config=config,
+        settings=_shown_settings(session),
+        password_state=state,
+        password_error=failure,
+        endpoints=connection_facts(config),
+        mail=mail,
+        mail_probe=probe,
+        folder_visibility=session.capabilities.folder_visibility,
+        rules=rules,
+    )
+
+
+# ----------------------------------------------------------------------------
+def _check(
+    half: HalfCheck, probe: Callable[[], _T]
+) -> tuple[HalfCheck, _T | None]:
+    """Run one half's probe, and say how that server answered."""
+    try:
+        found = probe()
+
+    except MailctlError as exc:
+        # A missing setting is refused before anything is connected.
+        tried = exc.code != "missing_settings"
+
+        return replace(half, tried=tried, error=exc), None
+
+    return replace(half, tried=True), found

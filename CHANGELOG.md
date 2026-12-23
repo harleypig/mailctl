@@ -223,6 +223,11 @@ FEATURES:
 
 ENHANCEMENTS:
 
+* **The API's `config.test` can show the settings when a server fails**
+  ([#608]). With the new `partial: true` it always tries both servers and
+  answers with the settings in use, where each server is, and each server's
+  own result: connected, not tried, or the error it gave. Without it, the
+  answer is what it was.
 * **`mail view` shows HTML-only mail as text that is easier to read**
   ([#584]). A table row stays on one line, list items are marked, an
   image shows its description, and each link is numbered, with the
@@ -326,6 +331,11 @@ ENHANCEMENTS:
 
 BUG FIXES:
 
+* **`mailctl-tui config test` exits 2 for a connection option it cannot
+  read** ([#608]), such as `--imap-port many`, as `mailctl config test` does;
+  it exited 1. The API's `setting_invalid` refusal of its own argument gains
+  `fields.option`, naming the option, which a bad setting from anywhere else
+  does not have. No code changed.
 * **`config test` and `server test` with no terminal no longer name the
   prompt as the password's source** ([#489]). Since [#485] a run with no
   terminal is never asked for a password, yet the two reports still said

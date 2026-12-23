@@ -2493,7 +2493,7 @@ def cmd_config_test(args) -> int:
 def print_settings(config) -> None:
     """The settings block both tests open with, each with where it came
     from; then the password's failure, if reading it failed."""
-    state, failure = resolve_password(config)
+    state, failure = utilities.reports.resolve_password(config)
 
     print(f"Sources:   {', '.join(s.describe() for s in config.consulted)}")
     print(f"Provider:  {config.provider}  ({origin_of(config, 'provider')})")
@@ -3095,45 +3095,6 @@ def print_extension_table(states) -> None:
         line = f"    {marker} {state.name:<{width}}  {available:<11}  {shown}"
 
         print(line.rstrip())
-
-
-# ----------------------------------------------------------------------------
-def resolve_password(config) -> tuple[str, MailctlError | None]:
-    """Read the password now, so the report says how reading it went.
-
-    Returns the state to print and the error to raise once the settings
-    have been shown. A source that is configured but unusable -- a file
-    refused for its mode, a command that fails -- is reported as such
-    rather than as "set" above its own refusal (#61).
-    """
-    state = config.password_state()
-
-    # Asking for a password the run cannot use yet is backwards: with the
-    # account unnamed, the prompt is left to the connection, which refuses
-    # the missing setting before it asks (#457).
-    reads_host = "host" in engine.capabilities_for(config).settings
-    unnamed = not config.user or (reads_host and not config.host)
-
-    if state == "unset" and unnamed:
-        if config.prompter is None:
-            return "unset", None
-
-        return "unset, asked for on connecting", None
-
-    try:
-        config.password()
-
-    except MailctlError as exc:
-        # Nothing configured and nobody to ask is no source, not one that
-        # failed (#489).
-        if state == "unset" and config.prompter is None:
-            return "unset", exc
-
-        return "not usable", exc
-
-    # Nothing configured and the prompt answered: the state read before
-    # asking was "unset", which is no longer true.
-    return ("set" if state == "unset" else state), None
 
 
 # ----------------------------------------------------------------------------

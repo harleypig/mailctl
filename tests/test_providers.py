@@ -56,9 +56,12 @@ from mailctl.providers.base import (
     DISCARD,
     FILEINTO,
     KEEP,
+    MAIL,
     OPERATIONS,
+    RULES,
     TRANSPORT_OPERATIONS,
     ActionStep,
+    Address,
     Capability,
     CountSupport,
     DeliveryCreate,
@@ -418,6 +421,10 @@ class FakeDialect(Dialect):
     @classmethod
     def connection_facts(cls, config):
         return [Fact("Fake", "fake.example", (("host", "host"),))]
+
+    @classmethod
+    def addresses(cls, config):
+        return {half: Address(config.host, 1) for half in (MAIL, RULES)}
 
     @classmethod
     def mail_facts(cls, capabilities):

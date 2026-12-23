@@ -44,6 +44,7 @@ __all__ = [
     "UNFLAG",
     "ActionSpec",
     "ActionStep",
+    "Address",
     "Capability",
     "CountSupport",
     "DeliveryCreate",
@@ -650,6 +651,15 @@ class Fact:
     label: str
     text: str
     settings: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class Address:
+    """Where one half connects; ``host`` is empty while no setting gives
+    it."""
+
+    host: str
+    port: int
 
 
 @dataclass(frozen=True)
