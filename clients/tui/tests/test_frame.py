@@ -46,6 +46,19 @@ async def go(pilot, app, key: str, mode: str) -> None:
     await settle(pilot, lambda: app.screen.is_mounted)
 
 
+# ----------------------------------------------------------------------------
+async def folders_refused(pilot, app) -> None:
+    """The app is ready and the refusal of its first folder read is on
+    the tip row. ``scene.flow()`` gives no folders, so the stub refuses
+    ``folder.list``, and ``ready`` waits only for the filters: a refusal
+    landing later replaces what the test looks for there (#665 - the
+    dimmed-key race)."""
+    await ready(pilot, app)
+    await settle(
+        pilot, lambda: shown(app, "Notice") == "mailctl refused: no method"
+    )
+
+
 # ############################################################################
 # R1: every place is named on every main screen
 # ############################################################################
@@ -348,7 +361,7 @@ async def test_a_key_not_usable_now_is_dimmed_and_says_why(scene):
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
-        await ready(pilot, app)
+        await folders_refused(pilot, app)
         active = app.active_bindings["a"]
 
         assert active.binding.show and not active.enabled
@@ -593,7 +606,7 @@ async def test_no_notice_leaves_the_tip_on_the_notice_line(scene):
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
-        await ready(pilot, app)
+        await folders_refused(pilot, app)
 
         # Always there, it holds the tip while nothing needs saying; the
         # stub's folder list refused is a note, gone at the next key.
