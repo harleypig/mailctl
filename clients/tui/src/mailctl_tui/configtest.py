@@ -5,9 +5,7 @@ The API runs the check, as it does everything else; this starts it, asks
 for ``config.test``, and words the document. The result is on stdout and
 everything else on stderr, and the exit status is ``mailctl config
 test``'s: 0 where both servers connected, 1 for a failure, 2 for a
-command line the API rejected, 130 for one interrupted. One case differs:
-a connection option whose value cannot be read is 1 here and 2 there,
-since the API answers it with the code it gives a bad setting.
+command line the API rejected, 130 for one interrupted.
 """
 
 import asyncio
@@ -18,7 +16,7 @@ from getpass import getpass
 from typing import Any
 
 from .client import ApiClient, ApiError, ApiGone, Declined
-from .render import alert_line, error_code, error_message
+from .render import alert_line, error_code, error_fields, error_message
 from .text import one_line
 
 __all__ = ["WORDS", "lines", "run", "without_words"]
@@ -179,6 +177,16 @@ def _say(words: str) -> None:
 
 
 # ----------------------------------------------------------------------------
+def _rejected(exc: ApiError | ApiGone) -> bool:
+    """Whether the API refused its command line. A bad value for a
+    connection option counts: it has the same code as a bad setting from
+    anywhere else, and only its ``option`` field tells them apart."""
+    return error_code(exc) == "invalid_arguments" or "option" in error_fields(
+        exc
+    )
+
+
+# ----------------------------------------------------------------------------
 def _terminal() -> bool:
     """Whether getpass has a terminal to ask on: ``/dev/tty``, or stdin.
     With neither it would read the password from stdin and echo it."""
@@ -288,7 +296,7 @@ class _Check:
         else:
             _say(one_line(str(exc)))
 
-        return REJECTED if code == "invalid_arguments" else FAILED
+        return REJECTED if _rejected(exc) else FAILED
 
 
 # ----------------------------------------------------------------------------

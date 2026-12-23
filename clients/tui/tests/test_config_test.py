@@ -192,6 +192,33 @@ def test_a_command_line_the_api_rejects_exits_2(check, capsys):
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("fields", "status"),
+    [
+        ({"setting": "imap_port", "option": "--imap-port"}, 2),
+        ({"setting": "imap_port"}, 1),
+    ],
+)
+def test_a_bad_option_value_exits_2_and_a_bad_setting_1(
+    check, capsys, fields, status
+):
+    """The API codes both ``setting_invalid``; the ``option`` field is what
+    tells them apart, as ``mailctl config test``'s exit status does."""
+    said = "argument --imap-port: invalid int value"
+
+    assert (
+        check(
+            refuse="initialize",
+            refusal_message=said,
+            refusal_code="setting_invalid",
+            refusal_fields=fields,
+        )
+        == status
+    )
+    assert capsys.readouterr() == ("", f"mailctl-tui: {said}\n")
+
+
+# ----------------------------------------------------------------------------
 def test_an_api_that_ends_is_reported(check, capsys):
     assert check(die_on="config.test", die_said="it broke") == 1
 
