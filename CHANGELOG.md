@@ -343,6 +343,15 @@ BUG FIXES:
   the TUI stopped with a traceback. In that same moment a second `Ctrl+Y`
   could also remove the only match left. And the only match left no longer
   shows a Remove button, which did nothing.
+* **Reloading in the TUI's Mail keeps your place** ([#646]). `Ctrl+R` and
+  `n` leave the highlight on the message you were on, the focus where it
+  was, and the message as far down as you had read it. Before, a reload
+  went to the first message, so `Delete` right after one deleted that
+  message instead of the one you were reading. If your message is gone,
+  the highlight goes to the nearest one still listed, and the TUI says so.
+  The same holds when the TUI reads the list again itself, such as after
+  a filter is applied or a delete fails. Opening a folder or making a new
+  search still starts at the top.
 
 NOTES:
 
@@ -2559,3 +2568,4 @@ NOTES:
 [#608]: https://github.com/harleypig/mailctl/issues/608
 [#635]: https://github.com/harleypig/mailctl/issues/635
 [#641]: https://github.com/harleypig/mailctl/issues/641
+[#646]: https://github.com/harleypig/mailctl/issues/646

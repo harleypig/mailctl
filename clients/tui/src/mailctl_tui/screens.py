@@ -344,6 +344,9 @@ class MailScreen(Framed):
         # a search refused, stopped or on its way is only the first (#636).
         self.searched: dict | None = None
         self.listed: dict = {}
+        # Whether what was last asked for is new, its results not shown
+        # yet: asked again, it starts at the top (#646).
+        self.unshown = True
         # The message the pane is for, the one highlighted, as (folder,
         # UIDVALIDITY, UID); the timer that reads it once the highlight
         # rests there, and the read under way; what the pane says while it
@@ -834,7 +837,7 @@ class MailScreen(Framed):
     # ------------------------------------------------------------------------
     def action_search_again(self) -> None:
         if self.searched is not None:
-            self.search(self.searched)
+            self.search(self.searched, keep=True, say=True)
 
     # ------------------------------------------------------------------------
     def action_leave_search(self) -> None:
@@ -852,8 +855,8 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def action_reload(self) -> None:
-        """Read the folders again, then the listing shown."""
-        self.read_folders(again=True)
+        """Read the folders again, then the listing shown, and say so."""
+        self.read_folders(again=True, say=True)
 
     # ------------------------------------------------------------------------
     def action_toggle_folder(self) -> None:
@@ -984,15 +987,18 @@ class MailScreen(Framed):
             self.read_folders()
 
         else:
-            self.action_reload()
+            self.read_folders(again=True)
 
         return None
 
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="folders")
-    async def read_folders(self, again: bool = False) -> None:
+    async def read_folders(
+        self, again: bool = False, say: bool = False
+    ) -> None:
         """Read the account's folders into the tree, then list the default
-        one's messages; ``again``, the listing shown read again."""
+        one's messages; ``again``, the listing shown read again, and
+        ``say`` so."""
         self.stop_reading()
         self.listing_doing = "Reading the folders"
         self.note_pane()
@@ -1001,6 +1007,8 @@ class MailScreen(Framed):
             listing = await self.read_folder_list()
 
         except Stopped:
+            self.follow_on()
+
             return
 
         except (ApiError, ApiGone) as exc:
@@ -1018,6 +1026,9 @@ class MailScreen(Framed):
             if not again or isinstance(exc, ApiGone):
                 return
 
+            # What failed stays on the tip row.
+            say = False
+
         else:
             self.show_folders(listing if isinstance(listing, dict) else {})
 
@@ -1026,22 +1037,25 @@ class MailScreen(Framed):
             self.note_pane()
 
         if again:
-            self.list_again()
+            self.list_again(say=say)
 
         elif self.searched is None:
             self.search({})
 
     # ------------------------------------------------------------------------
-    def list_again(self, asked: dict | None = None) -> None:
-        """Read the listing shown again: ``asked``, or the last search as
-        it was asked, the folder the API named only where it was asked
-        without one."""
+    def list_again(self, asked: dict | None = None, say: bool = False) -> None:
+        """Read the listing shown again, keeping the user's place: what it
+        is ``asked`` by, or the last search as it was asked, the folder
+        the API named only where it was asked without one."""
+        if asked is not None:
+            self.unshown = False
+
         params = dict(self.searched or {} if asked is None else asked)
 
         if "folder" not in params and (folder := self.listing.get("folder")):
             params["folder"] = folder
 
-        self.search(params)
+        self.search(params, keep=True, say=say)
 
     # ------------------------------------------------------------------------
     async def read_folder_list(self) -> object:
@@ -1064,9 +1078,13 @@ class MailScreen(Framed):
         """The folders as a tree, the inbox first; the folder listed is
         shown, and the folders open stay open for the run (#584)."""
         tree = self.query_one("#tree", FolderTree)
+        was_on = tree.at_cursor()
         self.mailctl.folders = document
         tree.load(document, self.mailctl.open_folders)
-        self.mark_folder(str(self.listing.get("folder") or ""))
+        self.mark_folder(
+            str(self.listing.get("folder") or ""),
+            stay=was_on is not None and was_on.name in tree.folders,
+        )
         self.folders_read = True
         self.refresh_bindings()
         self.call_after_refresh(self.restate)
@@ -1114,12 +1132,21 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="search")
-    async def search(self, params: dict, leaving: bool = False) -> None:
+    async def search(
+        self,
+        params: dict,
+        leaving: bool = False,
+        keep: bool = False,
+        say: bool = False,
+    ) -> None:
         """List what ``params`` ask for; ``leaving`` a search, which stays
-        in force until the folder is read (#636)."""
+        in force until the folder is read (#636). ``keep``, the listing
+        shown is read again and the user's place in it kept, unless its
+        results were never shown; ``say``, the tip row tells it (#646)."""
         self.stop_reading()
-        before = self.searched
+        before = self.searched, self.unshown
         self.searched = params
+        self.unshown = self.unshown or not keep
         self.refresh_bindings()
         folder = params.get("folder")
         doing = (
@@ -1135,13 +1162,15 @@ class MailScreen(Framed):
 
         except Stopped:
             if leaving:
-                self.searched = before
+                self.searched, self.unshown = before
+
+            self.follow_on()
 
             return
 
         except (ApiError, ApiGone) as exc:
             if leaving:
-                self.searched = before
+                self.searched, self.unshown = before
                 again = key_words("escape")
                 # In the popup itself Escape is Close.
                 self.failed(
@@ -1157,6 +1186,8 @@ class MailScreen(Framed):
                     exc, "Find mail", "Couldn't find the mail", "Ctrl+R"
                 )
 
+            self.follow_on()
+
             return
 
         finally:
@@ -1164,38 +1195,111 @@ class MailScreen(Framed):
             self.note_pane()
             self.refresh_bindings()
 
-        self.show_listing(listing, params)
+        self.show_listing(listing, params, say)
 
         if leaving:
             self.query_one("#messages", DataTable).focus()
 
     # ------------------------------------------------------------------------
-    def show_listing(self, listing: dict, asked: dict) -> None:
+    def show_listing(self, listing: dict, asked: dict, say: bool) -> None:
         """Lay out ``mail.search``'s document, the answer to ``asked``; the
         folder named is the one the API searched, which may be spelt
-        otherwise than typed."""
+        otherwise than typed. A new listing starts at its top, with the
+        focus; one read again keeps the user's place and focus (#646)."""
+        table = self.query_one("#messages", DataTable)
+        place = None if self.unshown else self.kept_place(listing)
+        row, still_listed = place or (0, False)
+        top = self.kept_top(row) if place else 0
         self.listing = listing
         self.listed = asked
-        messages = listing.get("messages", [])
-        table = self.query_one("#messages", DataTable)
-        table.move_cursor(row=0)
+        self.unshown = False
         self.lay_out()
+        table.move_cursor(row=row)
+
+        if place:
+            # The table knows its new height, so how far it scrolls, only
+            # once it is drawn.
+            table.call_after_refresh(self.scroll_list, top)
+
         self.show_steady(self.listing_steady())
         self.show_where()
-        self.mark_folder(str(listing.get("folder") or ""))
+        self.mark_folder(
+            str(listing.get("folder") or ""), stay=place is not None
+        )
         self.follow()
         self.note_pane()
         self.refresh_bindings()
 
         # An empty listing leaves nothing in the message to read either.
-        if messages or self.pane_with_focus() == "reader-pane":
+        if self.pane_with_focus() == "reader-pane":
+            leaves = place is None or not listing.get("messages")
+
+        else:
+            leaves = place is None and bool(listing.get("messages"))
+
+        if leaves:
             table.focus()
 
+        if place and say:
+            self.show_status(
+                "Reloaded."
+                if still_listed
+                else "Reloaded. The message you were on is no longer listed."
+            )
+
     # ------------------------------------------------------------------------
-    def mark_folder(self, folder: str) -> None:
+    def kept_place(self, listing: dict) -> tuple[int, bool] | None:
+        """The row of ``listing``, the one shown read again, that keeps the
+        user's place, and whether the message highlighted now is still
+        listed. Where it is gone, the nearest one left: the first below it,
+        else above it, else the top. None where the folder has been
+        renumbered, so a UID may name another message."""
+        for part in ("folder", "uidvalidity"):
+            if self.listing.get(part) != listing.get(part):
+                return None
+
+        messages = self.listing.get("messages", [])
+        row = self.query_one("#messages", DataTable).cursor_row
+        rows = {
+            item.get("uid"): place
+            for place, item in enumerate(listing.get("messages", []))
+        }
+
+        for item in [*messages[row:], *reversed(messages[:row])]:
+            if (uid := item.get("uid")) in rows:
+                return rows[uid], item is messages[row]
+
+        return 0, not messages
+
+    # ------------------------------------------------------------------------
+    def kept_top(self, row: int) -> int:
+        """The first row to show, so the highlight, going to ``row``, stays
+        on its line of the screen. A list at its top stays there while the
+        highlight still fits, so new mail shows."""
+        table = self.query_one("#messages", DataTable)
+        top = table.scroll_offset.y
+        fits = table.scrollable_content_region.height - table.header_height
+
+        if top == 0 and row < fits:
+            return 0
+
+        return max(0, row - (table.cursor_row - top))
+
+    # ------------------------------------------------------------------------
+    def scroll_list(self, top: int) -> None:
+        """Show the list from row ``top``, and the highlight whatever it
+        has moved to since."""
+        table = self.query_one("#messages", DataTable)
+        table.scroll_to(y=top, animate=False, immediate=True, force=True)
+        table.move_cursor(row=table.cursor_row)
+
+    # ------------------------------------------------------------------------
+    def mark_folder(self, folder: str, stay: bool = False) -> None:
         """Draw the folder listed bold, its parents open, and put the
-        tree's cursor on it."""
-        self.query_one("#tree", FolderTree).mark(folder)
+        tree's cursor on it; or ``stay``, leave the cursor where the user
+        has it, while the tree has the focus (#646)."""
+        tree = self.query_one("#tree", FolderTree)
+        tree.mark(folder, stay=stay and self.focused is tree)
 
     # ------------------------------------------------------------------------
     def empty_words(self) -> str:
@@ -1316,6 +1420,14 @@ class MailScreen(Framed):
 
         self.show_message()
         self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def follow_on(self) -> None:
+        """A listing asked for did not come: read on with the message that
+        was being read when it was asked. Under a popup or in another
+        section, that waits until Mail is back (:meth:`on_screen_resume`)."""
+        if self.is_current and self.app.is_running:
+            self.follow()
 
     # ------------------------------------------------------------------------
     def read_shown(self) -> None:
@@ -2031,6 +2143,13 @@ class MailScreen(Framed):
             "mail.move.plan",
         ) and isinstance(result, dict):
             self.discard_plan(str(result.get("plan_id", "")))
+
+    # ------------------------------------------------------------------------
+    def failed_anyway(self, wait: Wait) -> None:
+        """A delete or a move stopped partway may have taken some of them,
+        so the list is read again, unless it is being read now."""
+        if wait.write and not self.busy:
+            self.list_again(self.listed)
 
     # ------------------------------------------------------------------------
     @work(group="discard")

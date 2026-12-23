@@ -29,7 +29,7 @@ from textual.widget import Widget
 from textual.widgets import Rule, Static
 
 from . import retry
-from .client import ApiError, ApiGone
+from .client import CANCELLED, ApiError, ApiGone
 from .fit import cut
 from .offer import (
     ANYWHERE,
@@ -198,6 +198,9 @@ class Gated(Screen):
         if not isinstance(answer, ApiError):
             self.ran_anyway(wait, answer)
 
+        elif answer.code != CANCELLED:
+            self.failed_anyway(wait)
+
     # ------------------------------------------------------------------------
     def stopped_answer(self, words: str) -> None:
         """Say what a stopped request did, once the API has answered."""
@@ -207,6 +210,11 @@ class Gated(Screen):
     def ran_anyway(self, wait: Wait, result: object) -> None:
         """A stopped request that ran to its end: show what it did, where
         that is more than the status line says."""
+
+    # ------------------------------------------------------------------------
+    def failed_anyway(self, wait: Wait) -> None:
+        """A stopped request that had begun, and then failed: show what it
+        may have left."""
 
     # ------------------------------------------------------------------------
     def waiting(self, wait: Wait) -> None:
