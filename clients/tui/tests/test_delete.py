@@ -25,7 +25,7 @@ from mailctl_tui.screens import MailScreen
 from test_flow import cancelled, error_popup, find, reach, shown
 from test_follow import MESSAGES, listing, message, shows
 from test_legibility import text
-from textual.widgets import DataTable
+from textual.widgets import Button, DataTable
 from textual.widgets._select import SelectOverlay
 
 SMALL = (80, 24)
@@ -122,6 +122,20 @@ async def idle(pilot, app) -> None:
             and not app.screen.busy
         ),
     )
+
+
+# ----------------------------------------------------------------------------
+async def small_y_does_nothing(pilot, app, scene) -> None:
+    """Over a delete for good: ``y`` leaves the popup up with nothing
+    sent, and the popup names the key it takes. No button stands for that
+    key, so Tab and Enter cannot do what it does."""
+    await pilot.press("y")
+    await pilot.pause(0.1)
+
+    assert isinstance(app.screen, DeleteScreen)
+    assert sent(scene, "mail.delete.execute") == 0
+    assert "Press capital Y" in popup_text(app)
+    assert [button.id for button in app.screen.query(Button)] == ["close"]
 
 
 # ----------------------------------------------------------------------------
@@ -226,8 +240,9 @@ async def test_a_delete_the_plan_says_is_for_good_is_asked_first(
 ):
     """The same Delete, but the plan destroys the message: the popup says
     so and which message; Enter on Close, ``n`` and Escape keep it and
-    drop the plan; ``y`` deletes. Break: carry the plan out whatever its
-    ``discard`` says, and this goes red."""
+    drop the plan; a lower-case ``y`` does nothing, and the popup says it
+    takes a capital; ``Y`` deletes. Break: carry the plan out whatever its
+    ``discard`` says, or take ``y`` for it, and this goes red."""
     scenery(scene, **changes)
     app = scene.app()
 
@@ -242,6 +257,7 @@ async def test_a_delete_the_plan_says_is_for_good_is_asked_first(
             assert "cannot be brought back" in popup_text(app)
             assert "Subject: Subject 40" in popup_text(app)
 
+            await small_y_does_nothing(pilot, app, scene)
             await pilot.press(key)
             await idle(pilot, app)
             await settle(
@@ -255,7 +271,7 @@ async def test_a_delete_the_plan_says_is_for_good_is_asked_first(
 
         await pilot.press("delete")
         await reach(pilot, app, DeleteScreen)
-        await pilot.press("y")
+        await pilot.press("Y")
         await settle(pilot, lambda: uids(app) == [41, 39, 38])
 
         assert "Deleted for good." in shown(app, "Notice")
@@ -281,7 +297,8 @@ async def test_delete_for_good_always_asks(scene, key):
         assert scene.params("mail.delete.plan")[0]["discard"] is True
         assert sent(scene, "mail.delete.execute") == 0
 
-        await pilot.press("y")
+        await small_y_does_nothing(pilot, app, scene)
+        await pilot.press("Y")
         await settle(pilot, lambda: uids(app) == [40, 39, 38])
 
         assert messages_in(app, "INBOX.Lists") == 3
@@ -360,6 +377,32 @@ async def test_delete_all_listed_counts_them_and_runs_on_y(scene):
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "changes",
+    [{"listing": IN_TRASH}, {"delete_mode": "discard"}],
+    ids=["in the trash folder", "the user's setting"],
+)
+async def test_delete_all_listed_for_good_takes_a_capital_y(scene, changes):
+    """A search's results gone for good are asked about as one message
+    is. Break: take ``y`` for it, and this goes red."""
+    scenery(scene, **changes)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await start(pilot, app)
+        await find(pilot, app, sender="github")
+        await idle(pilot, app)
+        await pilot.press("X")
+        await reach(pilot, app, DeleteScreen)
+
+        assert "Delete the 4 messages listed" in popup_text(app)
+
+        await small_y_does_nothing(pilot, app, scene)
+        await pilot.press("Y")
+        await settle(pilot, lambda: uids(app) == [])
+
+
+# ----------------------------------------------------------------------------
 async def test_with_more_in_the_folder_the_next_ones_are_listed(scene):
     """The listing was the newest only, so an emptied list is read again
     rather than called an empty folder. Break: leave it, and this goes
@@ -421,16 +464,24 @@ async def test_delete_all_over_the_limit_offers_to_raise_it(scene):
 
 
 # ----------------------------------------------------------------------------
-async def test_move_picks_a_folder_and_moves(scene):
-    """``m`` opens the folders, grouped as the filter form's, the
-    message's own left out; typing finds one and Enter moves it there,
-    with nothing more asked. Break: keep its own folder in the list, or
-    ask again, and this goes red."""
+@pytest.mark.parametrize("pane", ["list", "reader"])
+async def test_move_picks_a_folder_and_moves(scene, pane):
+    """``m``, from the list and from the message, opens the folders,
+    grouped as the filter form's, the message's own left out; typing finds
+    one and Enter moves it there, with nothing more asked, and the focus
+    stays where it was. Break: keep its own folder in the list, ask again,
+    or take ``m`` from the list alone, and this goes red."""
     scenery(scene)
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
         await start(pilot, app, 40)
+
+        if pane == "reader":
+            await pilot.press("enter")
+            await settle(pilot, lambda: app.focused.id == "reader")
+
+        focused = app.focused
         await pilot.press("m")
         await reach(pilot, app, MoveScreen)
         select = app.screen.query_one(MoveFolder)
@@ -458,6 +509,7 @@ async def test_move_picks_a_folder_and_moves(scene):
         ]
         assert sent(scene, "mail.move.execute") == 1
         assert "Moved to Archive." in shown(app, "Notice")
+        assert app.focused is focused
         assert messages_in(app, "Archive") == 1
 
 
@@ -711,14 +763,15 @@ async def test_the_popups_fit_with_a_long_subject(scene, size):
         await shows(pilot, app, 41)
 
         for popup, label in (
-            (DeleteScreen(plan), "Delete for good  y"),
-            (MoveScreen(long, "INBOX", None), "Close  Esc"),
+            (DeleteScreen(plan), "Press capital Y to delete it for good"),
+            (MoveScreen(long, "INBOX", None), "Move it to"),
         ):
             app.push_screen(popup)
             await reach(pilot, app, type(popup))
             await pilot.pause(0.1)
 
             assert label in text(app)
+            assert "Close  Esc" in text(app)
 
             await pilot.press("escape")
             await reach(pilot, app, MailScreen)

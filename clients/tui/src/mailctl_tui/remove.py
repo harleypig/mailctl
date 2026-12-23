@@ -64,8 +64,9 @@ def about(message: dict) -> str:
 class DeleteScreen(Popup):
     """Asked before ``plan``, a ``mail.delete.plan``'s, is carried out:
     one message for good, or, ``listed``, every message in the list.
-    Close, the button the focus starts on, or ``n`` keeps them; ``y`` or
-    the button deletes."""
+    Close, the button the focus starts on, or ``n`` keeps them. ``y`` or
+    the button moves those listed to the trash folder; for good, only a
+    capital ``Y`` does it, so there is no button for Enter to press."""
 
     SCREEN = DELETE
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(DELETE)]
@@ -75,6 +76,7 @@ class DeleteScreen(Popup):
         # Anything but a plain False is read as the delete that cannot be
         # undone.
         for_good = plan.get("discard") is not False
+        self.for_good = for_good
         folder = render.quoted(plan.get("folder", ""))
         count = int(plan.get("count") or 0)
 
@@ -109,23 +111,41 @@ class DeleteScreen(Popup):
                 ("delete-about", about(messages[0])),
             ]
 
-        does = "Delete for good" if for_good else "Move them"
-        key = key_words(str(command(DELETE, "delete").key))
-        lines.append(
-            (
-                "delete-keys",
-                f"Press {key} to {does[0].lower()}{does[1:]}, or Close to "
-                f"keep {'them' if listed else 'it'}.",
+        them = "them" if listed else "it"
+
+        if for_good:
+            key = key_words(str(command(DELETE, "delete_for_good").key))
+            keys = (
+                f"Press capital {key} to delete {them} for good, or Close "
+                f"to keep {them}. A lower-case {key.lower()} does nothing."
             )
-        )
+            buttons = ()
+
+        else:
+            key = key_words(str(command(DELETE, "delete").key))
+            keys = f"Press {key} to move them, or Close to keep them."
+            buttons = (("delete", f"Move them  {key}"),)
+
+        lines.append(("delete-keys", keys))
         super().__init__(
             heading("delete_listed" if listed else "delete_for_good"),
             lines,
-            (("delete", f"{does}  {key}"),),
+            buttons,
         )
 
     # ------------------------------------------------------------------------
+    def wanted(self, action: str) -> bool:
+        if action in ("delete", "delete_for_good"):
+            return (action == "delete_for_good") is self.for_good
+
+        return True
+
+    # ------------------------------------------------------------------------
     def action_delete(self) -> None:
+        self.dismiss("delete")
+
+    # ------------------------------------------------------------------------
+    def action_delete_for_good(self) -> None:
         self.dismiss("delete")
 
 

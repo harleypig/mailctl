@@ -139,6 +139,7 @@ FEATURES:
   `mailctl mail delete` does: it moves the message to the trash folder
   at once, or asks first where the message would be gone for good. `D`
   deletes for good and `X` deletes every message listed; both always ask.
+  Deleting for good takes a capital `Y`; a lower-case `y` does nothing.
 * **The TUI's Filters shows each filter whole, and adds and edits them**
   ([#584], [#521], [#523]). The list says whether each filter is on, what
   it looks for, what it does, and whether it stops the ones after it; the
