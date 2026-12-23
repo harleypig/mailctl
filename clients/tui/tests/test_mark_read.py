@@ -588,9 +588,11 @@ async def test_the_seconds_are_seconds(scene):
 
     async with app.run_test(size=(80, 24)) as pilot:
         mail = await ready(pilot, app)
+        # Before the countdown starts: a clock started once it is seen
+        # running reads short where the machine is slow.
+        began = time.monotonic()
         await pilot.press("enter")
         await settle(pilot, lambda: mail.counting > 0)
-        began = time.monotonic()
         await says(pilot, app, MARKED_READ)
 
         assert 1.8 < time.monotonic() - began < 4
