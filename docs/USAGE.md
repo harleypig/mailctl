@@ -376,9 +376,10 @@ folder renumbered while the confirmation was open is refused too.
 ## Move or delete messages
 
 ```bash
-# Move one message into another folder, which must exist. The message is
-# shown first, then you confirm.
+# Move messages, one or several, into another folder, which must exist and
+# comes last. The messages are shown first, then you confirm.
 mailctl mail move 4127 Lists/News
+mailctl mail move 4127 4128 4131 Lists/News
 mailctl mail move 4127 INBOX --folder Lists/News --dry-run
 
 # Delete messages, one or several: they are moved to the trash folder.
@@ -393,20 +394,23 @@ mailctl mail delete 4127 --discard
 mailctl mail move 4127 Archive --uidvalidity 1727000000
 ```
 
-`mail move` takes one UID and `mail delete` one or more, from `--folder`
+`mail move` and `mail delete` each take one UID or more, from `--folder`
 (the source folder by default). A UID the folder does not hold, a folder
-that is not there, and a move into the folder the message is already in
+that is not there, and a move into the folder the messages are already in
 are each refused before anything is sent, and one missing UID among
-several refuses them all. A moved message has a new UID in the folder it
-moved to: list that folder again before using it.
+several refuses them all. More than 500 messages at once are refused
+unless `--max-messages` allows them. A moved message has a new UID in the
+folder it moved to: list that folder again before using it.
+
+With several UIDs, put options before the UIDs or after the folder, not
+between them: `mail move 4127 4128 --yes Lists/News` is refused.
 
 The trash folder is the one the server marks as holding deleted mail, or
 the one `trash_folder` names where it marks none; with neither, `mail
 delete` is refused, and only `--discard` works. Deleting from the trash
 folder itself is for good. To make every plain `mail delete` for good, set
 `delete_mode = "discard"` (see [*Folder and provider*][folders]);
-`--trash` then moves the messages to the trash folder for that run. More
-than 500 messages at once are refused unless `--max-messages` allows them.
+`--trash` then moves the messages to the trash folder for that run.
 
 ## Manage folders
 

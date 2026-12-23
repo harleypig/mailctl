@@ -235,7 +235,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `move_failed` | moving messages failed |
 | `copy_failed` | copying messages failed |
 | `delete_failed` | deleting messages failed |
-| `partial_execution` | a pass over existing mail stopped part-way |
+| `partial_execution` | a pass over existing mail, or a move or delete of several messages, stopped part-way |
 | `filterset_list_failed` | listing the filter sets failed |
 | `filterset_read_failed` | reading a filter set failed |
 | `filterset_not_utf8` | the filter set is not UTF-8 |
@@ -244,6 +244,14 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `filterset_upload_failed` | storing a filter set failed |
 | `filterset_activate_failed` | activating a filter set, or leaving none active, failed |
 | `internal_error` | a guard on mailctl's own use of itself; only a bug reaches it |
+
+**A move, delete, or flagging of several messages that fails once started
+names them.** The `fields` of `mail move`, `mail delete`, and `filter apply`
+then hold the UIDs `done`, the ones being sent when it `failed`, which may
+or may not have been changed, and the ones `left`, never sent. The code is
+`partial_execution` where any were done, and otherwise the failure's own:
+`move_failed`, `delete_failed`, or `flags_failed`. A `filter apply` that
+copies, with `--keep`, names none.
 
 **A mail server that stops answering ends in one of these codes, not in a
 wait with no end.** mailctl gives up when the server sends nothing for 15

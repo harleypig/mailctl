@@ -1370,6 +1370,11 @@ def test_a_failure_part_way_reports_what_completed_and_stops(
 
     assert caught.value.result.moved == 250
     assert caught.value.total == MANY
+    assert caught.value.fields == {
+        "done": list(range(1, 251)),
+        "failed": list(range(251, 501)),
+        "left": list(range(501, 601)),
+    }
     assert chunk_sizes(fake_imap, "move") == [250]
 
     message = str(caught.value)
@@ -1447,13 +1452,37 @@ def test_a_partial_delete_says_re_running_is_safe(imap_session, fake_imap):
 def test_a_failure_in_the_first_chunk_is_the_plain_error(
     imap_session, fake_imap
 ):
-    """Nothing completed, so there is no partial state to describe."""
+    """Nothing completed, so there is no partial state to describe -- but
+    which messages were being sent, and which never were, is still said."""
     fail_on_call(fake_imap, "move", 1)
 
     with pytest.raises(MailctlError) as caught:
         imap_session.execute(big_plan())
 
     assert not isinstance(caught.value, PartialExecution)
+    assert caught.value.code == "move_failed"
+    assert caught.value.fields == {
+        "done": [],
+        "failed": list(range(1, 251)),
+        "left": list(range(251, 601)),
+    }
+
+
+# ----------------------------------------------------------------------------
+def test_a_failure_moving_one_message_carries_no_fields(
+    imap_session, fake_imap
+):
+    """The v1 promise: one message's error document stays as it was."""
+    fail_on_call(fake_imap, "move", 1)
+    plan = MailActionPlan("INBOX", "INBOX.Lists", [], False, [summary(1)])
+
+    with pytest.raises(MailctlError) as caught:
+        imap_session.execute(plan)
+
+    assert (caught.value.code, dict(caught.value.fields)) == (
+        "move_failed",
+        {},
+    )
 
 
 # ############################################################################

@@ -1607,36 +1607,56 @@ def mail_mark_execute(server: Server, params: Params, _ident: object) -> dict:
 
 # ----------------------------------------------------------------------------
 def mail_move_plan(server: Server, params: Params, _ident: object) -> dict:
-    """Plan ``mail move``: message ``uid`` in ``folder`` moved into
-    ``destination``, which must exist; the message's listing read and
-    nothing marked read. ``uidvalidity`` refuses the plan where the
-    folder's is now another; the execute checks the folder's again
-    either way."""
+    """Plan ``mail move``: message ``uid``, or the messages ``uids``, in
+    ``folder`` moved into ``destination``, which must exist; each listing
+    read and nothing marked read. ``uids`` gets the document of a group,
+    whatever its length. ``max_messages`` is the ceiling, checked again at
+    execute. ``uidvalidity`` refuses the plan where the folder's is now
+    another; the execute checks the folder's again either way."""
     session, config = server._open()
-    uid = params.take("uid", int)
+    uid = params.take("uid", int, None)
+    uids = params.take("uids", list, None, items=int)
     destination = params.take("destination", str)
     folder = params.take("folder", str, config.source_folder)
     uidvalidity = params.take("uidvalidity", int, None)
+    max_messages = params.take("max_messages", int, DEFAULT_MAX_MESSAGES)
     params.done()
 
-    plan = utilities.move_delete.plan_move(
-        session, folder, uid, destination, uidvalidity
-    )
+    if (uid is None) == (uids is None):
+        raise RpcError(INVALID_PARAMS, "give either 'uid' or 'uids'")
 
-    return {
-        "plan_id": server._keep("mail move", plan),
-        "document": json_output.message_move_plan(plan),
-    }
+    if max_messages < 0:
+        raise RpcError(INVALID_PARAMS, "'max_messages' cannot be negative")
+
+    if uids is None:
+        plan = utilities.move_delete.plan_move(
+            session, folder, uid, destination, uidvalidity, max_messages
+        )
+        document = json_output.message_move_plan(plan)
+
+    else:
+        plan = utilities.move_delete.plan_move_group(
+            session, folder, uids, destination, uidvalidity, max_messages
+        )
+        document = json_output.group_move_plan(plan)
+
+    return {"plan_id": server._keep("mail move", plan), "document": document}
 
 
 # ----------------------------------------------------------------------------
 def mail_move_execute(server: Server, params: Params, _ident: object) -> dict:
     """Carry out a ``mail.move.plan``. Refused, moving nothing, once the
-    folder's UIDs have been renumbered since the plan."""
+    folder's UIDs have been renumbered since the plan. A group that fails
+    partway says in its ``fields`` which UIDs were ``done``."""
     session, _config = server._open()
     plan_id = params.take("plan_id", str)
     params.done()
     record = server._take_plan(plan_id, "mail move").record
+
+    if isinstance(record, utilities.move_delete.GroupMovePlan):
+        moved = utilities.move_delete.execute_move_group(session, record)
+
+        return json_output.group_move_result(record, moved)
 
     result = utilities.move_delete.execute_message(session, record)
 

@@ -4109,45 +4109,71 @@ def describe_marks(add, remove) -> str:
 
 # ----------------------------------------------------------------------------
 def cmd_move(args) -> int:
-    """Move one message, by UID, into another folder."""
+    """Move messages, by UID, into another folder."""
     config = configure(args)
 
     with connect(config, args, rules=False, mail=True) as sessions:
-        plan = utilities.move_delete.plan_move(
-            sessions,
-            config.source_folder,
-            args.uid,
-            args.destination,
-            args.uidvalidity,
-        )
+        # One UID keeps the --json plan, with its one 'message', that
+        # scripts already read; several get the group's.
+        if len(args.uids) == 1:
+            mail = utilities.move_delete.plan_move(
+                sessions,
+                config.source_folder,
+                args.uids[0],
+                args.destination,
+                args.uidvalidity,
+                args.max_messages,
+            )
+            group = None
+            document = json_output.message_move_plan(mail)
+
+        else:
+            group = utilities.move_delete.plan_move_group(
+                sessions,
+                config.source_folder,
+                args.uids,
+                args.destination,
+                args.uidvalidity,
+                args.max_messages,
+            )
+            mail = group.mail
+            document = json_output.group_move_plan(group)
 
         if args.json:
-            return emit_json(args, json_output.message_move_plan(plan))
+            return emit_json(args, document)
 
         source, destination = (
-            safe_line(plan.source),
-            safe_line(plan.destination),
+            safe_line(mail.source),
+            safe_line(mail.destination),
+        )
+        what, counted = (
+            (f"message {mail.uids[0]}", "1 message")
+            if mail.count == 1
+            else (f"{mail.count} messages",) * 2
         )
 
         print(f"Moving from {source!r} to {destination!r}:")
-        print(format_summary(plan.messages[0]))
+        print_preview(mail.messages)
 
         if args.dry_run:
-            print("[dry-run] would move 1 message; nothing was moved.")
+            print(f"[dry-run] would move {counted}; nothing was moved.")
 
             return 0
 
         if not confirm(
-            f"Move message {args.uid} from {source!r} to {destination!r}?",
-            args.yes,
+            f"Move {what} from {source!r} to {destination!r}?", args.yes
         ):
             print("Aborted; nothing was moved.")
 
             return 0
 
-        utilities.move_delete.execute_message(sessions, plan)
+        if group is None:
+            utilities.move_delete.execute_message(sessions, mail)
 
-    print(f"Moved message {args.uid} from {source!r} to {destination!r}.")
+        else:
+            utilities.move_delete.execute_move_group(sessions, group)
+
+    print(f"Moved {what} from {source!r} to {destination!r}.")
 
     return 0
 
@@ -5002,19 +5028,31 @@ def build_parser(
     move = command(
         "mail move",
         parents=[common, connection, safety],
-        help="move one message into another folder",
-        description="Move one message, by UID ('mail search' lists them), "
-        "from --folder into FOLDER, which must exist. The message is shown "
-        "first, then --dry-run stops, or you are asked to confirm (--yes "
-        "skips the question). A move can be undone by moving it back; its "
-        "UID in FOLDER is a new one.",
+        help="move messages into another folder",
+        description="Move messages, by UID ('mail search' lists them), "
+        "from --folder into FOLDER, which must exist and is named last. "
+        "The messages are shown first, then --dry-run stops, or you are "
+        "asked to confirm (--yes skips the question). A UID the folder "
+        "does not hold refuses the whole command, naming it; nothing is "
+        "moved. A move can be undone by moving them back; each has a new "
+        "UID in FOLDER.",
     )
-    move.add_argument("uid", type=int, help="the message UID ('mail search')")
-    move.add_argument("destination", metavar="FOLDER", help="where it goes")
     move.add_argument(
-        "--folder", help=f"folder holding it; {FOLDER_DEFAULT_HELP}"
+        "uids", nargs="+", type=int, metavar="UID", help="the message UIDs"
     )
-    add_uidvalidity(move, offer, "the UID")
+    move.add_argument("destination", metavar="FOLDER", help="where they go")
+    move.add_argument(
+        "--folder", help=f"folder holding them; {FOLDER_DEFAULT_HELP}"
+    )
+    add_uidvalidity(move, offer, "the UIDs", verb="were")
+    move.add_argument(
+        "--max-messages",
+        dest="max_messages",
+        type=int,
+        default=DEFAULT_MAX_MESSAGES,
+        help=f"refuse to move more than N messages at once "
+        f"(default {DEFAULT_MAX_MESSAGES})",
+    )
     move.set_defaults(handler=cmd_move)
 
     delete = command(

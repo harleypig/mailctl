@@ -1,12 +1,13 @@
-"""Moving one message to another folder, or deleting several, by UID.
+"""Moving messages to another folder, or deleting them, by UID.
 
 The write twins of reading a message, for messages picked by hand rather
-than matched by a filter. :func:`plan_move` and :func:`plan_delete` are
-read-only: the folder is examined and each message's listing read, so
-looking marks nothing read. Each plan holds the record the existing-mail
-pass carries out, and :func:`execute_message` and :func:`execute_delete`
-carry it out by the same transport write, so a message moved or deleted
-here goes the way a filter's would.
+than matched by a filter. :func:`plan_move`, :func:`plan_move_group`, and
+:func:`plan_delete` are read-only: the folder is examined and each message's
+listing read, so looking marks nothing read. Each plan holds the record the
+existing-mail pass carries out, and :func:`execute_message`,
+:func:`execute_move_group`, and :func:`execute_delete` carry it out by the
+same transport write, so a message moved or deleted here goes the way a
+filter's would.
 
 A delete moves the messages to the folder holding deleted mail, unless
 they are in it already or are to be deleted for good.
@@ -40,6 +41,15 @@ from .uids import check_uid, check_uidvalidity, require_pinnable
 
 
 @dataclass(frozen=True)
+class GroupMovePlan:
+    """What moving a group of messages by UID would do, not yet done, and
+    the ceiling its execute holds it to."""
+
+    mail: MailActionPlan
+    max_messages: int
+
+
+@dataclass(frozen=True)
 class DeletePlan:
     """What deleting messages by UID would do, worked out but not yet done.
 
@@ -60,6 +70,7 @@ def plan_move(
     uid: int,
     destination: str,
     uidvalidity: int | None = None,
+    max_messages: int = DEFAULT_MAX_MESSAGES,
 ) -> MailActionPlan:
     """Plan moving message ``uid`` from ``folder`` into ``destination``.
 
@@ -70,21 +81,10 @@ def plan_move(
     """
     check_uid(uid)
     require_pinnable(session, uidvalidity)
-
-    listing = session.transport.list_folders()
-    folder = session.dialect.normalize(folder, listing)
-    destination = session.dialect.normalize(destination, listing)
-
-    if not listing.exists(destination):
-        raise MailctlError(
-            (
-                f"no folder named {destination!r} on the server, so there "
-                f"is nowhere to move the message to; nothing was moved. "
-                f"{case_variant_hint(listing.case_variants(destination))}"
-            ).rstrip(),
-            code="no_such_folder",
-            fields={"operation": "folder list"},
-        )
+    check_message_count(1, max_messages)
+    folder, destination = _move_folders(
+        session, folder, destination, "the message"
+    )
 
     if same_folder(folder, destination):
         raise MailctlError(
@@ -94,6 +94,78 @@ def plan_move(
         )
 
     return _plan(session, folder, [uid], uidvalidity, destination, False)
+
+
+# ----------------------------------------------------------------------------
+def plan_move_group(
+    session: Session,
+    folder: str,
+    uids: Iterable[int],
+    destination: str,
+    uidvalidity: int | None = None,
+    max_messages: int = DEFAULT_MAX_MESSAGES,
+) -> GroupMovePlan:
+    """Plan moving ``uids`` from ``folder`` into ``destination``, together.
+
+    Read-only, and refused as :func:`plan_move` is. A UID given twice
+    counts once. No UID at all, more than ``max_messages``, or one the
+    folder does not hold refuses the whole plan.
+    """
+    wanted = _wanted(uids, "move")
+    require_pinnable(session, uidvalidity)
+    check_message_count(len(wanted), max_messages)
+    folder, destination = _move_folders(
+        session, folder, destination, "the messages"
+    )
+
+    if same_folder(folder, destination):
+        raise MailctlError(
+            f"the messages are already in {folder!r}; nothing was moved",
+            code="move_same_folder",
+            fields={"folder": folder, "uids": wanted},
+        )
+
+    plan = _plan(session, folder, wanted, uidvalidity, destination, False)
+
+    return GroupMovePlan(plan, max_messages)
+
+
+# ----------------------------------------------------------------------------
+def _wanted(uids: Iterable[int], verb: str) -> list[int]:
+    """``uids``, each checked and kept once, in the order given; none at
+    all is refused."""
+    wanted = list(dict.fromkeys(map(check_uid, uids)))
+
+    if not wanted:
+        raise MailctlError(
+            f"name at least one message UID to {verb}", code="no_uids"
+        )
+
+    return wanted
+
+
+# ----------------------------------------------------------------------------
+def _move_folders(
+    session: Session, folder: str, destination: str, what: str
+) -> tuple[str, str]:
+    """Both folders as the server names them, the destination refused
+    where it does not exist; ``what`` is what was to move there."""
+    listing = session.transport.list_folders()
+    folder = session.dialect.normalize(folder, listing)
+    destination = session.dialect.normalize(destination, listing)
+
+    if not listing.exists(destination):
+        raise MailctlError(
+            (
+                f"no folder named {destination!r} on the server, so there "
+                f"is nowhere to move {what} to; nothing was moved. "
+                f"{case_variant_hint(listing.case_variants(destination))}"
+            ).rstrip(),
+            code="no_such_folder",
+            fields={"operation": "folder list"},
+        )
+
+    return folder, destination
 
 
 # ----------------------------------------------------------------------------
@@ -118,13 +190,7 @@ def plan_delete(
     More UIDs than ``max_messages``, or one the folder does not hold,
     refuse the whole plan.
     """
-    wanted = list(dict.fromkeys(map(check_uid, uids)))
-
-    if not wanted:
-        raise MailctlError(
-            "name at least one message UID to delete", code="no_uids"
-        )
-
+    wanted = _wanted(uids, "delete")
     require_pinnable(session, uidvalidity)
     check_message_count(len(wanted), max_messages)
 
@@ -222,6 +288,49 @@ def execute_message(
     written.
     """
     return execute_mail(session, plan, max_messages=1)
+
+
+# ----------------------------------------------------------------------------
+def execute_move_group(
+    session: Session, plan: GroupMovePlan
+) -> MailActionResult:
+    """Carry out a plan from :func:`plan_move_group`, its ceiling and the
+    folder's UIDVALIDITY checked again before anything is written.
+
+    A move that fails once started is raised under the failure's own code,
+    its ``fields`` naming the UIDs ``done``, the ones ``failed`` with it,
+    and the ones ``left``. A failure without them moved nothing.
+    """
+    try:
+        return execute_mail(session, plan.mail, plan.max_messages)
+
+    except MailctlError as exc:
+        if "done" not in exc.fields:
+            raise
+
+        raise _move_stopped(exc, plan.mail) from exc
+
+
+# ----------------------------------------------------------------------------
+def _move_stopped(exc: MailctlError, plan: MailActionPlan) -> MailctlError:
+    """``exc`` reworded for messages named by UID: the transport advises
+    running the same command again, which here is refused, since the UIDs
+    that moved are gone from the folder."""
+    done, failed, left = (
+        len(exc.fields[name])  # type: ignore[arg-type]
+        for name in ("done", "failed", "left")
+    )
+
+    # The transport's own words end in that advice; its cause's do not.
+    return MailctlError(
+        f"{exc.__cause__ or exc} -- the move stopped: {done} of {plan.count} "
+        f"message(s) were moved to {plan.destination!r}. The {failed} being "
+        f"moved when it failed may be in either folder, or in both. The "
+        f"other {left} were not touched. List {plan.source!r} again before "
+        f"moving the rest.",
+        code=exc.code,
+        fields=exc.fields,
+    )
 
 
 # ----------------------------------------------------------------------------

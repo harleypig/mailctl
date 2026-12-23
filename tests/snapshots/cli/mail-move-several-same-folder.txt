@@ -1,0 +1,11 @@
+$ mailctl mail move 1 2 INBOX --yes
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: the messages are already in 'INBOX'; nothing was moved
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('logout',)

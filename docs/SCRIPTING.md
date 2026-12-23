@@ -74,7 +74,8 @@ exit status. `server probe --json` prints its own versioned document (see
   `uncreatable`. `diff.label` names the language the diff's text is in
   (`sieve` on MXroute).
 * A `mail move` plan holds `folder`, `uidvalidity`, `destination`, and
-  `message`, the one message, as in `search`. A `mail delete` plan holds
+  `message`, the one message, as in `search`; with several UIDs, `count`
+  and `messages` take the place of `message`. A `mail delete` plan holds
   `folder`, `uidvalidity`, `count`, and `messages`, each as in `search`;
   `discard`, whether they are deleted for good; `destination`, the trash
   folder they are moved to, `""` where `discard` is `true`; and

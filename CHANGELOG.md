@@ -26,6 +26,17 @@ FEATURES:
   as `no_such_folder`, and a move into the folder the message is in as
   `move_same_folder` (new). The API gains the pairs `mail.move` and
   `mail.delete`.
+* **`mailctl mail move` takes several UIDs, and the API's `mail.move.plan`
+  takes `uids`** ([#647]): `mailctl mail move UID [UID ...] FOLDER`. The
+  messages are planned, confirmed and moved together. One missing UID, or
+  more than `--max-messages` (`max_messages` on the API, 500 unless given),
+  refuses them all, and the ceiling and the folder's UIDVALIDITY are checked
+  again just before the write. The plan for several holds `count` and
+  `messages`, and the API's result `uids`; one UID, or `uid`, gives the same
+  documents as before. A move, delete or flagging of several messages that
+  fails partway, `filter apply`'s included, now names, in the error's
+  `fields`, the UIDs `done`, the ones being sent when it `failed`, and the
+  ones `left`.
 * **`mailctl folder list --json` and the API's `folder.list` say what each
   folder is for** ([#584]). Each folder gains `role`: `trash`, `junk`,
   `drafts`, `sent`, `archive`, `all`, or `flagged`, as the server marks
@@ -2620,3 +2631,4 @@ NOTES:
 [#646]: https://github.com/harleypig/mailctl/issues/646
 [#645]: https://github.com/harleypig/mailctl/issues/645
 [#652]: https://github.com/harleypig/mailctl/issues/652
+[#647]: https://github.com/harleypig/mailctl/issues/647

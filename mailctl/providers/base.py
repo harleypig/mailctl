@@ -933,6 +933,10 @@ class Transport(ABC):
     def apply_mail(self, plan: MailActionPlan) -> MailActionResult:
         """Carry out a plan: flag, then move or delete, its messages.
 
+        A failure partway through several is raised with ``fields`` naming
+        the UIDs ``done``, the ones being sent when it ``failed``, which may
+        or may not have been, and the ones ``left``, never sent.
+
         A plan that copies is not handed here: its copy is
         :meth:`copy_messages`, a write of its own.
         """
