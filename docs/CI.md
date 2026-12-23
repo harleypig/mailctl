@@ -62,8 +62,10 @@ on `master`.
   mailctl installed beside it because one test drives the real API. Its
   tests take too long for one job, so each version's tests are split over
   four jobs that run at once. `--shard K/4` runs every fourth test,
-  starting at the Kth. Each job lists its ten slowest tests at the end of
-  its log.
+  starting at the Kth. Within a job, `-n 4` (pytest-xdist) runs that
+  share in four processes, one per CPU of the runner, because a TUI test
+  spends most of its time waiting rather than computing ([#674]). Each job
+  lists its ten slowest tests at the end of its log.
 - **`Test`**: the gate job above.
 
 ### Container tests
@@ -324,7 +326,7 @@ Runs on:
 
 ### Tests (`test.yml`)
 
-File digest: `sha256:856d123d1d29d05c`
+File digest: `sha256:1b11bd00387c163f`
 
 Runs on:
 
@@ -351,10 +353,11 @@ Runs on:
 - Waits on: `lint`, `tests` and `tui`
 - Runs only when: `always()`
 
-<!-- END GENERATED CI DESCRIPTION sha256:1ea7cff58b6f194f -->
+<!-- END GENERATED CI DESCRIPTION sha256:44b89781cf72335b -->
 <!-- markdownlint-enable MD013 -->
 
 [#671]: https://github.com/harleypig/mailctl/issues/671
+[#674]: https://github.com/harleypig/mailctl/issues/674
 [dependabot]: ../.github/dependabot.yml
 [gate]: ../scripts/publish_gate.py
 [publish]: ../RELEASING.md#what-a-tag-publishes
