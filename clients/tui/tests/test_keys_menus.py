@@ -6,7 +6,7 @@ Ctrl+R, and vim's keys in the lists and the tree.
 The acceptance checks are the design input's, numbered as there.
 """
 
-from conftest import FILTERS, keep_settings, reach, settle
+from conftest import FILTERS, keep_settings, opened, reach, settle
 from mailctl_tui.find import FindScreen
 from mailctl_tui.frame import KeyMapScreen, MenuList, MenuScreen, key_map
 from mailctl_tui.matches import MatchValue
@@ -185,7 +185,10 @@ async def test_go_shows_stop_only_while_something_waits(scene):
 
         await close_menu(pilot, app)
         scene.release()
-        await ready(pilot, app)
+        # Not ``ready``: Mail reads the first message by itself just after
+        # it is listed, and that read is a wait of its own (#676 - the
+        # menu opened during it).
+        await opened(pilot, app)
         await open_menu(pilot, app, "alt+g", "Go")
 
         assert any("Back" in line for line in entries(app))
