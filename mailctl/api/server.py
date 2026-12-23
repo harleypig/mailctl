@@ -708,6 +708,7 @@ def filter_list(server: Server, params: Params, _ident: object) -> dict:
         report,
         utilities.rules.describe_rules(session, report.rules),
         utilities.rules.filter_documents(session, report),
+        utilities.rules.filter_sources(session, report),
     )
 
 

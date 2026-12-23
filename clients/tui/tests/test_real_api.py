@@ -13,13 +13,23 @@ import json
 import os
 import sys
 
-from conftest import API_CHILD, SIZE, digest, reach, settle
+from conftest import (
+    API_CHILD,
+    SIZE,
+    digest,
+    name_it,
+    opened,
+    put_folder,
+    reach,
+    settle,
+)
 from mailctl_tui.app import MailctlApp, PasswordScreen
+from mailctl_tui.frame import menu_entries
+from mailctl_tui.matches import MatchRow
 from mailctl_tui.offer import COMMANDS
-from mailctl_tui.screens import AddScreen, MessageScreen, PlanScreen
+from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from test_app import _holds, cells, to_filters
 from test_flow import rows, search, shown, steps
-from textual.widgets import Input
 
 PASSWORD_KEYS = list("real-api-Pa55-41d0")
 
@@ -91,16 +101,47 @@ async def test_the_filters_come_from_the_real_api(tmp_path):
         assert cells(app) == [
             [
                 "1",
+                "on",
                 "keep-boss",
-                "From contains 'boss@example.com'",
-                "files the message into 'INBOX.Boss'; stops",
+                "From has boss@example.com",
+                "Move to INBOX.Boss",
                 "stop",
             ]
         ]
 
     state = json.loads((tmp_path / "state.json").read_text(encoding="utf-8"))
 
-    assert state["logins"] == 1
+    # One for the filters, one for the folders Mail reads at the start
+    # (#584).
+    assert state["logins"] == 2
+
+
+# ----------------------------------------------------------------------------
+async def test_the_real_api_sends_a_filters_code_so_u_is_live(tmp_path):
+    """``filter.list`` gives each filter its ``source``, its block as the
+    server holds it, so "Raw source" is usable rather than
+    "(not now)". Break: take ``source`` out of the listing and the entry
+    is not usable."""
+    app = real_api(tmp_path)
+
+    async with app.run_test(size=SIZE) as pilot:
+        await reach(pilot, app, PasswordScreen)
+        await pilot.press(*PASSWORD_KEYS)
+        await pilot.press("enter")
+        await to_filters(pilot, app)
+        await settle(pilot, lambda: len(cells(app)) == 1)
+
+        assert app.filters is not None
+
+        (listed,) = app.filters["filters"]
+        entry = next(
+            e
+            for e in menu_entries(app, app.screen, "Filter")
+            if e.command.action == "source"
+        )
+
+        assert entry.usable
+        assert listed["source"] == ROUNDCUBE.split("\n", 1)[1].rstrip("\n")
 
 
 # ----------------------------------------------------------------------------
@@ -141,41 +182,43 @@ async def test_the_first_scope_against_the_real_api(tmp_path):
         await search(pilot, app, folder="INBOX")
 
         # The double gives every message one arrival time of its own.
-        uid, _received, sender, subject, _state = rows(app)[0]
+        state, _date, sender, subject = rows(app)[0]
 
-        assert (uid, sender, subject) == (
-            "1",
-            "GitHub <noreply@github.com>",
-            "Build passed",
-        )
+        assert (state, sender, subject) == ("u", "GitHub", "Build passed")
 
         await pilot.press("enter")
-        await reach(pilot, app, MessageScreen)
+        await opened(pilot, app)
 
         assert "All green." in shown(app, "#body")
 
         await pilot.press("a")
         await reach(pilot, app, AddScreen)
+        await name_it(pilot, app)
 
         # The message has no List-Id, so the API matches on its sender.
         assert shown(app, ".note") == (
-            "Filled in from the message, as mailctl reads it."
+            "Filled in with mailctl's best guess from that message. Check "
+            "every field."
         )
-        assert app.screen.query_one("#term-from", Input).value == (
-            "noreply@github.com"
-        )
+        assert [
+            (row.chosen()[1], row.text())
+            for row in app.screen.query(MatchRow).results(MatchRow)
+        ] == [("From", "noreply@github.com")]
 
-        app.screen.query_one("#move_to", Input).value = "Lists"
+        await put_folder(pilot, app, "Lists")
         await pilot.press("ctrl+s")
         await reach(pilot, app, PlanScreen)
 
-        assert "  then:  move it to 'Lists'" in shown(app, "#summary")
+        assert "Then    move it to 'Lists'" in shown(app, "#summary")
         assert '+if anyof (header :contains "From" "noreply@github.com")' in (
             shown(app, "#diff")
         )
 
         await pilot.press("y")
-        await settle(pilot, lambda: "Saved." in shown(app, "#plan-status"))
+        await settle(
+            pilot,
+            lambda: getattr(app.screen, "state", None) == PlanScreen.SAVED,
+        )
 
         backups = list((tmp_path / "backups").rglob("*"))
         backup = [path for path in backups if path.is_file()]
@@ -183,11 +226,13 @@ async def test_the_first_scope_against_the_real_api(tmp_path):
         assert len(backup) == 1
         assert backup[0].read_text(encoding="utf-8") == ROUNDCUBE
         assert steps(app)[0] == (
-            f"Backed up the current filter set to {backup[0]}"
+            f"  Backed up the current filter set to {backup[0]}"
         )
-        assert f"backed up at {backup[0]}" in steps(app)[-2]
+        assert f"not on the server: {backup[0]}" in shown(app, "#summary")
 
-        await pilot.press("enter")
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
+        await to_filters(pilot, app)
         await settle(pilot, lambda: len(cells(app)) == 2)
 
         gc.collect()

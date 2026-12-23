@@ -50,6 +50,7 @@ from .script import (
     retarget_fileinto,
     rewrite_hash_comments,
     rule_names,
+    rule_sources,
     script_diff,
 )
 
@@ -93,5 +94,6 @@ __all__ = [
     "retarget_fileinto",
     "rewrite_hash_comments",
     "rule_names",
+    "rule_sources",
     "script_diff",
 ]

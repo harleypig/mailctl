@@ -23,6 +23,7 @@ from ...components.managesieve.backup import (
 from ...components.managesieve.script import (
     resolve_position,
     rule_names,
+    rule_sources,
     script_diff,
 )
 from ...config import Config
@@ -172,6 +173,11 @@ class MxrouteDialect(Dialect):
     @classmethod
     def read_rules(cls, source: str) -> list[Rule]:
         return read_rules(mxroute_sieve.parse_script(source))
+
+    # ------------------------------------------------------------------------
+    @classmethod
+    def rule_sources(cls, source: str) -> list[str]:
+        return rule_sources(source)
 
     # ------------------------------------------------------------------------
     @classmethod

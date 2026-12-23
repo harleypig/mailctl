@@ -21,14 +21,18 @@ from pathlib import Path
 
 import pytest
 from conftest import FILTERS, SIZE, STUB, digest, reach, settle
-from mailctl_tui.app import MailctlApp, PasswordScreen, StoppedScreen
+from mailctl_tui.app import (
+    MailctlApp,
+    PasswordScreen,
+    StoppedScreen,
+)
 from mailctl_tui.sections import FiltersScreen
+from mailctl_tui.tips import TIPS
 from rich.text import Text
-from textual.containers import VerticalScroll
 from textual.widgets import DataTable, Input, RichLog, Static
 
 # The account ``initialize`` names, which the header shows once answered.
-ACCOUNT = "pty-account"
+ACCOUNT = "pty@example.com"
 
 ALERT = {
     "version": 2,
@@ -85,81 +89,30 @@ async def test_lists_the_filters_as_the_document_has_them(scene):
         assert cells(app) == [
             [
                 "1",
+                "on",
                 "all-lists",
-                "To contains '@lists.example.com'",
-                "files the message into a folder; stops",
+                "To has @lists.example.com",
+                "Move to a folder",
                 "stop",
             ],
             [
                 "2",
+                "off !",
                 "announce",
-                "To contains 'announce@lists.example.com' AND "
-                "Subject is 'news' | 'update'",
-                "files the message into a folder",
-                "disabled",
+                "To has announce@lists.example.com and Subject is news or "
+                "update",
+                "Move to a folder",
+                "",
             ],
         ]
-        assert "Filter set 'managesieve': 2 filter(s)" in shown(app, "#status")
-        assert "! 'announce' never runs -- 'all-lists' carries stop" in (
-            shown(app, "#findings")
+        assert shown(app, "Notice") == "Read 2 filters."
+        # Both are broken: one can never run, and neither carries a
+        # document mailctl can read back.
+        assert shown(app, "#filters-heading") == (
+            "Filter set: managesieve (2 filters, 2 broken)"
         )
 
     assert scene.seen()["methods"][:2] == ["initialize", "filter.list"]
-
-
-# ----------------------------------------------------------------------------
-async def test_all_findings_can_be_read_in_a_short_terminal(scene):
-    items = [
-        {"certainty": "certain", "narrow": f"filter-{i}", "reason": "test"}
-        for i in range(1, 13)
-    ]
-    scene.write(capabilities={}, filters={**FILTERS, "findings": items})
-    app = scene.app()
-
-    async with app.run_test(size=(80, 24)) as pilot:
-        await to_filters(pilot, app)
-        await settle(pilot, lambda: "filter-12" in shown(app, "#findings"))
-        box = app.screen.query_one("#findings-pane", VerticalScroll)
-        assert box.max_scroll_y > 0
-        assert box.show_vertical_scrollbar
-        assert "12 filters can never fire" in shown(app, "#findings")
-
-        await pilot.press("tab")
-        assert box.has_focus
-        await pilot.press("end")
-        await settle(pilot, lambda: box.scroll_y == box.max_scroll_y)
-
-
-# ----------------------------------------------------------------------------
-async def test_repeated_findings_are_not_counted_as_distinct_filters(scene):
-    items = [{"certainty": "certain", "narrow": "repeated"}] * 12
-    scene.write(capabilities={}, filters={**FILTERS, "findings": items})
-    app = scene.app()
-
-    async with app.run_test(size=(80, 24)) as pilot:
-        await to_filters(pilot, app)
-        await settle(pilot, lambda: "repeated" in shown(app, "#findings"))
-        assert "12 filter findings:" in shown(app, "#findings")
-
-
-# ----------------------------------------------------------------------------
-async def test_two_findings_fit_without_a_scrollbar(scene):
-    items = [
-        {"certainty": "certain", "narrow": f"filter-{i}", "reason": "test"}
-        for i in range(1, 3)
-    ]
-    scene.write(capabilities={}, filters={**FILTERS, "findings": items})
-    app = scene.app()
-
-    async with app.run_test(size=(80, 24)) as pilot:
-        await to_filters(pilot, app)
-        await settle(pilot, lambda: "filter-2" in shown(app, "#findings"))
-        box = app.screen.query_one("#findings-pane", VerticalScroll)
-        assert box.max_scroll_y == 0
-        assert not box.show_vertical_scrollbar
-        assert shown(app, "#findings").startswith(
-            "Filters that cannot fire where they are:"
-        )
 
 
 # ----------------------------------------------------------------------------
@@ -188,9 +141,8 @@ async def test_what_a_filter_does_is_its_steps_never_its_actions(scene):
         await to_filters(pilot, app)
         await settle(pilot, lambda: len(cells(app)) == 2)
 
-        assert [row[3] for row in cells(app)] == [
-            "files the message into 'INBOX.Lists', creating it if it is "
-            "missing; adds the flag \\Seen; does 'vnd.x\\x1b'",
+        assert [row[4] for row in cells(app)] == [
+            "Move to INBOX.Lists, Mark read, Does vnd.x\\x1b",
             "",
         ]
 
@@ -205,14 +157,19 @@ async def test_an_empty_filter_set_says_so(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await to_filters(pilot, app)
-        await settle(pilot, lambda: "No filters" in shown(app, "#status"))
+        await settle(
+            pilot, lambda: "0 filters" in shown(app, "#filters-heading")
+        )
 
         assert cells(app) == []
-        assert shown(app, "#status") == (
-            "No filters yet in filter set 'managesieve'. 1 finds a message "
-            "to make one from."
+        assert shown(app, "#filters-heading") == (
+            "Filter set: managesieve (0 filters)"
         )
-        assert shown(app, "#findings") == ""
+        assert shown(app, "#filter-text") == (
+            "No filters yet. a adds one; or, in Mail, a makes one from a "
+            "message."
+        )
+        assert shown(app, "Notice") == "Read 0 filters."
 
 
 # ----------------------------------------------------------------------------
@@ -222,7 +179,11 @@ async def test_server_text_is_neither_markup_nor_control(scene):
 
     Break: hand the name to the table as a str (markup) or drop
     ``one_line`` (the escape survives) and this goes red."""
-    hostile = {**FILTERS["filters"][0], "name": "[bold red]x[/]\x1b[2Jy"}
+    hostile = {
+        **FILTERS["filters"][0],
+        "name": "[bold red]x[/]\x1b[2Jy",
+        "source": "# rule:[[bold red]x[/]\x1b[2Jy]",
+    }
     scene.write(
         capabilities={},
         filters={**FILTERS, "filters": [hostile], "findings": []},
@@ -233,7 +194,17 @@ async def test_server_text_is_neither_markup_nor_control(scene):
         await to_filters(pilot, app)
         await settle(pilot, lambda: len(cells(app)) == 1)
 
-        assert cells(app)[0][1] == "[bold red]x[/]\\x1b[2Jy"
+        # Cut to the Filter column's 18 (#584 2.2), as characters still.
+        assert cells(app)[0][2] == "[bold red]x[/]\\x1…"
+
+        # And its code read whole in the pane under the list, under a
+        # blank line, which shows a filter mailctl cannot read back only
+        # raw (#584).
+        await pilot.pause(0.1)
+
+        assert shown(app, "#filter-text").splitlines()[1] == (
+            " # rule:[[bold red]x[/]\\x1b[2Jy]"
+        )
 
 
 # ----------------------------------------------------------------------------
@@ -246,7 +217,8 @@ async def test_a_server_alert_is_shown_as_it_arrives(scene):
     async with app.run_test(size=SIZE) as pilot:
         await settle(pilot, lambda: bool(app.alerts))
 
-        assert shown(app, "Notice") == words
+        # The server's message, on the status line (#584).
+        assert shown(app, "#status") == words
 
         await to_filters(pilot, app)
         log = app.screen.query_one("#alerts", RichLog)
@@ -265,7 +237,14 @@ async def test_no_alert_keeps_the_alert_panel_hidden(scene):
         await settle(pilot, lambda: len(cells(app)) == 2)
 
         assert not app.screen.query_one("#alerts", RichLog).has_class("shown")
-        assert not app.screen.query_one("Notice").has_class("shown")
+        # The notice line is always there; with no alert, once the note
+        # of the filters read goes, it holds the tip.
+        assert shown(app, "Notice") == "Read 2 filters."
+
+        app.screen.user_acted()
+        await pilot.pause()
+
+        assert shown(app, "Notice") == TIPS[0].text()
 
 
 # ----------------------------------------------------------------------------
@@ -336,10 +315,10 @@ async def test_a_declined_prompt_is_answered_as_declined(scene):
         await reach(pilot, app, PasswordScreen)
         await pilot.press("escape")
         await to_filters(pilot, app)
-        await settle(pilot, lambda: "No password" in shown(app, "#status"))
+        await settle(pilot, lambda: "No password" in shown(app, "Notice"))
 
         assert cells(app) == []
-        assert shown(app, "#status") == "No password given. Ctrl+R asks again."
+        assert shown(app, "Notice") == "No password given. Ctrl+R asks again."
         assert scene.seen()["password"] == "declined"
 
         await pilot.press("ctrl+r")
@@ -422,7 +401,7 @@ def test_starts_in_a_real_terminal_and_quits(scene):
     stack, so this is the one test of that path: the first screen is
     drawn and shows the API's answer, Ctrl+Q quits, and the exit status
     is 0."""
-    scene.flow(provider=ACCOUNT)
+    scene.flow(account={"user": ACCOUNT, "host": "mail.example.com"})
 
     terminal, attached = pty.openpty()
     columns, rows = SIZE

@@ -827,6 +827,38 @@ if header :contains "from" "x@example.com"
 
 
 # ----------------------------------------------------------------------------
+def test_each_listed_filter_carries_its_own_text_in_the_filter_set(start):
+    """``source`` is the filter's block as the server holds it, for a
+    filter with a document and for one without, so a person can read
+    the second anyway; ``require`` is in neither. Red if a filter has
+    no ``source``, or its text is rendered rather than stored."""
+    script = ROUNDCUBE + (
+        '# rule:[big]\nif size :over 100K\n{\n\tfileinto "INBOX.Big";\n}\n'
+    )
+    client = initialized(start, scripts={"managesieve": script})
+    listed = {
+        item["name"]: item
+        for item in client.request("filter.list")["result"]["filters"]
+    }
+
+    assert listed["keep-boss"]["document"] is not None
+    assert listed["keep-boss"]["source"] == (
+        ROUNDCUBE.split("\n", 1)[1].rstrip("\n")
+    )
+    assert listed["big"]["document"] is None
+    assert listed["big"]["source"] == (
+        '# rule:[big]\nif size :over 100K\n{\n\tfileinto "INBOX.Big";\n}'
+    )
+
+
+# ----------------------------------------------------------------------------
+def test_an_empty_filter_set_lists_no_filters(start):
+    client = initialized(start, scripts={"managesieve": ""})
+
+    assert client.request("filter.list")["result"]["filters"] == []
+
+
+# ----------------------------------------------------------------------------
 def test_mail_search_like_finds_mail_like_a_message(start):
     """Red if ``like`` is not taken, or derives nothing from the message."""
     client = initialized(start)

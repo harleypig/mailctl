@@ -190,6 +190,7 @@ PLAN = {
             "case_variants": [],
             "mailbox_disabled_by": None,
         },
+        "alias": None,
         "missing_extensions": [],
         "placement": {
             "dead_on_arrival": [
@@ -312,13 +313,32 @@ class Scene:
 # ----------------------------------------------------------------------------
 @pytest.fixture(autouse=True)
 def own_config(tmp_path, monkeypatch) -> Path:
-    """Every test keeps the TUI's preferences in a directory of its own,
-    never the user's, and starts with colour as a terminal has it."""
+    """Every test keeps the TUI's settings and state in directories of its
+    own, never the user's, and starts with colour as a terminal has it."""
     config = tmp_path / "config"
     monkeypatch.setenv("XDG_CONFIG_HOME", str(config))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.delenv("NO_COLOR", raising=False)
 
     return config
+
+
+# ----------------------------------------------------------------------------
+def keep_settings(**values) -> Path:
+    """Write the user's settings file with ``values``, as a person would,
+    one key a line; where the app will read it."""
+    from mailctl_tui import prefs
+
+    where = prefs.path()
+    where.parent.mkdir(parents=True, exist_ok=True)
+    where.write_text(
+        "".join(
+            f"{key} = {json.dumps(value)}\n" for key, value in values.items()
+        ),
+        encoding="utf-8",
+    )
+
+    return where
 
 
 # ----------------------------------------------------------------------------
@@ -387,4 +407,106 @@ async def reach(pilot, app, screen_class: type) -> None:
     await settle(
         pilot,
         lambda: isinstance(app.screen, screen_class) and app.screen.is_mounted,
+    )
+
+
+# ----------------------------------------------------------------------------
+async def name_it(pilot, app, name: str = "github") -> None:
+    """Give the filter form a name, which it needs before it will plan
+    (#584): a test about something else starts from a form that can be
+    saved."""
+    from textual.widgets import Input
+
+    app.screen.query_one("#name", Input).value = name
+    await pilot.pause()
+
+
+# ----------------------------------------------------------------------------
+def pick(form, selector: str, value: str) -> None:
+    """Turn on the radio button for ``value`` in the set ``selector``."""
+    from mailctl_tui.matches import RadioChoice
+
+    form.query_one(selector, RadioChoice).options[value].value = True
+
+
+# ----------------------------------------------------------------------------
+async def put_folder(pilot, app, folder: str) -> None:
+    """Give the form's Move it to ``folder``: chosen where the list has
+    it, else typed as a new one (#523)."""
+    from mailctl_tui.matches import NEW_FOLDER, FolderSelect
+
+    cell = app.screen.query_one("#move_to")
+
+    if isinstance(cell, FolderSelect) and folder in cell._legal_values:
+        cell.value = folder
+
+    else:
+        if isinstance(cell, FolderSelect):
+            cell.value = NEW_FOLDER
+            await settle(
+                pilot,
+                lambda: (
+                    not isinstance(
+                        app.screen.query_one("#move_to"), FolderSelect
+                    )
+                ),
+            )
+
+        app.screen.query_one("#move_to").value = folder
+
+    await pilot.pause()
+
+
+# ----------------------------------------------------------------------------
+async def open_find(pilot, app):
+    """Open Mail's search form, and return it."""
+    from mailctl_tui.find import FindScreen
+
+    await pilot.press("slash")
+    await reach(pilot, app, FindScreen)
+
+    return app.screen
+
+
+# ----------------------------------------------------------------------------
+async def find(pilot, app, folder: str = "", sender: str = "") -> None:
+    """Search from the form, in ``folder``, typed where the list has it
+    not, or the one it opens on; its first value ``sender``."""
+    from mailctl_tui.find import FindField
+    from mailctl_tui.matches import OTHER_FOLDER, MatchValue
+
+    form = await open_find(pilot, app)
+    cell = form.query_one("#find-folder")
+
+    if (
+        folder
+        and not isinstance(cell, FindField)
+        and folder not in cell._legal_values
+    ):
+        cell.value = OTHER_FOLDER
+        await settle(
+            pilot,
+            lambda: isinstance(form.query_one("#find-folder"), FindField),
+        )
+        cell = form.query_one("#find-folder")
+
+    if folder:
+        cell.value = folder
+
+    form.query(MatchValue).first().value = sender
+    await pilot.pause()
+    await pilot.press("ctrl+s")
+    await settle(pilot, lambda: not form.is_attached)
+
+
+# ----------------------------------------------------------------------------
+async def opened(pilot, app) -> None:
+    """Let the app work until Mail shows a message in its reader."""
+    from mailctl_tui.screens import MailScreen
+
+    await settle(
+        pilot,
+        lambda: (
+            isinstance(app.screen, MailScreen) and bool(app.screen.message)
+        ),
     )

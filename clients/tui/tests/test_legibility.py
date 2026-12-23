@@ -14,18 +14,29 @@ background, or the two swapped, so its contrast is the terminal's own.
 """
 
 import pytest
-from conftest import FILTERS, LISTING, digest, reach, settle
+from conftest import (
+    FILTERS,
+    LISTING,
+    digest,
+    keep_settings,
+    name_it,
+    open_find,
+    opened,
+    put_folder,
+    reach,
+    settle,
+)
 from mailctl_tui import prefs
 from mailctl_tui.app import MailctlApp, PasswordScreen
 from mailctl_tui.fit import ELLIPSIS, budget, cut
-from mailctl_tui.frame import KeyMapScreen
-from mailctl_tui.screens import AddScreen, PlanScreen, SearchScreen
-from mailctl_tui.sections import FiltersScreen
+from mailctl_tui.frame import KeyMapScreen, MenuScreen
+from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
+from mailctl_tui.sections import CantEditScreen, FiltersScreen
 from mailctl_tui.themes import THEMES, Toggle
 from rich.cells import cell_len
 from rich.color import Color
 from test_flow import open_form, open_plan, ready, search, shown
-from test_wording import provider_words
+from test_wording import popups, provider_words
 from textual.command import CommandPalette
 from textual.containers import VerticalScroll
 from textual.widgets import DataTable, Input, Label
@@ -67,6 +78,19 @@ def ratio(one: Color, other: Color) -> float:
     lighter, darker = sorted((luminance(one), luminance(other)), reverse=True)
 
     return (lighter + 0.05) / (darker + 0.05)
+
+
+# Folders for the tree's look: Lists closed, INBOX open on the folder
+# listed.
+TREE_FOLDERS = {
+    "version": 2,
+    "delimiter": ".",
+    "prefix": "",
+    "folders": [
+        {"name": name, "subscribed": True}
+        for name in ("INBOX", "INBOX.Lists", "Lists", "Lists.GitHub")
+    ],
+}
 
 
 # ----------------------------------------------------------------------------
@@ -157,35 +181,87 @@ def text(app) -> str:
 async def every_screen(pilot, app, scene, check) -> dict[str, list[str]]:
     """``check`` run on every screen the TUI has, with each kind of
     control focused: a listing's cursor row, a field, a toggle, a list
-    of options, the review, the key map, and the command list."""
+    of options, the review, the key map, the command list, and every
+    popup."""
     found = {}
+
+    def look(name: str) -> None:
+        # The walk reads what is drawn, so a blank screen would pass it
+        # unread: every screen but the key map, which covers the frame,
+        # shows the menu bar (#584).
+        drawn = text(app)
+
+        assert drawn.strip(), name
+
+        if name != "key map":
+            assert "F10 menus" in drawn.splitlines()[0], name
+
+        found[name] = check(app)
+
     await search(pilot, app)
-    found["listing"] = check(app)
-    await pilot.press("s")
+    look("listing")
+    # The folder tree, one folder closed and one open (#584).
+    app.screen.show_folders(TREE_FOLDERS)
     await pilot.pause(0.1)
-    found["search field"] = check(app)
-    await pilot.press("escape", "2")
+    look("folder tree")
+    await pilot.press("f10")
+    await reach(pilot, app, MenuScreen)
+    look("menu")
+    await pilot.press("escape")
+    await reach(pilot, app, MailScreen)
+    form = await open_find(pilot, app)
+    await pilot.pause(0.1)
+    look("search form")
+    form.query_one("#match").focus()
+    await pilot.pause(0.1)
+    look("search form, a list")
+    await pilot.press("escape")
+    await reach(pilot, app, MailScreen)
+    await pilot.press("2")
     await reach(pilot, app, FiltersScreen)
-    found["filters"] = check(app)
+    look("filters")
+    # One filter read whole under the list, its finding and its stop in
+    # words, the focus in it (#584).
+    await pilot.press("down", "enter")
+    await pilot.pause(0.2)
+    look("filter view")
+    # Why that filter cannot be edited, in its popup over Filters (#584).
+    await pilot.press("e")
+    await reach(pilot, app, CantEditScreen)
+    look("can't edit")
+    await pilot.press("escape")
+    await reach(pilot, app, FiltersScreen)
+
+    # The other popups, over Filters (#584).
+    for name, popup in popups().items():
+        app.push_screen(popup)
+        await reach(pilot, app, type(popup))
+        await pilot.pause(0.1)
+        look(name)
+        await pilot.press("escape")
+        await reach(pilot, app, FiltersScreen)
+
+    await pilot.press("escape")
+    await pilot.pause(0.1)
     await pilot.press("?")
     await reach(pilot, app, KeyMapScreen)
-    found["key map"] = check(app)
+    look("key map")
     await pilot.press("escape", "ctrl+p")
     await reach(pilot, app, CommandPalette)
     await pilot.pause(0.3)
-    found["command list"] = check(app)
+    look("command list")
     await pilot.press("escape", "1", "escape")
     await open_form_from(pilot, app)
-    found["form field"] = check(app)
+    look("form field")
     app.screen.query_one("#mark_read", Toggle).focus()
     await pilot.pause(0.1)
-    found["form toggle"] = check(app)
+    look("form toggle")
     await pilot.press("ctrl+s")
     await reach(pilot, app, PlanScreen)
-    found["review"] = check(app)
+    look("review")
     await pilot.press("y")
-    await settle(pilot, lambda: "Saved." in shown(app, "#plan-status"))
-    found["saved"] = check(app)
+    await settle(pilot, lambda: app.screen.state == PlanScreen.SAVED)
+    look("saved")
 
     return found
 
@@ -193,13 +269,15 @@ async def every_screen(pilot, app, scene, check) -> dict[str, list[str]]:
 # ----------------------------------------------------------------------------
 async def open_form_from(pilot, app) -> None:
     """The add form, from the listing already shown."""
-    await reach(pilot, app, SearchScreen)
+    await reach(pilot, app, MailScreen)
     app.screen.query_one("#messages", DataTable).focus()
     await pilot.press("enter")
-    await settle(pilot, lambda: not isinstance(app.screen, SearchScreen))
+    await opened(pilot, app)
     await pilot.press("a")
     await reach(pilot, app, AddScreen)
-    app.screen.query_one("#move_to", Input).value = "GitHub"
+    await name_it(pilot, app)
+    # Typed, or chosen where the walk read the folders (#523).
+    await put_folder(pilot, app, "GitHub")
 
 
 # ############################################################################
@@ -215,7 +293,7 @@ async def test_the_apps_themes_meet_the_contrast_bars(scene, choice):
     cursor row in Textual's own blue, or the status line by transparency,
     and this goes red."""
     scene.flow()
-    prefs.save(prefs.path(), prefs.Prefs(theme=choice))
+    keep_settings(theme=choice)
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
@@ -234,7 +312,7 @@ async def test_the_measure_catches_a_faint_cursor_row(scene, monkeypatch):
     monkeypatch.setitem(dark.variables, "block-cursor-background", "#0178D4")
     monkeypatch.setitem(dark.variables, "block-cursor-foreground", "#e0e0e0")
     scene.flow()
-    prefs.save(prefs.path(), prefs.Prefs(theme="dark"))
+    keep_settings(theme="dark")
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
@@ -271,12 +349,15 @@ async def test_a_toggle_reads_as_text(scene, monkeypatch):
 
     async with app.run_test(size=SMALL) as pilot:
         await open_form(pilot, app)
+        toggle = app.screen.query_one("#mark_read", Toggle)
+        toggle.scroll_visible(animate=False)
+        await pilot.pause(0.1)
         drawn = text(app)
 
         assert "[x] Show a folder it creates in webmail" in drawn
         assert "[ ] Mark it read" in drawn
 
-        app.screen.query_one("#mark_read", Toggle).value = True
+        toggle.value = True
         await pilot.pause(0.1)
 
         assert "[x] Mark it read" in text(app)
@@ -289,7 +370,7 @@ async def test_the_focus_reads_by_its_shape(scene, monkeypatch):
     reversed. Break: give the focus only a colour, and this goes red."""
     monkeypatch.setenv("NO_COLOR", "1")
     scene.flow()
-    prefs.save(prefs.path(), prefs.Prefs(theme="dark"))
+    keep_settings(theme="dark")
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
@@ -299,21 +380,72 @@ async def test_the_focus_reads_by_its_shape(scene, monkeypatch):
         assert app.theme == THEMES["terminal"].name
 
         await search(pilot, app)
-        cursor_row = app.screen._compositor.render_strips()[4]
+        # The menu bar and the list's headings, then the row.
+        cursor_row = app.screen._compositor.render_strips()[2]
 
         assert all(
             segment.style is not None and segment.style.reverse
             for segment in cursor_row
-            if segment.text.strip() and "41" in segment.text
+            if segment.text.strip() and "GitHub" in segment.text
         )
-        assert any("41" in segment.text for segment in cursor_row)
+        assert any("GitHub" in segment.text for segment in cursor_row)
 
-        await pilot.press("s")
+        await open_find(pilot, app)
         await pilot.pause(0.1)
-        line = text(app).splitlines()[2]
+        line = next(
+            line for line in text(app).splitlines() if "text to" in line
+        )
 
+        # The value has the focus; the header beside it has not.
         assert line.count("║") == 2, line
-        assert line.count("│") == 4, line
+        assert line.index("From") < line.index("║"), line
+
+
+# ----------------------------------------------------------------------------
+def underlined(strip, word: str) -> bool:
+    return any(
+        segment.style is not None and bool(segment.style.underline)
+        for segment in strip
+        if word in segment.text
+    )
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("choice", ["terminal", "dark", "light", "no colour"])
+async def test_the_pane_with_the_focus_reads_without_colour(
+    scene, monkeypatch, choice
+):
+    """#584, the title row gone. The list's cursor row is underlined only
+    while the list has not the focus, and the line over the message is
+    heavy only while the message has it: shapes, so the focus needs no
+    colour, in every theme. Break: draw the blurred cursor by colour
+    alone, or keep the line light, and this goes red."""
+    if choice == "no colour":
+        monkeypatch.setenv("NO_COLOR", "1")
+
+    else:
+        keep_settings(theme=choice)
+
+    scene.flow()
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await search(pilot, app)
+        await settle(pilot, lambda: bool(app.screen.message))
+        strips = app.screen._compositor.render_strips()
+
+        assert not underlined(strips[2], "GitHub")
+        assert set(text(app).splitlines()[9][11:].strip()) == {"─"}
+
+        await pilot.press("enter")
+        await settle(
+            pilot, lambda: app.screen.pane_with_focus() == "reader-pane"
+        )
+        await pilot.pause(0.1)
+        strips = app.screen._compositor.render_strips()
+
+        assert underlined(strips[2], "GitHub")
+        assert set(text(app).splitlines()[9][11:].strip()) == {"━"}
 
 
 # ----------------------------------------------------------------------------
@@ -325,12 +457,14 @@ async def test_every_search_field_keeps_its_label(scene):
 
     async with app.run_test(size=SMALL) as pilot:
         await search(pilot, app, folder="Lists", sender="GitHub")
-        app.screen.query_one("#search-subject", Input).value = "issue"
+        await open_find(pilot, app)
         await pilot.pause(0.1)
-        line = text(app).splitlines()[2]
+        drawn = text(app)
 
-        for label in ("Folder", "From has", "Subject has"):
-            assert label in line, line
+        for label in ("Mail matches", "In every row", "Folder", "List"):
+            assert label in drawn, drawn
+
+        assert "GitHub" in drawn
 
 
 # ############################################################################
@@ -350,6 +484,13 @@ def many_filters(count: int) -> dict:
                 **item,
                 "position": number,
                 "name": f"a-filter-with-a-long-name-for-the-lists-{number}",
+                # Shown whole in the pane, as mailctl cannot read it back.
+                "source": (
+                    f"# rule:[a-filter-with-a-long-name-for-the-lists-"
+                    f"{number}]\n"
+                    + f"# someone-{number}@lists.example.com\n"
+                    * 3
+                ),
                 "tests": [
                     {
                         **item["tests"][0],
@@ -384,32 +525,39 @@ async def test_the_filter_list_fits_and_cuts_with_an_ellipsis(scene):
         await settle(pilot, lambda: table.row_count == 300)
         await pilot.pause(0.2)
 
-        assert headings(table) == ["#", "Filter", "When", "Does", "Marks"]
+        assert headings(table) == ["#", "On", "Filter", "When", "Then", "Stop"]
         assert table.virtual_size.width <= table.size.width
         assert table.max_scroll_x == 0
 
         row = [cell.plain for cell in table.get_row_at(0)]
 
-        assert row[1].endswith(ELLIPSIS) and row[2].endswith(ELLIPSIS)
+        assert row[2].endswith(ELLIPSIS) and row[3].endswith(ELLIPSIS)
 
         first = text(app).splitlines()[4]
 
-        assert first.rstrip().endswith("stop"), first
+        # The last column, left of the scroll bar.
+        assert "stop" in first.split()[-2:], first
 
+        # The filter under the cursor is read whole in the pane under the
+        # list (#584, the operator's fifth note).
         await pilot.press("down")
-        await pilot.pause(0.1)
-        detail = shown(app, "#filter-detail")
+        await pilot.pause(0.2)
+        detail = shown(app, "#filter-text")
 
-        assert "a-filter-with-a-long-name-for-the-lists-2:" in detail
+        assert "a-filter-with-a-long-name-for-the-lists-2" in detail
         assert detail.count("someone-2@lists.example.com") == 3
 
 
 # ----------------------------------------------------------------------------
 async def test_the_listing_keeps_the_state_on_screen(scene):
-    """R19. At 80x24 with long From values, State is on screen for every
-    message row, and nothing scrolls sideways. Break: let From take its
-    natural width, and this goes red."""
-    long = "Someone With A Very Long Display Name <someone@example.com>"
+    """R19. At 80x24 with long From values, the state, one letter under
+    no heading (#584), is on screen for every message row, and nothing
+    scrolls sideways. Break: let From take its natural width, and this
+    goes red."""
+    long = (
+        "Someone With A Very Long Display Name Indeed, Truly "
+        "<someone@example.com>"
+    )
     listing = {
         **LISTING,
         "messages": [
@@ -423,13 +571,16 @@ async def test_the_listing_keeps_the_state_on_screen(scene):
         await search(pilot, app)
         table = app.screen.query_one("#messages", DataTable)
 
-        assert headings(table)[-1] == "State"
+        assert headings(table)[0] == ""
         assert table.max_scroll_x == 0
 
         lines = text(app).splitlines()
 
         for number in range(len(listing["messages"])):
-            assert "unread" in lines[4 + number], lines[4 + number]
+            # Right of the folder tree and its divider.
+            row = lines[2 + number][11:]
+
+            assert row.split()[0] == "u", row
 
 
 # ----------------------------------------------------------------------------
@@ -452,7 +603,7 @@ async def test_the_form_shows_its_title_and_first_field(scene, size):
         assert form.max_scroll_x == 0
         assert "Add a filter" in text(app)
         assert app.screen.query_one("#name", Input).region.y < size[1] - 2
-        assert app.focused is app.screen.query_one("#move_to", Input)
+        assert app.focused is app.screen.query_one("#name", Input)
 
         for label in app.screen.query(Label):
             assert label.region.width >= cell_len(str(label.render())), str(
@@ -465,21 +616,21 @@ async def test_the_form_shows_its_title_and_first_field(scene, size):
 # ----------------------------------------------------------------------------
 @pytest.mark.parametrize("size", [SMALL, NARROW])
 async def test_after_a_save_the_outcome_is_on_screen(scene, size):
-    """R19. After a save, "Saved." and the backup path are on screen
-    without scrolling by hand. Break: leave the review scrolled where it
-    was, and this goes red at 60x20."""
+    """R19. After a save, that it is saved on the mail server and the
+    local backup's path are on screen without scrolling by hand. Break:
+    leave the review scrolled where it was, and this goes red at 60x20."""
     scene.flow()
     app = scene.app()
 
     async with app.run_test(size=size) as pilot:
         await open_plan(pilot, app)
         await pilot.press("y")
-        await settle(pilot, lambda: "Saved." in shown(app, "#plan-status"))
+        await settle(pilot, lambda: app.screen.state == PlanScreen.SAVED)
         await pilot.pause(0.3)
         drawn = text(app)
 
-        assert "Saved." in drawn
-        assert "backed up at" in drawn
+        assert "Saved on the mail server" in drawn
+        assert "/backups/managesieve-1.sieve" in drawn
 
 
 # ----------------------------------------------------------------------------
@@ -541,9 +692,10 @@ async def choose(pilot, app, words: str) -> None:
 
 # ----------------------------------------------------------------------------
 async def test_a_theme_chosen_is_in_force_after_a_restart(scene, own_config):
-    """D16, R21. The theme is chosen from Ctrl+P by the keyboard alone,
-    is in force at once, is kept, and is in force when the TUI is started
-    again. Break: forget to save it, and this goes red."""
+    """D16, R21, #584 check 42. The theme is chosen from Ctrl+P by the
+    keyboard alone, is in force at once, is remembered in the state file
+    and not the settings file, and is in force when the TUI is started
+    again. Break: forget to keep it, and this goes red."""
     scene.flow()
     app = scene.app()
 
@@ -552,11 +704,13 @@ async def test_a_theme_chosen_is_in_force_after_a_restart(scene, own_config):
         await choose(pilot, app, "theme light")
 
         assert app.theme == THEMES["light"].name
-        assert "Theme: light. Kept in" in shown(app, "#status")
+        assert "Theme: light. Kept for next time." in shown(app, "Notice")
 
-    kept = own_config / "mailctl" / "tui.toml"
+    kept = prefs.state_path().read_text(encoding="utf-8").splitlines()
 
-    assert kept.read_text(encoding="utf-8").endswith('theme = "light"\n')
+    assert kept[0].startswith("# Written by the mailctl TUI.")
+    assert 'theme = "light"' in kept
+    assert not (own_config / "mailctl" / "tui.toml").exists()
 
     again = scene.app()
 
@@ -564,25 +718,24 @@ async def test_a_theme_chosen_is_in_force_after_a_restart(scene, own_config):
         await ready(pilot, again)
 
         assert again.theme == THEMES["light"].name
-        assert "No preferences" not in shown(again, "#status")
+        assert "could not" not in shown(again, "Notice")
 
 
 # ----------------------------------------------------------------------------
 async def test_deleting_the_preferences_brings_back_the_default(
     scene, own_config
 ):
-    """A deleted file is the default theme, said once on the status line,
-    and no error."""
-    prefs.save(prefs.path(), prefs.Prefs(theme="dark"))
+    """A deleted settings file is the default theme, and no error."""
+    keep_settings(theme="dark")
     (own_config / "mailctl" / "tui.toml").unlink()
     scene.flow()
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
-        await reach(pilot, app, SearchScreen)
+        await reach(pilot, app, MailScreen)
 
         assert app.theme == THEMES["terminal"].name
-        assert "No preferences kept yet" in shown(app, "#status")
+        assert "could not" not in shown(app, "Notice")
 
 
 # ----------------------------------------------------------------------------
@@ -605,20 +758,27 @@ async def test_an_unreadable_preference_falls_back_and_says_so(
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
-        await reach(pilot, app, SearchScreen)
+        await reach(pilot, app, MailScreen)
 
         assert app.theme == THEMES["terminal"].name
-        assert said in shown(app, "#status")
+        assert said in shown(app, "Notice")
+
+        # Choosing a theme leaves the settings file as it was (#584).
+        await ready(pilot, app)
+        await choose(pilot, app, "theme dark")
+
+    assert kept.read_bytes() == content
 
 
 # ----------------------------------------------------------------------------
 async def test_a_theme_that_cannot_be_kept_is_used_and_says_so(
     scene, own_config
 ):
-    """A configuration directory that cannot be written: the theme is in
-    force for this run, and the status line says it was not kept."""
-    own_config.mkdir()
-    (own_config / "mailctl").write_text("a file, not a directory")
+    """A state directory that cannot be written: the theme is in force
+    for this run, and the status line says it was not kept."""
+    state = prefs.state_path().parent
+    state.parent.mkdir(parents=True)
+    state.write_text("a file, not a directory")
     scene.flow()
     app = scene.app()
 
@@ -627,7 +787,7 @@ async def test_a_theme_that_cannot_be_kept_is_used_and_says_so(
         await choose(pilot, app, "theme dark")
 
         assert app.theme == THEMES["dark"].name
-        assert "for this run only" in shown(app, "#status")
+        assert "for this run only" in shown(app, "Notice")
 
 
 # ----------------------------------------------------------------------------
@@ -652,11 +812,11 @@ async def test_what_this_issue_writes_uses_no_provider_word(scene):
         said.append(text(app))
         await pilot.press("escape")
         await choose(pilot, app, "theme dark")
-        said.append(shown(app, "#status"))
+        said.append(shown(app, "Notice"))
         await pilot.press("2")
         await reach(pilot, app, FiltersScreen)
         await pilot.pause(0.2)
-        said.append(shown(app, "#filter-detail"))
+        said.append(shown(app, "#filter-text"))
 
     assert "Theme: dark" in said[4]
     assert provider_words(said) == []
@@ -683,7 +843,23 @@ def test_the_preferences_are_kept_where_the_user_keeps_mailctls(
 
 
 # ----------------------------------------------------------------------------
+def test_the_state_is_kept_where_the_user_keeps_state(tmp_path, monkeypatch):
+    """``$XDG_STATE_HOME/mailctl/tui-state.toml``; ``~/.local/state``
+    where it is unset (#584)."""
+    assert prefs.state_path() == tmp_path / "state" / "mailctl" / (
+        "tui-state.toml"
+    )
+
+    monkeypatch.delenv("XDG_STATE_HOME")
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    assert prefs.state_path() == (
+        tmp_path / ".local" / "state" / "mailctl" / "tui-state.toml"
+    )
+
+
+# ----------------------------------------------------------------------------
 def test_the_app_reads_its_preferences_from_there(scene, own_config):
-    prefs.save(prefs.path(), prefs.Prefs(theme="light"))
+    keep_settings(theme="light")
 
     assert MailctlApp(["true"]).theme == THEMES["light"].name

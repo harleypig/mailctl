@@ -19,13 +19,43 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   ``mail.search`` returns for ``like`` with ``build_filter``; null or
   absent refuses those parameters, as an API without them does, and
   ``like_refusal`` refuses with that -32602 message instead;
-- ``message``: the ``mail.view`` document;
+- ``message``: the ``mail.view`` document, and ``source``: what it
+  returns with ``raw``; ``messages``, where given, the ``mail.view``
+  document for each UID it names, as text, ``message`` serving the rest;
+- ``folders``: the ``folder.list`` document; absent, the method is
+  refused as one the stub does not have. A folder is sent with its
+  ``role``, null where the scene gives none; its ``messages``,
+  ``unseen`` and ``size`` are sent only to a request asking ``counts``,
+  as the API sends them;
+- ``config_test``: the ``config.test`` document;
+- ``about``: the ``version`` document, answered whatever ``initialize``
+  was; null refuses it as an API without the method does. Its libraries
+  are made up, so no word of theirs is a provider's;
 - ``plan``: the ``filter.add.plan`` document, kept under the id ``p-1``;
 - ``events`` and ``result``: the ``event`` documents
   ``filter.add.execute`` sends, in order, and its result;
+- ``apply_plans``: the ``filter.apply.plan`` documents, the first for the
+  first request, and so on, the last for every request after; each kept
+  under the id ``a-1``, ``a-2``, and on; ``apply_result``: what
+  ``filter.apply.execute`` returns;
+- ``delete_mode``: ``discard`` for a user whose setting deletes for good;
+  ``gone``: UIDs listed but no longer there. ``mail.delete.plan`` and
+  ``mail.move.plan`` are worked out from these, ``folders`` and
+  ``listing`` as the API works them out, refusals included, and kept
+  under ``d-1``, ``d-2``, and on; what an ``execute`` takes away is gone
+  from every later ``mail.search``;
 - ``refuse``: a method name to answer with a refusal, as mailctl words
   one, from ``refusal_message``, coded ``refusal_code`` (``refused``
-  where absent) with ``refusal_fields``;
+  where absent) with ``refusal_fields``; from its ``refuse_from``th
+  request on, where that is given, and every one otherwise; up to its
+  ``refuse_until``th, where that is given, and answered after it;
+- ``rename_plan``: the ``filter.rename.plan`` document, kept under the id
+  ``r-1``, and ``rename_result``: what ``filter.rename.execute`` returns;
+- ``filters_after``: the ``filter.list`` document once any ``execute``
+  has been answered, as the filter set reads after a change;
+- ``filters_reread``: the ``filter.list`` document for every request
+  after the first, as a filter set changed elsewhere reads again; a
+  filter's ``source``, where a scene gives one, is sent as given;
 - ``hold``: a method name whose first request carrying the parameter
   ``hold_with`` names (any, where that is absent) is held unanswered,
   noted under ``seen`` as ``held``, until the test sets ``release`` true,
@@ -59,6 +89,19 @@ import time
 from pathlib import Path
 
 SCENE = Path(os.environ["STUB_SCENE"])
+
+ABOUT = {
+    "version": 2,
+    "mailctl": "9.8.7",
+    "commit": "0123456789abcdef0123456789abcdef01234567",
+    "python": "3.99.1",
+    "libraries": [
+        {"name": "stublib", "version": "1.2.3"},
+        {"name": "wirelib", "version": "4.5.6"},
+    ],
+    "protocol": 1,
+    "json_version": 2,
+}
 
 
 # ----------------------------------------------------------------------------
@@ -165,6 +208,23 @@ def noted(called: list[str], message: dict) -> None:
 
 
 # ----------------------------------------------------------------------------
+def counted(document: dict, counts: bool) -> dict:
+    """``folder.list``'s document as sent: each folder's role, null where
+    the scene gives none, and its counts only where they were asked for."""
+    return {
+        **document,
+        "folders": [
+            {
+                key: value
+                for key, value in {"role": None, **folder}.items()
+                if counts or key not in ("messages", "unseen", "size")
+            }
+            for folder in document.get("folders", [])
+        ],
+    }
+
+
+# ----------------------------------------------------------------------------
 def cancelled(ident: object) -> dict:
     """A request stopped in time, as the API refuses one."""
     return {
@@ -220,7 +280,18 @@ def ask_password(ident: object, digest: str) -> dict | None:
             "params": {"request": ident, "prompt": "Password for stub:"},
         }
     )
-    line = next_line()
+    # A request sent meanwhile waits its turn, as the API queues one.
+    waiting: list[str | None] = []
+
+    while True:
+        line = next_line()
+
+        if line is None or "method" not in json.loads(line):
+            break
+
+        waiting.append(line)
+
+    AHEAD[:0] = waiting
     answer = json.loads(line) if line else {}
     password = (answer.get("result") or {}).get("password")
 
@@ -243,11 +314,119 @@ def ask_password(ident: object, digest: str) -> dict | None:
     return refusal(ident, "the server refused the login", "auth_failed")
 
 
+class Refused(Exception):
+    """A refusal of the stub's own: its message, code and fields."""
+
+
+# ----------------------------------------------------------------------------
+def removal_plan(scene: dict, method: str, params: dict) -> dict:
+    """The document ``mail.delete.plan`` or ``mail.move.plan`` returns, or
+    its refusal, as mailctl/utilities/move_delete.py decides them."""
+    listing = scene["listing"]
+    folder = params.get("folder", listing["folder"])
+    known = scene.get("folders", {}).get("folders", [])
+    held = {
+        item["uid"]: item
+        for item in listing["messages"]
+        if item["uid"] not in scene.get("gone", [])
+    }
+    deletes = method == "mail.delete.plan"
+    uids = params["uids"] if deletes else [params["uid"]]
+    limit = params.get("max_messages", 500)
+
+    if not uids:
+        raise Refused("name at least one message UID", "no_uids", {})
+
+    if deletes and len(uids) > limit:
+        raise Refused(
+            f"{len(uids)} message(s) selected but the ceiling is {limit}",
+            "max_messages",
+            {"count": len(uids), "limit": limit},
+        )
+
+    plan: dict = {
+        "command": "mail delete" if deletes else "mail move",
+        "changes": True,
+        "folder": folder,
+        "uidvalidity": listing["uidvalidity"],
+    }
+
+    if deletes:
+        trash = [each["name"] for each in known if each.get("role") == "trash"]
+        in_trash = folder in trash
+        discard = params.get("discard")
+
+        if discard is None:
+            discard = in_trash or scene.get("delete_mode") == "discard"
+
+        if not discard and not trash:
+            raise Refused(
+                "the server marks no folder as the one holding deleted "
+                "mail, and trash_folder names none. Nothing was deleted.",
+                "no_trash_folder",
+                {"setting": "trash_folder"},
+            )
+
+        plan |= {
+            "destination": "" if discard else trash[0],
+            "discard": discard,
+            "in_trash": in_trash,
+            "count": len(uids),
+        }
+
+    else:
+        plan["destination"] = params["destination"]
+
+        if params["destination"] not in [each["name"] for each in known]:
+            raise Refused(
+                f"no folder named {params['destination']!r} on the server",
+                "no_such_folder",
+                {},
+            )
+
+    if missing := [uid for uid in uids if uid not in held]:
+        raise Refused(
+            f"no message with uid {missing[0]} in {folder!r}; nothing was "
+            "changed",
+            "no_such_message",
+            {"folder": folder, "uids": missing},
+        )
+
+    if deletes:
+        plan["messages"] = [held[uid] for uid in uids]
+
+    else:
+        plan["message"] = held[uids[0]]
+
+    return {"version": 2, "plan": plan}
+
+
+# ----------------------------------------------------------------------------
+def removal_result(plan: dict) -> dict:
+    """What an ``execute`` of ``plan`` returns."""
+    kept = {key: plan[key] for key in ("command", "folder", "destination")}
+
+    if plan["command"] == "mail move":
+        kept |= {"uid": plan["message"]["uid"], "moved": 1}
+
+    else:
+        kept |= {
+            "uids": [item["uid"] for item in plan["messages"]],
+            "moved": 0 if plan["discard"] else plan["count"],
+            "deleted": plan["count"] if plan["discard"] else 0,
+        }
+
+    return {"version": 2, "result": kept}
+
+
 # ----------------------------------------------------------------------------
 def main() -> int:
     scene = json.loads(SCENE.read_text(encoding="utf-8"))
     called: list[str] = []
     plans = set()
+    removals: dict[str, dict] = {}
+    removed: set[int] = set()
+    executed = False
     logged_in = False
     threading.Thread(target=read_lines, daemon=True).start()
 
@@ -311,7 +490,13 @@ def main() -> int:
 
             logged_in = True
 
-        if method == scene.get("refuse"):
+        asked = len(GIVEN.get(method, []))
+
+        if (
+            method == scene.get("refuse")
+            and asked >= scene.get("refuse_from", 1)
+            and asked <= scene.get("refuse_until", asked)
+        ):
             send(
                 refusal(
                     ident,
@@ -333,10 +518,34 @@ def main() -> int:
                 "old_name": scene.get(
                     "old_name", {"settings": [], "config_dir": None}
                 ),
+                "account": scene.get(
+                    "account",
+                    {"user": "me@example.com", "host": "mail.example.com"},
+                ),
             }
 
         elif method == "filter.list":
             result = scene["filters"]
+
+            if called.count(method) > 1 and "filters_reread" in scene:
+                result = scene["filters_reread"]
+
+            if executed and "filters_after" in scene:
+                result = scene["filters_after"]
+
+        elif method == "filter.rename.plan":
+            plans.add("r-1")
+            result = {"plan_id": "r-1", "document": scene.get("rename_plan")}
+
+        elif method == "filter.rename.execute":
+            if params.get("plan_id") not in plans:
+                send(refusal(ident, "no plan with that id", "plan_unknown"))
+
+                continue
+
+            plans.discard(params["plan_id"])
+            executed = True
+            result = scene.get("rename_result")
 
         elif method == "mail.search" and "build_filter" in params:
             if scene.get("like_refusal"):
@@ -356,14 +565,80 @@ def main() -> int:
             result = scene["like"]
 
         elif method == "mail.search":
-            result = scene["listing"]
+            result = {
+                **scene["listing"],
+                "messages": [
+                    item
+                    for item in scene["listing"]["messages"]
+                    if item["uid"] not in {*removed, *scene.get("gone", [])}
+                    or called.count(method) == 1
+                ],
+            }
+
+        elif method == "mail.view" and params.get("raw"):
+            result = scene["source"]
 
         elif method == "mail.view":
-            result = scene["message"]
+            result = scene.get("messages", {}).get(
+                str(params.get("uid")), scene.get("message")
+            )
+
+        elif method == "folder.list" and "folders" in scene:
+            result = counted(scene["folders"], bool(params.get("counts")))
+
+        elif method == "version" and scene.get("about", ABOUT):
+            result = scene.get("about", ABOUT)
+
+        elif method == "config.test" and "config_test" in scene:
+            result = scene["config_test"]
 
         elif method == "filter.add.plan":
             plans.add("p-1")
             result = {"plan_id": "p-1", "document": scene["plan"]}
+
+        elif method == "filter.apply.plan":
+            # This request's number: its parameters were noted above.
+            number = len(GIVEN[method])
+            given = scene.get("apply_plans", [])
+            plans.add(f"a-{number}")
+            result = {
+                "plan_id": f"a-{number}",
+                "document": given[min(number, len(given)) - 1],
+            }
+
+        elif method == "filter.apply.execute":
+            if params.get("plan_id") not in plans:
+                send(refusal(ident, "no plan with that id", "plan_unknown"))
+
+                continue
+
+            plans.discard(params["plan_id"])
+            result = scene.get("apply_result")
+
+        elif method in ("mail.delete.plan", "mail.move.plan"):
+            try:
+                document = removal_plan(scene, method, params)
+
+            except Refused as exc:
+                send(refusal(ident, *exc.args))
+
+                continue
+
+            plan_id = f"d-{len(removals) + 1}"
+            removals[plan_id] = document["plan"]
+            plans.add(plan_id)
+            result = {"plan_id": plan_id, "document": document}
+
+        elif method in ("mail.delete.execute", "mail.move.execute"):
+            if params.get("plan_id") not in plans:
+                send(refusal(ident, "no plan with that id", "plan_unknown"))
+
+                continue
+
+            plans.discard(params["plan_id"])
+            result = removal_result(removals[params["plan_id"]])
+            done = result["result"]
+            removed.update(done.get("uids") or [done["uid"]])
 
         elif method in ("filter.add.execute", "plan.discard"):
             if params.get("plan_id") not in plans:
@@ -372,6 +647,7 @@ def main() -> int:
                 continue
 
             plans.discard(params["plan_id"])
+            executed = executed or "execute" in method
 
             for event in (
                 scene.get("events", []) if "execute" in method else ()

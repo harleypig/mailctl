@@ -1,0 +1,356 @@
+"""A refusal said in a popup over the screen it was met on (#584).
+
+Each says what was asked, why it cannot be done, and what to do instead,
+every word wrapped and none cut. Enter, Escape or a click on Close
+closes it, and the focus goes back where it was. :class:`Popup` is that
+shape; a filter that can't be edited (``sections.CantEditScreen``), an
+apply over the message limit, a save refused because the filter set
+changed, and any other request that failed where only the user can go on
+(:class:`ErrorScreen`) are its four. The form's reset asks in the same
+shape before it throws changes away (:class:`ResetScreen`), as it does
+before a filter creates a folder under a name the mail server gives one of
+its own (:class:`FolderAliasScreen`). Mail's search form is one too
+(``find.FindScreen``), as are what is asked before a message is deleted
+or moved (:mod:`.remove`).
+"""
+
+from typing import ClassVar
+
+from rich.text import Text
+from textual.app import ComposeResult
+from textual.binding import BindingType
+from textual.containers import Horizontal, Vertical
+from textual.screen import ModalScreen
+from textual.widget import Widget
+from textual.widgets import Button, Static
+
+from . import render, retry
+from .client import ApiError, ApiGone
+from .frame import Gated
+from .offer import (
+    ADD,
+    CEILING,
+    ERROR,
+    FILTERS,
+    FOLDER_ALIAS,
+    PLAN,
+    RESET,
+    SET_CHANGED,
+    bindings,
+    command,
+    key_words,
+)
+from .text import one_line
+
+__all__ = [
+    "CeilingScreen",
+    "ErrorScreen",
+    "FolderAliasScreen",
+    "LimitScreen",
+    "Popup",
+    "ResetScreen",
+    "SetChangedScreen",
+    "error_words",
+    "named",
+    "short_words",
+]
+
+
+# ----------------------------------------------------------------------------
+def named(screen: str, action: str) -> str:
+    """A command by its key and its words: ``l (Raise the limit for this
+    run)``."""
+    item = command(screen, action)
+
+    return f"{key_words(str(item.key))} ({item.description.rstrip('.')})"
+
+
+class Popup(Gated, ModalScreen[str | None]):
+    """``heading`` over ``lines``, each an id and its words, then Close and
+    any ``buttons`` more, each an id and its label. Dismissed with the id
+    of the button pressed, or None for Close."""
+
+    # As the settings save is drawn: over the frame, which stays seen
+    # round it, in the terminal's colours too.
+    DEFAULT_CSS = """
+    Popup {
+        background: transparent;
+        align: center middle;
+        &:ansi {
+            background: transparent;
+        }
+    }
+    Popup > Vertical {
+        width: 74;
+        max-width: 100%;
+        height: auto;
+        max-height: 100%;
+        padding: 0 1;
+        border: solid $accent;
+        border-title-style: bold;
+        background: $panel;
+    }
+    Popup > Vertical > Static {
+        margin: 1 0 0 0;
+    }
+    Popup > Vertical > Horizontal {
+        height: auto;
+        margin: 1 0 0 0;
+    }
+    Popup > Vertical > Horizontal > Button {
+        margin-right: 2;
+    }
+    """
+
+    # ------------------------------------------------------------------------
+    def __init__(
+        self,
+        heading: str,
+        lines: list[tuple[str, str]],
+        buttons: tuple[tuple[str, str], ...] = (),
+    ):
+        super().__init__()
+        self.heading = heading
+        self.lines = lines
+        self.buttons = buttons
+
+    # ------------------------------------------------------------------------
+    def compose(self) -> ComposeResult:
+        box = Vertical()
+        box.border_title = self.heading
+
+        with box:
+            yield from self.compose_lines()
+
+            with Horizontal():
+                yield Button("Close  Esc", id="close", compact=True)
+
+                for ident, label in self.buttons:
+                    yield Button(label, id=ident, compact=True)
+
+    # ------------------------------------------------------------------------
+    def compose_lines(self) -> ComposeResult:
+        """What the popup holds over its buttons."""
+        for ident, words in self.lines:
+            yield Static(Text(words), id=ident, markup=False)
+
+    # ------------------------------------------------------------------------
+    def on_mount(self) -> None:
+        self.start().focus()
+
+    # ------------------------------------------------------------------------
+    def start(self) -> Widget:
+        """What has the focus as the popup opens."""
+        return self.query_one("#close", Button)
+
+    # ------------------------------------------------------------------------
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        self.pressed(event.button.id)
+
+    # ------------------------------------------------------------------------
+    def pressed(self, ident: str | None) -> None:
+        """The button ``ident`` was pressed."""
+        self.dismiss(None if ident == "close" else ident)
+
+
+class LimitScreen(Popup):
+    """More messages than mailctl changes in one run: ``why``, nothing
+    having been changed, and ``again``, what raising the limit to
+    ``count`` does, by ``l`` or the button."""
+
+    SCREEN = CEILING
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(CEILING)]
+
+    # ------------------------------------------------------------------------
+    def __init__(self, heading: str, why: str, again: str, count: int):
+        raise_key = key_words(str(command(CEILING, "raise_limit").key))
+        super().__init__(
+            heading,
+            [("ceiling-why", why), ("ceiling-raise", again)],
+            (("raise", f"Raise the limit to {count}  {raise_key}"),),
+        )
+
+    # ------------------------------------------------------------------------
+    def action_raise_limit(self) -> None:
+        self.dismiss("raise")
+
+
+class CeilingScreen(LimitScreen):
+    """An apply that matches more messages than mailctl changes in one
+    run: nothing was changed, and raising the limit plans it again, a
+    plan that still asks first."""
+
+    SCREEN = CEILING
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(CEILING)]
+
+    # ------------------------------------------------------------------------
+    def __init__(self, name: str, count: int, limit: object, where: str):
+        super().__init__(
+            command(FILTERS, "apply").description.rstrip("."),
+            f"Can't apply {render.quoted(name)}: "
+            f"{render.messages_words(count)} match {where}, and mailctl "
+            f"changes at most {limit} in one run. It never changes only "
+            "some of them, so nothing has been changed.",
+            f"To apply it to all {count}, press "
+            f"{named(CEILING, 'raise_limit')}. That makes a fresh plan, "
+            "which still asks before anything changes.",
+            count,
+        )
+
+
+class ErrorScreen(Popup):
+    """A request that failed where only the user can go on: what was
+    asked as its heading, mailctl's words, and how to go on (#584)."""
+
+    SCREEN = ERROR
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(ERROR)]
+
+    # ------------------------------------------------------------------------
+    def __init__(self, heading: str, why: str, then: str = ""):
+        lines = [("error-why", why)]
+
+        if then:
+            lines.append(("error-then", then))
+
+        super().__init__(heading, lines)
+
+
+# ----------------------------------------------------------------------------
+def error_words(exc: ApiError | ApiGone, again: str = "") -> tuple[str, str]:
+    """What the error popup says of ``exc``: what happened, in mailctl's
+    words, and how to go on, ``again`` the key that tries again."""
+    then = f"{again} tries again." if again else ""
+
+    if isinstance(exc, ApiError) and retry.connection_failed(exc):
+        return (
+            "mailctl couldn't connect to the mail server: "
+            f"{render.error_message(exc)}",
+            f"Check the network; {then}" if then else "Check the network.",
+        )
+
+    return render.failure(exc), then
+
+
+# ----------------------------------------------------------------------------
+def short_words(exc: ApiError | ApiGone, short: str, again: str = "") -> str:
+    """What the status line keeps of ``exc`` once its popup closes:
+    ``short``, what could not be done, and why in a word."""
+    why = (
+        "couldn't connect to the mail server"
+        if retry.connection_failed(exc)
+        else "mailctl refused"
+    )
+    words = f"{short}: {why}."
+
+    return f"{words} {again} tries again." if again else words
+
+
+class SetChangedScreen(Popup):
+    """A save refused because the filter set changed on the server after
+    the change was planned: nothing was sent, and the form plans it
+    again."""
+
+    SCREEN = SET_CHANGED
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(SET_CHANGED)]
+
+    # ------------------------------------------------------------------------
+    def __init__(self, why: str):
+        super().__init__(
+            command(PLAN, "save").description.rstrip("."),
+            [
+                ("set-changed-why", why),
+                (
+                    "set-changed-again",
+                    f"Close this, then Enter goes back to the form, where "
+                    f"{named(ADD, 'plan')} plans it again.",
+                ),
+            ],
+        )
+
+
+class ResetScreen(Popup):
+    """Asked before the form's reset throws away what was changed: Close,
+    the button the focus starts on, keeps the changes; ``y`` or the
+    button resets (#584)."""
+
+    SCREEN = RESET
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(RESET)]
+
+    # ------------------------------------------------------------------------
+    def __init__(self, editing: str | None):
+        if editing is not None:
+            back = f"the filter {render.quoted(editing)} as it was last saved"
+
+        else:
+            back = "how the form was when it opened"
+
+        super().__init__(
+            command(ADD, "reset").description.rstrip("."),
+            [
+                (
+                    "reset-what",
+                    f"Put every field back to {back}? What you changed "
+                    "here since then is lost; nothing on the mail server "
+                    "changes.",
+                ),
+                (
+                    "reset-keys",
+                    f"Press {named(RESET, 'reset')} to reset, or Close to "
+                    "keep your changes.",
+                ),
+            ],
+            (
+                (
+                    "reset",
+                    f"Reset  {key_words(str(command(RESET, 'reset').key))}",
+                ),
+            ),
+        )
+
+    # ------------------------------------------------------------------------
+    def action_reset(self) -> None:
+        self.dismiss("reset")
+
+
+class FolderAliasScreen(Popup):
+    """Asked before a filter creates ``folder``, named as ``alias``, a name
+    the mail server's documentation gives one of its own folders: Close,
+    the button the focus starts on, goes back to the form; ``y`` or the
+    button goes on (#616)."""
+
+    SCREEN = FOLDER_ALIAS
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(FOLDER_ALIAS)]
+
+    # ------------------------------------------------------------------------
+    def __init__(self, folder: str, alias: dict):
+        create = command(FOLDER_ALIAS, "create")
+        super().__init__(
+            "Folder name",
+            [
+                (
+                    "alias-what",
+                    f"{render.quoted(alias.get('name', ''))} is a name the "
+                    "mail server's documentation gives its "
+                    f"{one_line(str(alias.get('role', '')))} folder, so the "
+                    f"server may treat {render.quoted(folder)} as one. See:",
+                ),
+                ("alias-reference", one_line(str(alias.get("reference", "")))),
+                (
+                    "alias-keys",
+                    f"Press {named(FOLDER_ALIAS, 'create')} to go on, which "
+                    "still asks before anything is saved, or Close to go "
+                    "back to the form.",
+                ),
+            ],
+            (
+                (
+                    "create",
+                    f"{create.description}  {key_words(str(create.key))}",
+                ),
+            ),
+        )
+
+    # ------------------------------------------------------------------------
+    def action_create(self) -> None:
+        self.dismiss("create")

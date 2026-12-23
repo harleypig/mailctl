@@ -9,10 +9,13 @@ Each test names the acceptance check of the agreed design (#486, section
 import asyncio
 
 import pytest
-from conftest import CAPABILITIES, SIZE, reach, settle
-from mailctl_tui.frame import KeyMapScreen
-from mailctl_tui.screens import AddScreen, MessageScreen, PlanScreen
+from conftest import CAPABILITIES, SIZE, name_it, opened, reach, settle
+from mailctl_tui.frame import KeyMapScreen, MenuBar, MenuScreen
+from mailctl_tui.matches import MatchValue
+from mailctl_tui.popup import ErrorScreen
+from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from mailctl_tui.sections import AccountScreen, FiltersScreen, FoldersScreen
+from mailctl_tui.tips import TIPS
 from test_flow import (
     open_form,
     open_message,
@@ -27,12 +30,13 @@ from test_wording import provider_words, words_on
 from textual.command import CommandPalette
 from textual.widgets import Checkbox, DataTable, Input
 
-SECTIONS = ("1 Mail", "2 Filters", "3 Folders", "4 Account")
+SECTIONS = ("1", "2", "3", "4")
 
 
 # ----------------------------------------------------------------------------
 def bar(app) -> str:
-    return shown(app, "#section-bar")
+    """The menu bar, as drawn."""
+    return str(app.screen.query_one(MenuBar).render())
 
 
 # ----------------------------------------------------------------------------
@@ -49,22 +53,41 @@ async def go(pilot, app, key: str, mode: str) -> None:
 
 # ----------------------------------------------------------------------------
 async def test_every_section_names_all_four_and_marks_its_own(scene):
-    """R1. Break: draw the bar without one section, or mark none, and this
-    goes red."""
+    """R1, now the Go menu (#584): on every section it lists all four,
+    each with its key, and marks the one shown. Break: list one section
+    fewer, or mark none, and this goes red."""
     scene.flow()
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
 
-        for key, mode in (("1", "mail"), ("2", "filters"), ("3", "folders")):
+        for key, mode in (
+            ("1", "mail"),
+            ("2", "filters"),
+            ("3", "folders"),
+            ("4", "account"),
+        ):
             await go(pilot, app, key, mode)
+            await pilot.press("alt+g")
+            await settle(pilot, lambda: isinstance(app.screen, MenuScreen))
+            await settle(pilot, lambda: app.screen.is_mounted)
+            lines = [line for line in go_menu(app) if "Go to" in line]
 
-            assert all(name in bar(app) for name in SECTIONS), bar(app)
+            assert [line.split()[-1] for line in lines] == list(SECTIONS)
+            assert [line for line in lines if "(x)" in line] == [
+                line for line in lines if mode.capitalize() in line
+            ]
 
-        await go(pilot, app, "4", "account")
+            await pilot.press("escape")
+            await settle(pilot, lambda: not isinstance(app.screen, MenuScreen))
 
-        assert bar(app).split("[")[1].startswith("4 Account]")
+
+# ----------------------------------------------------------------------------
+def go_menu(app) -> list[str]:
+    from mailctl_tui.frame import MenuList
+
+    return str(app.screen.query_one(MenuList).render()).splitlines()
 
 
 # ----------------------------------------------------------------------------
@@ -208,7 +231,7 @@ async def test_enter_is_in_the_footer_where_it_acts(scene):
 
         assert enter_words(app) == "Open"
 
-        await pilot.press("s")
+        await pilot.press("slash")
         await settle(pilot, lambda: isinstance(app.focused, Input))
 
         assert enter_words(app) == "Search"
@@ -216,11 +239,12 @@ async def test_enter_is_in_the_footer_where_it_acts(scene):
         await pilot.press("enter")
         await settle(pilot, lambda: bool(rows(app)))
         await pilot.press("enter")
-        await reach(pilot, app, MessageScreen)
+        await opened(pilot, app)
         await pilot.press("a")
         await reach(pilot, app, AddScreen)
+        await name_it(pilot, app)
 
-        assert enter_words(app) == "Show what would change"
+        assert enter_words(app) == "Save filter..."
 
 
 # ############################################################################
@@ -254,8 +278,7 @@ async def test_escape_is_back_on_every_screen(scene):
         labels["KeyMapScreen"] = escape_label(app.screen)
 
     names = (
-        "SearchScreen",
-        "MessageScreen",
+        "MailScreen",
         "AddScreen",
         "PlanScreen",
         "FiltersScreen",
@@ -289,6 +312,12 @@ async def test_escape_leaves_the_review_after_a_save(scene, refused):
     async with app.run_test(size=SIZE) as pilot:
         await open_plan(pilot, app)
         await pilot.press("y")
+
+        if refused:
+            # Said in a popup first, which Escape closes (#584).
+            await reach(pilot, app, ErrorScreen)
+            await pilot.press("escape")
+
         await settle(
             pilot,
             lambda: app.screen.state in (PlanScreen.SAVED, PlanScreen.FAILED),
@@ -297,9 +326,12 @@ async def test_escape_leaves_the_review_after_a_save(scene, refused):
 
         if refused:
             await reach(pilot, app, AddScreen)
+            await name_it(pilot, app)
 
         else:
-            await settle(pilot, lambda: app.current_mode == "filters")
+            await reach(pilot, app, MailScreen)
+
+            assert app.current_mode == "mail"
 
     assert scene.params("plan.discard") == []
 
@@ -311,31 +343,34 @@ async def test_escape_leaves_the_review_after_a_save(scene, refused):
 
 # ----------------------------------------------------------------------------
 async def test_a_key_not_usable_now_is_dimmed_and_says_why(scene):
-    """R5. Before any search, Ctrl+R "Search again" is in the footer
-    dimmed, and pressing it says why; after one it works. Break: hide it
-    instead (``check_action`` returning False) and this goes red."""
+    """R5. Before a message is shown, ``a`` "Filter mail like this
+    message" is in the footer dimmed, and pressing it says why; once one
+    is shown it works. Break: hide it instead (``check_action`` returning
+    False) and this goes red."""
     scene.flow()
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        active = app.active_bindings["ctrl+r"]
+        active = app.active_bindings["a"]
 
         assert active.binding.show and not active.enabled
 
-        await pilot.press("ctrl+r")
+        await pilot.press("a")
         await pilot.pause()
 
-        assert shown(app, "#status") == (
-            "Ctrl+R Search again: nothing has been searched yet; s goes to "
-            "the fields."
+        assert shown(app, "Notice") == (
+            "a Filter mail like this message: no message is shown; choose "
+            "one in the list."
         )
-        assert scene.params("mail.search") == []
+        assert not isinstance(app.screen, AddScreen)
 
-        await pilot.press("s", "enter")
+        await pilot.press("slash", "enter")
         await settle(pilot, lambda: bool(rows(app)))
-        await pilot.press("ctrl+r")
-        await settle(pilot, lambda: len(scene.params("mail.search")) == 2)
+        await opened(pilot, app)
+        await pilot.press("a")
+        await reach(pilot, app, AddScreen)
+        await name_it(pilot, app)
 
 
 # ############################################################################
@@ -405,12 +440,20 @@ PLACES = {
 
 
 # ----------------------------------------------------------------------------
-@pytest.mark.parametrize("key", QUIT_KEYS)
-@pytest.mark.parametrize("place", sorted(PLACES))
+@pytest.mark.parametrize(
+    ("place", "key"),
+    [
+        (place, key)
+        for place in sorted(PLACES)
+        for key in QUIT_KEYS
+        if (place, key) != ("keys", "q")
+    ],
+)
 async def test_the_quit_keys_quit_from_every_screen(scene, place, key):
     """``q`` outside a text field, ``Ctrl+Q`` and ``Ctrl+C`` end the app on
-    every screen. Break: bind ``q`` on one screen only, or make the
-    control keys lose to a modal, and this goes red."""
+    every screen but the key map, whose own ``q`` closes it (#584).
+    Break: bind ``q`` on one screen only, or make the control keys lose
+    to a modal, and this goes red."""
     scene.flow()
     app = scene.app()
 
@@ -452,10 +495,10 @@ async def test_q_and_the_numbers_type_in_a_text_field(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        await pilot.press("s", "q", "2")
+        await pilot.press("slash", "q", "2")
         await pilot.pause()
 
-        assert app.screen.query_one("#folder", Input).value == "q2"
+        assert app.screen.query(MatchValue).first().value == "q2"
         assert app.current_mode == "mail"
 
         await pilot.press("escape")
@@ -474,24 +517,43 @@ async def test_q_and_the_numbers_type_in_a_text_field(scene):
 
 
 # ----------------------------------------------------------------------------
-async def test_the_header_names_the_account_and_where_the_keys_are(scene):
-    """Until the API names the account (G1), the provider, as it sent
-    it."""
-    scene.flow(provider="example")
+@pytest.mark.parametrize(
+    ("account", "named"),
+    [
+        (
+            {"user": "ann@example.com", "host": "mail.example.com"},
+            "ann@example.com",
+        ),
+        ({"user": "ann", "host": "mail.example.com"}, "ann@mail.example.com"),
+        (None, "example"),
+    ],
+)
+async def test_the_header_names_the_account_and_where_the_keys_are(
+    scene, account, named
+):
+    """The account ``initialize`` names, never the provider's name; an
+    older API that names none, the provider, as it sent it (#584). Break:
+    name the provider where an account is sent and this goes red."""
+    if account is None:
+        scene.flow(provider="example", account=None)
+
+    else:
+        scene.flow(provider="example", account=account)
+
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        await settle(pilot, lambda: shown(app, "#title") != "mailctl")
+        await settle(pilot, lambda: named in bar(app))
 
-        assert shown(app, "#title") == "mailctl  example"
-        assert shown(app, "#hints") == "? Keys  Ctrl+P Commands"
+        # The bar names the account and how to open the menus.
+        assert bar(app).rstrip().endswith(f"{named}  F10 menus")
 
 
 # ----------------------------------------------------------------------------
-async def test_the_notice_line_names_what_the_old_name_left(scene):
-    """``initialize``'s ``old_name``, on every section's notice line, and
-    no provider word in it."""
+async def test_the_status_line_names_what_the_old_name_left(scene):
+    """``initialize``'s ``old_name``, an app's message, on every section's
+    status line, and no provider word in it (#584)."""
     scene.flow(
         old_name={
             "settings": [
@@ -525,26 +587,30 @@ async def test_the_notice_line_names_what_the_old_name_left(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        await settle(pilot, lambda: bool(app.notice))
+        await settle(pilot, lambda: bool(app.message))
 
         for key, mode in (("1", "mail"), ("2", "filters"), ("4", "account")):
             await go(pilot, app, key, mode)
 
-            assert shown(app, "Notice") == words
-            assert app.screen.query_one("Notice").has_class("shown")
+            assert shown(app, "#status") == words
 
     assert provider_words([words]) == []
 
 
 # ----------------------------------------------------------------------------
-async def test_no_notice_keeps_the_notice_line_hidden(scene):
+async def test_no_notice_leaves_the_tip_on_the_notice_line(scene):
     scene.flow()
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
 
-        assert not app.screen.query_one("Notice").has_class("shown")
+        # Always there, it holds the tip while nothing needs saying; the
+        # stub's folder list refused is a note, gone at the next key.
+        app.screen.user_acted()
+        await pilot.pause()
+
+        assert shown(app, "Notice") == TIPS[0].text()
 
 
 # ----------------------------------------------------------------------------
@@ -591,7 +657,7 @@ async def test_leaving_mail_while_a_message_opens_stops_it(scene):
 
         await go(pilot, app, "1", "mail")
 
-        assert not isinstance(app.screen, MessageScreen)
+        assert not getattr(app.screen, "message", None)
 
 
 # ############################################################################
@@ -608,20 +674,25 @@ async def test_the_frame_and_todays_work_by_keyboard_alone(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        await pilot.press("s", *"Lists", "enter")
+        await pilot.press("slash", *"github", "enter")
         await settle(pilot, lambda: bool(rows(app)))
         await pilot.press("enter")
-        await reach(pilot, app, MessageScreen)
+        await opened(pilot, app)
         await pilot.press("a")
         await reach(pilot, app, AddScreen)
-        await pilot.press(*"GitHub", "ctrl+s")
+        # The form starts on Name, which it needs before it saves (#584).
+        await pilot.press(*"github", "ctrl+s")
         await reach(pilot, app, PlanScreen)
         await pilot.press("y")
         await settle(pilot, lambda: app.screen.state == PlanScreen.SAVED)
-        await pilot.press("enter")
-        await settle(pilot, lambda: isinstance(app.screen, FiltersScreen))
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
 
-        for key, screen in (("3", FoldersScreen), ("4", AccountScreen)):
+        for key, screen in (
+            ("2", FiltersScreen),
+            ("3", FoldersScreen),
+            ("4", AccountScreen),
+        ):
             await pilot.press(key)
             await settle(
                 pilot, lambda screen=screen: isinstance(app.screen, screen)
@@ -634,13 +705,11 @@ async def test_the_frame_and_todays_work_by_keyboard_alone(scene):
         await pilot.press("escape")
         await settle(pilot, lambda: isinstance(app.screen, AccountScreen))
         await pilot.press("1")
-        await reach(pilot, app, MessageScreen)
+        await opened(pilot, app)
         await pilot.press("q")
         await settle(pilot, lambda: app.return_code is not None)
 
-    assert scene.params("filter.add.plan")[0]["actions"] == {
-        "move_to": "GitHub"
-    }
+    assert scene.params("filter.add.plan")[0]["name"] == "github"
     assert scene.params("filter.add.execute") == [{"plan_id": "p-1"}]
 
 

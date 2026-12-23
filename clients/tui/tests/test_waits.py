@@ -8,15 +8,17 @@ the held request as the API does: ``-32800``, nothing written, or, with
 already written.
 """
 
+import asyncio
 import time
 
-from conftest import FILTERS, LISTING, SIZE, digest, reach, settle
-from mailctl_tui.app import PasswordScreen, StoppedScreen
-from mailctl_tui.screens import AddScreen, MessageScreen, SearchScreen
+from conftest import FILTERS, LISTING, SIZE, digest, find, reach, settle
+from mailctl_tui.app import MailctlApp, PasswordScreen, StoppedScreen
+from mailctl_tui.screens import AddScreen, MailScreen
 from mailctl_tui.sections import AccountScreen, FiltersScreen
 from mailctl_tui.wait import INDICATOR
 from test_app import cells, to_filters
 from test_flow import (
+    error_popup,
     held_like,
     held_message,
     open_form,
@@ -75,7 +77,7 @@ async def test_a_wait_moves_counts_seconds_and_escape_stops_it(scene):
         await held_message(pilot, app, scene)
         began = time.monotonic()
         await settle(
-            pilot, lambda: "Opening message 41" in shown(app, "#status")
+            pilot, lambda: "Opening the message" in shown(app, "#status")
         )
 
         assert time.monotonic() - began < 0.5
@@ -100,12 +102,12 @@ async def test_a_wait_moves_counts_seconds_and_escape_stops_it(scene):
 
         await settle(pilot, lambda: bool(cancel_ids(scene)))
         await settle(
-            pilot, lambda: shown(app, "#status").startswith("Stopped;")
+            pilot, lambda: shown(app, "Notice").startswith("Stopped;")
         )
 
         assert cancel_ids(scene) == [request_id(scene, "mail.view")]
-        assert shown(app, "#status") == "Stopped; nothing was changed."
-        assert not isinstance(app.screen, MessageScreen)
+        assert shown(app, "Notice") == "Stopped; nothing was changed."
+        assert not getattr(app.screen, "message", None)
 
 
 # ----------------------------------------------------------------------------
@@ -131,7 +133,7 @@ async def test_the_same_for_the_filter_like_a_message(scene):
 
         await settle(pilot, lambda: bool(cancel_ids(scene)))
         await settle(
-            pilot, lambda: shown(app, "#status").startswith("Stopped;")
+            pilot, lambda: shown(app, "Notice").startswith("Stopped;")
         )
 
         methods = [
@@ -166,6 +168,35 @@ async def test_q_quits_while_a_message_opens_and_quickly(scene):
 
 
 # ----------------------------------------------------------------------------
+async def test_an_answer_that_comes_as_the_app_ends_is_no_ones(scene):
+    """An app that ends other than by ``q`` cancels no worker first, so an
+    answer can come once the screen's widgets are gone; it crashed the app
+    with ``NoMatches`` (#584). Break: take the check that the app is
+    running out of ``_ask_once`` and this goes red."""
+    late: list[bool] = []
+
+    class Ending(MailctlApp):
+        async def _close_all(self) -> None:
+            assert isinstance(self.screen, MailScreen)
+            wait = self.screen.wait
+            assert wait is not None
+            await self.screen.query("*").remove()
+            scene.release()
+            await asyncio.wait({wait.call.future}, timeout=10)
+            late.append(wait.call.future.done())
+            await asyncio.sleep(0.05)
+            await super()._close_all()
+
+    scene.flow(hold="mail.view")
+    app = scene.app(Ending)
+
+    async with app.run_test(size=SIZE) as pilot:
+        await held_message(pilot, app, scene)
+
+    assert late == [True]
+
+
+# ----------------------------------------------------------------------------
 async def test_escape_on_a_held_search_cancels_before_the_next(scene):
     """R15: Escape on a held search, then Ctrl+R, and the stub's log has
     ``$/cancelRequest`` before the next request. Break: let the next
@@ -175,9 +206,7 @@ async def test_escape_on_a_held_search_cancels_before_the_next(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        app.screen.query_one("#folder", Input).value = "Lists"
-        app.screen.query_one("#folder", Input).focus()
-        await pilot.press("enter")
+        await find(pilot, app, "Lists")
         await settle(pilot, lambda: scene.seen().get("held") == "mail.search")
         await pilot.press("escape")
         await settle(pilot, lambda: bool(cancel_ids(scene)))
@@ -203,8 +232,7 @@ async def test_leaving_mail_while_it_searches_cancels_the_search(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        app.screen.query_one("#folder", Input).focus()
-        await pilot.press("enter")
+        await find(pilot, app)
         await settle(pilot, lambda: scene.seen().get("held") == "mail.search")
         await pilot.press("escape")  # out of the field: Stop, not Back
         await settle(pilot, lambda: bool(cancel_ids(scene)))
@@ -275,7 +303,7 @@ async def test_a_save_stopped_too_late_says_it_finished(scene):
             "It had already started writing, so it finished."
         )
         assert "Stopped" not in shown(app, "#plan-status")
-        assert "/backups/managesieve-1.sieve" in shown(app, "#steps")
+        assert "/backups/managesieve-1.sieve" in shown(app, "#summary")
 
 
 # ############################################################################
@@ -285,22 +313,30 @@ async def test_a_save_stopped_too_late_says_it_finished(scene):
 
 # ----------------------------------------------------------------------------
 async def test_a_refusal_on_the_form_clears_when_a_field_changes(scene):
-    """R16: shown on the form that sent the request, in the API's words,
-    and gone once any field changes. Break: leave it until the next
-    request and this goes red."""
+    """R16: shown on the form that sent the request, short, the API's
+    words in a popup over it (#584), and gone once any field changes.
+    Break: leave it until the next request and this goes red."""
     scene.flow(refuse="filter.add.plan", refusal_message="no such folder")
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
         await open_form(pilot, app)
         await pilot.press("ctrl+s")
-        await settle(pilot, lambda: "refused" in shown(app, "#add-status"))
+        _heading, words = await error_popup(pilot, app)
 
-        assert shown(app, "#add-status") == "mailctl refused: no such folder"
-        assert isinstance(app.screen, AddScreen)
+        assert words[0] == "mailctl refused: no such folder"
+
+        await pilot.press("escape")
+        await reach(pilot, app, AddScreen)
+
+        assert shown(app, "#add-status") == (
+            "Not saved: mailctl refused. Ctrl+S tries again."
+        )
 
         await pilot.press("x")
-        await settle(pilot, lambda: shown(app, "#add-status") == "")
+        await settle(
+            pilot, lambda: shown(app, "#add-status") == "Not saved yet."
+        )
 
 
 # ############################################################################
@@ -310,7 +346,7 @@ async def test_a_refusal_on_the_form_clears_when_a_field_changes(scene):
 
 # ----------------------------------------------------------------------------
 async def test_ten_alerts_show_one_notice_and_one_toast(scene):
-    """R18: ten alerts at once show one notice line counting the rest and
+    """R18: ten alerts at once show one status line counting the rest and
     at most one toast; Account lists all ten. Break: toast each, or keep
     only the last, and this goes red."""
     alerts = [
@@ -324,8 +360,8 @@ async def test_ten_alerts_show_one_notice_and_one_toast(scene):
         await settle(pilot, lambda: len(app.alerts) == 10)
         await pilot.pause(0.2)
 
-        assert app.notice.endswith("and 9 more: 4 Account")
-        assert shown(app, "Notice") == app.notice
+        assert app.message.endswith("and 9 more: 4 Account")
+        assert shown(app, "#status") == app.message
         assert len(app._notifications) <= 1
 
         await pilot.press("4")
@@ -390,9 +426,8 @@ async def test_a_later_login_reads_again_what_a_refused_one_left(scene):
         await reach(pilot, app, PasswordScreen)
         await pilot.press("escape")
         await settle(pilot, lambda: "No password" in app.filters_words)
-        await reach(pilot, app, SearchScreen)
-        app.screen.query_one("#folder", Input).focus()
-        await pilot.press("enter")
+        await reach(pilot, app, MailScreen)
+        await find(pilot, app)
         await reach(pilot, app, PasswordScreen)
         await pilot.press(*"right", "enter")
         await settle(pilot, lambda: bool(rows(app)))
@@ -436,8 +471,7 @@ async def test_the_api_stopping_shows_mailctl_stopped(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        app.screen.query_one("#folder", Input).focus()
-        await pilot.press("enter")
+        await find(pilot, app)
         await reach(pilot, app, StoppedScreen)
 
         assert "exit 3" in shown(app, "#cause")
@@ -459,9 +493,6 @@ async def test_the_api_stopping_shows_mailctl_stopped(scene):
         assert app.client.running
         assert app.stopped is None
 
-        # Out of the folder field the search left the focus in, where q is
-        # a letter.
-        app.screen.query_one("#messages").focus()
         await pilot.press("q")
         await settle(pilot, lambda: app.return_code is not None)
 
@@ -498,10 +529,10 @@ async def test_a_first_run_opens_on_account_naming_the_settings(scene):
         )
 
         await pilot.press("1")
-        await reach(pilot, app, SearchScreen)
+        await reach(pilot, app, MailScreen)
 
-        assert shown(app, "#status") == said
-        assert not app.screen.active_bindings["s"].enabled
+        assert shown(app, "Notice") == said
+        assert not app.screen.active_bindings["slash"].enabled
 
 
 # ----------------------------------------------------------------------------
@@ -513,12 +544,13 @@ async def test_a_search_matching_nothing_names_the_next_step(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
-        app.screen.query_one("#search-from", Input).value = "nobody"
-        app.screen.query_one("#folder", Input).focus()
-        await pilot.press("enter")
-        await settle(pilot, lambda: "matches" in shown(app, "#status"))
+        await find(pilot, app, sender="nobody")
+        await settle(pilot, lambda: "matches" in shown(app, "#body"))
 
-        assert shown(app, "#status") == (
-            "Nothing in 'INBOX' matches. Change the criteria, or s for "
+        # In the pane, where the messages would be; not again on the
+        # status line (#584).
+        assert shown(app, "#body") == (
+            "Nothing in 'INBOX' matches. / changes the criteria, or choose "
             "another folder."
         )
+        assert shown(app, "#status") == ""

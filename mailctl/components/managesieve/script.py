@@ -54,6 +54,7 @@ __all__ = [
     "retarget_fileinto",
     "rewrite_hash_comments",
     "rule_names",
+    "rule_sources",
     "script_diff",
 ]
 
@@ -916,6 +917,97 @@ def _every_command(command: commands.Command) -> Iterable[commands.Command]:
 def rule_names(filters: factory.FiltersSet) -> list[str]:
     """Return the names of the rules in a filter set, in order."""
     return [entry["name"] for entry in filters.filters]
+
+
+# ----------------------------------------------------------------------------
+def rule_sources(text: str) -> list[str]:
+    """Each rule's own text in a script, in order, exactly as written.
+
+    One entry per rule :func:`parse_script` reads, so the two zip. A
+    rule's text runs from the first comment or word after the command
+    before it to the end of its own command: the comments sievelib hands
+    the rule, its name marker among them, come with it, indentation and
+    line endings untouched. The ``require`` command and the comments
+    before it, and whatever follows the last rule, are no rule's.
+
+    Command boundaries are found with sievelib's own lexer, for the
+    reason :func:`rewrite_hash_comments` gives, and on the utf-8 bytes,
+    since that is what the lexer counts in.
+    """
+    if not text or not text.strip():
+        return []
+
+    raw = text.encode("utf-8")
+    script_parser = parser.Parser()
+
+    if not script_parser.parse(raw):
+        raise MailctlError(
+            "the filter set could not be parsed: "
+            f"{getattr(script_parser, 'error', 'unknown parse error')}",
+            code="filterset_unparseable",
+        )
+
+    lexer = parser.Lexer(parser.Parser.lrules)
+    spans: list[tuple[int, int, bytes]] = []
+    first: int | None = None
+    word = b""
+    depth = 0
+
+    for token_type, value in lexer.scan(raw):
+        start = lexer.pos
+
+        if raw[start : start + len(value)] != value:
+            raise _misaligned()
+
+        if first is None:
+            first = start
+
+        if token_type == "identifier" and not word:
+            word = value.lower()
+
+        if token_type == "left_cbracket":
+            depth += 1
+
+        elif token_type == "right_cbracket":
+            depth -= 1
+
+        if depth == 0 and token_type in ("semicolon", "right_cbracket"):
+            spans.append((first, start + len(value), word))
+            first, word = None, b""
+
+    rules = [span for span in spans if span[2] != b"require"]
+    expected = [
+        command
+        for command in script_parser.result
+        if not isinstance(command, commands.RequireCommand)
+    ]
+
+    if len(rules) != len(expected):
+        raise _misaligned()
+
+    return [_whole_lines(raw, start, end) for start, end, _word in rules]
+
+
+# ----------------------------------------------------------------------------
+def _whole_lines(raw: bytes, start: int, end: int) -> str:
+    """``raw[start:end]`` decoded, from the start of its first line where
+    only indentation comes before it there."""
+    line = raw.rfind(b"\n", 0, start) + 1
+
+    if not raw[line:start].strip(b" \t"):
+        start = line
+
+    return raw[start:end].decode("utf-8")
+
+
+# ----------------------------------------------------------------------------
+def _misaligned() -> MailctlError:
+    return MailctlError(
+        "cannot find where each filter starts and ends in the filter set; "
+        "this is a mailctl/sievelib version mismatch, not a problem with "
+        "your filter set",
+        code="parser_mismatch",
+    )
 
 
 # ----------------------------------------------------------------------------

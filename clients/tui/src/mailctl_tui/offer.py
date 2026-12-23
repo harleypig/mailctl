@@ -15,25 +15,46 @@ from textual.binding import Binding
 from .themes import NAMES as THEME_NAMES
 
 __all__ = [
+    "ABOUT",
     "ACCOUNT",
     "ADD",
     "ANYWHERE",
+    "APPLY",
+    "CANT_EDIT",
+    "CEILING",
     "COMMANDS",
+    "DELETE",
     "ENTER",
+    "ERROR",
     "FILTERS",
+    "FILTER_KEYS",
+    "FILTER_STEPS",
+    "FIND",
     "FOLDERS",
+    "FOLDER_ALIAS",
     "KEYS",
-    "MESSAGE",
+    "LIST_KEYS",
+    "MAIL",
+    "MENU",
+    "MENUS",
+    "MESSAGE_STEPS",
+    "MOVE",
     "PLAN",
-    "SEARCH",
+    "READER_KEYS",
+    "RESET",
     "SECTIONS",
+    "SETTINGS",
+    "SET_CHANGED",
     "STOPPED",
+    "TREE",
     "Command",
     "bindings",
     "command",
     "enter_binding",
     "key_words",
+    "list_keys",
     "offered",
+    "widget_bindings",
 ]
 
 # The screens a command belongs to. A command is offered on its own screen
@@ -41,14 +62,26 @@ __all__ = [
 # sections, the key map and the command list, which no screen and no wait
 # may take away (#502, #513).
 FILTERS = "filters"
-SEARCH = "search"
-MESSAGE = "message"
+MAIL = "mail"
 ADD = "add"
 PLAN = "plan"
+APPLY = "apply"
 FOLDERS = "folders"
 ACCOUNT = "account"
 KEYS = "keys"
+SETTINGS = "settings"
+CANT_EDIT = "cant-edit"
+CEILING = "ceiling"
+SET_CHANGED = "set-changed"
+RESET = "reset"
+FOLDER_ALIAS = "folder-alias"
+ERROR = "error"
+FIND = "find"
+DELETE = "delete"
+MOVE = "move"
+ABOUT = "about"
 STOPPED = "stopped"
+MENU = "menu"
 ANYWHERE = "anywhere"
 
 # The four sections, in the order of their number keys: each a Textual
@@ -61,6 +94,31 @@ SECTIONS: tuple[tuple[str, str], ...] = (
     ("account", "Account"),
 )
 
+# The menus of the menu bar, in the order they stand, each with the key
+# that opens it, each named for what it acts on (#584, the operator's
+# tree A). A menu is on the bar only where the screen shown has an entry
+# for it; its key stays the same whatever else is shown. F10 opens the
+# menu of the pane with the focus; Alt and a letter is a second way only,
+# since a terminal sends it as Escape and the letter, which can arrive
+# apart. Folder is Alt+O, for F is Filter's.
+MENUS: tuple[tuple[str, str], ...] = (
+    ("Folder", "alt+o"),
+    ("Message", "alt+m"),
+    ("Search", "alt+s"),
+    ("Filter", "alt+f"),
+    ("View", "alt+v"),
+    ("Go", "alt+g"),
+    ("Help", "alt+h"),
+)
+
+# The panes of Mail, for a menu entry whose key is the focused pane's.
+TREE_PANE = "folder-pane"
+LIST_PANE = "list-pane"
+READER_PANE = "reader-pane"
+# Filters' list, for Open filter's Enter, and the filter shown under it.
+FILTER_LIST = "filters"
+FILTER_PANE = "filter-pane"
+
 
 @dataclass(frozen=True)
 class Command:
@@ -69,12 +127,22 @@ class Command:
 
     A command with no ``key`` is an option on a form, shown or hidden by
     the same test; on ANYWHERE, one only the command list offers.
+    ``menu`` names the menu the command is listed in, if any, and
+    ``group`` its group there, a line drawn between two groups.
+    ``menu_key`` is the key a keyless entry shows, bound on a widget
+    rather than the screen, and ``pane`` the pane, or panes, that widget
+    is in: the key is shown only while one of them has the focus, so the
+    menu never says Enter does what it will not (#584). ``checked`` names
+    the attribute of the screen that says whether a switch is on, for its
+    menu entry's ``[x]``.
     ``requires`` names a key of ``initialize``'s ``capabilities`` that
     must be true; ``needs_action`` names an entry its ``actions`` list
     must hold. Either may be None. A command not ``shown`` works without
     a place in the footer. A ``priority`` key works over a modal and in a
     text field. ``path`` is the CLI's command path for the same
-    operation, which the command list searches too.
+    operation, which the command list searches too. A ``retired`` key is
+    kept for one release to say where its command went, and is listed
+    nowhere.
     """
 
     screen: str
@@ -86,33 +154,314 @@ class Command:
     shown: bool = True
     priority: bool = False
     path: str | None = None
+    menu: str | None = None
+    group: int = 0
+    menu_key: str | None = None
+    pane: str | tuple[str, ...] | None = None
+    checked: str | None = None
+    retired: bool = False
 
 
 # Escape stops what a screen waits on while it waits, and is Back the rest
 # of the time: two commands on one key, of which only one is ever offered
 # (``Gated.check_action``), so the footer names what Escape will do (#514).
 COMMANDS: tuple[Command, ...] = (
-    Command(FILTERS, "ctrl+r", "reload", "Reload", path="filter list"),
-    Command(FILTERS, "escape", "stop", "Stop"),
-    Command(FILTERS, "escape", "back", "Back"),
-    Command(SEARCH, "s", "find", "Search fields", path="mail search"),
-    Command(SEARCH, "ctrl+r", "reload", "Search again", path="mail search"),
-    Command(SEARCH, "escape", "stop", "Stop"),
-    Command(SEARCH, "escape", "back", "Back"),
+    # The highlighted filter, read whole: Enter on the list, which binds
+    # it, so the menu shows it while the list has the focus (#584 D16).
     Command(
-        MESSAGE,
+        FILTERS,
+        None,
+        "open",
+        "Open filter",
+        path="filter list",
+        menu="Filter",
+        menu_key="enter",
+        pane=FILTER_LIST,
+    ),
+    # A filter from scratch, on the key that starts one on Mail (D20); and
+    # the highlighted filter's own form, to change it (D21).
+    Command(
+        FILTERS,
+        "a",
+        "add",
+        "Add a filter...",
+        path="filter add",
+        menu="Filter",
+    ),
+    Command(
+        FILTERS,
+        "e",
+        "edit",
+        "Edit filter...",
+        path="filter add --replace",
+        menu="Filter",
+    ),
+    Command(
+        FILTERS,
+        "x",
+        "apply",
+        "Apply to mail already here...",
+        path="filter apply",
+        menu="Filter",
+    ),
+    # The filter readable or as its code, on Mail's key for a message's
+    # raw source and under its words (#584).
+    Command(
+        FILTERS, "u", "source", "Raw source", menu="Filter", checked="raw"
+    ),
+    # The next broken filter, wrapping (#584 D15): the ones the heading
+    # counts.
+    Command(
+        FILTERS,
+        "exclamation_mark",
+        "next_finding",
+        "Next broken filter",
+        menu="Filter",
+        group=1,
+    ),
+    Command(
+        FILTERS,
+        "ctrl+r",
+        "reload",
+        "Reload",
+        path="filter list",
+        menu="Filter",
+        group=2,
+    ),
+    Command(FILTERS, "escape", "stop", "Stop", menu="Go", group=1),
+    Command(FILTERS, "escape", "back", "Back", menu="Go", group=1),
+    # The previous and next filter, Left and Right on the list and on the
+    # filter shown under it (#584, the operator's fifth note).
+    Command(
+        FILTERS,
+        None,
+        "previous",
+        "Previous filter",
+        menu="Filter",
+        group=1,
+        menu_key="left",
+        pane=(FILTER_LIST, FILTER_PANE),
+    ),
+    Command(
+        FILTERS,
+        None,
+        "next",
+        "Next filter",
+        menu="Filter",
+        group=1,
+        menu_key="right",
+        pane=(FILTER_LIST, FILTER_PANE),
+    ),
+    # The line between the list and the filter, by key as well as by
+    # dragging it, as Mail's folder column (#584).
+    Command(
+        FILTERS,
+        "plus",
+        "taller",
+        "Taller list",
+        shown=False,
+        menu="View",
+    ),
+    Command(
+        FILTERS,
+        "minus",
+        "shorter",
+        "Shorter list",
+        shown=False,
+        menu="View",
+    ),
+    Command(
+        FILTERS,
+        "=",
+        "usual_height",
+        "Usual list height",
+        shown=False,
+        menu="View",
+    ),
+    # Mail's Folder menu: what the tree does, Enter's entry keyed while the
+    # tree has the focus (#584).
+    Command(
+        MAIL,
+        None,
+        "open_folder",
+        "Open folder",
+        menu="Folder",
+        menu_key="enter",
+        pane=TREE_PANE,
+    ),
+    Command(
+        MAIL,
+        None,
+        "toggle_folder",
+        "Open or close",
+        menu="Folder",
+        menu_key="space",
+        pane=TREE_PANE,
+    ),
+    Command(MAIL, None, "open_all", "Open all folders", menu="Folder"),
+    Command(MAIL, None, "close_all", "Close all folders", menu="Folder"),
+    # Reads the folders and the listing shown again; the name Filters'
+    # Ctrl+R has.
+    Command(
+        MAIL,
+        "ctrl+r",
+        "reload",
+        "Reload",
+        path="folder list",
+        menu="Folder",
+        group=1,
+    ),
+    # The message highlighted, which the pane already shows: Enter on the
+    # list goes into it, as Open filter does on Filters (#584).
+    Command(
+        MAIL,
+        None,
+        "open",
+        "Open message",
+        menu="Message",
+        menu_key="enter",
+        pane=LIST_PANE,
+    ),
+    Command(
+        MAIL,
         "a",
         "add_like",
-        "Add a filter like this",
+        "Filter mail like this message",
         path="filter add --like",
+        menu="Message",
     ),
-    Command(MESSAGE, "escape", "stop", "Stop"),
-    Command(MESSAGE, "escape", "back", "Back"),
+    Command(MAIL, "u", "source", "Raw source", menu="Message", checked="raw"),
+    # The message before or after the one highlighted, which the pane
+    # follows: Left and Right on the list and on the message (#584, the
+    # operator's fifth note).
     Command(
-        ADD, "ctrl+s", "plan", "Show what would change", path="filter add"
+        MAIL,
+        None,
+        "previous_message",
+        "Previous message",
+        menu="Message",
+        group=1,
+        menu_key="left",
+        pane=(LIST_PANE, READER_PANE),
     ),
-    Command(ADD, "escape", "stop", "Stop"),
-    Command(ADD, "escape", "back", "Back"),
+    Command(
+        MAIL,
+        None,
+        "next_message",
+        "Next message",
+        menu="Message",
+        group=1,
+        menu_key="right",
+        pane=(LIST_PANE, READER_PANE),
+    ),
+    # The message highlighted, gone from its folder (#548). Whether a
+    # delete moves it to the trash folder or is for good is the plan's to
+    # say. A terminal may keep Shift+Delete for itself, so D does it too.
+    Command(
+        MAIL,
+        "m",
+        "move_message",
+        "Move to folder...",
+        path="mail move",
+        menu="Message",
+        group=2,
+    ),
+    Command(
+        MAIL,
+        "delete",
+        "delete",
+        "Delete",
+        path="mail delete",
+        menu="Message",
+        group=2,
+    ),
+    Command(
+        MAIL,
+        "D",
+        "delete_for_good",
+        "Delete for good...",
+        path="mail delete --discard",
+        menu="Message",
+        group=2,
+    ),
+    Command(
+        MAIL,
+        "shift+delete",
+        "delete_for_good",
+        "Delete for good...",
+        shown=False,
+        path="mail delete --discard",
+        menu="Message",
+        group=2,
+    ),
+    # Every message in the list, as a search's results.
+    Command(
+        MAIL,
+        "X",
+        "delete_listed",
+        "Delete all listed...",
+        path="mail delete",
+        menu="Message",
+        group=2,
+    ),
+    # Search on vim's keys, the operator's choice (#584).
+    Command(MAIL, "/", "find", "Find...", path="mail search", menu="Search"),
+    Command(
+        MAIL,
+        "n",
+        "search_again",
+        "Search again",
+        path="mail search",
+        menu="Search",
+    ),
+    # Find's old key, for one release: it says where Find went.
+    Command(
+        MAIL, "s", "find_moved", "Find is / now", shown=False, retired=True
+    ),
+    Command(
+        MAIL, "t", "tree", "Folder tree", menu="View", checked="tree_shown"
+    ),
+    # The folder column's width, by key as well as by dragging the line
+    # right of it (#584).
+    Command(
+        MAIL, ">", "wider", "Wider folder column", shown=False, menu="View"
+    ),
+    Command(
+        MAIL,
+        "<",
+        "narrower",
+        "Narrower folder column",
+        shown=False,
+        menu="View",
+    ),
+    Command(
+        MAIL,
+        "=",
+        "usual_width",
+        "Usual folder width",
+        shown=False,
+        menu="View",
+    ),
+    Command(MAIL, "v", "flip", "Side by side", menu="View", checked="side"),
+    Command(MAIL, "escape", "stop", "Stop", menu="Go", group=1),
+    Command(MAIL, "escape", "back", "Back", menu="Go", group=1),
+    Command(
+        ADD,
+        "ctrl+s",
+        "plan",
+        "Save filter...",
+        path="filter add",
+        menu="Filter",
+    ),
+    # A match row more, or the one with the focus gone (#584 D11): keys
+    # neither a text field nor a drop-down takes.
+    Command(ADD, "ctrl+n", "add_match", "Add a match", menu="Filter"),
+    Command(ADD, "ctrl+y", "remove_match", "Remove this match", menu="Filter"),
+    # Every field back as the filter was last saved, or as a new one's
+    # form opened: one step, no undo history (#584).
+    Command(ADD, "ctrl+o", "reset", "Reset the form...", menu="Filter"),
+    Command(ADD, "escape", "stop", "Stop", menu="Go", group=1),
+    Command(ADD, "escape", "back", "Back", menu="Go", group=1),
     Command(ADD, None, "move_to", "Move it to", needs_action="fileinto"),
     Command(
         ADD,
@@ -138,16 +487,103 @@ COMMANDS: tuple[Command, ...] = (
         ADD, None, "no_stop", "Let later filters see it too", requires="stop"
     ),
     Command(ADD, None, "placement", "Where it goes", requires="ordering"),
-    Command(PLAN, "y", "save", "Save it"),
-    Command(PLAN, "escape", "stop", "Stop"),
-    Command(PLAN, "escape", "back", "Back"),
-    Command(PLAN, "enter", "done", "Done"),
-    Command(FOLDERS, "escape", "back", "Back"),
-    Command(ACCOUNT, "escape", "back", "Back"),
+    # Enter saves too, but only a plan with nothing to check first; once
+    # saved, Enter applies the filter to mail already here and Escape is
+    # Done; after a refused save Enter goes back (#584).
+    Command(PLAN, "y", "save", "Save on the server", menu="Filter"),
+    Command(PLAN, "enter", "save_now", "Save on the server", menu="Filter"),
+    Command(
+        PLAN,
+        "v",
+        "diff",
+        "Show the change",
+        menu="Filter",
+        checked="diff_shown",
+    ),
+    Command(PLAN, "escape", "stop", "Stop", menu="Go", group=1),
+    Command(PLAN, "escape", "back", "Back", menu="Go", group=1),
+    Command(
+        PLAN,
+        "enter",
+        "apply",
+        "Apply it to mail already here...",
+        path="filter apply",
+        menu="Filter",
+    ),
+    Command(PLAN, "enter", "done", "Done", menu="Filter"),
+    # Escape once saved, under the word the overlay's button has: Back's
+    # key, so it is bound as Back and only listed here.
+    Command(
+        PLAN, None, "done_saved", "Done", menu="Filter", menu_key="escape"
+    ),
+    # Applying a filter to mail already here: y carries the plan out, and
+    # Enter never does (#584 D7).
+    Command(APPLY, "y", "apply", "Carry out the plan", menu="Filter"),
+    Command(
+        APPLY,
+        "l",
+        "raise_limit",
+        "Raise the limit for this run",
+        menu="Filter",
+    ),
+    Command(APPLY, "p", "replan", "Make a fresh plan", menu="Filter"),
+    Command(APPLY, "escape", "stop", "Stop", menu="Go", group=1),
+    Command(APPLY, "escape", "back", "Back", menu="Go", group=1),
+    Command(FOLDERS, "escape", "back", "Back", menu="Go", group=1),
+    Command(ACCOUNT, "escape", "back", "Back", menu="Go", group=1),
+    # q closes the key map, as it closes less and man's help; Ctrl+Q
+    # still quits from it.
     Command(KEYS, "escape", "back", "Back"),
     Command(KEYS, "?", "back", "Close", shown=False),
-    Command(KEYS, "q", "app.quit", "Quit", shown=False),
+    Command(KEYS, "q", "back", "Close", shown=False),
+    # Saving the settings in force into the settings file (#584).
+    Command(SETTINGS, "y", "save", "Save"),
+    Command(SETTINGS, "escape", "back", "Cancel"),
+    # Why a filter cannot be edited, over Filters; Enter presses its
+    # button (#584).
+    Command(CANT_EDIT, "escape", "back", "Close"),
+    # An apply over the message limit, and a save refused because the
+    # filter set changed since it was planned: popups as can't-edit's is,
+    # the first offering the limit raised, on the plan's own key (#584).
+    Command(CEILING, "escape", "back", "Close"),
+    Command(CEILING, "l", "raise_limit", "Raise the limit for this run"),
+    Command(SET_CHANGED, "escape", "back", "Close"),
+    # Asked before the form's changes are thrown away.
+    Command(RESET, "escape", "back", "Close"),
+    Command(RESET, "y", "reset", "Reset the form"),
+    # Asked before a filter creates a folder under a name the mail server
+    # gives one of its own (#616).
+    Command(FOLDER_ALIAS, "escape", "back", "Close"),
+    Command(FOLDER_ALIAS, "y", "create", "Create it anyway"),
+    # A request that failed where only the user can go on (#584).
+    Command(ERROR, "escape", "back", "Close"),
+    # Mail's search form, on the filter form's keys where they do the same;
+    # clearing lists the folder whole (#584).
+    Command(FIND, "escape", "back", "Close"),
+    Command(FIND, "ctrl+s", "search", "Search"),
+    Command(FIND, "ctrl+l", "clear", "Clear the search"),
+    Command(FIND, "ctrl+n", "add_match", "Add a match"),
+    Command(FIND, "ctrl+y", "remove_match", "Remove this match"),
+    # Asked before mail is deleted for good, or every message listed is;
+    # and the folder to move one to (#548).
+    Command(DELETE, "escape", "back", "Close"),
+    Command(DELETE, "n", "back", "Close", shown=False),
+    Command(DELETE, "y", "delete", "Delete"),
+    Command(MOVE, "escape", "back", "Close"),
+    # Help's About; Up and Down scroll it where it is taller than the
+    # terminal (#612).
+    Command(ABOUT, "escape", "back", "Close"),
+    Command(ABOUT, "up", "up", "Up"),
+    Command(ABOUT, "down", "down", "Down"),
     Command(STOPPED, "ctrl+r", "restart", "Start it again"),
+    # An open menu's own keys; Up, Down, Enter and Escape act in it, Left
+    # and Right go to the menu beside it.
+    Command(MENU, "escape", "close", "Close the menu"),
+    Command(MENU, "up", "up", "Up"),
+    Command(MENU, "down", "down", "Down"),
+    Command(MENU, "enter", "choose", "Choose"),
+    Command(MENU, "left", "beside(-1)", "Menu to the left"),
+    Command(MENU, "right", "beside(1)", "Menu to the right"),
     *(
         Command(
             ANYWHERE,
@@ -155,17 +591,57 @@ COMMANDS: tuple[Command, ...] = (
             f"section('{name}')",
             f"Go to {words}",
             shown=False,
+            menu="Go",
         )
         for number, (name, words) in enumerate(SECTIONS, 1)
     ),
-    Command(ANYWHERE, "?", "keys", "Keys", shown=False),
-    # The theme has no key of its own; the command list reaches it (D16).
+    Command(ANYWHERE, "q", "quit", "Quit", shown=False, menu="Go", group=1),
+    Command(ANYWHERE, "?", "keys", "Keys", shown=False, menu="Help"),
+    Command(
+        ANYWHERE,
+        "ctrl+p",
+        "command_palette",
+        "Commands",
+        shown=False,
+        menu="Help",
+    ),
+    Command(ANYWHERE, None, "show_tip", "Show a tip", menu="Help"),
+    Command(ANYWHERE, None, "about", "About", menu="Help"),
+    # The theme has no key of its own; the View menu and the command list
+    # reach it (D16).
     *(
-        Command(ANYWHERE, None, f"theme('{choice}')", f"Theme: {words}")
+        Command(
+            ANYWHERE,
+            None,
+            f"theme('{choice}')",
+            f"Theme: {words}",
+            menu="View",
+            group=1,
+        )
         for choice, words in THEME_NAMES.items()
     ),
-    Command(ANYWHERE, "ctrl+p", "command_palette", "Commands", shown=False),
-    Command(ANYWHERE, "q", "quit", "Quit", shown=False),
+    Command(
+        ANYWHERE,
+        None,
+        "save_settings",
+        "Save settings to file...",
+        menu="View",
+        group=2,
+    ),
+    Command(ANYWHERE, "f10", "menu", "Menus", shown=False, priority=True),
+    # F9 too, for a terminal that keeps F10 for its own menu.
+    Command(ANYWHERE, "f9", "menu", "Menus", shown=False, priority=True),
+    *(
+        Command(
+            ANYWHERE,
+            key,
+            f"menu('{name}')",
+            f"The {name} menu",
+            shown=False,
+            priority=True,
+        )
+        for name, key in MENUS
+    ),
     Command(
         ANYWHERE, "ctrl+q", "quit_now", "Quit", shown=False, priority=True
     ),
@@ -178,13 +654,108 @@ COMMANDS: tuple[Command, ...] = (
 # the footer and the key map (R2). Bound on the widget, so a field or a
 # list keeps Enter while it has the focus.
 ENTER: tuple[Command, ...] = (
-    Command(SEARCH, "enter", "submit", "Search"),
-    Command(SEARCH, "enter", "select_cursor", "Open"),
-    Command(ADD, "enter", "submit", "Show what would change"),
+    Command(FIND, "enter", "submit", "Search"),
+    Command(MOVE, "enter", "submit", "Move it there"),
+    Command(MAIL, "enter", "select_cursor", "Open"),
+    Command(ADD, "enter", "submit", "Save filter..."),
+)
+
+# A list's own keys, on vim's habit as well as the arrows' (#584): bound
+# on the list, so a text field keeps the letters. The same words for two
+# keys list them together in the key map.
+DOWN_UP = "Down and up a row"
+FIRST_LAST = "First and last row"
+
+
+# ----------------------------------------------------------------------------
+def list_keys(screen: str) -> tuple[Command, ...]:
+    """The keys of a list of rows on ``screen``: a table's."""
+    return (
+        Command(screen, "j", "cursor_down", DOWN_UP),
+        Command(screen, "k", "cursor_up", DOWN_UP),
+        Command(screen, "g", "scroll_top", FIRST_LAST),
+        Command(screen, "G", "scroll_bottom", FIRST_LAST),
+    )
+
+
+# ----------------------------------------------------------------------------
+def step_keys(screen: str, noun: str, suffix: str = "") -> tuple[Command, ...]:
+    """Left and Right on a list, or on what it shows, for the ``noun``
+    before and after: the screen's own commands, bound on the widget so
+    that a text field keeps them (#584)."""
+    return (
+        Command(
+            screen, "left", f"screen.previous{suffix}", f"Previous {noun}"
+        ),
+        Command(screen, "right", f"screen.next{suffix}", f"Next {noun}"),
+    )
+
+
+# Mail's list's keys, and the message's steps.
+MESSAGE_STEPS = step_keys(MAIL, "message", "_message")
+LIST_KEYS = (*list_keys(MAIL), *MESSAGE_STEPS)
+
+
+# ----------------------------------------------------------------------------
+def reader_keys(screen: str) -> tuple[Command, ...]:
+    """The keys of text to read on ``screen``: a line at a time, and its
+    top and bottom."""
+    return (
+        Command(screen, "j", "scroll_down", "Down and up a line"),
+        Command(screen, "k", "scroll_up", "Down and up a line"),
+        Command(screen, "g", "scroll_home", "Top and bottom"),
+        Command(screen, "G", "scroll_end", "Top and bottom"),
+    )
+
+
+# The message's own keys, and the filter shown's; each steps as its list
+# does.
+FILTER_STEPS = step_keys(FILTERS, "filter")
+READER_KEYS = (*reader_keys(MAIL), *MESSAGE_STEPS)
+FILTER_KEYS = (*reader_keys(FILTERS), *FILTER_STEPS)
+
+# The folder tree's own keys, bound on the tree so they reach neither a
+# text field nor the list (#584).
+TREE: tuple[Command, ...] = (
+    Command(MAIL, "space", "toggle_folder", "Open or close a folder"),
+    Command(MAIL, "plus", "unfold", "Open, close a folder"),
+    Command(MAIL, "minus", "fold", "Open, close a folder"),
+    Command(MAIL, "right", "unfold_or_down", "Open a folder, or go into it"),
+    Command(MAIL, "l", "unfold_or_down", "Open a folder, or go into it"),
+    Command(MAIL, "left", "fold_or_up", "Close a folder, or go up"),
+    Command(MAIL, "h", "fold_or_up", "Close a folder, or go up"),
+    Command(MAIL, "j", "cursor_down", DOWN_UP),
+    Command(MAIL, "k", "cursor_up", DOWN_UP),
+    Command(MAIL, "g", "scroll_home", FIRST_LAST),
+    Command(MAIL, "G", "scroll_end", FIRST_LAST),
 )
 
 # How a key is written for the user, where Textual's name is not it.
-KEY_WORDS = {"escape": "Esc", "question_mark": "?", "enter": "Enter"}
+KEY_WORDS = {
+    "space": "Space",
+    "plus": "+",
+    "minus": "-",
+    "slash": "/",
+    "greater_than_sign": ">",
+    "less_than_sign": "<",
+    "equals_sign": "=",
+    "escape": "Esc",
+    "question_mark": "?",
+    "exclamation_mark": "!",
+    "enter": "Enter",
+    "delete": "Delete",
+    "f10": "F10",
+    "f9": "F9",
+    "up": "Up",
+    "down": "Down",
+    "left": "Left",
+    "right": "Right",
+    "home": "Home",
+    "end": "End",
+    "pageup": "PgUp",
+    "pagedown": "PgDn",
+    "tab": "Tab",
+}
 
 
 # ----------------------------------------------------------------------------
@@ -207,8 +778,9 @@ def offered(item: Command, capabilities: dict) -> bool:
 
 # ----------------------------------------------------------------------------
 def command(screen: str, action: str) -> Command:
-    """The command ``action`` on ``screen``."""
-    for item in COMMANDS:
+    """The command ``action`` on ``screen``, or a key a widget there
+    binds for it."""
+    for item in (*COMMANDS, *TREE, *LIST_KEYS):
         if item.screen == screen and item.action == action:
             return item
 
@@ -243,6 +815,16 @@ def enter_binding(screen: str, action: str) -> list[Binding]:
 
 
 # ----------------------------------------------------------------------------
+def widget_bindings(listed: tuple[Command, ...]) -> list[Binding]:
+    """The bindings of a widget whose own keys are ``listed``."""
+    return [
+        Binding(item.key, item.action, item.description, show=False)
+        for item in listed
+        if item.key is not None
+    ]
+
+
+# ----------------------------------------------------------------------------
 def key_words(key: str) -> str:
     """``key`` as the user reads it: ``ctrl+r`` is ``Ctrl+R``."""
     if key in KEY_WORDS:
@@ -253,4 +835,6 @@ def key_words(key: str) -> str:
     if not modifiers:
         return last
 
-    return "+".join([*(part.capitalize() for part in modifiers), last.upper()])
+    last = KEY_WORDS.get(last) or (last.upper() if len(last) == 1 else last)
+
+    return "+".join([*(part.capitalize() for part in modifiers), last])

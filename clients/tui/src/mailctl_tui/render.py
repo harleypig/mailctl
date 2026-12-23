@@ -10,13 +10,31 @@ The words follow CONVENTIONS *What the user sees is the same for every
 provider*: a filter and a filter set, never the host's own terms.
 """
 
+import re
+import textwrap
+from datetime import datetime
+from email.utils import getaddresses, parseaddr, parsedate_to_datetime
+from urllib.parse import unquote
+
+from rich.cells import cell_len
+
 from .client import ApiError, ApiGone
+from .fit import cut
 from .text import one_line
 
 __all__ = [
     "actions",
     "activation",
     "alert_line",
+    "applied_words",
+    "apply_button",
+    "apply_count",
+    "apply_doing",
+    "apply_effect",
+    "apply_lines",
+    "apply_prompt",
+    "apply_sources",
+    "apply_where",
     "condition",
     "criteria",
     "error_code",
@@ -24,15 +42,24 @@ __all__ = [
     "failure",
     "findings",
     "folder_lines",
+    "folder_warned",
+    "header_block",
     "marks",
     "message_marks",
+    "messages_words",
     "missing_extensions",
+    "needs_care",
     "needs_settings",
     "old_name_line",
     "placement",
+    "plan_warnings",
     "quoted",
+    "read_mark",
     "received",
-    "result_lines",
+    "runs_line",
+    "saved_lines",
+    "sender",
+    "short_date",
     "steps",
 ]
 
@@ -180,6 +207,222 @@ def message_marks(item: dict) -> str:
         words.append("attachments")
 
     return ", ".join(words)
+
+
+# ----------------------------------------------------------------------------
+def read_mark(item: dict) -> str:
+    """A message's state in one letter: ``r`` read, ``u`` unread."""
+    flags = {str(flag).lower() for flag in item.get("flags", [])}
+
+    return "r" if SEEN in flags else "u"
+
+
+# ----------------------------------------------------------------------------
+def short_date(value: object, now: datetime) -> str:
+    """The document's ISO 8601 time in ten columns at most: the time
+    today, the month and day this year, the date before that."""
+    if not isinstance(value, str):
+        return ""
+
+    try:
+        when = datetime.fromisoformat(value)
+
+    except ValueError:
+        return one_line(value)[:10]
+
+    if when.date() == now.date():
+        return when.strftime("%H:%M")
+
+    if when.year == now.year:
+        return when.strftime("%b %d")
+
+    return when.strftime("%Y-%m-%d")
+
+
+# ----------------------------------------------------------------------------
+def sender(value: object) -> str:
+    """A From header as a person reads it: the name, or the address where
+    it has none."""
+    text = one_line(str(value or ""))
+    name, address = parseaddr(text)
+
+    return one_line(name or address or text)
+
+
+# The headers whose value is a list of addresses, cut by address.
+ADDRESS_HEADERS = ("to", "cc", "bcc", "reply-to")
+
+# How many lines one header's value may take in the readable view.
+HEADER_LINES = 3
+
+
+# ----------------------------------------------------------------------------
+def header_block(message: dict, names: list[str], width: int) -> str:
+    """The readable view's headers: those ``names`` gives, in its order,
+    each as often as the message has it and not at all where it has
+    none; the label as written, padded to the longest, and a value of
+    more than three lines cut. Then the mailing list it came through,
+    its other marks and its attachments, where it has any (#584)."""
+    found = [
+        (label, one_line(str(item.get("value", ""))))
+        for label in names
+        for item in message.get("headers", [])
+        if str(item.get("name", "")).lower() == label.lower()
+    ]
+
+    if words := list_words(message, names):
+        found.append(("List", words))
+
+    pad = max((len(one_line(label)) + 1 for label, _ in found), default=0)
+    room = max(10, width - pad - 1)
+    lines = []
+
+    for label, value in found:
+        if label.lower() == "date":
+            value = local_date(value)
+
+        shown = value_lines(label, value, room)
+        lines.append(f"{one_line(label) + ':':<{pad}} {shown[0]}")
+        lines += [f"{'':<{pad}} {line}" for line in shown[1:]]
+
+    marks = [
+        word.capitalize() if index == 0 else word
+        for index, word in enumerate(
+            word
+            for word in message_marks(message).split(", ")
+            if word
+            if word not in ("unread", "attachments")
+        )
+    ]
+
+    if marks:
+        lines.append(", ".join(marks))
+
+    attached = [
+        f"{quoted(item.get('name') or '(no name)')} "
+        f"({size_words(item.get('size'))})"
+        for item in message.get("attachments", [])
+    ]
+
+    if attached:
+        lines.append("Attached: " + ", ".join(attached))
+
+    if message.get("body_from_html"):
+        lines.append("Shown from the message's HTML; u shows the source.")
+
+    return "\n".join(lines)
+
+
+# A List-Id's description, if any, and its identifier (RFC 2919); and the
+# address in a List-Post, which may also hold web links, or NO (RFC 2369).
+LIST_ID = re.compile(r"^(?P<phrase>.*)<(?P<id>[^<>]*)>")
+LIST_POST = re.compile(r"<\s*mailto:([^<>?]+)", re.IGNORECASE)
+
+
+# ----------------------------------------------------------------------------
+def list_words(message: dict, names: list[str]) -> str:
+    """The mailing list a message came through: its description and
+    identifier from List-Id, or else the address List-Post gives. Empty
+    where neither names one, and where ``names`` already shows the header
+    it would come from."""
+    values: dict[str, str] = {}
+
+    for item in message.get("headers", []):
+        name = str(item.get("name", "")).lower()
+        values.setdefault(name, one_line(str(item.get("value", ""))))
+
+    named = {name.lower() for name in names}
+
+    if value := values.get("list-id"):
+        if "list-id" in named:
+            return ""
+
+        parts = LIST_ID.match(value)
+
+        if parts is None:
+            return value
+
+        phrase = parts["phrase"].strip().strip('"').strip()
+        identifier = parts["id"].strip()
+
+        if phrase and identifier:
+            return f"{phrase} <{identifier}>"
+
+        return phrase or identifier
+
+    posting = LIST_POST.search(values.get("list-post", ""))
+
+    if posting is None or "list-post" in named:
+        return ""
+
+    return one_line(unquote(posting[1]))
+
+
+# ----------------------------------------------------------------------------
+def value_lines(label: str, value: str, room: int) -> list[str]:
+    """``value`` wrapped to ``room`` columns, at most three lines: an
+    address list ending in how many addresses are left out, any other
+    value in ``…``."""
+    lines = textwrap.wrap(value, room) or [""]
+
+    if len(lines) <= HEADER_LINES:
+        return lines
+
+    if label.lower() in ADDRESS_HEADERS:
+        addresses = [
+            one_line(f"{name} <{address}>" if name else address)
+            for name, address in getaddresses([value])
+        ]
+
+        for kept in range(len(addresses) - 1, 0, -1):
+            rest = f"… and {len(addresses) - kept} more"
+            shown = textwrap.wrap(
+                ", ".join(addresses[:kept]) + ", " + rest, room
+            )
+
+            if len(shown) <= HEADER_LINES:
+                return shown
+
+    return [
+        *lines[: HEADER_LINES - 1],
+        cut_line(lines[HEADER_LINES - 1], room),
+    ]
+
+
+# ----------------------------------------------------------------------------
+def cut_line(line: str, room: int) -> str:
+    return (line[: room - 1] if len(line) >= room else line) + "…"
+
+
+# ----------------------------------------------------------------------------
+def local_date(value: str) -> str:
+    """A Date header in local time, ``Wed 17 Dec 2026 08:02``; one that
+    cannot be read, as it came."""
+    try:
+        when = parsedate_to_datetime(value)
+
+    except (TypeError, ValueError, IndexError):
+        return value
+
+    if when.tzinfo is not None:
+        when = when.astimezone()
+
+    return when.strftime("%a %d %b %Y %H:%M")
+
+
+# ----------------------------------------------------------------------------
+def size_words(value: object) -> str:
+    """A size in bytes, as a person reads it."""
+    if not isinstance(value, int):
+        return "size not known"
+
+    if value < 1024:
+        return f"{value} bytes"
+
+    if value < 1024 * 1024:
+        return f"{round(value / 1024)} KB"
+
+    return f"{value / (1024 * 1024):.1f} MB"
 
 
 # ----------------------------------------------------------------------------
@@ -426,22 +669,391 @@ def _folder_created(event: dict) -> str:
 
 
 # ----------------------------------------------------------------------------
-def result_lines(document: dict) -> list[str]:
-    """What ``filter.add.execute`` did, from its result document."""
-    result = document.get("result", {})
+def runs_line(plan: dict) -> str:
+    """Which filter set the filter goes in, and whether the server runs
+    it once saved, as the plan says."""
+    filterset = quoted(plan.get("filterset", ""))
+    active = plan.get("active")
 
-    return [
-        f"Filter {quoted(result.get('filter', ''))} is saved in filter set "
-        f"{quoted(result.get('filterset', ''))}.",
-        "The filter set as it was before is backed up at "
-        f"{one_line(str(result.get('backup', '')))}",
-        "Mail already delivered was left alone; the filter acts on new mail.",
+    if not plan.get("activate"):
+        return (
+            f"in {filterset}; the server runs {quoted(active)}, so this "
+            "filter would not run"
+        )
+
+    if active is None or active != plan.get("filterset"):
+        return f"in {filterset}, which saving makes the set the server runs"
+
+    return f"in {filterset}, the filter set the server runs"
+
+
+# ----------------------------------------------------------------------------
+def plan_warnings(plan: dict) -> list[str]:
+    """What to check before saving, one ``!`` line per finding: the
+    filter never running, the folder, the extensions, the re-indent."""
+    lines = [
+        f"! {line.strip().removeprefix('! ')}"
+        for line in placement(plan.get("placement")).splitlines()
+        if line.strip().startswith("!")
     ]
+    if folder_warned(plan):
+        lines += [f"! {line}" for line in folder_lines(plan.get("folder"))]
+
+    if missing := missing_extensions(plan.get("missing_extensions", [])):
+        lines.append(f"! {missing}")
+
+    if not plan.get("activate"):
+        lines.append(f"! {activation(plan)}")
+
+    diff = plan.get("diff")
+
+    if isinstance(diff, dict) and diff.get("reformats"):
+        lines.append(
+            "! Saving re-indents the whole filter set; v shows the change."
+        )
+
+    return lines
+
+
+# A folder the filter names that is not there, and will not be made.
+CAREFUL_FOLDERS = ("missing", "uncreatable")
+
+
+# ----------------------------------------------------------------------------
+def folder_warned(plan: dict) -> bool:
+    """Whether what the plan says of the folder is a warning: it is not
+    there and will not be made, or only a folder named otherwise is."""
+    folder = plan.get("folder") or {}
+
+    return folder.get("status") in CAREFUL_FOLDERS or bool(
+        folder.get("case_variants")
+    )
+
+
+# ----------------------------------------------------------------------------
+def needs_care(plan: dict) -> bool:
+    """Whether the plan says the filter would never run, or names a
+    folder that is not there: then Enter alone does not save it."""
+    folder = plan.get("folder") or {}
+
+    return bool(
+        (plan.get("placement") or {}).get("dead_on_arrival")
+        or folder.get("status") in CAREFUL_FOLDERS
+        or not plan.get("activate")
+    )
+
+
+# ----------------------------------------------------------------------------
+def saved_lines(
+    document: dict, plan: dict, host: str
+) -> tuple[str, list[str]]:
+    """What ``filter.add.execute`` did, from its result and the plan it
+    carried out: a title naming the mail server, and the lines under it.
+    Saving never touches mail already delivered, so this says so."""
+    result = document.get("result", {})
+    name = quoted(result.get("filter") or plan.get("filter", ""))
+    filterset = result.get("filterset") or plan.get("filterset", "")
+    where = (
+        f"the mail server ({one_line(host)})" if host else "the mail server"
+    )
+    lines = [f"Saved. Filter {name} is on {where}, in {quoted(filterset)}."]
+
+    if plan.get("activate", True):
+        title = "Saved on the mail server"
+        lines.append(
+            "It is in the filter set the server runs, so from now on each "
+            "new message that matches is dealt with as it arrives: "
+            f"{actions(plan.get('actions', {}))}."
+        )
+
+    else:
+        title = "Saved on the mail server, not running"
+        active = plan.get("active")
+        lines.append(
+            f"The server runs {quoted(active)}, not {quoted(filterset)}, so "
+            f"this filter sorts no new mail until {quoted(filterset)} is made "
+            "the running set."
+            if active
+            else f"The server runs no filter set, so this filter sorts no "
+            f"new mail until {quoted(filterset)} is made the running set."
+        )
+
+    if backup := result.get("backup"):
+        lines += [
+            "",
+            "A local backup of the filters as they were, kept by mailctl, "
+            f"not on the server: {one_line(str(backup))}",
+        ]
+
+    lines += ["", "Mail already in the mailbox has not been touched."]
+
+    return title, lines
+
+
+# ############################################################################
+# filter.apply
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def apply_sources(plan: dict) -> list[dict]:
+    """The plan's per-folder mail plans: ``sources`` over several folders,
+    else its one ``mail``, none where nothing was searched."""
+    if isinstance(plan.get("sources"), list):
+        return [item for item in plan["sources"] if isinstance(item, dict)]
+
+    mail = plan.get("mail")
+
+    return [mail] if isinstance(mail, dict) else []
+
+
+# ----------------------------------------------------------------------------
+def apply_count(plan: dict) -> int:
+    """How many messages the plan acts on."""
+    if isinstance(plan.get("count"), int):
+        return plan["count"]
+
+    return sum(int(item.get("count") or 0) for item in apply_sources(plan))
+
+
+# ----------------------------------------------------------------------------
+def apply_effect(plan: dict) -> tuple[str, str]:
+    """What applying does to each message, in the actions' own verbs: the
+    phrase for the plan (``moves them to 'Orders'``) and the button's
+    verb (``Move``)."""
+    actions = plan.get("actions") or {}
+    folder = quoted(actions.get("fileinto") or "")
+    seen = any(str(flag).lower() == SEEN for flag in actions.get("flags", []))
+    marks = "marks them read" if seen else "flags them"
+
+    if actions.get("discard"):
+        return "deletes them", "Delete"
+
+    if actions.get("fileinto") and actions.get("keep"):
+        phrase, verb = f"copies them to {folder}", "Copy"
+
+    elif actions.get("fileinto"):
+        phrase, verb = f"moves them to {folder}", "Move"
+
+    else:
+        return marks, "Mark"
+
+    if actions.get("flags"):
+        phrase += f" and {marks}"
+
+    return phrase, verb
+
+
+# ----------------------------------------------------------------------------
+def messages_words(count: int) -> str:
+    return f"{count} message{'' if count == 1 else 's'}"
+
+
+# ----------------------------------------------------------------------------
+def apply_where(plan: dict) -> str:
+    """Where the plan looked: ``in 'INBOX'``, or each folder's count."""
+    sources = apply_sources(plan)
+
+    if len(sources) == 1 and "sources" not in plan:
+        return f"in {quoted(sources[0].get('source', ''))}"
+
+    counted = [
+        f"{int(item.get('count') or 0)} in {quoted(item.get('source', ''))}"
+        for item in sources
+        if item.get("count")
+    ]
+
+    return f"over {len(sources)} folders" + (
+        f": {', '.join(counted)}" if counted else ""
+    )
+
+
+# How many of the matching messages the plan lists by name.
+SAMPLE = 4
+
+
+# ----------------------------------------------------------------------------
+def padded(words: str, width: int) -> str:
+    """``words`` in exactly ``width`` columns: cut, or filled with
+    spaces."""
+    words = cut(words, width)
+
+    return words + " " * (width - cell_len(words))
+
+
+# ----------------------------------------------------------------------------
+def apply_lines(plan: dict, now: datetime) -> list[str]:
+    """``filter.apply.plan``'s plan for the user to decide on: the count
+    and what applying does first, then the first messages by name."""
+    count = apply_count(plan)
+    sources = apply_sources(plan)
+    where = apply_where(plan)
+    phrase, _verb = apply_effect(plan)
+    lines: list[str] = []
+
+    if not plan.get("changes") and not sources:
+        return [
+            "This filter leaves mail where it is, so it changes nothing in "
+            "mail already delivered."
+        ]
+
+    if plan.get("over_limit"):
+        lines += [
+            f"{messages_words(count)} match {where}. mailctl changes at most "
+            f"{plan.get('max_messages')} in one run, so as it stands this "
+            "run would change none of them."
+        ]
+
+    elif not count:
+        lines.append(f"No message matches {where}. Nothing to do.")
+
+    elif not plan.get("changes"):
+        lines.append(
+            f"{messages_words(count)} match {where}, and none would change."
+        )
+
+    else:
+        lines.append(
+            f"{messages_words(count)} match {where}. Applying {phrase}."
+        )
+
+        if plan.get("actions", {}).get("discard"):
+            lines.append("mailctl cannot bring a deleted message back.")
+
+    messages = [
+        item
+        for source in sources
+        for item in source.get("messages", [])
+        if isinstance(item, dict)
+    ]
+
+    if messages and count:
+        shown = messages[:SAMPLE]
+        lines.append("")
+        lines += [
+            f"  {short_date(item.get('received'), now):<10}  "
+            f"{padded(sender(item.get('from')), 18)}  "
+            f"{one_line(str(item.get('subject') or ''))}"
+            for item in shown
+        ]
+
+        if count > len(shown):
+            lines.append(f"  ... and {count - len(shown)} more.")
+
+    skipped = sum(
+        len(source.get("held") or []) + len(source.get("unidentified") or [])
+        for source in sources
+    )
+
+    if skipped:
+        lines += [
+            "",
+            f"{messages_words(skipped)} could not be read and "
+            f"{'is' if skipped == 1 else 'are'} left alone.",
+        ]
+
+    left_out = [
+        item for item in plan.get("left_out") or [] if isinstance(item, dict)
+    ]
+
+    if left_out:
+        lines += ["", "Not looked in:"]
+        lines += [
+            f"  {quoted(item.get('folder', ''))}: "
+            f"{one_line(str(item.get('reason', '')))}"
+            for item in left_out
+        ]
+
+    return lines
+
+
+# ----------------------------------------------------------------------------
+def apply_button(plan: dict, key: str = "y") -> str:
+    """The button that carries the plan out: its count and its verb."""
+    _phrase, verb = apply_effect(plan)
+    words = f"{verb} {messages_words(apply_count(plan))}"
+
+    return f"{words}  {key}" if key else words
+
+
+# ----------------------------------------------------------------------------
+def apply_prompt(plan: dict) -> str:
+    """The status line under a plan: what each key does."""
+    if plan.get("over_limit"):
+        return (
+            f"l raises the limit to {apply_count(plan)} for this run; Esc "
+            "looks somewhere else."
+        )
+
+    if not plan.get("changes"):
+        return "Enter or Esc looks somewhere else."
+
+    if plan.get("actions", {}).get("discard"):
+        return "Type the count, then Tab to the button; Esc goes back."
+
+    return "y carries it out; Enter or Esc goes back and changes nothing."
+
+
+# ----------------------------------------------------------------------------
+def apply_doing(plan: dict) -> str:
+    """The wait's words while the plan is carried out."""
+    phrase, _verb = apply_effect(plan)
+    doing = phrase.replace(" them", "", 1)
+
+    return f"Applying: {messages_words(apply_count(plan))}, {doing}"
+
+
+# ----------------------------------------------------------------------------
+def applied_words(document: dict) -> str:
+    """What ``filter.apply.execute`` did, from its result:
+    ``14 messages moved from 'INBOX' to 'Orders'``."""
+    result = document.get("result", {})
+    sources = result.get("sources")
+    origin = (
+        f"from {len(sources)} folders"
+        if isinstance(sources, list)
+        else f"from {quoted(result.get('source', ''))}"
+    )
+    destination = result.get("destination")
+    to = f" to {quoted(destination)}" if destination else ""
+    parts = []
+
+    for key, verb, place in (
+        ("moved", "moved", f"{origin}{to}"),
+        ("copied", "copied", f"{origin}{to}"),
+        ("deleted", "deleted", origin),
+        ("flagged", "marked", origin),
+    ):
+        number = int(result.get(key) or 0)
+
+        if number:
+            parts.append(f"{messages_words(number)} {verb} {place}")
+
+    return "; ".join(parts) or "nothing needed changing"
 
 
 # ############################################################################
 # Notifications and failures
 # ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def removed_words(result: dict) -> str:
+    """What ``mail.delete.execute`` or ``mail.move.execute`` did: ``Moved
+    to Trash.``, by the folder's own name; ``Deleted 37 messages for
+    good.``"""
+    deleted = int(result.get("deleted") or 0)
+    count = deleted or int(result.get("moved") or 0)
+
+    if not count:
+        return "Nothing was moved or deleted."
+
+    many = "" if count == 1 else f" {messages_words(count)}"
+
+    if deleted:
+        return f"Deleted{many} for good."
+
+    return f"Moved{many} to {one_line(str(result.get('destination') or ''))}."
 
 
 # ----------------------------------------------------------------------------
@@ -511,16 +1123,34 @@ def failure(exc: ApiError | ApiGone, again: str = "Ctrl+R") -> str:
         if error_code(exc) == "password_declined":
             return f"No password given. {again} asks again."
 
-        error = exc.data.get("error")
-        message = (
-            (error.get("message") if isinstance(error, dict) else None)
-            or exc.data.get("message")
-            or exc.message
-        )
-
-        return f"mailctl refused: {one_line(str(message))}"
+        return f"mailctl refused: {error_message(exc)}"
 
     return one_line(str(exc))
+
+
+# ----------------------------------------------------------------------------
+def error_message(exc: ApiError) -> str:
+    """A refusal's own words, on one line, as mailctl wrote them."""
+    error = exc.data.get("error")
+    message = (
+        (error.get("message") if isinstance(error, dict) else None)
+        or exc.data.get("message")
+        or exc.message
+    )
+
+    return one_line(str(message))
+
+
+# ----------------------------------------------------------------------------
+def error_fields(exc: ApiError | ApiGone) -> dict:
+    """A refusal's ``fields``; empty where it has none."""
+    if not isinstance(exc, ApiError):
+        return {}
+
+    error = exc.data.get("error")
+    fields = error.get("fields") if isinstance(error, dict) else None
+
+    return fields if isinstance(fields, dict) else {}
 
 
 # ----------------------------------------------------------------------------

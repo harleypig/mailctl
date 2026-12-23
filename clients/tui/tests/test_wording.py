@@ -4,21 +4,35 @@ user sees is the same for every provider*).
 Every screen of the first scope and of the frame is visited (the four
 sections, the key map and the command list), and every word on it that
 the TUI wrote is collected: labels, statuses, table cells, form options,
-the header, the section bar, the footer's keys, notices, and what the key
+the menu bar and every entry of its menus, notices, and what the key
 map and the command list name. What the server wrote is left out because it
 is shown as it is: the filter set's own text in the diff, and a message's
 headers and body. The test data is chosen so that nothing else from the
 server holds one of the words, so a hit is the TUI's own.
 """
 
+import copy
 import re
 
 import pytest
 from conftest import FILTERS, SIZE, digest, reach, settle
 from mailctl_tui import render
+from mailctl_tui.about import AboutScreen
 from mailctl_tui.app import PasswordScreen, StoppedScreen
-from mailctl_tui.frame import KeyMapScreen
-from mailctl_tui.sections import AccountScreen
+from mailctl_tui.client import NO_METHOD, ApiError
+from mailctl_tui.find import FindScreen
+from mailctl_tui.frame import KeyMapScreen, MenuBar, menu_entries, menus_shown
+from mailctl_tui.popup import (
+    CeilingScreen,
+    ErrorScreen,
+    FolderAliasScreen,
+    ResetScreen,
+    SetChangedScreen,
+    error_words,
+)
+from mailctl_tui.remove import DeleteLimitScreen, DeleteScreen, MoveScreen
+from mailctl_tui.screens import PlanScreen
+from mailctl_tui.sections import AccountScreen, CantEditScreen, FiltersScreen
 from test_flow import held_message, open_plan, ready, shown
 from test_guards import listed
 from textual.widgets import (
@@ -82,10 +96,108 @@ def words_on(screen) -> list[str]:
         elif isinstance(widget, RichLog):
             found += [line.text for line in widget.lines]
 
+        elif isinstance(widget, MenuBar):
+            # The bar, and every entry of every menu on it (#584).
+            found.append(str(widget.render()))
+            found += [
+                entry.command.description
+                for name in menus_shown(screen.app, screen)
+                for entry in menu_entries(screen.app, screen, name)
+            ]
+
     return found + [
         binding.description
         for binding in [*screen.BINDINGS, *screen.app.BINDINGS]
     ]
+
+
+# ----------------------------------------------------------------------------
+def delete_plan(**changes) -> dict:
+    """A ``mail.delete.plan``'s plan, moving two messages to the trash."""
+    return {
+        "folder": "INBOX",
+        "destination": "Trash",
+        "discard": False,
+        "in_trash": False,
+        "count": 2,
+        "messages": [{"from": "Boss <boss@example.com>", "subject": "Lunch"}],
+        **changes,
+    }
+
+
+# ----------------------------------------------------------------------------
+async def about_answer() -> dict:
+    """An API's ``version`` document, its library's name made up."""
+    return {
+        "version": 2,
+        "mailctl": "9.8.7",
+        "commit": None,
+        "python": "3.99.1",
+        "libraries": [{"name": "stublib", "version": "1.2.3"}],
+        "protocol": 1,
+        "json_version": 2,
+    }
+
+
+# ----------------------------------------------------------------------------
+async def about_too_old() -> dict:
+    raise ApiError(NO_METHOD, "no method")
+
+
+# ----------------------------------------------------------------------------
+def popups() -> dict:
+    """Each popup but can't-edit's, built as the code that opens it
+    builds it, a refusal and a failed connection for the error popup's
+    two wordings (#584)."""
+    refused = ApiError(1, "no", {"error": {"message": "no", "code": "x"}})
+    lost = ApiError(
+        1,
+        "cannot reach mail.example.com:993",
+        {
+            "error": {
+                "message": "cannot reach mail.example.com:993",
+                "code": "connection_failed",
+            }
+        },
+    )
+
+    return {
+        "over the limit": CeilingScreen("github", 612, 500, "in 'INBOX'"),
+        "set changed": SetChangedScreen("Can't save 'github': it changed"),
+        "reset an edit": ResetScreen("github"),
+        "reset a new filter": ResetScreen(None),
+        "folder name": FolderAliasScreen(
+            "INBOX.Spam",
+            {
+                "name": "Spam",
+                "role": "junk",
+                "reference": "https://docs.example.com/folders.html",
+                "notice": True,
+            },
+        ),
+        "delete for good": DeleteScreen(delete_plan(discard=True)),
+        "delete in the trash": DeleteScreen(
+            delete_plan(discard=True, in_trash=True, folder="Trash")
+        ),
+        "delete all": DeleteScreen(delete_plan(), listed=True),
+        "delete all for good": DeleteScreen(
+            delete_plan(discard=True), listed=True
+        ),
+        "delete over the limit": DeleteLimitScreen(612, 500),
+        "move": MoveScreen(
+            {"from": "Boss", "subject": "Lunch"},
+            "INBOX",
+            (["INBOX", "Trash"], ["Lists"]),
+        ),
+        "about": AboutScreen(about_answer),
+        "about, too old": AboutScreen(about_too_old),
+        "move, typed": MoveScreen({}, "INBOX", None),
+        "refused": ErrorScreen("Read the folders", *error_words(refused)),
+        "find": FindScreen({}, (["INBOX"], ["Lists"])),
+        "no connection": ErrorScreen(
+            "Read the folders", *error_words(lost, "Ctrl+R")
+        ),
+    }
 
 
 # ----------------------------------------------------------------------------
@@ -96,20 +208,34 @@ def provider_words(texts: list[str]) -> list[str]:
 # ----------------------------------------------------------------------------
 async def collect(scene) -> dict[str, list[str]]:
     """The words on each screen of the first scope, by screen, and the
-    notices shown on the way."""
-    scene.flow()
+    notices shown on the way. The first filter is one mailctl can read
+    back, so the pane's own words are read too; the second is not, so
+    the can't-edit popup is (#584)."""
+    filters = copy.deepcopy(FILTERS)
+    filters["filters"][0]["document"] = {
+        "filter": {
+            "version": 1,
+            "criteria": {
+                "match": "any",
+                "compare": "contains",
+                "terms": [{"header": "To", "value": "@lists.example.com"}],
+            },
+        },
+        "actions": {"stop": True},
+    }
+    scene.flow(filters=filters)
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
         await open_plan(pilot, app)
-        names = ("search", "message", "add", "plan")
+        names = ("search", "add", "plan")
         seen = {
             name: words_on(screen)
             for name, screen in zip(names, app.screen_stack, strict=True)
         }
 
         await pilot.press("y")
-        await settle(pilot, lambda: "Saved." in shown(app, "#plan-status"))
+        await settle(pilot, lambda: app.screen.state == PlanScreen.SAVED)
         seen["saved"] = words_on(app.screen)
         seen["notices"] = [
             str(notice.message) for notice in app._notifications
@@ -124,6 +250,31 @@ async def collect(scene) -> dict[str, list[str]]:
             await settle(pilot, lambda name=name: app.current_mode == name)
             await pilot.pause(0.2)
             seen[name] = words_on(app.screen)
+
+        # One filter read whole under the list (#584): every filter of the
+        # scene, stepped through with Right from the pane.
+        await pilot.press("2", "enter")
+        await pilot.pause(0.2)
+        seen["filter view"] = words_on(app.screen)
+        await pilot.press("right")
+        await pilot.pause(0.2)
+        seen["filter view"] += words_on(app.screen)
+        # Why it cannot be edited, in its popup (#584).
+        await pilot.press("e")
+        await reach(pilot, app, CantEditScreen)
+        seen["can't edit"] = words_on(app.screen)
+        await pilot.press("escape")
+        await reach(pilot, app, FiltersScreen)
+
+        # The other popups (#584), each as its own code words it.
+        for name, popup in popups().items():
+            app.push_screen(popup)
+            await reach(pilot, app, type(popup))
+            seen[name] = words_on(app.screen)
+            await pilot.press("escape")
+            await reach(pilot, app, FiltersScreen)
+
+        await pilot.press("escape")
 
         await pilot.press("2", "?")
         await reach(pilot, app, KeyMapScreen)
@@ -149,7 +300,7 @@ async def collect_waits(scene) -> dict[str, list[str]]:
         await settle(pilot, lambda: "Esc stops it" in shown(app, "#status"))
         seen["waiting"] = words_on(app.screen)
         await pilot.press("escape")
-        await settle(pilot, lambda: "Stopped;" in shown(app, "#status"))
+        await settle(pilot, lambda: "Stopped;" in shown(app, "Notice"))
         seen["stopped"] = words_on(app.screen)
         await pilot.press("4")
         await reach(pilot, app, AccountScreen)
@@ -236,41 +387,58 @@ async def test_the_walk_reaches_every_kind_of_text(scene):
     seen = await collect(scene)
     joined = {name: "\n".join(texts) for name, texts in seen.items()}
 
-    assert "Filter set 'managesieve'" in joined["filters"]
+    assert "Filter set: managesieve" in joined["filters"]
+    assert "Later filters" in joined["filter view"]
+    assert "Can't edit 'announce':" in joined["can't edit"]
     assert "Go to Mail" in joined["filters"]
-    assert "1 Mail" in joined["filters"]
-    assert "? Keys  Ctrl+P Commands" in joined["filters"]
-    assert "mailctl  stub" in joined["filters"]
+    assert "Reload" in joined["filters"]
+    assert "me@example.com  F10 menus" in joined["filters"]
+    assert "Can't apply 'github'" in joined["over the limit"]
+    assert "gives its junk folder" in joined["folder name"]
+    assert "plans it again" in joined["set changed"]
+    assert "This interface" in joined["about"]
+    assert "mailctl       9.8.7" in joined["about"]
+    assert "too old to say its version" in joined["about, too old"]
+    assert "mailctl refused: no" in joined["refused"]
+    assert "couldn't connect to the mail server" in joined["no connection"]
     assert "not in the TUI yet" in joined["folders"]
     assert "mailctl server test" in joined["account"]
     assert "This screen" in joined["keys"]
     assert "Reload" in joined["commands"]
     assert "Theme: dark" in joined["commands"]
     assert "Subject" in joined["search"]
-    assert "Folder" in joined["search"]
-    assert "the default one" in joined["search"]
-    assert "Add a filter like this" in joined["message"]
+    assert "Find..." in joined["search"]
+    assert "Folder" in joined["find"]
+    assert "Other folder..." in joined["find"]
+    assert "every one that matches" in joined["find"]
+    assert "Clear the search" in joined["find"]
+    assert "Empty rows are left out" in joined["find"]
+    assert "Filter mail like this message" in joined["search"]
+    assert "F10 menus" in joined["search"]
     assert "Mark it read" in joined["add"]
     assert "Move it to" in joined["add"]
     assert "Add a filter" in joined["add"]
     assert "before the filter" in joined["add"]
-    assert "Before this filter is reached:" in joined["plan"]
-    assert "Save it" in joined["plan"]
-    assert "backed up at" in joined["saved"]
+    assert "never runs" in joined["plan"]
+    assert "Save this filter on the mail server?" in joined["plan"]
+    assert "Saved on the mail server" in joined["saved"]
+    assert "A local backup of the filters" in joined["saved"]
 
 
 # ----------------------------------------------------------------------------
 async def test_a_planted_provider_word_is_caught(scene, monkeypatch):
     """Break the wording of what saving did, and the guard goes red."""
-    original = render.result_lines
+    original = render.saved_lines
 
-    def planted(document):
-        return [*original(document), "The script was uploaded."]
+    def planted(document, plan, host):
+        title, lines = original(document, plan, host)
 
-    monkeypatch.setattr(render, "result_lines", planted)
+        return title, [*lines, "The script was uploaded."]
+
+    monkeypatch.setattr(render, "saved_lines", planted)
     seen = await collect(scene)
 
-    # One item per widget, so the planted line arrives inside the steps.
+    # One item per widget, so the planted line arrives inside the result.
     hits = provider_words(seen["saved"])
 
     assert len(hits) == 1

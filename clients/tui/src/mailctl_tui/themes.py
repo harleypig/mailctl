@@ -11,18 +11,20 @@ states are drawn by reverse, bold and underline, which survive the loss of
 colour, where the app's themes draw the cursor by its colours alone.
 
 State is never told by colour alone in any of them: a focused field's
-sides are doubled, and a toggle reads ``[x]`` or ``[ ]`` (:class:`Toggle`).
+sides are doubled, a toggle reads ``[x]`` or ``[ ]`` (:class:`Toggle`), and
+one of a set of choices ``(•)`` or ``( )`` (:class:`Radio`).
 """
 
 from textual.content import Content
 from textual.theme import Theme
-from textual.widgets import Checkbox
+from textual.widgets import Checkbox, RadioButton
 
 __all__ = [
     "CSS",
     "DEFAULT",
     "NAMES",
     "THEMES",
+    "Radio",
     "Toggle",
     "theme_name",
 ]
@@ -137,7 +139,9 @@ def _own(
             "block-cursor-text-style": "bold",
             "block-cursor-blurred-foreground": foreground,
             "block-cursor-blurred-background": blurred,
-            "block-cursor-blurred-text-style": "none",
+            # The cursor of a pane without the focus is underlined, so
+            # the focus reads by style as well as colour (#584).
+            "block-cursor-blurred-text-style": "underline",
             "block-hover-background": blurred,
             "input-cursor-foreground": cursor_foreground,
             "input-cursor-background": foreground,
@@ -195,7 +199,9 @@ LIGHT = _own(
     error="#b0261c",
     success="#1c6e36",
     cursor_foreground="#ffffff",
-    blurred="#d5d9e0",
+    # Light enough that a dimmed row, one turned off, reads at 4.5:1 under
+    # the cursor of the list while the filter under it has the focus.
+    blurred="#dcdfe5",
     border_blurred="#7a808a",
 )
 
@@ -260,6 +266,21 @@ Toggle:focus > .toggle--label {
     background: transparent;
     text-style: bold;
 }
+RadioChoice {
+    border: none;
+    border-left: solid $border-blurred;
+    border-right: solid $border-blurred;
+    background: transparent;
+}
+RadioChoice:focus {
+    border: none;
+    border-left: double $border;
+    border-right: double $border;
+    background-tint: transparent;
+}
+RadioChoice:blur > Radio.-selected > .toggle--label {
+    background: transparent;
+}
 CommandPalette #--input {
     border: hkey $border-blurred;
 }
@@ -289,3 +310,12 @@ class Toggle(Checkbox):
     @property
     def _button(self) -> Content:
         return Content("[x]" if self.value else "[ ]")
+
+
+class Radio(RadioButton):
+    """One of a set of choices, its state its text as a toggle's is."""
+
+    # ------------------------------------------------------------------------
+    @property
+    def _button(self) -> Content:
+        return Content("(•)" if self.value else "( )")

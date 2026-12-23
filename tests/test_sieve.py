@@ -2523,3 +2523,111 @@ def test_a_rule_that_is_not_there_is_refused():
         mxroute_sieve.read_filter(SAVED, "nope")
 
     assert caught.value.code == "no_such_filter"
+
+
+# ############################################################################
+# Each rule's own text (#584)
+# ############################################################################
+
+WEBMAIL = (
+    "# a note before anything\r\n"
+    'require ["fileinto","imap4flags"];\r\n'
+    "# rule:[keep-boss]\r\n"
+    'if header :contains "from" "boss@example.com"\r\n'
+    "{\r\n"
+    '\tfileinto "INBOX.Boss";\r\n'
+    "\tstop;\r\n"
+    "}\r\n"
+    "\r\n"
+    "  # kept for the newsletter rule\r\n"
+    "# rule:[bin-the-noise]\r\n"
+    'if false # anyof (header :contains "subject" "newsletter")\r\n'
+    "{\r\n"
+    '\tfileinto "INBOX.Noise";\r\n'
+    "}\r\n"
+    "# after the last rule\r\n"
+)
+
+
+# ----------------------------------------------------------------------------
+def test_each_rule_carries_its_own_text_as_the_webmail_wrote_it():
+    """The webmail's layout: each rule from its comments to its closing
+    brace, line endings and indentation as stored; the note before
+    ``require``, ``require`` itself, and the comment after the last rule
+    are no rule's. Red if a block takes in ``require`` or the text
+    around it, re-renders a rule, or loses a carriage return."""
+    sources = MxrouteDialect.rule_sources(WEBMAIL)
+
+    assert sources == [
+        "# rule:[keep-boss]\r\n"
+        'if header :contains "from" "boss@example.com"\r\n'
+        "{\r\n"
+        '\tfileinto "INBOX.Boss";\r\n'
+        "\tstop;\r\n"
+        "}",
+        "  # kept for the newsletter rule\r\n"
+        "# rule:[bin-the-noise]\r\n"
+        'if false # anyof (header :contains "subject" "newsletter")\r\n'
+        "{\r\n"
+        '\tfileinto "INBOX.Noise";\r\n'
+        "}",
+    ]
+    assert len(sources) == len(MxrouteDialect.read_rules(WEBMAIL))
+
+
+# ----------------------------------------------------------------------------
+def test_a_rule_mailctl_cannot_read_as_criteria_still_has_its_text():
+    """Every rule of a set mailctl reads only in part has its text, one
+    per rule ``read_rules`` gives, ``elsif`` and ``else`` each their own.
+    Red if the two lists stop lining up."""
+    script = SAVED + (
+        "# rule:[branches]\nif true { keep; }\nelsif false { discard; }\n"
+        "else { stop; }\n"
+    )
+    sources = MxrouteDialect.rule_sources(script)
+    rules = MxrouteDialect.read_rules(script)
+
+    assert len(sources) == len(rules)
+    assert sources[-3:] == [
+        "# rule:[branches]\nif true { keep; }",
+        "elsif false { discard; }",
+        "else { stop; }",
+    ]
+
+    for rule, text in zip(rules, sources, strict=True):
+        if not rule.name.startswith("Unnamed"):
+            assert f"# rule:[{rule.name}]" in text
+
+
+# ----------------------------------------------------------------------------
+def test_a_rule_with_non_ascii_text_is_cut_where_it_ends():
+    """The lexer counts in utf-8 bytes, so a character slice would cut
+    every rule after a non-ASCII one in the wrong place. Red if the
+    offsets are applied to the text rather than its bytes."""
+    script = (
+        'require ["fileinto"];\n'
+        "# rule:[café ☕]\n"
+        'if header :contains "subject" "Grüße 🎉" { fileinto "INBOX.Café"; }\n'
+        "# rule:[next]\n"
+        'if header :contains "from" "a@example.com" { stop; }\n'
+    )
+
+    assert MxrouteDialect.rule_sources(script) == [
+        "# rule:[café ☕]\n"
+        'if header :contains "subject" "Grüße 🎉" { fileinto "INBOX.Café"; }',
+        '# rule:[next]\nif header :contains "from" "a@example.com" { stop; }',
+    ]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("script", ["", "\n", 'require ["fileinto"];\n'])
+def test_a_set_with_no_rules_has_no_texts(script):
+    assert MxrouteDialect.rule_sources(script) == []
+
+
+# ----------------------------------------------------------------------------
+def test_a_set_that_will_not_parse_has_no_texts_to_give():
+    with pytest.raises(MailctlError) as caught:
+        MxrouteDialect.rule_sources("if header {\n")
+
+    assert caught.value.code == "filterset_unparseable"

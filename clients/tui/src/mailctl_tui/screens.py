@@ -1,5 +1,6 @@
-"""Mail, for now: searching a folder, reading a message, and adding a
-filter like it, through plan, decide, execute.
+"""Mail: the folders, a folder's messages, and the message read beside
+them in one view (#584); and adding a filter like a message, through plan,
+decide, execute.
 
 Each screen sits in the frame (:class:`.frame.Framed`), and its keys come
 from :data:`.offer.COMMANDS` and pass the capability test (:class:`Gated`).
@@ -8,57 +9,95 @@ answer is laid out by :mod:`.render`.
 """
 
 import contextlib
+from dataclasses import dataclass, field
+from datetime import datetime
 from typing import ClassVar
 
 from rich.text import Text
 from textual import events, work
 from textual.app import ComposeResult
 from textual.binding import BindingType
-from textual.containers import Horizontal, VerticalScroll
+from textual.containers import (
+    Container,
+    Horizontal,
+    ScrollableContainer,
+    Vertical,
+    VerticalScroll,
+)
+from textual.timer import Timer
+from textual.widget import Widget
 from textual.widgets import (
+    Button,
     DataTable,
     Input,
-    Label,
+    RadioSet,
+    Rule,
     Select,
     Static,
+    Tree,
 )
+from textual.worker import Worker
 
-from . import render
+from . import popup, render, retry
+from .apply import ApplyScreen
 from .client import ApiError, ApiGone
+from .find import FindScreen
 from .fit import fill
 from .frame import Framed, Gated
+from .matches import (
+    FILTER_VERSION,
+    NEW_FOLDER,
+    NO_FOLDER,
+    FolderCell,
+    FolderGroups,
+    FolderSelect,
+    MatchValue,
+    When,
+    folder_choices,
+    go_to,
+    row,
+    row_css,
+    value_in,
+)
 from .offer import (
     ADD,
-    MESSAGE,
+    LIST_KEYS,
+    MAIL,
     PLAN,
-    SEARCH,
+    READER_KEYS,
+    SECTIONS,
     bindings,
     command,
     enter_binding,
+    key_words,
+    widget_bindings,
 )
+from .popup import FolderAliasScreen, ResetScreen, SetChangedScreen
+from .remove import DeleteLimitScreen, DeleteScreen, MoveScreen, heading
 from .text import block, one_line
 from .themes import Toggle
+from .tree import (
+    FOLDER_WIDTH,
+    NARROWEST,
+    Divider,
+    FolderTree,
+    folder_groups,
+    recounted,
+    widest,
+)
 from .wait import Stopped, Wait
 
 __all__ = [
     "FILTER_VERSION",
     "AddScreen",
+    "FiltersAddScreen",
+    "FiltersPlanScreen",
+    "FolderTree",
     "Gated",
-    "MessageScreen",
+    "MailScreen",
     "PlanScreen",
-    "SearchScreen",
     "like_filter",
 ]
-
-# The filter document's format, as the API reads ``filter`` (mailctl's
-# filter document, version 1). The TUI writes one for a search or a filter
-# the user fills in; one the API hands back keeps its own version.
-FILTER_VERSION = 1
-
-# The headers the search and the add form take as fields, in the CLI's
-# spelling of them.
-SEARCH_HEADERS = ("From", "Subject")
-FORM_HEADERS = ("From", "To", "Subject", "List-Id")
 
 # The API's code for parameters it refuses (JSON-RPC's own), and how its
 # refusal of a parameter it does not know begins (mailctl/api/server.py,
@@ -68,75 +107,185 @@ INVALID_PARAMS = -32602
 UNKNOWN_PARAMETERS = "unknown parameter(s) "
 LIKE_PARAMETERS = ("like", "build_filter")
 
+# How long the highlight rests on a message before the pane reads it, in
+# seconds: longer than a held key repeats (about 30 a second), so running
+# down the list asks for nothing until it stops, and short enough that a
+# single press reads as at once. Tests patch it, as Textual has no clock
+# to fake.
+FOLLOW_AFTER = 0.2
 
-# ----------------------------------------------------------------------------
-def criteria_document(terms: list[dict], match: str, compare: str) -> dict:
-    return {
-        "version": FILTER_VERSION,
-        "criteria": {"match": match, "compare": compare, "terms": terms},
-    }
+
+# The refusals of ``folder.list``'s counts that leave the folders to read
+# without them: a provider that cannot count, or a server that cannot
+# count every folder in one request.
+COUNTS_REFUSED = ("unsupported", "server_capability_missing")
+
+# The refusals of a delete or a move that mean the list is out of date.
+LIST_STALE = ("no_such_message", "uidvalidity_changed")
 
 
 # ############################################################################
-# Searching a folder
+# Mail: the folders, the list, and the message
 # ############################################################################
-
-
-class SearchField(Input):
-    """A search field, whose Enter, which searches, the footer shows."""
-
-    BINDINGS: ClassVar[list[BindingType]] = [*enter_binding(SEARCH, "submit")]
 
 
 class MessageList(DataTable):
-    """The messages listed, whose Enter, which opens one, the footer
-    shows."""
+    """The messages listed, the one highlighted shown in the pane, whose
+    Enter goes into it; j and k move, g and G go to the first and last,
+    and Left and Right to the message before or after."""
 
+    OWN_KEYS = LIST_KEYS
     BINDINGS: ClassVar[list[BindingType]] = [
-        *enter_binding(SEARCH, "select_cursor")
+        *enter_binding(MAIL, "select_cursor"),
+        *widget_bindings(LIST_KEYS),
     ]
 
     # ------------------------------------------------------------------------
     def check_action(
         self, action: str, parameters: tuple[object, ...]
     ) -> bool | None:
-        # Dimmed while the list waits on an answer: a message about to
-        # open, or a listing about to replace it (#401, #514).
-        if action == "select_cursor" and getattr(self.screen, "wait", None):
+        # Dimmed while the view waits on an answer other than the message
+        # the pane follows: a listing about to replace it (#401, #514).
+        if action == "select_cursor" and getattr(self.screen, "busy", False):
             return None
 
         return True
 
+    # ------------------------------------------------------------------------
+    async def _on_click(self, event: events.Click) -> None:
+        # Textual calls each class's own click handler in turn, so the
+        # table's is kept from running a second time here: run twice, a
+        # click on another row moved to it and then opened it (#584).
+        event.prevent_default()
+        meta = event.style.meta
 
-class SearchScreen(Framed):
-    """Mail, for now: a folder's newest messages, or those whose From or
-    Subject holds what is typed; Enter on one reads it."""
+        if event.chain >= 2:
+            # A double click opens the message, as Enter does, where the
+            # double_click_message setting says to; else it does no more
+            # than its first click did (#584).
+            screen = self.screen
 
-    SCREEN = SEARCH
+            if (
+                isinstance(screen, Gated)
+                and screen.mailctl.prefs.double_click_message
+                and meta.get("row") == self.cursor_row
+                and self.check_action("select_cursor", ()) is True
+            ):
+                self.action_select_cursor()
+
+            return
+
+        # One click moves to the message, which the pane then shows; on
+        # the one highlighted it does nothing more (#584).
+        if meta.get("row") != self.cursor_row:
+            await super()._on_click(event)
+
+
+class Reader(ScrollableContainer):
+    """The message highlighted, which j and k scroll a line, and g and G
+    to its top and bottom; Left and Right go to the message before or
+    after, so it never scrolls sideways."""
+
+    OWN_KEYS = READER_KEYS
+    BINDINGS: ClassVar[list[BindingType]] = [*widget_bindings(READER_KEYS)]
+
+
+class TreeStrip(Static):
+    """What is left of the folder tree while it is hidden: a column that
+    says it is there, and opens it when clicked."""
+
+    # ------------------------------------------------------------------------
+    def on_click(self, event: events.Click) -> None:
+        event.stop()
+        self.app.call_later(self.app.run_action, "tree", self.screen)
+
+
+class MailScreen(Framed):
+    """Mail: the folder tree at the left, which can be hidden; the
+    folder's messages over the message highlighted, or beside it, the
+    message following the highlight as it moves; and the message readable
+    or as its raw source (#584)."""
+
+    SCREEN = MAIL
     SECTION = "mail"
-    BINDINGS: ClassVar[list[BindingType]] = [*bindings(SEARCH)]
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(MAIL)]
 
-    # The list's columns: the state keeps its width, up to a cap, so it is
-    # on screen for every message; From and Subject share the rest (R19).
-    HEADINGS = ("UID", "Received", "From", "Subject", "State")
-    WEIGHTS = (0, 0, 2, 3, 0)
-    CAPS = (None, None, None, None, 20)
+    # The list's columns: the state, one letter with no heading, and the
+    # date keep their width; From and Subject share the rest (R19).
+    HEADINGS = ("", "Date", "From", "Subject")
+    WEIGHTS = (0, 0, 2, 3)
+    CAPS = (None, None, 18, None)
 
     DEFAULT_CSS = """
-    SearchScreen Horizontal {
-        height: auto;
+    MailScreen #mail {
+        height: 1fr;
+    }
+    MailScreen #folder-pane {
+        width: 10;
+    }
+    MailScreen.-tree-hidden #folder-pane {
+        display: none;
+    }
+    MailScreen.-tree-hidden #divider {
+        display: none;
+    }
+    MailScreen #tree-strip {
+        width: 1;
+        height: 1fr;
+        display: none;
+    }
+    MailScreen.-tree-hidden #tree-strip {
+        display: block;
+    }
+    MailScreen #tree {
+        height: 1fr;
+    }
+    MailScreen #panes {
+        width: 1fr;
+        layout: vertical;
+    }
+    MailScreen.-side #panes {
+        layout: horizontal;
+    }
+    MailScreen #list-pane {
+        height: 40%;
+    }
+    MailScreen.-side #list-pane {
+        height: 1fr;
+        width: 1fr;
+    }
+    MailScreen #between {
+        margin: 0;
+        color: $border-blurred;
+    }
+    MailScreen.-side #between {
+        display: none;
+    }
+    MailScreen #reader-pane {
+        height: 1fr;
+    }
+    MailScreen.-side #reader-pane {
+        width: 1fr;
+        border-left: solid $border-blurred;
+    }
+    MailScreen.-side #reader-pane:focus-within {
+        border-left: heavy $border;
+    }
+    MailScreen #messages {
+        height: 1fr;
+    }
+    MailScreen #reader {
+        height: 1fr;
+        overflow-x: hidden;
+    }
+    MailScreen #headers {
         padding: 0 1;
     }
-    SearchScreen Horizontal > Label {
-        width: auto;
-        padding: 0 1 0 0;
+    MailScreen #headers.-raw {
+        display: none;
     }
-    SearchScreen Input {
-        width: 1fr;
-        margin-right: 1;
-    }
-    SearchScreen #messages {
-        height: 1fr;
+    MailScreen #body {
+        padding: 0 1;
     }
     """
 
@@ -145,156 +294,718 @@ class SearchScreen(Framed):
         super().__init__()
         self.listing: dict = {}
         self.searched: dict | None = None
-        self.opening_uid: int | None = None
-        self.status_words = (
-            "s goes to the search fields; Enter there lists the messages."
+        # The message the pane is for, the one highlighted, as (folder,
+        # UIDVALIDITY, UID); the timer that reads it once the highlight
+        # rests there, and the read under way; what the pane says while it
+        # holds no message; and what the listing asked is doing.
+        self.shown: tuple | None = None
+        self.follow_timer: Timer | None = None
+        self.read_worker: Worker | None = None
+        self.pane_words = ""
+        self.listing_doing = ""
+        self.message: dict = {}
+        self.source: dict | None = None
+        self.raw = False
+        self.side = False
+        self.tree_shown = True
+        self.folders_read = False
+        # A delete or a move under way, from its key to its answer, the
+        # question it may ask between the two included.
+        self.removing = False
+        # The folder column's width where a drag began, while it goes on.
+        self.drag_from: int | None = None
+        # Where Mail is while no folder is open, so the status line's.
+        self.steady_words = self.status_words = (
+            f"Choose a folder, or {key_words(command(MAIL, 'find').key or '')}"
+            " to find mail."
         )
 
     # ------------------------------------------------------------------------
     @property
     def opening(self) -> bool:
-        """Whether a message is on its way to be opened."""
+        """Whether the message the pane follows is on its way."""
         return self.wait is not None and self.wait.call.method == "mail.view"
 
     # ------------------------------------------------------------------------
+    @property
+    def busy(self) -> bool:
+        """Whether a wait is on other than the read of the message the pane
+        follows, which nothing waits for: moving on stops it (#584); or a
+        message is being deleted or moved."""
+        return self.removing or (self.wait is not None and not self.opening)
+
+    # ------------------------------------------------------------------------
+    @property
+    def reading(self) -> bool:
+        """Whether the message the pane follows is about to be read, or
+        is on its way."""
+        return self.follow_timer is not None or (
+            self.read_worker is not None and not self.read_worker.is_finished
+        )
+
+    # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
-        # Each field's label stays beside it once it has a value (R20).
-        with Horizontal():
-            yield Label("Folder")
-            yield SearchField(placeholder="the default one", id="folder")
+        with Horizontal(id="mail"):
+            with Vertical(id="folder-pane"):
+                yield FolderTree("Folders", id="tree")
 
-            for header in SEARCH_HEADERS:
-                yield Label(f"{header} has")
-                yield SearchField(id=f"search-{header.lower()}")
+            yield Divider(id="divider")
+            # Not "+", which marks a closed folder.
+            yield TreeStrip("›", id="tree-strip", markup=False)  # noqa: RUF001
 
-        yield MessageList(id="messages", cursor_type="row", zebra_stripes=True)
+            with Container(id="panes"):
+                with Vertical(id="list-pane"):
+                    yield MessageList(
+                        id="messages", cursor_type="row", zebra_stripes=True
+                    )
+
+                # Between the list and the message, one plain line.
+                yield Rule(id="between")
+
+                with (
+                    Vertical(id="reader-pane"),
+                    Reader(id="reader"),
+                ):
+                    yield Static("", id="headers", markup=False)
+                    yield Static("", id="body", markup=False)
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
+        self.side = self.mailctl.prefs.layout == "side"
+        # Shown at the start at every width, unless the settings or the
+        # last run hid it (#584, the operator's Q4).
+        self.tree_shown = self.mailctl.prefs.folder_tree == "shown"
+        self.set_class(self.side, "-side")
+        self.set_class(not self.tree_shown, "-tree-hidden")
+        self.show_width()
+        self.show_message()
         self.lay_out()
         self.query_one("#messages", DataTable).focus()
 
     # ------------------------------------------------------------------------
     def on_resize(self, event: events.Resize) -> None:
-        self.call_after_refresh(self.lay_out)
+        self.show_width()
 
     # ------------------------------------------------------------------------
-    def lay_out(self) -> None:
-        """The listing at the width there is, each cell cut to its column;
-        Enter on a row shows the message whole."""
-        fill(
-            self.query_one("#messages", DataTable),
-            self.HEADINGS,
-            [
-                (
-                    str(item.get("uid")),
-                    (
-                        one_line(str(item.get("uid", ""))),
-                        render.received(item.get("received")),
-                        one_line(str(item.get("from") or "")),
-                        one_line(str(item.get("subject") or "")),
-                        render.message_marks(item),
-                    ),
-                )
-                for item in self.listing.get("messages", [])
-            ],
-            self.WEIGHTS,
-            self.CAPS,
+    def folder_width(self) -> int:
+        """The folder column's width as drawn: as chosen, within what the
+        terminal has room for now (#584)."""
+        return max(
+            NARROWEST,
+            min(self.mailctl.folder_width, widest(self.app.size.width)),
         )
 
     # ------------------------------------------------------------------------
-    def on_input_submitted(self, event: Input.Submitted) -> None:
-        event.stop()
-
-        if not self.opening:
-            self.search(self.params())
+    def show_width(self) -> None:
+        """Draw the folder column at its width, and the panes beside it
+        laid out again."""
+        self.query_one("#folder-pane").styles.width = self.folder_width()
+        self.call_after_refresh(self.lay_out)
+        self.call_after_refresh(self.show_message)
+        self.call_after_refresh(self.restate)
 
     # ------------------------------------------------------------------------
-    def in_field(self) -> bool:
-        return isinstance(self.focused, Input)
+    def set_width(self, width: int) -> None:
+        self.mailctl.folder_width = width
+        self.show_width()
+
+    # ------------------------------------------------------------------------
+    def keep_width(self) -> None:
+        """Remember the width chosen, and say what it is."""
+        self.show_status(
+            self.mailctl.kept(
+                "folder_width",
+                f"Folder column: {self.folder_width()} wide",
+                quiet=True,
+            )
+        )
+
+    # ------------------------------------------------------------------------
+    def usual_width(self) -> int:
+        """The folder column's usual width: the settings file's, or the
+        TUI's own."""
+        return self.mailctl.prefs.settings.get("folder_width", FOLDER_WIDTH)
+
+    # ------------------------------------------------------------------------
+    def action_wider(self) -> None:
+        width = self.folder_width()
+
+        if width >= widest(self.app.size.width):
+            self.show_status(
+                f"Folder column: {width} is the widest at this size."
+            )
+
+            return
+
+        self.set_width(width + 1)
+        self.keep_width()
+
+    # ------------------------------------------------------------------------
+    def action_narrower(self) -> None:
+        width = self.folder_width()
+
+        if width <= NARROWEST:
+            self.show_status(f"Folder column: {width} is the narrowest.")
+
+            return
+
+        self.set_width(width - 1)
+        self.keep_width()
+
+    # ------------------------------------------------------------------------
+    def action_usual_width(self) -> None:
+        usual = self.usual_width()
+        self.set_width(usual)
+        self.mailctl.keep_state()
+        self.show_status(f"Folder column: back to {usual}.")
+
+    # ------------------------------------------------------------------------
+    def on_divider_drag(self, event: Divider.Drag) -> None:
+        """The divider dragged: the width follows the pointer, within its
+        limits; let go, it is kept."""
+        event.stop()
+
+        if event.start:
+            self.drag_from = self.mailctl.folder_width
+            self.refresh_bindings()
+
+        if event.x is None:
+            self.drag_from = None
+            self.refresh_bindings()
+            self.keep_width()
+
+            return
+
+        left = self.query_one("#folder-pane").region.x
+        width = max(
+            NARROWEST, min(event.x - left, widest(self.app.size.width))
+        )
+
+        if event.start:
+            # A press alone moves nothing.
+            return
+
+        self.set_width(width)
+        self.show_status(f"Folder column: {width} wide.")
+
+    # ------------------------------------------------------------------------
+    def on_divider_reset(self, event: Divider.Reset) -> None:
+        event.stop()
+        self.action_usual_width()
+
+    # ------------------------------------------------------------------------
+    def cancel_drag(self) -> None:
+        """Escape while dragging: the width as it was before the drag."""
+        if self.drag_from is None:
+            return
+
+        self.query_one(Divider).end()
+        self.set_width(self.drag_from)
+        self.drag_from = None
+        self.keep_width()
+        self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def on_descendant_focus(self) -> None:
+        # Escape's use follows the focus, and the line above the message is
+        # heavy while the message has it.
+        self.query_one("#between", Rule).line_style = (
+            "heavy" if self.pane_with_focus() == "reader-pane" else "solid"
+        )
+        self.show_where()
+        self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def focused_menu(self, names: list[str]) -> str:
+        """F10's menu: Folder while the tree has the focus, Message while
+        the list or the message has it (#584)."""
+        wanted = (
+            "Folder"
+            if self.pane_with_focus() == "folder-pane"
+            else ("Message")
+        )
+
+        return wanted if wanted in names else names[0]
+
+    # ------------------------------------------------------------------------
+    def check_action(
+        self, action: str, parameters: tuple[object, ...]
+    ) -> bool | None:
+        # Search again is there only once a search has had criteria.
+        if action == "search_again" and not (self.searched or {}).get(
+            "filter"
+        ):
+            return False
+
+        return super().check_action(action, parameters)
+
+    # ------------------------------------------------------------------------
+    def pane_with_focus(self) -> str:
+        focused = self.focused
+
+        for pane in ("folder-pane", "list-pane", "reader-pane"):
+            node = focused
+
+            while node is not None:
+                if node.id == pane:
+                    return pane
+
+                node = node.parent
+
+        return ""
+
+    # ------------------------------------------------------------------------
+    def where_words(self) -> Text:
+        """The status line's start: the folder by its full path, which
+        the tree may cut or hide, or the one the tree's cursor is on while
+        the tree has the focus; the message by its place in the list. Not
+        whether it is unread, nor whether the raw source is shown, which
+        the list and the pane show (#584)."""
+        if not self.query("#tree"):
+            # Composing: the panes are not there yet.
+            return Text("")
+
+        tree = self.query_one("#tree", FolderTree)
+        listed = str(self.listing.get("folder") or "")
+
+        if self.focused is tree and tree.cursor_node is not None:
+            folder = str(tree.cursor_node.data or "")
+
+            return Text(
+                one_line(folder) + ("  (open)" if folder == listed else "")
+            )
+
+        if not listed:
+            return Text("")
+
+        words = one_line(listed)
+        messages = self.listing.get("messages", [])
+        row = self.query_one("#messages", DataTable).cursor_row
+
+        if messages and 0 <= row < len(messages):
+            words += f"  {row + 1} of {len(messages)}"
+
+        return Text(words)
+
+    # ------------------------------------------------------------------------
+    def lay_out(self) -> None:
+        """The listing at the width there is, each cell cut to its
+        column."""
+        table = self.query_one("#messages", DataTable)
+        now = datetime.now()
+        messages = self.listing.get("messages", [])
+        rows = [
+            (
+                str(item.get("uid")),
+                (
+                    render.read_mark(item),
+                    render.short_date(item.get("received"), now),
+                    render.sender(item.get("from")),
+                    one_line(str(item.get("subject") or "")),
+                ),
+            )
+            for item in messages
+        ]
+        # An unread row is bold, so the letter is not its only mark.
+        styles = [
+            "bold" if render.read_mark(item) == "u" else ""
+            for item in messages
+        ]
+        fill(table, self.HEADINGS, rows, self.WEIGHTS, self.CAPS, styles)
 
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
-        # While ``mail.view`` is on its way, a key would leave the screen
-        # the message is about to be pushed over (#401); Escape stops the
-        # wait instead (#502).
-        if self.opening:
+        # While an answer is on its way, a key that asks again or opens
+        # something would act on what is about to change (#401); Escape
+        # stops the wait instead (#502).
+        if action == "back" and self.drag_from is not None:
+            return True
+
+        if action in ("wider", "narrower", "usual_width"):
+            return self.tree_shown
+
+        if action in ("tree", "flip", "find_moved"):
+            return True
+
+        if action == "find":
+            # The filter form about to open would land on the search form,
+            # and so would what a delete asks.
+            return not self.removing and not any(
+                worker.group == "like" and not worker.is_finished
+                for worker in self.workers
+            )
+
+        if action in ("toggle_folder", "open_all", "close_all"):
+            return self.folders_read
+
+        if self.busy:
             return False
 
         if action == "back":
-            return self.in_field()
+            return self.pane_with_focus() == "reader-pane"
 
-        if action == "reload":
-            return self.searched is not None
+        if action in ("add_like", "source"):
+            return bool(self.message)
+
+        if action == "open":
+            return self.shown is not None
+
+        if action == "delete":
+            # Not from the tree, where it would read as the folder's.
+            return (
+                self.highlighted_key() is not None
+                and self.pane_with_focus() != "folder-pane"
+            )
+
+        if action in ("delete_for_good", "delete_listed", "move_message"):
+            return self.highlighted_key() is not None
+
+        if action in ("previous_message", "next_message"):
+            return self.step_to(action) is not None
+
+        if action == "open_folder":
+            return self.folders_read
 
         return True
 
     # ------------------------------------------------------------------------
     def why(self, action: str) -> str | None:
-        if self.opening:
-            return f"waiting for message {self.opening_uid}; Esc stops it."
+        if action in ("wider", "narrower", "usual_width"):
+            return "the folder tree is hidden; t shows it."
 
-        if action == "reload":
-            return "nothing has been searched yet; s goes to the fields."
+        if self.busy:
+            return "waiting for mailctl; Esc stops it."
 
         if action == "back":
             return "this is the first screen of Mail; 1 to 4 go to a section."
+
+        if action in ("add_like", "source"):
+            if self.shown is not None and self.reading:
+                return "the message is still being read."
+
+            return "no message is shown; choose one in the list."
+
+        if action == "open":
+            return "the list is empty; choose a folder first."
+
+        if action in (
+            "delete",
+            "delete_for_good",
+            "delete_listed",
+            "move_message",
+        ):
+            if self.highlighted_key() is None:
+                return "the list is empty; choose a folder first."
+
+            return "it deletes a message, not a folder; Tab goes to the list."
+
+        if not self.listing.get("messages") and action in (
+            "previous_message",
+            "next_message",
+        ):
+            return "the list is empty; choose a folder first."
+
+        if action == "previous_message":
+            return "This is the first message."
+
+        if action == "next_message":
+            return "This is the last message."
+
+        if action in ("open_folder", "toggle_folder", "open_all", "close_all"):
+            return "the folders have not been read."
 
         return None
 
     # ------------------------------------------------------------------------
     def action_find(self) -> None:
-        self.query_one("#folder", Input).focus()
+        """The search form over Mail, holding the search in force, one
+        refused or stopped too, in the folder listed (#584)."""
+        searched = self.searched or {}
+        document = self.mailctl.folders
+        form = FindScreen(
+            {"folder": self.listing.get("folder"), **searched},
+            folder_groups(document) if isinstance(document, dict) else None,
+        )
+        self.app.push_screen(form, lambda answer: self.found(form, answer))
 
     # ------------------------------------------------------------------------
-    def action_reload(self) -> None:
+    def found(self, form: FindScreen, answer: str | None) -> None:
+        """The search form closed: run what it asks, if anything."""
+        if answer is not None:
+            self.search(form.asked)
+
+    # ------------------------------------------------------------------------
+    def action_find_moved(self) -> None:
+        self.show_status(
+            f"Find is {key_words(command(MAIL, 'find').key or '')} now."
+        )
+
+    # ------------------------------------------------------------------------
+    def action_search_again(self) -> None:
         if self.searched is not None:
             self.search(self.searched)
 
     # ------------------------------------------------------------------------
+    def action_reload(self) -> None:
+        """Read the folders again, then the listing shown."""
+        self.read_folders(again=True)
+
+    # ------------------------------------------------------------------------
+    def action_toggle_folder(self) -> None:
+        self.query_one("#tree", FolderTree).action_toggle_folder()
+
+    # ------------------------------------------------------------------------
+    def action_open_all(self) -> None:
+        self.query_one("#tree", FolderTree).set_all(True)
+
+    # ------------------------------------------------------------------------
+    def action_close_all(self) -> None:
+        self.query_one("#tree", FolderTree).set_all(False)
+
+    # ------------------------------------------------------------------------
+    def on_folder_tree_changed(self, event: FolderTree.Changed) -> None:
+        """A folder opened or closed: remembered for the next run."""
+        event.stop()
+        self.mailctl.keep_state()
+
+    # ------------------------------------------------------------------------
     def action_back(self) -> None:
-        """Leave the search field."""
-        if self.in_field():
+        """Call off a drag of the divider; or from the message, back to
+        the list, as on Filters."""
+        if self.drag_from is not None:
+            self.cancel_drag()
+
+            return
+
+        if self.pane_with_focus() == "reader-pane":
             self.query_one("#messages", DataTable).focus()
-            self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def action_open(self) -> None:
+        self.query_one("#messages", DataTable).action_select_cursor()
+
+    # ------------------------------------------------------------------------
+    def step_to(self, action: str) -> int | None:
+        """The row Left or Right goes to, from the one highlighted; None
+        past either end of the list."""
+        count = len(self.listing.get("messages", []))
+        row = self.query_one("#messages", DataTable).cursor_row
+        row += 1 if action == "next_message" else -1
+
+        return row if 0 <= row < count else None
+
+    # ------------------------------------------------------------------------
+    def step(self, action: str) -> None:
+        """Highlight the message before or after, which the pane follows,
+        the focus left where it is (#584)."""
+        if (row := self.step_to(action)) is not None:
+            self.query_one("#messages", DataTable).move_cursor(row=row)
+
+    # ------------------------------------------------------------------------
+    def action_previous_message(self) -> None:
+        self.step("previous_message")
+
+    # ------------------------------------------------------------------------
+    def action_next_message(self) -> None:
+        self.step("next_message")
+
+    # ------------------------------------------------------------------------
+    def action_open_folder(self) -> None:
+        tree = self.query_one("#tree", FolderTree)
+
+        if tree.cursor_node is not None and tree.cursor_node.data:
+            self.open_folder(tree.cursor_node.data)
+
+    # ------------------------------------------------------------------------
+    def action_tree(self) -> None:
+        """Show or hide the folder tree; hiding it while it has the focus
+        gives the focus to the list."""
+        self.tree_shown = not self.tree_shown
+        self.set_class(not self.tree_shown, "-tree-hidden")
+        self.mailctl.prefs.folder_tree = (
+            "shown" if self.tree_shown else ("hidden")
+        )
+        self.show_status(
+            self.mailctl.kept(
+                "folder_tree",
+                "Folder tree shown"
+                if self.tree_shown
+                else "Folder tree hidden",
+                quiet=True,
+            )
+        )
+
+        if not self.tree_shown and self.pane_with_focus() == "folder-pane":
+            self.query_one("#messages", DataTable).focus()
+
+        elif self.tree_shown:
+            self.query_one("#tree", FolderTree).focus()
+
+        self.refresh_bindings()
+        self.call_after_refresh(self.lay_out)
+        self.call_after_refresh(self.restate)
+
+    # ------------------------------------------------------------------------
+    def action_flip(self) -> None:
+        """The list and the message side by side, or one over the other;
+        kept for the next run."""
+        self.side = not self.side
+        self.set_class(self.side, "-side")
+        self.refresh_bindings()
+        self.call_after_refresh(self.lay_out)
+        app = self.mailctl
+        app.prefs.layout = "side" if self.side else "stacked"
+        words = "Side by side" if self.side else "The list over the message"
+        self.show_status(app.kept("layout", words))
+
+    # ------------------------------------------------------------------------
+    def action_source(self) -> None:
+        """The message readable, or its raw source as the server has it."""
+        self.raw = not self.raw
+
+        if self.raw and self.source is None:
+            self.read_source()
+
+        self.show_message()
+        self.refresh_bindings()
 
     # ------------------------------------------------------------------------
     def read_again(self) -> object:
-        self.action_reload()
+        if self.searched is None and not self.folders_read:
+            self.read_folders()
+
+        else:
+            self.action_reload()
 
         return None
 
     # ------------------------------------------------------------------------
-    def on_descendant_focus(self) -> None:
-        # Escape's use follows the focus: it leaves a field, and nothing
-        # else on this screen.
-        self.refresh_bindings()
+    @work(exclusive=True, group="folders")
+    async def read_folders(self, again: bool = False) -> None:
+        """Read the account's folders into the tree, then list the default
+        one's messages; ``again``, the listing shown read again."""
+        self.stop_reading()
+        self.listing_doing = "Reading the folders"
+        self.note_pane()
+
+        try:
+            listing = await self.read_folder_list()
+
+        except Stopped:
+            return
+
+        except (ApiError, ApiGone) as exc:
+            # A first run says what settings are missing; that stays.
+            if not self.mailctl.needs_settings:
+                self.failed(
+                    exc,
+                    "Read the folders",
+                    "Couldn't read the folders",
+                    "Ctrl+R",
+                )
+
+            # Reload still reads the listing again: the folders failing
+            # is no reason to keep a stale list (#584).
+            if not again or isinstance(exc, ApiGone):
+                return
+
+        else:
+            self.show_folders(listing if isinstance(listing, dict) else {})
+
+        finally:
+            self.listing_doing = ""
+            self.note_pane()
+
+        if again:
+            self.list_again()
+
+        elif self.searched is None:
+            self.search({})
 
     # ------------------------------------------------------------------------
-    def params(self) -> dict:
-        folder = self.query_one("#folder", Input).value.strip()
-        terms = [
-            {"header": header, "value": value}
-            for header in SEARCH_HEADERS
-            if (
-                value := self.query_one(
-                    f"#search-{header.lower()}", Input
-                ).value
-            )
-        ]
-        params: dict = {}
+    def list_again(self) -> None:
+        """Read the listing shown again: the search as it was asked, the
+        folder the API named only where it was asked without one."""
+        params = dict(self.searched or {})
 
-        if folder:
+        if "folder" not in params and (folder := self.listing.get("folder")):
             params["folder"] = folder
 
-        if terms:
-            params["filter"] = criteria_document(terms, "all", "contains")
+        self.search(params)
 
-        return params
+    # ------------------------------------------------------------------------
+    async def read_folder_list(self) -> object:
+        """``folder.list`` with how many messages each folder holds, for
+        the tree; without, where the provider or the server cannot count
+        them in one request, so the folders still show (#584)."""
+        try:
+            return await self.ask(
+                "folder.list", {"counts": True}, doing="Reading the folders"
+            )
+
+        except ApiError as exc:
+            if render.error_code(exc) not in COUNTS_REFUSED:
+                raise
+
+        return await self.ask("folder.list", doing="Reading the folders")
+
+    # ------------------------------------------------------------------------
+    def show_folders(self, document: dict) -> None:
+        """The folders as a tree, the inbox first; the folder listed is
+        shown, and the folders open stay open for the run (#584)."""
+        tree = self.query_one("#tree", FolderTree)
+        self.mailctl.folders = document
+        tree.load(document, self.mailctl.open_folders)
+        self.mark_folder(str(self.listing.get("folder") or ""))
+        self.folders_read = True
+        self.refresh_bindings()
+        self.call_after_refresh(self.restate)
+
+    # ------------------------------------------------------------------------
+    def on_tree_node_highlighted(self, event: Tree.NodeHighlighted) -> None:
+        """The folder the tree's cursor is on, by its full path, which the
+        narrow tree may have cut."""
+        event.stop()
+        self.show_where()
+
+    # ------------------------------------------------------------------------
+    def on_data_table_row_highlighted(
+        self, event: DataTable.RowHighlighted
+    ) -> None:
+        """The pane follows the highlight."""
+        event.stop()
+        self.follow()
+        self.show_where()
+
+    # ------------------------------------------------------------------------
+    def on_tree_node_selected(self, event: Tree.NodeSelected) -> None:
+        event.stop()
+
+        if event.node.data and not self.busy:
+            self.open_folder(str(event.node.data))
+
+    # ------------------------------------------------------------------------
+    def open_folder(self, folder: str) -> None:
+        """List ``folder``'s messages, its newest first; a folder the server
+        does not list holds folders, not mail, so it is opened or closed
+        instead."""
+        tree = self.query_one("#tree", FolderTree)
+        found = tree.folders.get(folder)
+
+        if found is not None and not found.listed:
+            tree.set_open(folder, folder not in tree.open)
+            self.show_status(
+                f"{one_line(found.part)} holds folders, not mail."
+            )
+
+            return
+
+        self.search({"folder": folder})
 
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="search")
     async def search(self, params: dict) -> None:
+        self.stop_reading()
         self.searched = params
         self.refresh_bindings()
         folder = params.get("folder")
@@ -303,6 +1014,8 @@ class SearchScreen(Framed):
             if folder
             else "Searching the default folder"
         )
+        self.listing_doing = doing
+        self.note_pane()
 
         try:
             listing = await self.ask("mail.search", params, doing=doing)
@@ -311,9 +1024,13 @@ class SearchScreen(Framed):
             return
 
         except (ApiError, ApiGone) as exc:
-            self.show_status(render.failure(exc))
+            self.failed(exc, "Find mail", "Couldn't find the mail", "Ctrl+R")
 
             return
+
+        finally:
+            self.listing_doing = ""
+            self.note_pane()
 
         self.show_listing(listing)
 
@@ -326,10 +1043,21 @@ class SearchScreen(Framed):
         table = self.query_one("#messages", DataTable)
         table.move_cursor(row=0)
         self.lay_out()
-        self.show_status(self.listing_words())
+        self.show_steady(self.listing_steady())
+        self.show_where()
+        self.mark_folder(str(listing.get("folder") or ""))
+        self.follow()
+        self.note_pane()
+        self.refresh_bindings()
 
         if messages:
             table.focus()
+
+    # ------------------------------------------------------------------------
+    def mark_folder(self, folder: str) -> None:
+        """Draw the folder listed bold, its parents open, and put the
+        tree's cursor on it."""
+        self.query_one("#tree", FolderTree).mark(folder)
 
     # ------------------------------------------------------------------------
     def listing_words(self) -> str:
@@ -338,14 +1066,16 @@ class SearchScreen(Framed):
         messages = self.listing.get("messages", [])
         folder = render.quoted(self.listing.get("folder", ""))
 
+        find = key_words(command(MAIL, "find").key or "")
+
         if not messages and (self.searched or {}).get("filter"):
             return (
-                f"Nothing in {folder} matches. Change the criteria, or s for "
-                "another folder."
+                f"Nothing in {folder} matches. {find} changes the criteria, "
+                "or choose another folder."
             )
 
         if not messages:
-            return f"{folder} is empty. s opens another folder."
+            return f"{folder} is empty. Choose another folder in the tree."
 
         if self.listing.get("more"):
             return (
@@ -356,150 +1086,679 @@ class SearchScreen(Framed):
         return f"{len(messages)} message(s) in {folder}."
 
     # ------------------------------------------------------------------------
+    def listing_steady(self) -> str:
+        """The status line while the listing shows: only what the screen
+        does not. How many messages the open folder holds, where the tree
+        is hidden or too narrow to show it and the listing has fewer; and
+        that there may be more than are listed. The folder and the count
+        listed are at the line's start, and an empty listing is said in
+        the pane (#584)."""
+        words = []
+
+        if counts := self.folder_counts():
+            words.append(counts)
+
+        if self.listing.get("messages") and self.listing.get("more"):
+            words.append("The newest messages only; there may be more.")
+
+        return " ".join(words)
+
+    # ------------------------------------------------------------------------
+    def folder_counts(self) -> str:
+        """How many messages the open folder holds, as the folders were
+        last read, where the tree does not show it and the line's start,
+        which counts those listed, says fewer; empty otherwise."""
+        tree = self.query_one("#tree", FolderTree)
+
+        if self.tree_shown and tree.counts_shown():
+            return ""
+
+        folder = tree.folders.get(str(self.listing.get("folder") or ""))
+        total = folder.messages if folder is not None else None
+        listed = len(self.listing.get("messages", []) or [])
+
+        if not total or total == listed:
+            return ""
+
+        return f"{total} message{'' if total == 1 else 's'} in the folder."
+
+    # ------------------------------------------------------------------------
+    def restate(self) -> None:
+        """The steady words again, as the tree's width or the folders read
+        changes what the tree shows; a note or a wait is left standing."""
+        if not self.listing:
+            return
+
+        self.show_steady(self.listing_steady())
+
+    # ------------------------------------------------------------------------
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
+        """Enter on a row, or a double click on it, goes into the message,
+        as on Filters; one whose read failed or was stopped is read again
+        (#584)."""
         event.stop()
 
-        if event.row_key.value is not None and self.wait is None:
-            self.opening_uid = int(event.row_key.value)
-            self.view(self.opening_uid)
+        if self.shown is None or self.busy:
+            return
+
+        if not self.message and not self.reading:
+            self.pane_words = "Opening the message ..."
+            self.show_message()
+            self.read_worker = self.view(self.shown)
+
+        self.query_one("#reader", Reader).focus()
+
+    # ------------------------------------------------------------------------
+    def highlighted_key(self) -> tuple | None:
+        """The message highlighted, as (folder, UIDVALIDITY, UID); None
+        where the list is empty."""
+        messages = self.listing.get("messages", [])
+        row = self.query_one("#messages", DataTable).cursor_row
+
+        if not 0 <= row < len(messages) or not isinstance(messages[row], dict):
+            return None
+
+        return (
+            self.listing.get("folder"),
+            self.listing.get("uidvalidity"),
+            messages[row].get("uid"),
+        )
+
+    # ------------------------------------------------------------------------
+    def follow(self) -> None:
+        """The pane to the message highlighted: what it shows goes at once,
+        and the message is read once the highlight has rested on it for
+        ``FOLLOW_AFTER``, so a run of quick moves reads only the last
+        (#584)."""
+        key = self.highlighted_key()
+
+        if key == self.shown:
+            return
+
+        self.stop_reading()
+        self.shown = key
+        self.message = {}
+        self.source = None
+        self.pane_words = "Opening the message ..." if key else ""
+
+        if key is not None:
+            self.follow_timer = self.set_timer(FOLLOW_AFTER, self.read_shown)
+
+        self.show_message()
+        self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def read_shown(self) -> None:
+        """The highlight has rested: read the message it is on, once
+        nothing else is on its way."""
+        self.follow_timer = None
+
+        if self.shown is None:
+            return
+
+        if self.busy:
+            self.follow_timer = self.set_timer(FOLLOW_AFTER, self.read_shown)
+
+            return
+
+        self.read_worker = self.view(self.shown)
+        self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def stop_reading(self) -> None:
+        """Stop reading the message the pane follows: the highlight has
+        left it, or something else is asked, and the API answers one
+        request at a time. Whatever was not read is read again once the
+        highlight next rests on it."""
+        if self.follow_timer is not None:
+            self.follow_timer.stop()
+            self.follow_timer = None
+
+        wait = self.wait
+
+        if wait is not None and self.opening:
+            # As Escape stops it, without the words: the worker ends on
+            # Stopped, and an answer that still comes is no one's.
+            self.mailctl.client.cancel(wait.call)
+            self.wait = None
+            self.waited(wait)
+
+            if not wait.stopped.done():
+                wait.stopped.set_result(None)
+
+        else:
+            # A read not yet waiting has nothing to cancel yet.
+            self.workers.cancel_group(self, "view")
+            self.workers.cancel_group(self, "source")
+
+        if not self.message or (self.raw and self.source is None):
+            self.shown = None
+
+    # ------------------------------------------------------------------------
+    def leave(self) -> None:
+        """Going to another section: the message the pane follows is not
+        read meanwhile, and is read on coming back."""
+        if self.opening or self.follow_timer is not None:
+            self.stop_reading()
+            self.refresh_bindings()
+
+        else:
+            super().leave()
+
+    # ------------------------------------------------------------------------
+    def on_screen_resume(self) -> None:
+        self.follow()
+
+    # ------------------------------------------------------------------------
+    def note_pane(self) -> None:
+        """Say again what the pane holds, where it holds no message."""
+        # Composing: the pane is not there yet, and says so once it is.
+        if not self.message and self.query("#body"):
+            self.show_message()
 
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="view")
-    async def view(self, uid: int) -> None:
-        """Read one message from the folder the listing came from, pinned
-        to the UIDVALIDITY the listing reported, so the API refuses it
-        should the folder have been renumbered since."""
-        folder = self.listing.get("folder")
+    async def view(self, key: tuple) -> None:
+        """Read the message ``key`` names from the folder the listing came
+        from, pinned to the UIDVALIDITY the listing reported, so the API
+        refuses it should the folder have been renumbered since. Every
+        read is a peek: nothing marks it read (#519). An answer for a
+        message the highlight has left is no one's."""
+        folder, uidvalidity, uid = key
         params: dict = {"uid": uid, "folder": folder}
 
-        if self.listing.get("uidvalidity") is not None:
-            params["uidvalidity"] = self.listing["uidvalidity"]
+        if uidvalidity is not None:
+            params["uidvalidity"] = uidvalidity
 
         try:
             document = await self.ask(
                 "mail.view",
                 params,
-                doing=f"Opening message {uid} in {render.quoted(folder)}",
+                doing=f"Opening the message in {render.quoted(folder)}",
+            )
+
+        except Stopped:
+            if key == self.shown and not self.message:
+                self.pane_words = (
+                    "Stopped before the message was read. Enter reads it."
+                )
+                self.show_message()
+
+            return
+
+        except (ApiError, ApiGone) as exc:
+            if key == self.shown and not self.message:
+                words = render.failure(exc, again="Enter")
+
+                # A declined password already says Enter asks again.
+                if "Enter" not in words:
+                    words += (
+                        "\n\nEnter reads it again; the list works as before."
+                    )
+
+                self.pane_words = words
+                self.show_message()
+                self.refresh_bindings()
+
+                # The pane says a refusal of this message where it would
+                # be, and the list works on; a connection that failed is
+                # the user's to see to, so a popup says that (#584).
+                if retry.connection_failed(exc):
+                    self.failed(
+                        exc,
+                        "Open the message",
+                        "Couldn't open the message",
+                        "Enter",
+                        in_place=True,
+                    )
+
+            return
+
+        if key != self.shown:
+            return
+
+        self.message = (
+            document.get("message", {}) if isinstance(document, dict) else {}
+        )
+        self.source = None
+        self.pane_words = ""
+        self.show_message()
+        self.show_where()
+        self.refresh_bindings()
+
+        if self.raw:
+            self.read_source()
+
+    # ------------------------------------------------------------------------
+    @work(exclusive=True, group="source")
+    async def read_source(self) -> None:
+        """Read the open message's raw source, as the server has it."""
+        message = self.message
+
+        if not message:
+            return
+
+        params: dict = {
+            "uid": message.get("uid"),
+            "folder": message.get("folder"),
+            "raw": True,
+        }
+
+        if message.get("uidvalidity") is not None:
+            params["uidvalidity"] = message["uidvalidity"]
+
+        try:
+            document = await self.ask(
+                "mail.view",
+                params,
+                doing="Reading the message's raw source",
             )
 
         except Stopped:
             return
 
         except (ApiError, ApiGone) as exc:
-            self.show_status(render.failure(exc))
+            self.failed(
+                exc,
+                "Show the raw source",
+                "Couldn't read the raw source",
+                "u",
+            )
 
             return
 
-        self.show_status(self.listing_words())
-        self.app.push_screen(MessageScreen(document))
-
-
-# ############################################################################
-# Reading a message
-# ############################################################################
-
-
-class MessageScreen(Framed):
-    """One message's headers, attachments, and text, as ``mail.view``'s
-    document has them; ``a`` adds a filter for mail like it."""
-
-    SCREEN = MESSAGE
-    SECTION = "mail"
-    BINDINGS: ClassVar[list[BindingType]] = [*bindings(MESSAGE)]
-
-    DEFAULT_CSS = """
-    MessageScreen #message-status {
-        padding: 0 1;
-        color: $text-muted;
-    }
-    MessageScreen #headers {
-        padding: 0 1;
-        border-bottom: solid $primary;
-    }
-    MessageScreen #body {
-        padding: 1 1;
-    }
-    """
+        if message is self.message and isinstance(document, dict):
+            self.source = document.get("source") or {}
+            self.show_message()
 
     # ------------------------------------------------------------------------
-    def __init__(self, document: dict):
-        super().__init__()
-        self.message: dict = document.get("message", {})
+    def show_message(self) -> None:
+        """The message open, readable or as its source, in the reader."""
+        headers = self.query_one("#headers", Static)
+        body = self.query_one("#body", Static)
+        headers.set_class(self.raw or not self.message, "-raw")
 
-    # ------------------------------------------------------------------------
-    @property
-    def asking(self) -> bool:
-        """Whether the filter like this message is on its way."""
-        return self.wait is not None
+        if not self.message:
+            body.update(Text(self.pane_note()))
 
-    # ------------------------------------------------------------------------
-    def compose_body(self) -> ComposeResult:
-        yield Static(self.heading(), id="message-status", markup=False)
+        elif self.raw:
+            body.update(Text(self.source_text()))
 
-        with VerticalScroll():
-            yield Static(Text(self.headers()), id="headers", markup=False)
-            yield Static(Text(self.body()), id="body", markup=False)
+        else:
+            headers.update(Text(self.headers()))
+            body.update(Text(self.body()))
 
-    # ------------------------------------------------------------------------
-    def heading(self) -> Text:
-        message = self.message
-
-        return Text(
-            f"Message {one_line(str(message.get('uid', '')))} in "
-            f"{render.quoted(message.get('folder', ''))}"
-            + (
-                f", {state}"
-                if (state := render.message_marks(message))
-                else ""
-            )
+        self.query_one("#reader", ScrollableContainer).scroll_home(
+            animate=False
         )
+        self.show_where()
+
+    # ------------------------------------------------------------------------
+    def pane_note(self) -> str:
+        """What the pane says while it holds no message: the message being
+        read, or why it was not; the folder being read; or that it is
+        empty (#584)."""
+        if self.pane_words:
+            return self.pane_words
+
+        if self.listing_doing:
+            return f"{self.listing_doing} ..."
+
+        if self.listing and not self.listing.get("messages"):
+            return self.listing_words()
+
+        return "Choose a folder; the message highlighted in it shows here."
 
     # ------------------------------------------------------------------------
     def headers(self) -> str:
-        lines = [
-            f"{one_line(str(item.get('name', '')))}: "
-            f"{one_line(str(item.get('value', '')))}"
-            for item in self.message.get("headers", [])
-        ]
+        """The headers the preferences name, then a blank line before
+        the body; none named, and nothing at all."""
+        width = self.query_one("#reader", ScrollableContainer).size.width
+        words = render.header_block(
+            self.message, self.mailctl.prefs.headers, max(20, width - 2)
+        )
 
-        for item in self.message.get("attachments", []):
-            name = render.quoted(item.get("name") or "(no name)")
-            lines.append(
-                f"Attachment: {name}, "
-                f"{one_line(str(item.get('content_type', '')))}, "
-                f"{one_line(str(item.get('size', '')))} bytes"
-            )
-
-        return "\n".join(lines)
+        return words + "\n" if words else ""
 
     # ------------------------------------------------------------------------
     def body(self) -> str:
         body = self.message.get("body")
 
         if not isinstance(body, str) or not body.strip():
-            return "(no text)"
+            return "This message has no text.\nu shows the source."
 
-        note = (
-            "(The text is taken from the message's HTML.)\n\n"
-            if self.message.get("body_from_html")
-            else ""
+        return block(body)
+
+    # ------------------------------------------------------------------------
+    def source_text(self) -> str:
+        """The raw source, its control characters escaped as the body's
+        are; where it was cut short, how much was left out."""
+        source = self.source
+
+        if source is None:
+            return "Reading the source ..."
+
+        text = block(str(source.get("text", "")))
+
+        if source.get("truncated"):
+            text += (
+                f"\n\n(The rest, {one_line(str(source.get('omitted')))} "
+                "bytes, is left out.)"
+            )
+
+        return text
+
+    # ------------------------------------------------------------------------
+    # Deleting and moving
+    # ------------------------------------------------------------------------
+
+    # ------------------------------------------------------------------------
+    def action_delete(self) -> None:
+        """Delete the message highlighted, as mailctl's settings say to."""
+        self.take_out("delete")
+
+    # ------------------------------------------------------------------------
+    def action_delete_for_good(self) -> None:
+        self.take_out("delete_for_good")
+
+    # ------------------------------------------------------------------------
+    def action_delete_listed(self) -> None:
+        self.take_out("delete_listed")
+
+    # ------------------------------------------------------------------------
+    def action_move_message(self) -> None:
+        self.take_out("move_message")
+
+    # ------------------------------------------------------------------------
+    def take_out(self, action: str) -> None:
+        """Start ``action`` on the message highlighted, or on every one
+        listed, pinned to the listing they were chosen from."""
+        key = self.highlighted_key()
+
+        if key is None or self.busy:
+            return
+
+        folder, uidvalidity, uid = key
+        messages = self.listing.get("messages", [])
+        message = messages[self.query_one("#messages", DataTable).cursor_row]
+        params: dict = {"folder": folder}
+
+        if uidvalidity is not None:
+            params["uidvalidity"] = uidvalidity
+
+        self.removing = True
+        self.stop_reading()
+        self.refresh_bindings()
+
+        if action == "move_message":
+            self.moving({**params, "uid": uid}, message)
+
+            return
+
+        if action == "delete_for_good":
+            params["discard"] = True
+
+        params["uids"] = (
+            [item.get("uid") for item in messages]
+            if action == "delete_listed"
+            else [uid]
+        )
+        self.deleting(params, action)
+
+    # ------------------------------------------------------------------------
+    @work(group="remove")
+    async def deleting(self, params: dict, action: str) -> None:
+        """Plan a delete and carry it out. Whether it moves the messages or
+        destroys them is the plan's to say: one that does not say plainly
+        that it only moves them is asked about first, as every delete but
+        the plain one is."""
+        asks = action != "delete"
+        changing = False
+        doing = "Deleting the message"
+
+        try:
+            plan_id, plan = await self.plan_delete(params, asks)
+
+            if asks or plan.get("discard") is not False:
+                listed = action == "delete_listed"
+                answer = await self.app.push_screen_wait(
+                    DeleteScreen(plan, listed)
+                )
+
+                if answer != "delete":
+                    self.discard_plan(plan_id)
+                    self.show_status("Nothing was deleted.")
+
+                    return
+
+                if listed:
+                    count = int(plan.get("count") or 0)
+                    doing = f"Deleting {render.messages_words(count)}"
+
+            changing = True
+            self.removed(
+                await self.ask(
+                    "mail.delete.execute",
+                    {"plan_id": plan_id},
+                    doing=doing,
+                    write=True,
+                )
+            )
+
+        except Stopped:
+            return
+
+        except (ApiError, ApiGone) as exc:
+            self.remove_failed(exc, action, changing)
+
+        finally:
+            self.done_removing()
+
+    # ------------------------------------------------------------------------
+    async def plan_delete(self, params: dict, asks: bool) -> tuple[str, dict]:
+        """``mail.delete.plan``'s id and plan. One over the limit offers to
+        raise it for this run; declined, ``Stopped`` is raised."""
+        doing = "Looking at what to delete" if asks else "Deleting the message"
+
+        while True:
+            try:
+                reply = await self.ask("mail.delete.plan", params, doing=doing)
+
+            except ApiError as exc:
+                fields = render.error_fields(exc)
+                count = fields.get("count")
+
+                if (
+                    render.error_code(exc) != "max_messages"
+                    or not isinstance(count, int)
+                    or "max_messages" in params
+                ):
+                    raise
+
+                answer = await self.app.push_screen_wait(
+                    DeleteLimitScreen(count, fields.get("limit"))
+                )
+
+                if answer != "raise":
+                    self.show_status("Nothing was deleted.")
+
+                    raise Stopped from None
+
+                params = {**params, "max_messages": count}
+
+            else:
+                plan = (reply.get("document") or {}).get("plan") or {}
+
+                return str(reply.get("plan_id", "")), plan
+
+    # ------------------------------------------------------------------------
+    @work(group="remove")
+    async def moving(self, params: dict, message: dict) -> None:
+        """Ask for the folder, then move the message there: choosing it is
+        the decision, so nothing more is asked."""
+        document = self.mailctl.folders
+        form = MoveScreen(
+            message,
+            str(params["folder"]),
+            folder_groups(document) if isinstance(document, dict) else None,
+        )
+        changing = False
+
+        try:
+            destination = await self.app.push_screen_wait(form)
+
+            if destination is None:
+                return
+
+            doing = f"Moving the message to {render.quoted(destination)}"
+            reply = await self.ask(
+                "mail.move.plan",
+                {**params, "destination": destination},
+                doing=doing,
+            )
+            changing = True
+            self.removed(
+                await self.ask(
+                    "mail.move.execute",
+                    {"plan_id": reply.get("plan_id")},
+                    doing=doing,
+                    write=True,
+                )
+            )
+
+        except Stopped:
+            return
+
+        except (ApiError, ApiGone) as exc:
+            self.remove_failed(exc, "move_message", changing)
+
+        finally:
+            self.done_removing()
+
+    # ------------------------------------------------------------------------
+    def done_removing(self) -> None:
+        """The keys are the user's again, and the pane follows the
+        highlight; under a popup or in another section, once Mail is back
+        (:meth:`on_screen_resume`)."""
+        self.removing = False
+
+        if self.is_current:
+            self.follow()
+            self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def remove_failed(
+        self, exc: ApiError | ApiGone, action: str, changing: bool
+    ) -> None:
+        """Say why a delete or a move failed, and how to go on. A list out
+        of date is read again, and so is one whose change had begun."""
+        code = render.error_code(exc)
+        stale = code in LIST_STALE
+        then = ""
+
+        if code == "no_trash_folder":
+            then = (
+                "There is no trash folder to move it to. "
+                f"{popup.named(MAIL, 'delete_for_good')} deletes a message "
+                "without one."
+            )
+
+        elif stale:
+            then = (
+                "Something else changed the folder since it was listed, so "
+                "the list is read again."
+            )
+
+        self.failed(
+            exc,
+            heading(action),
+            "Couldn't move the message"
+            if action == "move_message"
+            else "Couldn't delete it",
+            key_words(command(MAIL, action).key or ""),
+            then,
         )
 
-        return note + block(body)
+        # A change that failed part way may have taken some of them.
+        if stale or changing:
+            self.list_again()
 
     # ------------------------------------------------------------------------
-    def wanted(self, action: str) -> bool:
-        # While ``like`` is on its way, a key would ask again or leave the
-        # screen the form is about to be pushed over (#381); Escape stops
-        # the wait instead (#502).
-        return not self.asking
+    def removed(self, document: object, say: bool = True) -> None:
+        """What a delete or a move did: the messages leave the list, the
+        folders' counts follow, and the tip row says so."""
+        result = document.get("result") if isinstance(document, dict) else None
+
+        if not isinstance(result, dict):
+            return
+
+        uids = result.get("uids") or [result.get("uid")]
+        folder = str(result.get("folder") or "")
+
+        if isinstance(self.mailctl.folders, dict):
+            self.mailctl.folders = recounted(
+                self.mailctl.folders,
+                folder,
+                str(result.get("destination") or ""),
+                len(uids),
+            )
+            self.query_one("#tree", FolderTree).load(
+                self.mailctl.folders, self.mailctl.open_folders
+            )
+
+        if folder == self.listing.get("folder"):
+            self.drop(set(uids))
+
+        if say:
+            self.show_status(render.removed_words(result))
 
     # ------------------------------------------------------------------------
-    def why(self, action: str) -> str | None:
-        if self.asking:
-            return "waiting for mailctl; Esc stops it."
+    def drop(self, uids: set) -> None:
+        """Take ``uids`` out of the list without reading it again. The
+        highlight stays on its message, or goes to the next one left, or
+        the last, and the pane follows it."""
+        messages = self.listing.get("messages", [])
+        table = self.query_one("#messages", DataTable)
+        above = messages[: table.cursor_row]
+        kept = [item for item in messages if item.get("uid") not in uids]
+        place = sum(item.get("uid") not in uids for item in above)
+        self.listing = {**self.listing, "messages": kept}
 
-        return None
+        if not kept and self.listing.get("more"):
+            # The folder holds more than were listed.
+            self.list_again()
+
+        table.move_cursor(row=min(place, max(0, len(kept) - 1)))
+        self.lay_out()
+        self.restate()
+        self.show_where()
+        self.follow()
+        self.note_pane()
+
+        if not kept and self.pane_with_focus() == "reader-pane":
+            table.focus()
+
+    # ------------------------------------------------------------------------
+    def ran_anyway(self, wait: Wait, result: object) -> None:
+        """A delete or a move stopped too late has still been made; a plan
+        made after its stop is wanted by nobody."""
+        if wait.call.method in ("mail.delete.execute", "mail.move.execute"):
+            self.removed(result, say=False)
+
+        elif wait.call.method in (
+            "mail.delete.plan",
+            "mail.move.plan",
+        ) and isinstance(result, dict):
+            self.discard_plan(str(result.get("plan_id", "")))
+
+    # ------------------------------------------------------------------------
+    @work(group="discard")
+    async def discard_plan(self, plan_id: str) -> None:
+        # A plan the API no longer holds needs no discarding.
+        with contextlib.suppress(ApiError, ApiGone):
+            await self.mailctl.client.request(
+                "plan.discard", {"plan_id": plan_id}
+            )
 
     # ------------------------------------------------------------------------
     def action_add_like(self) -> None:
@@ -514,8 +1773,27 @@ class MessageScreen(Framed):
         except Stopped:
             return
 
+        except (ApiError, ApiGone) as exc:
+            self.failed(
+                exc,
+                command(MAIL, "add_like").description.rstrip("."),
+                "Couldn't fill a filter in from this message",
+                "a",
+            )
+
+            return
+
         self.show_status("")
-        self.app.push_screen(AddScreen(document=document, note=note))
+        headers = self.message.get("headers")
+        self.app.push_screen(
+            AddScreen(
+                document=document,
+                note=note,
+                headers=[
+                    item for item in headers or [] if isinstance(item, dict)
+                ],
+            )
+        )
 
 
 # ----------------------------------------------------------------------------
@@ -529,6 +1807,7 @@ async def like_filter(screen: Gated, message: dict) -> tuple[dict | None, str]:
     client's, and the API offers it as ``mail.search`` with ``like`` and
     ``build_filter``. An older API refuses those parameters; then the form
     opens empty and says so, and nothing is worked out here in its place.
+    Any other refusal is raised, for the screen to say (#584).
     """
     params: dict = {
         "folder": message.get("folder"),
@@ -553,17 +1832,17 @@ async def like_filter(screen: Gated, message: dict) -> tuple[dict | None, str]:
                 "so the criteria are empty."
             )
 
-        return None, render.failure(exc, again="a")
-
-    except ApiGone as exc:
-        return None, render.failure(exc)
+        raise
 
     if not isinstance(document, dict) or not isinstance(
         document.get("criteria"), dict
     ):
         return None, "mailctl sent no filter for this message."
 
-    return document, "Filled in from the message, as mailctl reads it."
+    return document, (
+        "Filled in with mailctl's best guess from that message. Check every "
+        "field."
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -586,18 +1865,50 @@ def predates_like(exc: ApiError) -> bool:
 
 
 class FormField(Input):
-    """A field of the add form, whose Enter, which shows what would
-    change, the footer shows."""
+    """A field of the add form, whose Enter saves the filter, after the
+    confirmation, as Ctrl+S does."""
 
     BINDINGS: ClassVar[list[BindingType]] = [*enter_binding(ADD, "submit")]
 
 
-class AddScreen(Framed):
-    """The filter to add: its criteria, filled in from a message, and what
-    it does, offering only the options the provider declares.
+class MoveTo(FolderCell):
+    """Move it to: one of the account's folders, none, or a new one typed
+    (#523)."""
 
-    Criteria the form has no field for are carried as the API sent them
-    and shown, never dropped or re-worded.
+    IDENT = "move_to"
+    LIST = FolderSelect
+    FIELD = FormField
+    TYPING = NEW_FOLDER
+    TYPED = "the new folder's name"
+    entries = staticmethod(folder_choices)
+
+
+@dataclass
+class Edit:
+    """An edit of the filter ``name``, saved as ``new_name``: the rename's
+    plan where the name changed, and the replace's parameters under the
+    new name, planned again once the rename is saved (#523)."""
+
+    name: str
+    new_name: str
+    form: "AddScreen"
+    rename_id: str = ""
+    rename_diff: str = ""
+    params: dict = field(default_factory=dict)
+
+    # ------------------------------------------------------------------------
+    @property
+    def renamed(self) -> bool:
+        return self.new_name != self.name
+
+
+class AddScreen(Framed):
+    """The filter to add, or to change: its name, its matches, and what it
+    does, offering only the options the provider declares.
+
+    It opens from a message, filled in with what mailctl guessed; from
+    scratch; or, as ``editing``, from a filter's own document. What the
+    form cannot show is carried as it came and shown, never dropped.
     """
 
     SCREEN = ADD
@@ -608,126 +1919,202 @@ class AddScreen(Framed):
     # sideways (R19).
     NARROW = 70
 
-    DEFAULT_CSS = """
+    DEFAULT_CSS = (
+        row_css("AddScreen")
+        + """
     AddScreen VerticalScroll {
         padding: 0 1;
     }
     AddScreen #add-title {
         text-style: bold;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
     }
-    AddScreen .row {
-        height: auto;
+    AddScreen #add-note {
+        margin-top: 1;
     }
-    AddScreen .row > Label {
-        width: 14;
-        padding: 0 1 0 0;
+    AddScreen #name-row {
+        margin: 1 0 0 0;
     }
-    AddScreen .row > Input, AddScreen .row > Select, AddScreen #carried {
-        width: 1fr;
-    }
-    AddScreen.-narrow .row {
-        layout: vertical;
-    }
-    AddScreen.-narrow .row > Label {
-        width: 100%;
+    AddScreen #name-row > Label {
+        width: 16;
     }
     AddScreen .note {
         color: $text-muted;
     }
     AddScreen .part {
         text-style: bold;
+        margin-top: 1;
     }
     AddScreen Toggle {
-        margin-left: 13;
+        margin-left: 15;
     }
     AddScreen.-narrow Toggle {
-        margin-left: 0;
+        margin-left: 2;
     }
-    AddScreen #add-status {
-        color: $warning;
+    AddScreen #add-actions {
+        height: auto;
+        border-top: solid $primary;
         padding: 0 1;
     }
+    AddScreen #add-actions Button {
+        margin-right: 2;
+    }
+    AddScreen #add-save:disabled {
+        border: none !important;
+        text-style: dim;
+    }
+    AddScreen #add-status {
+        width: 1fr;
+        content-align: right middle;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
+    }
+    AddScreen #add-status.refused {
+        color: $warning;
+        content-align: left middle;
+    }
     """
+    )
+
+    # What the action row says while nothing is still needed.
+    NOT_SAVED = "Not saved yet."
 
     # ------------------------------------------------------------------------
-    def __init__(self, document: dict | None, note: str):
+    def __init__(
+        self,
+        document: dict | None = None,
+        note: str = "",
+        *,
+        headers: list[dict] | None = None,
+        editing: str | None = None,
+        actions: dict | None = None,
+    ):
+        """``headers``, the message's, where the form came from one;
+        ``editing``, the name of the filter whose ``document`` and
+        ``actions`` fill it in."""
         super().__init__()
+        # What the form opened with, so reset builds it again from them.
+        self.opened_with = (document, note, headers, actions)
+        # What the form held once it was drawn, which reset compares with.
+        self.opened_state: dict | None = None
         self.note = note
+        self.headers = headers
+        self.editing = editing
+        self.original_actions = dict(actions or {})
+        self.refusal = ""
         self.version = (document or {}).get("version", FILTER_VERSION)
-        given = dict((document or {}).get("criteria", {}))
-        self.match = given.pop("match", "any")
-        self.compare = given.pop("compare", "contains")
-        self.fields, self.carried = split_terms(given.pop("terms", []))
-        # Anything else the API put in the criteria goes back as it came.
-        self.carried_rest = given
+        self.when = When((document or {}).get("criteria", {}), headers)
+
+    # ------------------------------------------------------------------------
+    def heading(self) -> str:
+        if self.editing is not None:
+            return f"Edit the filter {render.quoted(self.editing)}"
+
+        if self.headers is not None:
+            return "Add a filter from the selected message"
+
+        return "Add a filter"
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
         with VerticalScroll():
-            yield Static("Add a filter", id="add-title", markup=False)
-            yield Static(Text(self.note), classes="note", markup=False)
+            yield Static(Text(self.heading()), id="add-title", markup=False)
+
+            if self.note:
+                yield Static(
+                    Text(self.note),
+                    id="add-note",
+                    classes="note",
+                    markup=False,
+                )
+
             yield from row(
                 "Name",
-                FormField(placeholder="made from the criteria", id="name"),
+                FormField(
+                    value=self.editing or "",
+                    placeholder="name your filter",
+                    id="name",
+                ),
+                ident="name-row",
             )
             yield Static("When", classes="part", markup=False)
-            yield from row(
-                "Match",
-                Select(
-                    [("any of these", "any"), ("all of these", "all")],
-                    value=self.match
-                    if self.match in ("any", "all")
-                    else "any",
-                    allow_blank=False,
-                    id="match",
-                ),
-            )
-            yield from row(
-                "Each value",
-                Select(
-                    [
-                        ("is contained in the header", "contains"),
-                        ("is the whole header", "is"),
-                        ("is a pattern the header matches", "matches"),
-                    ],
-                    value=self.compare
-                    if self.compare in ("contains", "is", "matches")
-                    else "contains",
-                    allow_blank=False,
-                    id="compare",
-                ),
-            )
-
-            for header in FORM_HEADERS:
-                yield from row(
-                    header,
-                    FormField(
-                        value=self.fields.get(header, ""),
-                        id=f"term-{header.lower()}",
-                    ),
-                )
-
-            if self.carried or self.carried_rest:
-                yield from row(
-                    "Also, as sent",
-                    Static(
-                        Text(self.carried_words()), id="carried", markup=False
-                    ),
-                )
-
+            yield self.when
             yield Static("Then", classes="part", markup=False)
             yield from self.compose_actions()
 
-        yield Static("", id="add-status", markup=False)
+            if self.editing is not None and (words := self.also_set()):
+                yield from row(
+                    "Also, as set",
+                    Static(
+                        Text(words),
+                        id="also-set",
+                        classes="carried",
+                        markup=False,
+                    ),
+                )
+
+            if self.offers("placement") and self.editing is None:
+                yield Static("Where", classes="part", markup=False)
+                yield from self.compose_placement()
+
+        # The way to save never scrolls away with the form (#584 D5).
+        with Horizontal(id="add-actions"):
+            yield Button(
+                f"Save filter  {key_words('ctrl+s')}",
+                id="add-save",
+                compact=True,
+            )
+            yield Button(
+                f"Cancel  {key_words('escape')}", id="add-cancel", compact=True
+            )
+            yield Static(self.NOT_SAVED, id="add-status", markup=False)
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
-        """Start where the user has something to give: the first criterion
-        of an empty form, or what to do with mail like the message."""
-        target = "#term-from" if not self.fields else "#move_to"
-        found = self.query(target) or self.query("#name")
-        found.first().focus(scroll_visible=False)
+        """Start on Name; an edit, whose name is there, on its first
+        value (D16)."""
+        if self.editing is not None:
+            self.query(MatchValue).first().focus(scroll_visible=False)
+
+        else:
+            self.query_one("#name", Input).focus(scroll_visible=False)
+
         self.narrow(self.size.width)
+        self.check()
+        self.call_after_refresh(self.keep_opened_state)
+
+        if self.offers("move_to") and self.folders() is None:
+            self.read_folders()
+
+    # ------------------------------------------------------------------------
+    def keep_opened_state(self) -> None:
+        self.opened_state = self.form_state()
+        self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def form_state(self) -> dict:
+        """What the form holds, as the user sees it: an empty match row
+        added counts, and the folder list read in place of the field to
+        type in does not."""
+        return {
+            "name": self.value("#name"),
+            "criteria": self.when.criteria(),
+            "folder": self.folder(),
+            "toggles": [
+                (toggle.id, toggle.value)
+                for toggle in self.query(Toggle).results(Toggle)
+            ],
+            "where": self.value("#where"),
+            "anchor": self.value("#anchor"),
+        }
+
+    # ------------------------------------------------------------------------
+    def changed_since_opened(self) -> bool:
+        return (
+            self.opened_state is not None
+            and self.form_state() != self.opened_state
+        )
 
     # ------------------------------------------------------------------------
     def on_resize(self, event: events.Resize) -> None:
@@ -740,58 +2127,185 @@ class AddScreen(Framed):
 
     # ------------------------------------------------------------------------
     def compose_actions(self) -> ComposeResult:
-        """The options the provider declares, and no others."""
-        if self.offers("move_to"):
-            yield from row("Move it to", FormField(id="move_to"))
+        """The options the provider declares, and no others; an edit's
+        filled in from what the filter does."""
+        done = self.original_actions
+        flags = [str(flag).lower() for flag in done.get("flags", [])]
+        start = {
+            "subscribe": True,
+            "mark_read": "\\seen" in flags,
+            "keep": bool(done.get("keep")),
+            "discard": bool(done.get("discard")),
+            "no_stop": done.get("stop") is False,
+        }
 
-        for action in ("create_folder", "subscribe"):
+        if self.offers("move_to"):
+            yield from row(
+                "Move it to",
+                MoveTo(self.folders(), str(done.get("move_to") or "")),
+                ident="move-row",
+            )
+
+        for action in (
+            "create_folder",
+            "subscribe",
+            "mark_read",
+            "keep",
+            "discard",
+            "no_stop",
+        ):
             if self.offers(action):
                 yield Toggle(
                     command(ADD, action).description,
-                    value=action == "subscribe",
+                    value=start.get(action, False),
                     id=action,
                 )
 
-        for action in ("mark_read", "keep", "discard", "no_stop"):
-            if self.offers(action):
-                yield Toggle(command(ADD, action).description, id=action)
+    # ------------------------------------------------------------------------
+    def folders(self) -> FolderGroups | None:
+        """Every folder the account has, the server's own and the user's;
+        None until ``folder.list`` has been read."""
+        document = self.mailctl.folders
 
-        if self.offers("placement"):
-            yield from row(
-                "Where it goes",
-                Select(
-                    [
-                        ("first", "first"),
-                        ("last", "last"),
-                        ("before the filter", "before"),
-                        ("after the filter", "after"),
-                    ],
-                    prompt="where mailctl puts it",
-                    id="where",
-                ),
-            )
-            yield from row(
-                "The filter",
-                Select(
-                    [
-                        (Text(one_line(name)), name)
-                        for name in self.mailctl.filter_names
-                    ],
-                    prompt="for before or after",
-                    id="anchor",
-                ),
-            )
+        return folder_groups(document) if isinstance(document, dict) else None
 
     # ------------------------------------------------------------------------
-    def carried_words(self) -> str:
-        return render.criteria(
-            {
-                **self.carried_rest,
-                "match": self.match,
-                "compare": self.compare,
-                "terms": self.carried,
-            }
+    @work(group="folders")
+    async def read_folders(self) -> None:
+        """Read the folders for Move it to, where Mail has not: quietly,
+        since the field to type in works meanwhile."""
+        try:
+            document = await self.mailctl.logging_in(
+                lambda: self.mailctl.client.request("folder.list"), None
+            )
+
+        except (ApiError, ApiGone):
+            return
+
+        if not isinstance(document, dict):
+            return
+
+        self.mailctl.folders = document
+        folders = self.folders()
+
+        for cell in self.query(MoveTo).results(MoveTo):
+            if folders is not None:
+                await cell.know(folders)
+
+    # ------------------------------------------------------------------------
+    def on_folder_cell_switched(self, event: FolderCell.Switched) -> None:
+        self.changed()
+
+    # ------------------------------------------------------------------------
+    def compose_placement(self) -> ComposeResult:
+        yield from row(
+            "Where it goes",
+            Select(
+                [
+                    ("first", "first"),
+                    ("last", "last"),
+                    ("before the filter", "before"),
+                    ("after the filter", "after"),
+                ],
+                prompt="where mailctl puts it",
+                id="where",
+            ),
         )
+        yield from row(
+            "The filter",
+            Select(
+                [
+                    (Text(one_line(name)), name)
+                    for name in self.mailctl.filter_names
+                ],
+                prompt="for before or after",
+                id="anchor",
+            ),
+        )
+
+    # ------------------------------------------------------------------------
+    def also_set(self) -> str:
+        """What the filter does that the form has no toggle for, kept and
+        sent back as it came (D26)."""
+        done = self.original_actions
+        words = []
+        flags = [
+            one_line(str(flag))
+            for flag in done.get("flags", [])
+            if not (self.offers("mark_read") and str(flag).lower() == "\\seen")
+        ]
+
+        if flags:
+            words.append(f"sets the flags {', '.join(flags)}")
+
+        if done.get("move_to") and not self.offers("move_to"):
+            words.append(f"moves it to {render.quoted(done['move_to'])}")
+
+        if done.get("keep") and not self.offers("keep"):
+            words.append("keeps it in the inbox too")
+
+        if done.get("discard") and not self.offers("discard"):
+            words.append("deletes it")
+
+        return "; ".join(words)
+
+    # ------------------------------------------------------------------------
+    def gaps(self) -> list[tuple[str, Widget]]:
+        """What is still needed before the filter can be saved, top to
+        bottom: the words that say so, and the field to go to (#584 6)."""
+        found: list[tuple[str, Widget]] = []
+        name_field = self.query_one("#name", Input)
+        name = name_field.value.strip()
+
+        if not name:
+            found.append(("Needs a name.", name_field))
+
+        elif name != self.editing and name in self.mailctl.filter_names:
+            found.append(("Another filter has that name.", name_field))
+
+        found += self.when.gaps()
+        where = self.value("#where")
+
+        if where in ("before", "after") and not self.value("#anchor"):
+            found.append(
+                (f"Needs the filter to go {where}.", self.query_one("#anchor"))
+            )
+
+        return found
+
+    # ------------------------------------------------------------------------
+    def check(self) -> None:
+        """Save is offered only once nothing is still needed, and the
+        action row names the first thing that is (D15)."""
+        gaps = self.gaps()
+        self.query_one("#add-save", Button).disabled = bool(gaps)
+        self.say(self.refusal, gaps)
+        self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def say(
+        self, refusal: str, gaps: list[tuple[str, Widget]] | None = None
+    ) -> None:
+        """The action row's state: a refusal; else what is still needed;
+        else not saved yet."""
+        self.refusal = refusal
+        gaps = self.gaps() if gaps is None else gaps
+        words = self.NOT_SAVED
+
+        if gaps:
+            more = f" (+{len(gaps) - 1} more)" if len(gaps) > 1 else ""
+            words = gaps[0][0] + more
+
+        for widget in self.query("#add-status").results(Static):
+            widget.update(Text(refusal or words))
+            widget.set_class(bool(refusal), "refused")
+
+    # ------------------------------------------------------------------------
+    def changed(self) -> None:
+        """A refusal shown on the form goes as soon as any field changes,
+        since it was about what the form held then (R16)."""
+        self.refusal = ""
+        self.check()
 
     # ------------------------------------------------------------------------
     def on_input_submitted(self, event: Input.Submitted) -> None:
@@ -800,63 +2314,163 @@ class AddScreen(Framed):
 
     # ------------------------------------------------------------------------
     def on_input_changed(self, event: Input.Changed) -> None:
-        self.clear_refusal()
+        self.changed()
 
     # ------------------------------------------------------------------------
     def on_select_changed(self, event: Select.Changed) -> None:
-        self.clear_refusal()
+        select = event.select
+
+        if isinstance(select, FolderSelect) and event.value == NEW_FOLDER:
+            # A folder new to the account is one to create: ticked for
+            # the person, who can untick it; nothing after changes it.
+            for toggle in self.query("#create_folder").results(Toggle):
+                toggle.value = True
+
+        self.changed()
+
+    # ------------------------------------------------------------------------
+    def on_radio_set_changed(self, event: RadioSet.Changed) -> None:
+        self.changed()
 
     # ------------------------------------------------------------------------
     def on_checkbox_changed(self, event: Toggle.Changed) -> None:
-        self.clear_refusal()
+        self.changed()
 
     # ------------------------------------------------------------------------
-    def clear_refusal(self) -> None:
-        """A refusal shown on the form goes as soon as any field changes,
-        since it was about what the form held then (R16)."""
-        for widget in self.query("#add-status").results(Static):
-            widget.update(Text(""))
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        button = event.button
+
+        if button.id == "add-save":
+            self.action_plan()
+
+        else:
+            self.action_back()
+
+    # ------------------------------------------------------------------------
+    def wanted(self, action: str) -> bool:
+        if action == "plan":
+            return not self.gaps()
+
+        if action == "remove_match":
+            return (
+                self.when.focused_row() is not None
+                and len(self.when.rows()) > 1
+            )
+
+        if action == "reset":
+            return self.changed_since_opened()
+
+        return True
+
+    # ------------------------------------------------------------------------
+    def why(self, action: str) -> str | None:
+        """Why Save or Remove cannot be used now. Save, pressed or chosen
+        while something is still needed, goes to it (#584 6)."""
+        if action == "plan" and (gaps := self.gaps()):
+            go_to(gaps[0][1])
+
+            return gaps[0][0]
+
+        if action == "remove_match":
+            if len(self.when.rows()) <= 1:
+                return "A filter needs at least one match."
+
+            return "the focus is not in a match."
+
+        if action == "reset":
+            since = (
+                "it was last saved"
+                if self.editing is not None
+                else "it opened"
+            )
+
+            return f"nothing has changed since {since}."
+
+        return None
+
+    # ------------------------------------------------------------------------
+    async def action_add_match(self) -> None:
+        await self.when.add_row()
+
+    # ------------------------------------------------------------------------
+    def action_remove_match(self) -> None:
+        if (match := self.when.focused_row()) is not None:
+            self.when.remove_row(match)
+
+    # ------------------------------------------------------------------------
+    def on_when_changed(self, event: When.Changed) -> None:
+        """A match added or removed."""
+        event.stop()
+
+        if event.said:
+            self.show_status(event.said)
+
+        self.changed()
+
+    # ------------------------------------------------------------------------
+    def action_reset(self) -> None:
+        """Ask, then put every field back as the form opened: the filter as
+        last saved, or a new one as it began (#584). One step; no undo."""
+        if not self.changed_since_opened():
+            self.show_status(f"Reset the form: {self.why('reset')}")
+
+            return
+
+        self.app.push_screen(ResetScreen(self.editing), self.reset_answered)
+
+    # ------------------------------------------------------------------------
+    async def reset_answered(self, answer: str | None) -> None:
+        if answer != "reset":
+            return
+
+        document, note, headers, actions = self.opened_with
+        again = type(self)(
+            document,
+            note,
+            headers=headers,
+            editing=self.editing,
+            actions=actions,
+        )
+        await self.app.switch_screen(again)
+        again.show_status(
+            "Reset: the filter as it was last saved."
+            if self.editing is not None
+            else "Reset: the form as it opened."
+        )
 
     # ------------------------------------------------------------------------
     def action_plan(self) -> None:
+        if gaps := self.gaps():
+            go_to(gaps[0][1])
+            self.say(self.refusal, gaps)
+
+            return
+
         self.plan()
 
     # ------------------------------------------------------------------------
     def value(self, selector: str) -> object:
         """A form control's value, or None where it is not on the form."""
-        found = self.query(selector)
-
-        if not found:
-            return None
-
-        widget = found.first()
-
-        if isinstance(widget, Select):
-            return None if widget.value is Select.NULL else widget.value
-
-        return getattr(widget, "value", None)
+        return value_in(self, selector)
 
     # ------------------------------------------------------------------------
-    def params(self) -> dict:
-        """``filter.add.plan``'s parameters, from the form as it stands.
+    def folder(self) -> str:
+        """The folder Move it to names, chosen or typed; empty for none."""
+        value = self.value("#move_to")
 
-        Only what the user gave is sent; the API supplies every default
-        and refuses what it will not take.
-        """
-        terms = [
-            {"header": header, "value": value}
-            for header in FORM_HEADERS
-            if (value := str(self.value(f"#term-{header.lower()}") or ""))
-        ] + self.carried
-        criteria = {
-            **self.carried_rest,
-            "match": self.value("#match"),
-            "compare": self.value("#compare"),
-            "terms": terms,
-        }
+        if value in (None, NO_FOLDER, NEW_FOLDER):
+            return ""
+
+        return str(value).strip()
+
+    # ------------------------------------------------------------------------
+    def added_actions(self) -> dict:
+        """A new filter's actions: only what the user gave; the API
+        supplies every default."""
         actions: dict = {}
 
-        if move_to := str(self.value("#move_to") or "").strip():
+        if move_to := self.folder():
             actions["move_to"] = move_to
 
         if self.value("#mark_read"):
@@ -871,13 +2485,71 @@ class AddScreen(Framed):
         if self.value("#no_stop"):
             actions["stop"] = False
 
+        return actions
+
+    # ------------------------------------------------------------------------
+    def edited_actions(self) -> dict:
+        """An edited filter's actions: what it did, with each option the
+        form shows set as the form has it, so an untouched form sends
+        them back unchanged (D26)."""
+        actions = dict(self.original_actions)
+
+        if self.offers("move_to"):
+            if move_to := self.folder():
+                actions["move_to"] = move_to
+
+            else:
+                actions.pop("move_to", None)
+
+        for key in ("keep", "discard"):
+            if self.offers(key):
+                if self.value(f"#{key}"):
+                    actions[key] = True
+
+                else:
+                    actions.pop(key, None)
+
+        if self.offers("mark_read"):
+            flags = list(actions.get("flags", []))
+            seen = any(str(flag).lower() == "\\seen" for flag in flags)
+
+            if self.value("#mark_read") and not seen:
+                flags.insert(0, "\\Seen")
+
+            elif not self.value("#mark_read"):
+                flags = [
+                    flag for flag in flags if str(flag).lower() != "\\seen"
+                ]
+
+            if flags:
+                actions["flags"] = flags
+
+            else:
+                actions.pop("flags", None)
+
+        if self.offers("no_stop"):
+            actions["stop"] = not self.value("#no_stop")
+
+        return actions
+
+    # ------------------------------------------------------------------------
+    def params(self, name: str | None = None) -> dict:
+        """``filter.add.plan``'s parameters, from the form as it stands,
+        under ``name`` where given. An edit replaces the filter and sends
+        no placement, so it stays where it is (D23)."""
         params: dict = {
-            "filter": {"version": self.version, "criteria": criteria},
-            "actions": actions,
+            "filter": {
+                "version": self.version,
+                "criteria": self.when.criteria(),
+            },
+            "actions": self.edited_actions()
+            if self.editing is not None
+            else self.added_actions(),
+            "name": name or str(self.value("#name") or "").strip(),
         }
 
-        if name := str(self.value("#name") or "").strip():
-            params["name"] = name
+        if self.editing is not None:
+            params["replace"] = True
 
         if self.value("#create_folder"):
             params["create_folder"] = True
@@ -896,69 +2568,153 @@ class AddScreen(Framed):
         return params
 
     # ------------------------------------------------------------------------
+    def renamed(self, name: str) -> None:
+        """The filter was renamed on the server: the form edits it under
+        its new name from now on (#523 D27)."""
+        self.editing = name
+        self.query_one("#add-title", Static).update(Text(self.heading()))
+
+        if self.opened_state is not None:
+            # Saved under it, so reset puts it back to this name.
+            self.opened_state["name"] = name
+
+    # ------------------------------------------------------------------------
     @work(exclusive=True, group="plan")
     async def plan(self) -> None:
-        status = self.query_one("#add-status", Static)
-        status.update(Text(""))
+        self.say("")
+        params = self.params()
+        edit = None
 
         try:
-            reply = await self.ask(
-                "filter.add.plan",
-                self.params(),
-                doing="Working out what would change",
-            )
+            if self.editing is not None:
+                edit = Edit(self.editing, params["name"], self)
+
+            if edit is not None and edit.renamed:
+                # Planned under the name it has now, to show the change;
+                # planned again under the new one once the rename is saved,
+                # since a plan is refused once the filter set has changed.
+                edit.params = params
+                reply = await self.ask(
+                    "filter.add.plan",
+                    self.params(edit.name),
+                    doing="Working out what would change",
+                )
+                rename = await self.renaming(edit, reply)
+
+                if rename is None:
+                    return
+
+            else:
+                reply = await self.ask(
+                    "filter.add.plan",
+                    params,
+                    doing="Working out what would change",
+                )
 
         except Stopped:
             return
 
         except (ApiError, ApiGone) as exc:
-            status.update(Text(render.failure(exc, again="Ctrl+S")))
+            # The form's own row says it, and goes once a field changes
+            # (R16); the popup says it whole.
+            self.say(
+                render.failure(exc, again="Ctrl+S")
+                if isinstance(exc, ApiGone)
+                or render.error_code(exc) == "password_declined"
+                else popup.short_words(exc, "Not saved", "Ctrl+S")
+            )
             self.show_status("")
+            self.failed(
+                exc,
+                command(ADD, "plan").description.rstrip("."),
+                "Not saved",
+                "Ctrl+S",
+                in_place=True,
+            )
 
             return
 
         self.show_status("")
-        self.app.push_screen(
-            PlanScreen(
-                str(reply.get("plan_id", "")), reply.get("document", {})
-            )
+        plan_id = str(reply.get("plan_id", ""))
+        document = reply.get("document", {})
+
+        if not await self.folder_name_accepted(document.get("plan", {})):
+            await self.discard_plans(plan_id, edit.rename_id if edit else "")
+
+            return
+
+        self.app.push_screen(self.plan_screen(plan_id, document, edit))
+
+    # ------------------------------------------------------------------------
+    async def folder_name_accepted(self, plan: dict) -> bool:
+        """Whether to go on with ``plan``: asked where it would create a
+        folder under a name the mail server gives one of its own. mailctl
+        finds the name, and its ``notice`` is false where the user's
+        settings silence this (#616)."""
+        alias = plan.get("alias")
+
+        if not alias or not alias.get("notice") or not plan.get("changes"):
+            return True
+
+        folder = str((plan.get("folder") or {}).get("folder", ""))
+        answer = await self.app.push_screen_wait(
+            FolderAliasScreen(folder, alias)
         )
 
+        return answer == "create"
 
-# ----------------------------------------------------------------------------
-def row(label: str, widget) -> ComposeResult:
-    """A form row: the label, then the field it names."""
-    with Horizontal(classes="row"):
-        yield Label(label)
-        yield widget
+    # ------------------------------------------------------------------------
+    async def discard_plans(self, *plan_ids: str) -> None:
+        for plan_id in filter(None, plan_ids):
+            # A plan the API no longer holds needs no discarding.
+            with contextlib.suppress(ApiError, ApiGone):
+                await self.mailctl.client.request(
+                    "plan.discard", {"plan_id": plan_id}
+                )
+
+    # ------------------------------------------------------------------------
+    async def renaming(self, edit: Edit, reply: dict) -> dict | None:
+        """The rename's plan, kept on ``edit``; where it is refused, the
+        change's plan is discarded and the refusal raised."""
+        try:
+            rename = await self.ask(
+                "filter.rename.plan",
+                {"name": edit.name, "new_name": edit.new_name},
+                doing="Working out the new name",
+            )
+
+        except BaseException:
+            with contextlib.suppress(ApiError, ApiGone):
+                await self.mailctl.client.request(
+                    "plan.discard", {"plan_id": str(reply.get("plan_id", ""))}
+                )
+
+            raise
+
+        plan = (rename.get("document") or {}).get("plan", {})
+        edit.rename_id = str(rename.get("plan_id", ""))
+        edit.rename_diff = str((plan.get("diff") or {}).get("text", ""))
+
+        return rename
+
+    # ------------------------------------------------------------------------
+    def plan_screen(
+        self, plan_id: str, document: dict, edit: Edit | None
+    ) -> "PlanScreen":
+        return PlanScreen(plan_id, document, edit)
 
 
-# ----------------------------------------------------------------------------
-def split_terms(terms: list) -> tuple[dict[str, str], list[dict]]:
-    """A filter document's terms, split into the form's fields and the
-    rest: the first term for each field's header goes in the field, and
-    every other term, or one whose value would not show as it is, is
-    carried unchanged."""
-    fields: dict[str, str] = {}
-    carried: list[dict] = []
-    known = {header.lower(): header for header in FORM_HEADERS}
+class FiltersAddScreen(AddScreen):
+    """The same form on Filters: a filter from scratch, or one to edit;
+    Esc and Done go back to Filters."""
 
-    for term in terms:
-        header = known.get(str(term.get("header", "")).lower())
-        value = term.get("value")
+    SECTION = "filters"
 
-        if (
-            header is None
-            or header in fields
-            or not isinstance(value, str)
-            or one_line(value) != value
-        ):
-            carried.append(term)
-
-        else:
-            fields[header] = value
-
-    return fields, carried
+    # ------------------------------------------------------------------------
+    def plan_screen(
+        self, plan_id: str, document: dict, edit: Edit | None
+    ) -> "PlanScreen":
+        return FiltersPlanScreen(plan_id, document, edit)
 
 
 # ----------------------------------------------------------------------------
@@ -976,11 +2732,14 @@ def section(ident: str, words: str) -> Static:
 
 
 class PlanScreen(Framed):
-    """What ``filter.add.plan`` says would change, and the decision.
+    """The confirmation, *Save this filter on the mail server?*: what
+    ``filter.add.plan`` says would change, in words, and the decision.
 
-    ``y`` carries the plan out with ``filter.add.execute`` and shows each
-    step as it lands; cancelling discards it with ``plan.discard``, so the
-    API holds no plan nobody will use.
+    The Sieve change is behind ``v``. ``y`` carries the plan out with
+    ``filter.add.execute``, and so does Enter, unless the plan has
+    something to check first. Once saved, the screen says so, naming the
+    mail server; cancelling discards the plan with ``plan.discard``, so
+    the API holds no plan nobody will use.
     """
 
     SCREEN = PLAN
@@ -991,22 +2750,28 @@ class PlanScreen(Framed):
     PlanScreen VerticalScroll {
         padding: 0 1;
     }
-    PlanScreen #placement, PlanScreen #missing {
+    PlanScreen #plan-title {
+        text-style: bold;
+    }
+    PlanScreen #warnings {
         color: $warning;
+        margin-top: 1;
+    }
+    PlanScreen #plan-note {
         margin-top: 1;
     }
     PlanScreen #diff {
         margin-top: 1;
         border: solid $primary;
         padding: 0 1;
+        display: none;
     }
-    PlanScreen #activation, PlanScreen #folder-plan {
-        margin-top: 1;
+    PlanScreen #diff.shown {
+        display: block;
     }
     PlanScreen #steps {
         height: auto;
         margin-top: 1;
-        border-top: solid $success;
         display: none;
     }
     PlanScreen #steps.shown {
@@ -1017,6 +2782,8 @@ class PlanScreen(Framed):
     }
     PlanScreen #plan-status {
         padding: 0 1;
+        border-top: solid $primary;
+        height: auto;
     }
     """
 
@@ -1024,46 +2791,90 @@ class PlanScreen(Framed):
     WAITING, SAVING, SAVED, FAILED = "waiting", "saving", "saved", "failed"
 
     # ------------------------------------------------------------------------
-    def __init__(self, plan_id: str, document: dict):
+    def __init__(self, plan_id: str, document: dict, edit: Edit | None = None):
+        """``edit``, where the plan changes a filter the form opened to
+        edit, and may rename it first (#523)."""
         super().__init__()
         self.plan_id = plan_id
         self.plan: dict = document.get("plan", {})
+        self.edit = edit
+        # A rename is a change even where the filter's content is not.
+        self.changes = bool(self.plan.get("changes")) or bool(
+            edit and edit.renamed
+        )
         self.state = self.WAITING
         self.steps: list[str] = []
+        self.diff_shown = False
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
-        plan = self.plan
-
         with VerticalScroll():
+            yield Static(Text(self.heading()), id="plan-title", markup=False)
             yield Static(Text(self.summary()), id="summary", markup=False)
-            yield section("placement", render.placement(plan.get("placement")))
-            yield section(
-                "folder-plan",
-                "\n".join(render.folder_lines(plan.get("folder"))),
-            )
-            yield section(
-                "missing",
-                render.missing_extensions(plan.get("missing_extensions", [])),
-            )
+            yield section("warnings", "\n".join(self.warnings()))
+            yield Static(Text(self.note()), id="plan-note", markup=False)
             yield Static(Text(self.diff()), id="diff", markup=False)
-            yield section("activation", render.activation(plan))
             yield Static("", id="steps", markup=False)
 
         yield Static(Text(self.prompt()), id="plan-status", markup=False)
 
     # ------------------------------------------------------------------------
+    def heading(self) -> str:
+        if not self.changes:
+            return "Nothing to save"
+
+        if self.edit is None:
+            return "Save this filter on the mail server?"
+
+        if self.edit.renamed:
+            return (
+                f"Rename {render.quoted(self.edit.name)} to "
+                f"{render.quoted(self.edit.new_name)} and save the changes?"
+            )
+
+        return f"Save the changes to {render.quoted(self.edit.name)}?"
+
+    # ------------------------------------------------------------------------
     def summary(self) -> str:
         plan = self.plan
-        name = render.quoted(plan.get("filter", ""))
+        # A folder worth a warning is said among the warnings instead.
+        folder = (
+            []
+            if render.folder_warned(plan)
+            else render.folder_lines(plan.get("folder"))
+        )
 
         return "\n".join(
             [
-                f"Filter {name} in filter set "
-                f"{render.quoted(plan.get('filterset', ''))}:",
-                f"  when:  {render.criteria(plan.get('criteria', {}))}",
-                f"  then:  {render.actions(plan.get('actions', {}))}",
+                f"Name    {one_line(str(plan.get('filter', '')))}",
+                f"When    {render.criteria(plan.get('criteria', {}))}",
+                f"Then    {render.actions(plan.get('actions', {}))}",
+                *(f"        {line}" for line in folder),
+                f"Runs    {render.runs_line(plan)}",
             ]
+        )
+
+    # ------------------------------------------------------------------------
+    def warnings(self) -> list[str]:
+        if not self.changes:
+            return []
+
+        return render.plan_warnings(self.plan)
+
+    # ------------------------------------------------------------------------
+    def note(self) -> str:
+        if not self.changes and self.edit is not None:
+            return (
+                f"Nothing changed in {render.quoted(self.edit.name)}. "
+                "Nothing to save."
+            )
+
+        if not self.changes:
+            return "The server already has this filter. Nothing to save."
+
+        return (
+            "Saved, it sorts new mail as it arrives. Mail already in the "
+            "mailbox is not touched."
         )
 
     # ------------------------------------------------------------------------
@@ -1071,11 +2882,14 @@ class PlanScreen(Framed):
         """The change to the filter set, in its own language and shown as
         it is, with its control characters escaped."""
         diff = self.plan.get("diff")
+        renamed = (
+            block(self.edit.rename_diff) + "\n\n"
+            if self.edit is not None and self.edit.renamed
+            else ""
+        )
 
         if not self.plan.get("changes") or not isinstance(diff, dict):
-            return (
-                "Nothing would change: the filter set already has this filter."
-            )
+            return renamed or "Nothing would change."
 
         note = (
             "The filter set on the server is laid out otherwise than "
@@ -1086,21 +2900,30 @@ class PlanScreen(Framed):
         )
         text = str(diff.get("text", ""))
 
-        return note + (block(text) if text.strip() else "(no change)")
+        return (
+            renamed + note + (block(text) if text.strip() else "(no change)")
+        )
 
     # ------------------------------------------------------------------------
     def prompt(self) -> str:
-        if self.plan.get("changes"):
-            return "Save it? y saves, Escape goes back and saves nothing."
+        if not self.changes:
+            return "Enter applies it to mail already here; Esc goes back."
 
-        return "Escape goes back."
+        if render.needs_care(self.plan):
+            return (
+                "Check the ! lines first. y saves anyway, v shows the "
+                "change, Esc goes back and saves nothing."
+            )
+
+        return (
+            "Enter or y saves on the server. v shows the change, Esc goes "
+            "back and saves nothing."
+        )
 
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
         if action == "save":
-            return self.state == self.WAITING and bool(
-                self.plan.get("changes")
-            )
+            return self.state == self.WAITING and bool(self.changes)
 
         if action == "back":
             return self.state != self.SAVING
@@ -1108,7 +2931,54 @@ class PlanScreen(Framed):
         if action == "done":
             return self.state in (self.SAVED, self.FAILED)
 
+        if action == "diff":
+            return bool(self.changes)
+
         return True
+
+    # ------------------------------------------------------------------------
+    def check_action(
+        self, action: str, parameters: tuple[object, ...]
+    ) -> bool | None:
+        # Enter is Save on a plan with nothing to check, and Done once it
+        # is saved; the one not in force is hidden, so Enter runs the other.
+        if action == "save_now":
+            return (
+                self.state == self.WAITING
+                and bool(self.changes)
+                and not render.needs_care(self.plan)
+            ) or False
+
+        if action == "apply":
+            return self.can_apply() or False
+
+        if action == "done" and self.state != self.FAILED:
+            return False
+
+        # Escape's entry once saved, under the overlay's word for it.
+        if action == "done_saved":
+            return self.state == self.SAVED or False
+
+        return super().check_action(action, parameters)
+
+    # ------------------------------------------------------------------------
+    def action_done_saved(self) -> None:
+        self.action_back()
+
+    # ------------------------------------------------------------------------
+    def can_apply(self) -> bool:
+        """Whether the filter is on the server to apply by its name: once
+        saved, or where the server already had it."""
+        return self.state == self.SAVED or (
+            self.state == self.WAITING and not self.changes
+        )
+
+    # ------------------------------------------------------------------------
+    def action_apply(self) -> None:
+        """Apply the filter, as the server holds it, to mail already
+        here."""
+        name = str(self.plan.get("filter") or "")
+        self.app.push_screen(ApplyScreen(name))
 
     # ------------------------------------------------------------------------
     def set_state(self, state: str, words: str) -> None:
@@ -1117,20 +2987,39 @@ class PlanScreen(Framed):
         self.refresh_bindings()
 
     # ------------------------------------------------------------------------
+    def action_diff(self) -> None:
+        """Show the Sieve change, or hide it again."""
+        self.diff_shown = not self.diff_shown
+        widget = self.query_one("#diff", Static)
+        widget.set_class(self.diff_shown, "shown")
+
+        if self.diff_shown:
+            self.call_after_refresh(widget.scroll_visible, animate=False)
+
+    # ------------------------------------------------------------------------
+    def action_save_now(self) -> None:
+        self.action_save()
+
+    # ------------------------------------------------------------------------
     def action_save(self) -> None:
-        self.set_state(self.SAVING, "Saving ... Esc stops it.")
+        self.set_state(self.SAVING, "Saving on the mail server ...")
         self.save()
 
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="save")
     async def save(self) -> None:
+        if self.edit is not None and self.edit.renamed:
+            await self.rename_and_save(self.edit)
+
+            return
+
         self.mailctl.event_sink = self.show_event
 
         try:
             result = await self.ask(
                 "filter.add.execute",
                 {"plan_id": self.plan_id},
-                doing="Saving",
+                doing="Saving on the mail server",
                 write=True,
             )
 
@@ -1141,10 +3030,13 @@ class PlanScreen(Framed):
 
         except (ApiError, ApiGone) as exc:
             self.set_state(
-                self.FAILED,
-                f"{render.failure(exc, again='y')}  Enter goes back.",
+                self.FAILED, "Not saved.  Enter goes back to the form."
             )
             self.show_status("")
+            self.refused(
+                exc,
+                f"Can't save {render.quoted(self.plan.get('filter', ''))}",
+            )
 
             return
 
@@ -1155,14 +3047,167 @@ class PlanScreen(Framed):
         self.finished(result)
 
     # ------------------------------------------------------------------------
-    def finished(self, result: object) -> None:
-        """What saving did, under the plan, and the way on."""
-        for line in render.result_lines(
-            result if isinstance(result, dict) else {}
-        ):
-            self.add_step(line)
+    async def rename_and_save(self, edit: Edit) -> None:
+        """Rename the filter, then save its changes under the new name,
+        planned again now the filter set holds it (D27). The change's
+        first plan, made to show it, is discarded, never carried out: the
+        rename changed the filter set under it."""
+        try:
+            result = await self.ask(
+                "filter.rename.execute",
+                {"plan_id": edit.rename_id},
+                doing="Renaming the filter on the mail server",
+                write=True,
+            )
 
-        self.set_state(self.SAVED, "Saved. Enter goes back to the filters.")
+        except Stopped:
+            self.set_state(self.FAILED, "Stopping ...")
+
+            return
+
+        except (ApiError, ApiGone) as exc:
+            self.set_state(
+                self.FAILED, "Not saved.  Enter goes back to the form."
+            )
+            self.show_status("")
+            self.refused(
+                exc,
+                f"Can't save {render.quoted(self.plan.get('filter', ''))}",
+            )
+
+            return
+
+        edit.form.renamed(edit.new_name)
+        self.plan["filter"] = edit.new_name
+
+        with contextlib.suppress(ApiError, ApiGone):
+            await self.mailctl.client.request(
+                "plan.discard", {"plan_id": self.plan_id}
+            )
+
+        if self.plan.get("changes"):
+            self.mailctl.event_sink = self.show_event
+
+            try:
+                reply = await self.ask(
+                    "filter.add.plan",
+                    edit.params,
+                    doing="Working out the change under the new name",
+                )
+                self.plan_id = str(reply.get("plan_id", ""))
+                result = await self.ask(
+                    "filter.add.execute",
+                    {"plan_id": self.plan_id},
+                    doing="Saving on the mail server",
+                    write=True,
+                )
+
+            except (Stopped, ApiError, ApiGone) as exc:
+                reason = (
+                    "it was stopped"
+                    if isinstance(exc, Stopped)
+                    else render.failure(exc, again="Ctrl+S").rstrip(".")
+                )
+                words = (
+                    f"Renamed to {render.quoted(edit.new_name)}; the other "
+                    f"changes were not saved: {reason}."
+                )
+                edit.form.say(words)
+                self.mailctl.reload()
+                self.set_state(
+                    self.FAILED, f"{words}  Enter goes back to the form."
+                )
+                self.show_status("")
+
+                if not isinstance(exc, Stopped):
+                    self.refused(
+                        exc,
+                        f"Renamed to {render.quoted(edit.new_name)}, but "
+                        "the other changes were not saved",
+                    )
+
+                return
+
+            finally:
+                self.mailctl.event_sink = None
+
+        self.show_status("")
+        self.finished(result)
+
+    # ------------------------------------------------------------------------
+    def refused(self, exc: ApiError | ApiGone, first: str) -> None:
+        """A save refused, said in a popup: because the filter set changed
+        since it was planned, ``first`` and then mailctl's words, and how
+        to plan it again; else mailctl's words, and the way back to the
+        form (#584)."""
+        if isinstance(exc, ApiError) and (
+            render.error_code(exc) == "filterset_changed"
+        ):
+            self.show_status(
+                f"{first}: the filter set changed.", attention=True
+            )
+            self.app.push_screen(
+                SetChangedScreen(f"{first}: {render.error_message(exc)}")
+            )
+
+            return
+
+        self.failed(
+            exc,
+            command(PLAN, "save").description.rstrip("."),
+            first,
+            "y",
+            "Close this, then Enter goes back to the form.",
+        )
+
+    # ------------------------------------------------------------------------
+    def finished(self, result: object, first: str = "") -> None:
+        """Saved: say so, naming the mail server, keep it on the notice
+        line, and read the filters again from the server."""
+        title, lines = render.saved_lines(
+            result if isinstance(result, dict) else {},
+            self.plan,
+            self.mailctl.host,
+        )
+        self.query_one("#plan-title", Static).update(Text(title))
+        self.query_one("#summary", Static).update(Text("\n".join(lines)))
+
+        for ident in ("#warnings", "#plan-note", "#diff"):
+            self.query_one(ident, Static).add_class("empty")
+
+        self.mailctl.record(
+            f"{self.saved_words()} on the mail server: filter "
+            f"{render.quoted(self.plan.get('filter', ''))}."
+        )
+        self.mailctl.reload()
+        self.set_state(self.SAVED, f"{first}{self.saved_prompt()}")
+        self.to_top()
+
+    # ------------------------------------------------------------------------
+    def saved_words(self) -> str:
+        """What saving did, by the way in: saved, changed, or renamed and
+        changed (D28)."""
+        if self.edit is None:
+            return "Saved"
+
+        if self.edit.renamed:
+            return "Renamed and changed"
+
+        return "Changed"
+
+    # ------------------------------------------------------------------------
+    def saved_prompt(self) -> str:
+        back = dict(SECTIONS).get(self.SECTION, "")
+
+        return (
+            f"Enter applies it to mail already here; Esc is done, back to "
+            f"{back}."
+        )
+
+    # ------------------------------------------------------------------------
+    def to_top(self) -> None:
+        for scroll in self.query(VerticalScroll).results(VerticalScroll):
+            scroll.scroll_home(animate=False)
 
     # ------------------------------------------------------------------------
     def stopped_answer(self, words: str) -> None:
@@ -1174,15 +3219,8 @@ class PlanScreen(Framed):
     def ran_anyway(self, wait: Wait, result: object) -> None:
         """Stopped too late: it saved, so say what it did, as a save that
         was not stopped does, after the words that say it ran."""
-        for line in render.result_lines(
-            result if isinstance(result, dict) else {}
-        ):
-            self.add_step(line)
-
-        self.set_state(
-            self.SAVED,
-            "It had already started writing, so it finished. Saved. Enter "
-            "goes back to the filters.",
+        self.finished(
+            result, "It had already started writing, so it finished. "
         )
 
     # ------------------------------------------------------------------------
@@ -1196,18 +3234,15 @@ class PlanScreen(Framed):
 
     # ------------------------------------------------------------------------
     def show_event(self, document: dict) -> None:
-        self.add_step(render.event_line(document))
+        self.add_step(f"  {render.event_line(document)}")
 
     # ------------------------------------------------------------------------
     def add_step(self, line: str) -> None:
-        """One more line under the plan: a step as it lands, or what the
-        change did once it has."""
+        """One more line under the plan: a step as it lands."""
         self.steps.append(line)
         widget = self.query_one("#steps", Static)
         widget.add_class("shown")
         widget.update(Text("\n".join(self.steps)))
-        # What it did, the backup included, is shown without scrolling
-        # (R19), however long the change above it.
         self.call_after_refresh(widget.scroll_visible, animate=False, top=True)
 
     # ------------------------------------------------------------------------
@@ -1232,11 +3267,11 @@ class PlanScreen(Framed):
         if self.state == self.SAVING:
             return "the change is being saved."
 
-        if action == "save" and self.state == self.WAITING:
+        if action in ("save", "diff") and self.state == self.WAITING:
             return "nothing would change, so there is nothing to save."
 
-        if action == "done":
-            return "nothing is saved yet; y saves, Escape goes back."
+        if action == "save":
+            return "it is saved already."
 
         return None
 
@@ -1257,3 +3292,9 @@ class PlanScreen(Framed):
 
         else:
             self.dismiss()
+
+
+class FiltersPlanScreen(PlanScreen):
+    """The same confirmation, from a form opened on Filters."""
+
+    SECTION = "filters"

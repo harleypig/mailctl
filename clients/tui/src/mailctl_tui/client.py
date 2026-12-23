@@ -17,7 +17,15 @@ from collections import deque
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-__all__ = ["CANCELLED", "ApiClient", "ApiError", "ApiGone", "Call", "Declined"]
+__all__ = [
+    "CANCELLED",
+    "NO_METHOD",
+    "ApiClient",
+    "ApiError",
+    "ApiGone",
+    "Call",
+    "Declined",
+]
 
 # A filter set or a message can make a document far longer than asyncio's
 # 64 KiB default line limit, and a line cut short does not parse.
@@ -30,6 +38,9 @@ STDERR_KEPT = 20
 # the code it refuses one with that it stopped in time, nothing written.
 CANCEL_METHOD = "$/cancelRequest"
 CANCELLED = -32800
+
+# JSON-RPC's code for a method the API does not have: an older mailctl.
+NO_METHOD = -32601
 
 # How long quitting waits for the API to end before ending it: a moment
 # for a read, which writes nothing, and longer for a change, so one already

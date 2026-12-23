@@ -16,22 +16,33 @@ import shlex
 import sys
 import time
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from typing import Any, ClassVar
 
 from rich.text import Text
-from textual import work
+from textual import events, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
 from textual.command import Provider
 from textual.containers import Vertical, VerticalScroll
 from textual.reactive import reactive
 from textual.screen import ModalScreen, Screen
+from textual.timer import Timer
 from textual.widgets import Footer, Input, Label, Static
 
-from . import prefs
-from .client import ApiClient, ApiError, ApiGone, Declined
-from .frame import Framed, Gated, GatedCommands, KeyMapScreen, action_name
+from . import about, configtest, prefs, retry, tips
+from .client import NO_METHOD, ApiClient, ApiError, ApiGone, Declined
+from .frame import (
+    Framed,
+    Gated,
+    GatedCommands,
+    KeyMapScreen,
+    MenuScreen,
+    action_name,
+    menus_shown,
+)
 from .offer import ANYWHERE, COMMANDS, STOPPED, bindings, offered
+from .popup import ErrorScreen, error_words, short_words
 from .render import (
     alert_line,
     error_code,
@@ -39,8 +50,9 @@ from .render import (
     needs_settings,
     old_name_line,
 )
-from .screens import AddScreen, PlanScreen, SearchScreen
+from .screens import AddScreen, MailScreen, PlanScreen
 from .sections import AccountScreen, FiltersScreen, FoldersScreen
+from .settings import SaveSettingsScreen, home_words
 from .text import block, one_line
 from .themes import CSS as THEME_CSS
 from .themes import NAMES, THEMES, theme_name
@@ -50,7 +62,7 @@ __all__ = ["MailctlApp", "PasswordScreen", "StoppedScreen", "main"]
 DEFAULT_API = "mailctl-api"
 
 # How long a toast stays: while one alert's toast shows, the next alert
-# goes to the notice line alone, so a burst raises one toast (R18).
+# goes to the status line alone, so a burst raises one toast (R18).
 TOAST_SECONDS = 5.0
 
 # The global commands the "mailctl stopped" screen leaves on: only the way
@@ -189,6 +201,25 @@ class StoppedScreen(Gated):
         await self.mailctl.restart()
 
 
+# ----------------------------------------------------------------------------
+def account_words(reply: dict) -> tuple[str, str]:
+    """The mailbox ``initialize`` opened, as the user knows it, and its
+    server's host; the provider's name where an older API sends no
+    account. Never the password, which the API does not send."""
+    account = reply.get("account")
+
+    if not isinstance(account, dict):
+        return one_line(str(reply.get("provider", ""))), ""
+
+    user = one_line(str(account.get("user") or ""))
+    host = one_line(str(account.get("host") or ""))
+
+    if user and host and "@" not in user:
+        return f"{user}@{host}", host
+
+    return user or host, host
+
+
 # ############################################################################
 # The app
 # ############################################################################
@@ -208,7 +239,7 @@ class MailctlApp(App[None]):
         GatedCommands
     }
     MODES: ClassVar[dict[str, str | Callable[[], Screen]]] = {
-        "mail": SearchScreen,
+        "mail": MailScreen,
         "filters": FiltersScreen,
         "folders": FoldersScreen,
         "account": AccountScreen,
@@ -218,7 +249,16 @@ class MailctlApp(App[None]):
 
     # The header's account, and the notice line's words, on every screen.
     account: reactive[str] = reactive("")
+
+    # The mail server's host name, as the API names it.
+    host = ""
     notice: reactive[str] = reactive("")
+    # The status line's message of the app's or the server's, as an alert,
+    # on every screen until its time is up or a wait takes the line.
+    message: reactive[str] = reactive("")
+    # The menu open, and the screen it is open over.
+    menu_open: reactive[str | None] = reactive(None)
+    menu_owner: Screen | None = None
 
     # ------------------------------------------------------------------------
     def __init__(self, command: list[str], env: dict[str, str] | None = None):
@@ -232,7 +272,8 @@ class MailctlApp(App[None]):
             self.register_theme(theme)
 
         self.prefs_path = prefs.path()
-        self.prefs = prefs.load(self.prefs_path)
+        self.state_path = prefs.state_path()
+        self.prefs = prefs.load(self.prefs_path, self.state_path)
         self.theme = theme_name(self.prefs.theme, self.no_color)
         self.command = command
         self.env = env
@@ -242,6 +283,10 @@ class MailctlApp(App[None]):
         self.filters_screen: FiltersScreen | None = None
         self.account_screen: AccountScreen | None = None
         self.filters_words = ""
+        # The first read of the filters failed, and none have been read.
+        self.filters_failed = False
+        # folder.list's document, once Mail or the form has read it.
+        self.folders: dict | None = None
         self.alerts: list[str] = []
         self.alert_toast_until = 0.0
         self.old_name = ""
@@ -259,6 +304,24 @@ class MailctlApp(App[None]):
         # Where an ``event`` notification goes: the screen carrying a plan
         # out, while it does.
         self.event_sink: Callable[[dict], None] | None = None
+        # What is remembered from run to run: the folder column's width as
+        # chosen, the folders open, and the tip to show next (#584).
+        self.folder_width = self.prefs.folder_width
+        # The filter list's height as chosen; 0 is under the last filter.
+        self.filter_list = self.prefs.filter_list
+        self.open_folders: set[str] = set(self.prefs.open_folders)
+        self.next_tip = self.prefs.next_tip
+        # The tip row: a notification, then blank, then the tips in turn,
+        # each for tips.TIP_SECONDS; and the reminders a round starts with.
+        self.notice_is_tip = False
+        self.row_state = "tip"
+        self.row_timer: Timer | None = None
+        self.message_timer: Timer | None = None
+        self.reminders: list[str] = []
+        # The tips of the screen shown, still to come this round, ahead of
+        # the general ones; and which screen's they are.
+        self.own_tips: list[tips.Tip] = []
+        self.own_for: tuple[tips.Tip, ...] = ()
         self.client = self.new_client()
 
     # ------------------------------------------------------------------------
@@ -278,6 +341,7 @@ class MailctlApp(App[None]):
         # stack, and an Input mounting then asks for a screen there is
         # none of, in a real terminal though not under Pilot.
         await self.switch_mode("mail")
+        self.action_show_tip()
         self.start()
 
     # ------------------------------------------------------------------------
@@ -320,39 +384,65 @@ class MailctlApp(App[None]):
 
                 return
 
-            self.start_failure = failure(exc)
+            # Kept for a section not yet shown; a popup says it whole.
+            self.start_failure = short_words(exc, "Couldn't start mailctl")
 
             if isinstance(self.screen, Framed):
-                self.screen.show_status(self.start_failure)
+                self.screen.show_status(self.start_failure, attention=True)
+
+            self.show_error("Start mailctl", exc)
 
             return
 
         self.capabilities = reply.get("capabilities", {})
-        self.account = one_line(str(reply.get("provider", "")))
+        self.account, self.host = account_words(reply)
         self.old_name = old_name_line(reply.get("old_name"))
-        self.notice = self.old_name
+
+        if self.old_name:
+            self.show_message(self.old_name)
+
         self.refresh_bindings()
+
+        mail = self.mail_screen()
+
+        if mail is not None:
+            mail.read_folders()
 
         await self.load_filters()
 
     # ------------------------------------------------------------------------
-    def filters_status(self, words: str) -> None:
-        """The Filters status line, kept for a screen not yet shown."""
+    def mail_screen(self) -> MailScreen | None:
+        """Mail's first screen, where it has been made."""
+        for screen in self._screen_stacks.get("mail", []):
+            if isinstance(screen, MailScreen):
+                return screen
+
+        return None
+
+    # ------------------------------------------------------------------------
+    def filters_status(self, words: str, waiting: bool = False) -> None:
+        """The Filters status line, kept for a screen not yet shown; a
+        wait, or a failure the user must see."""
         self.filters_words = words
 
         if self.filters_screen is not None:
-            self.filters_screen.show_status(words)
+            self.filters_screen.show_filters_words(words, waiting)
 
     # ------------------------------------------------------------------------
     async def load_filters(self) -> None:
         """Read the filters at the start, before Filters is shown: no
         screen waits on this request, so the Filters status line keeps
         what came of it."""
-        self.filters_status("Reading the filters ...")
+        doing = "Reading the filters"
+        self.filters_status(f"{doing} ...", waiting=True)
 
         try:
-            document = await self.logging_in(
-                lambda: self.client.request("filter.list"), None
+            document = await retry.retrying(
+                lambda _attempt: self.logging_in(
+                    lambda: self.client.request("filter.list"), None
+                ),
+                doing,
+                lambda words: self.filters_status(words, waiting=True),
             )
 
         except ApiError as exc:
@@ -361,16 +451,109 @@ class MailctlApp(App[None]):
 
                 return
 
-            self.filters_status(failure(exc))
+            self.filters_unread(exc)
 
             return
 
         except ApiGone as exc:
-            self.filters_status(failure(exc))
+            self.filters_unread(exc)
 
             return
 
         self.show_filters(document)
+
+    # ------------------------------------------------------------------------
+    def filters_unread(self, exc: ApiError | ApiGone) -> None:
+        """The first read of the filters failed: Filters says so, and a
+        popup does where only the user can go on."""
+        self.filters_failed = True
+
+        if (
+            isinstance(exc, ApiGone)
+            or exc.code == NO_METHOD
+            or error_code(exc) == "password_declined"
+        ):
+            self.filters_status(failure(exc))
+
+        else:
+            self.filters_status(
+                short_words(exc, "Couldn't read the filters", "Ctrl+R")
+            )
+            self.show_error("Read the filters", exc, "Ctrl+R")
+
+        if self.filters_screen is not None:
+            self.filters_screen.unread()
+
+    # ------------------------------------------------------------------------
+    def failed(
+        self,
+        screen: Framed,
+        exc: ApiError | ApiGone,
+        heading: str,
+        short: str,
+        again: str = "",
+        then: str = "",
+        in_place: bool = False,
+    ) -> None:
+        """A request of ``screen``'s that failed, after any retries: in a
+        popup, and short on its status line. The API ended, and its own
+        screen says so; a password the user declined, and the status line
+        alone says so, as the user has only just answered; and a method
+        an older mailctl does not have, which trying again cannot change,
+        is said on the status line alone, as a filter it cannot fill in
+        from a message is (#584)."""
+        say = screen.show_status if not in_place else (lambda *_args: None)
+
+        if isinstance(exc, ApiGone) or exc.code == NO_METHOD:
+            say(failure(exc))
+
+            return
+
+        if error_code(exc) == "password_declined":
+            say(failure(exc, again or "Ctrl+R"), True)
+
+            return
+
+        if not in_place:
+            screen.show_status(
+                short_words(exc, short, "" if then else again), attention=True
+            )
+
+        self.show_error(heading, exc, again, then)
+
+    # ------------------------------------------------------------------------
+    def show_error(
+        self,
+        heading: str,
+        exc: ApiError | ApiGone,
+        again: str = "",
+        then: str = "",
+    ) -> None:
+        """The error popup, over the screen up now, ``then`` in place of
+        the key that tries ``again``; one saying the same is not opened
+        twice, as two reads failing on one connection would."""
+        why, next_step = error_words(exc, "" if then else again)
+        then = " ".join(words for words in (next_step, then) if words)
+
+        for screen in self.screen_stack:
+            if isinstance(screen, ErrorScreen) and screen.lines[0][1] == why:
+                return
+
+        self.push_screen(ErrorScreen(heading, why, then))
+
+    # ------------------------------------------------------------------------
+    async def on_event(self, event: events.Event) -> None:
+        """A key: the status line's note of what was done before it goes,
+        before the key does anything, a priority key's action too (#584).
+        A click is the screen's own to see (``Framed.on_mouse_down``)."""
+        if (
+            isinstance(event, events.Key)
+            and not event.is_forwarded
+            and isinstance(self.screen, Framed)
+        ):
+            self.screen.user_acted()
+
+        await super().on_event(event)
 
     # ------------------------------------------------------------------------
     def show_filters(self, document: dict) -> None:
@@ -475,6 +658,9 @@ class MailctlApp(App[None]):
     async def action_section(self, name: str) -> None:
         """Go to a section, as it was left; the screen left stops waiting
         for what it was reading."""
+        if isinstance(self.screen, MenuScreen):
+            self.screen.dismiss()
+
         if name == self.current_mode:
             return
 
@@ -485,22 +671,12 @@ class MailctlApp(App[None]):
 
     # ------------------------------------------------------------------------
     def action_theme(self, choice: str) -> None:
-        """Put the theme ``choice`` in force and keep it for the next run
-        (D16); the status line says where, or why it could not be."""
+        """Put the theme ``choice`` in force and remember it for the next
+        run; the status line says whether the settings file will put
+        another back (#584)."""
         self.prefs.theme = choice
         self.theme = theme_name(choice, self.no_color)
-
-        try:
-            prefs.save(self.prefs_path, self.prefs)
-
-        except OSError as exc:
-            words = (
-                f"Theme: {NAMES[choice]}, for this run only; it could not be "
-                f"kept in {self.prefs_path}: {exc.strerror or exc}."
-            )
-
-        else:
-            words = f"Theme: {NAMES[choice]}. Kept in {self.prefs_path}."
+        words = self.kept("theme", f"Theme: {NAMES[choice]}")
 
         if self.no_color:
             words += " NO_COLOR is set, so the terminal's colours stay."
@@ -509,18 +685,288 @@ class MailctlApp(App[None]):
             self.screen.show_status(words)
 
     # ------------------------------------------------------------------------
+    def keep_state(self) -> str:
+        """Write what the TUI remembers to the state file; why it could
+        not, or nothing."""
+        self.prefs.folder_width = self.folder_width
+        self.prefs.filter_list = self.filter_list
+        self.prefs.open_folders = sorted(self.open_folders)
+        self.prefs.next_tip = self.next_tip
+
+        try:
+            prefs.save_state(self.state_path, self.prefs, self.prefs_path)
+
+        except OSError as exc:
+            return str(exc.strerror or exc)
+
+        return ""
+
+    # ------------------------------------------------------------------------
+    def kept(self, key: str, words: str, quiet: bool = False) -> str:
+        """Remember the setting ``key`` changed, and say so after
+        ``words``: kept for next time; or for this run, where the settings
+        file says otherwise and so wins at the next start; or for this run
+        only, where it could not be kept. ``quiet`` says nothing more where
+        it was kept."""
+        failed = self.keep_state()
+        now = getattr(self.prefs, key)
+        filed = self.prefs.settings.get(key, now)
+
+        if failed:
+            return (
+                f"{words}, for this run only; it could not be kept: {failed}."
+            )
+
+        if filed != now:
+            return (
+                f"{words}, for this run. Your settings file says "
+                f"{prefs.shown(filed)}; View, Save settings to file keeps "
+                f"{prefs.shown(now)}."
+            )
+
+        return f"{words}." if quiet else f"{words}. Kept for next time."
+
+    # ------------------------------------------------------------------------
+    def action_save_settings(self) -> None:
+        """Offer to save the settings in force into the settings file,
+        saying first what it would change (#584)."""
+        under = self.screen
+
+        if isinstance(under, MenuScreen):
+            under.dismiss()
+
+        self.keep_state()
+        plan = prefs.plan_save(self.prefs_path, self.prefs)
+        self.push_screen(SaveSettingsScreen(plan))
+
+    # ------------------------------------------------------------------------
+    def settings_saved(self, plan: prefs.SavePlan, keys: list[str]) -> None:
+        """The settings file now says what ``keys`` are in force."""
+        for key in keys:
+            self.prefs.settings[key] = plan.values[key]
+
+        names = " and ".join(
+            [", ".join(keys[:-1]), keys[-1]] if len(keys) > 1 else keys
+        )
+        self.record(f"Saved {names} to {home_words(plan.where)}.")
+
+    # ------------------------------------------------------------------------
     def action_keys(self) -> None:
-        self.push_screen(KeyMapScreen(self.screen))
+        under = self.screen
+
+        if isinstance(under, MenuScreen):
+            under.dismiss()
+            under = under.under
+
+        self.push_screen(KeyMapScreen(under))
+
+    # ------------------------------------------------------------------------
+    def action_about(self) -> None:
+        # The client is looked up as it asks: a restart replaces it.
+        self.push_screen(
+            about.AboutScreen(lambda: self.client.request("version"))
+        )
+
+    # ------------------------------------------------------------------------
+    def action_menu(self, name: str | None = None) -> None:
+        """Open a menu: ``name``, or the first on the bar. Over an open
+        menu, its own key or F10 closes it and another's opens that one.
+        A menu the screen has nothing in says so (#584)."""
+        screen = self.screen
+
+        if isinstance(screen, MenuScreen):
+            if name is None or name == screen.name_open:
+                screen.dismiss()
+
+            elif name in menus_shown(self, screen.under):
+                screen.opened(name)
+
+            return
+
+        if not isinstance(screen, Framed):
+            return
+
+        names = menus_shown(self, screen)
+
+        if not names:
+            return
+
+        if name is None:
+            # F10 opens the menu of the pane with the focus (#584).
+            name = screen.focused_menu(names)
+
+        if name not in names:
+            screen.show_status(f"The {name} menu has nothing for this screen.")
+
+            return
+
+        self.push_screen(MenuScreen(screen, name))
+
+    # ------------------------------------------------------------------------
+    def on_resize(self, event: events.Resize) -> None:
+        """A menu open is closed, rather than left where its title was; a
+        tip the row has become too narrow for gives way to one that fits,
+        where a notification is cut instead (#584)."""
+        if isinstance(self.screen, MenuScreen):
+            self.screen.dismiss()
+
+        if self.notice_is_tip and not tips.fits(self.notice, event.size.width):
+            self.show_tip()
 
     # ------------------------------------------------------------------------
     async def saved(self) -> None:
-        """A filter has been saved from Mail: close the form and its plan,
-        leaving Mail on the message, and show the filters read again."""
+        """Done with a filter saved from Mail: close the form and its plan,
+        back where the path began, Mail on the same message (#584 D6). The
+        filters were read again when it was saved."""
         while isinstance(self.screen, AddScreen | PlanScreen):
             await self.pop_screen()
 
-        self.reload()
-        await self.switch_mode("filters")
+    # ------------------------------------------------------------------------
+    async def applied(self, screen: Screen) -> None:
+        """Applying a filter is closed: back where the path began, the
+        form and its plan closed too where it began there, and the folder
+        open in Mail read again, so what moved is seen to have gone."""
+        if self.screen is screen:
+            await self.pop_screen()
+
+        if isinstance(self.screen, PlanScreen):
+            await self.saved()
+
+        if (mail := self.mail_screen()) is not None:
+            mail.action_reload()
+
+    # ------------------------------------------------------------------------
+    def record(self, words: str) -> None:
+        """Say what just happened on the tip row, with the time."""
+        self.notification(f"{datetime.now().strftime('%H:%M')} {words}")
+
+    # ------------------------------------------------------------------------
+    def notification(self, words: str) -> None:
+        """Show ``words`` on the tip row at once, in place of what was
+        there, for ``tips.TIP_SECONDS``; one too long is cut, never
+        skipped (#584)."""
+        self.notice_is_tip = False
+        self.notice = words
+        self.row_state = "notification"
+        self.restart_row()
+
+    # ------------------------------------------------------------------------
+    def show_message(self, words: str) -> None:
+        """Show an app's or a server's message on the status line of every
+        screen, for ``tips.TIP_SECONDS`` (#584)."""
+        self.message = words
+
+        if self.message_timer is not None:
+            self.message_timer.stop()
+
+        self.message_timer = self.set_timer(tips.TIP_SECONDS, self.end_message)
+
+    # ------------------------------------------------------------------------
+    def end_message(self) -> None:
+        """The message's time is up: the next tip turn starts with the
+        reminders, so a server alert gone from the line is not lost."""
+        self.message = ""
+        self.message_timer = None
+        self.reminders = self.reminders_now()
+
+    # ------------------------------------------------------------------------
+    def restart_row(self) -> None:
+        if self.row_timer is not None:
+            self.row_timer.stop()
+
+        self.row_timer = self.set_timer(tips.TIP_SECONDS, self.row_turn)
+
+    # ------------------------------------------------------------------------
+    def row_turn(self) -> None:
+        """The row's time is up: a notification clears, and the row stays
+        blank for a turn before the tips come back, the reminders first;
+        after that, the next tip."""
+        if self.row_state == "notification":
+            self.notice_is_tip = True
+            self.notice = ""
+            self.row_state = "blank"
+            self.reminders = self.reminders_now()
+
+        else:
+            self.show_tip()
+
+        self.restart_row()
+
+    # ------------------------------------------------------------------------
+    def reminders_now(self) -> list[str]:
+        """What a round of tips starts with, so a notification cleared is
+        not lost: the server's alerts this session, and the old name's
+        line."""
+        found = []
+
+        if count := len(self.alerts):
+            found.append(
+                f"{count} server alert{'s' if count > 1 else ''} this "
+                "session; 4 shows them under Account."
+            )
+
+        if self.old_name:
+            found.append(self.old_name)
+
+        return found
+
+    # ------------------------------------------------------------------------
+    def show_tip(self) -> None:
+        """The next reminder or tip that applies here and fits the row
+        whole; the row is blank where none does."""
+        columns = self.size.width
+        tried = 0
+
+        if (own := tips.own(self.screen)) is not self.own_for:
+            # Another screen: its own tips come next.
+            self.own_for = own
+            self.own_tips = list(own)
+
+        while tried <= len(tips.TIPS) + len(self.reminders) + len(own):
+            tried += 1
+
+            if self.reminders:
+                words = self.reminders.pop(0)
+
+                if tips.fits(words, columns):
+                    break
+
+                continue
+
+            if self.own_tips:
+                tip = self.own_tips.pop(0)
+
+            else:
+                tip = tips.TIPS[self.next_tip % len(tips.TIPS)]
+                self.next_tip = (self.next_tip + 1) % len(tips.TIPS)
+
+                if self.next_tip == 0:
+                    # A round is over; the next starts with the reminders,
+                    # then the screen's own tips.
+                    self.reminders = self.reminders_now()
+                    self.own_tips = list(own)
+
+            words = tip.text()
+
+            if tip.applies(
+                self.capabilities, self.filters is not None
+            ) and tips.fits(words, columns):
+                break
+
+        else:
+            words = ""
+
+        self.notice_is_tip = True
+        self.notice = words
+        self.row_state = "tip"
+        # The next run carries on from the next tip.
+        self.keep_state()
+
+    # ------------------------------------------------------------------------
+    def action_show_tip(self) -> None:
+        """The next tip, now, for a whole turn."""
+        self.show_tip()
+        self.restart_row()
 
     # ------------------------------------------------------------------------
     async def action_quit(self) -> None:
@@ -565,7 +1011,7 @@ class MailctlApp(App[None]):
 
     # ------------------------------------------------------------------------
     def on_api_notification(self, method: str, params: dict) -> None:
-        """``server.alert`` is shown as it arrives on the notice line of
+        """``server.alert`` is shown as it arrives on the status line of
         every screen, and kept under the filters; the API sends each once
         per session, so each is shown once. An ``event`` goes to the screen
         carrying a plan out."""
@@ -580,7 +1026,9 @@ class MailctlApp(App[None]):
         words = alert_line(document.get("alert", {}))
         self.alerts.append(words)
         more = len(self.alerts) - 1
-        self.notice = f"{words}  and {more} more: 4 Account" if more else words
+        self.show_message(
+            f"{words}  and {more} more: 4 Account" if more else words
+        )
 
         if self.filters_screen is not None:
             self.filters_screen.add_alert(words)
@@ -588,7 +1036,7 @@ class MailctlApp(App[None]):
         if self.account_screen is not None:
             self.account_screen.add_alert(words)
 
-        # One toast for a burst: the notice line counts the rest (R18).
+        # One toast for a burst: the status line counts the rest (R18).
         now = time.monotonic()
 
         if now >= self.alert_toast_until:
@@ -640,6 +1088,14 @@ def build_parser() -> argparse.ArgumentParser:
         description="A terminal UI for mailctl. Arguments it does not "
         "know are passed to mailctl-api, which takes mailctl's connection "
         "settings.",
+        epilog="'mailctl-tui config test' runs the configuration check, "
+        "and 'mailctl-tui version' says which versions of the TUI, mailctl "
+        "and their libraries are in use. Each prints what it found and "
+        "exits, without opening the interface, and takes the same "
+        "arguments.",
+    )
+    parser.add_argument(
+        "--version", action="version", version=about.version_line()
     )
     parser.add_argument(
         "--api",
@@ -654,7 +1110,18 @@ def build_parser() -> argparse.ArgumentParser:
 # ----------------------------------------------------------------------------
 def main(argv: list[str] | None = None) -> int:
     args, passed = build_parser().parse_known_args(argv)
-    MailctlApp([*shlex.split(args.api), *passed]).run()
+    api = shlex.split(args.api)
+    check = configtest.without_words(passed)
+
+    if check is not None:
+        return configtest.run([*api, *check])
+
+    asked = about.without_word(passed)
+
+    if asked is not None:
+        return about.run([*api, *asked])
+
+    MailctlApp([*api, *passed]).run()
 
     return 0
 

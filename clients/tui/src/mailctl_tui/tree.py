@@ -1,0 +1,645 @@
+"""Mail's folder tree, and the line beside it that widens it (#584).
+
+The folders are drawn one level of the tree at a time, each row its mark
+and its name: ``+`` for a folder with folders in it, closed, ``-`` open,
+and a space for one with none. A top-level folder's mark is in the
+tree's first column, and each level down sets the mark in by one column
+more, to the third. Textual's own nesting would cost two columns a level
+(``Tree.guide_depth`` is held to 2 or more), so the tree is one flat list
+of the rows shown, drawn again as a folder is opened or closed.
+
+The inbox is first, whatever the sort says; the rest are sorted without
+regard to case. On a server that keeps every folder inside the inbox, the
+inbox's prefix is left out of what is shown, as webmail does.
+
+Each row ends in how many messages the folder holds, where the column has
+room for it beside the name; with less, names only. The count is the
+folder's own messages, never those of the folders inside it; an empty
+folder, or one the server gave no count for, shows none (#584).
+"""
+
+from dataclasses import dataclass, field
+from typing import ClassVar
+
+from rich.cells import cell_len
+from rich.style import Style
+from rich.text import Text
+from textual import events
+from textual.binding import BindingType
+from textual.message import Message
+from textual.widget import Widget
+from textual.widgets import Tree
+from textual.widgets.tree import TreeNode
+
+from .fit import cut
+from .frame import Gated
+from .offer import MAIL, TREE, enter_binding, widget_bindings
+from .text import one_line
+
+__all__ = [
+    "DEEPEST",
+    "FOLDER_WIDTH",
+    "NARROWEST",
+    "PANES_KEEP",
+    "WIDEST",
+    "Divider",
+    "Folder",
+    "FolderTree",
+    "folder_groups",
+    "folders_of",
+    "recounted",
+    "widest",
+]
+
+# The folder column's width in characters, the divider aside: as it is
+# at the start, at the least, and at the most. However wide it is set, the
+# panes beside it keep this many columns.
+FOLDER_WIDTH = 10
+NARROWEST = 6
+WIDEST = 40
+PANES_KEEP = 40
+
+# The level from which a row is set in no further.
+DEEPEST = 3
+
+# The fewest columns a name keeps before the counts give way to it.
+NAME_KEEPS = 5
+
+
+# ----------------------------------------------------------------------------
+def widest(columns: int) -> int:
+    """The widest the folder column may be in a terminal ``columns``
+    wide: its own limit, or what leaves the panes and the divider their
+    room, but never under the narrowest."""
+    return max(NARROWEST, min(WIDEST, columns - 1 - PANES_KEEP))
+
+
+@dataclass
+class Folder:
+    """A row the tree can show: the folder's full name, which is what is
+    opened; the name shown; its level; its parent and its folders; and
+    whether the server lists it. One it does not, but whose folders it
+    lists, holds folders, not mail. How many messages it holds itself,
+    where the server said."""
+
+    name: str
+    part: str
+    depth: int
+    parent: str | None
+    listed: bool
+    children: list[str] = field(default_factory=list)
+    messages: int | None = None
+
+
+# ----------------------------------------------------------------------------
+def order(part: str, depth: int) -> tuple[int, str, str]:
+    """Where a folder sorts among its siblings: the inbox first at the top
+    level, IMAP's one name matched in any case (RFC 3501), then by name in
+    any case, then by the exact name."""
+    inbox = depth == 0 and part.casefold() == "inbox"
+
+    return (0 if inbox else 1, part.casefold(), part)
+
+
+# ----------------------------------------------------------------------------
+def count(value: object) -> int | None:
+    """A count as ``folder.list`` gave it; None where it gave none."""
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+
+    return None
+
+
+# ----------------------------------------------------------------------------
+def folders_of(document: dict) -> tuple[dict[str, Folder], list[str]]:
+    """``folder.list``'s folders as the tree's rows, by full name, and the
+    top level's names in order."""
+    delimiter = str(document.get("delimiter") or "")
+    prefix = str(document.get("prefix") or "")
+    # Folders kept inside the inbox are shown at the top level.
+    inside = (
+        bool(delimiter)
+        and prefix.endswith(delimiter)
+        and prefix[: -len(delimiter)].casefold() == "inbox"
+    )
+    items = {
+        str(item.get("name")): item
+        for item in document.get("folders", [])
+        if isinstance(item, dict) and item.get("name")
+    }
+    names = list(items)
+    found: dict[str, Folder] = {}
+
+    for name in names:
+        start = prefix if inside and name.startswith(prefix) else ""
+        rest = name[len(start) :]
+        parts = rest.split(delimiter) if delimiter else [rest]
+        parent: str | None = None
+
+        for depth, part in enumerate(parts):
+            full = start + delimiter.join(parts[: depth + 1])
+            listed = full == name
+
+            if full in found:
+                found[full].listed = found[full].listed or listed
+
+            else:
+                found[full] = Folder(full, part, depth, parent, listed)
+
+                if parent is not None:
+                    found[parent].children.append(full)
+
+            parent = full
+
+        found[name].messages = count(items[name].get("messages"))
+
+    for folder in found.values():
+        folder.children.sort(
+            key=lambda name: order(found[name].part, found[name].depth)
+        )
+
+    top = sorted(
+        (name for name, folder in found.items() if folder.parent is None),
+        key=lambda name: order(found[name].part, 0),
+    )
+
+    return found, top
+
+
+# ----------------------------------------------------------------------------
+def folder_groups(document: dict) -> tuple[list[str], list[str]]:
+    """Every folder ``folder.list`` lists, by its full name, in the two
+    groups a drop-down shows: the server's own, which are the inbox and
+    each folder with a ``role``, then the user's (#584).
+
+    Each group is by name in any case, a folder's folders after it, the
+    inbox first of all, and the server's own folders inside it right after
+    it, before the rest of the server's. A folder with no role inside one
+    of the server's is the user's."""
+    delimiter = str(document.get("delimiter") or "")
+    server: list[str] = []
+    user: list[str] = []
+
+    for item in document.get("folders", []):
+        if not isinstance(item, dict) or not item.get("name"):
+            continue
+
+        name = str(item["name"])
+        own = item.get("role") or name.casefold() == "inbox"
+        (server if own else user).append(name)
+
+    def place(name: str) -> tuple:
+        parts = name.split(delimiter) if delimiter else [name]
+
+        return [part.casefold() for part in parts], name
+
+    def server_place(name: str) -> tuple:
+        parts, _ = place(name)
+
+        return parts[0] != "inbox", parts, name
+
+    return sorted(server, key=server_place), sorted(user, key=place)
+
+
+# ----------------------------------------------------------------------------
+def recounted(
+    document: dict, folder: str, destination: str, count: int
+) -> dict:
+    """``folder.list``'s document with ``count`` messages gone from
+    ``folder``, to ``destination`` where one is named. A folder the server
+    gave no count for keeps none."""
+    change = {destination: count, folder: -count}
+
+    def counted(item: object) -> object:
+        if not isinstance(item, dict) or item.get("name") not in change:
+            return item
+
+        held = item.get("messages")
+
+        if not isinstance(held, int):
+            return item
+
+        return {**item, "messages": max(0, held + change[item["name"]])}
+
+    return {
+        **document,
+        "folders": [counted(item) for item in document.get("folders", [])],
+    }
+
+
+class FolderTree(Tree[str]):
+    """The account's folders: Enter on one lists its messages; Space, a
+    click on its mark, ``+`` and ``-``, Right and Left (``l`` and ``h``)
+    open and close one with folders in it. Opening a folder never opens or
+    closes it. Which are open is told as it changes, to be remembered."""
+
+    class Changed(Message):
+        """A folder has been opened or closed."""
+
+    OWN_KEYS = TREE
+    BINDINGS: ClassVar[list[BindingType]] = [
+        *enter_binding(MAIL, "select_cursor"),
+        *widget_bindings(TREE),
+    ]
+
+    DEFAULT_CSS = """
+    FolderTree {
+        overflow-x: hidden;
+    }
+    """
+
+    # ------------------------------------------------------------------------
+    def __init__(self, *args, **kwargs) -> None:
+        # Set first: Textual's own start measures the root's label.
+        self.folders: dict[str, Folder] = {}
+        self.top: list[str] = []
+        # The folders open: the app's, so it outlasts this screen.
+        self.open: set[str] = set()
+        # The folder listed, drawn bold.
+        self.listed = ""
+        # Over the rows shown: the deepest a mark is set in, and the
+        # widest count.
+        self.indent = 0
+        self.count_width = 0
+        super().__init__(*args, **kwargs)
+        self.auto_expand = False
+        self.show_root = False
+        self.show_guides = False
+
+    # ------------------------------------------------------------------------
+    def load(self, document: dict, open_folders: set[str]) -> None:
+        """Show ``folder.list``'s folders; of ``open_folders``, a folder
+        that no longer has folders in it is forgotten."""
+        self.folders, self.top = folders_of(document)
+        open_folders.intersection_update(
+            name for name, folder in self.folders.items() if folder.children
+        )
+        self.open = open_folders
+        self.redraw()
+
+    # ------------------------------------------------------------------------
+    def rows(self) -> list[str]:
+        """The folders shown, in order: each open one's folders under it."""
+        shown: list[str] = []
+
+        def add(names: list[str]) -> None:
+            for name in names:
+                shown.append(name)
+
+                if name in self.open:
+                    add(self.folders[name].children)
+
+        add(self.top)
+
+        return shown
+
+    # ------------------------------------------------------------------------
+    def shown_for(self, name: str) -> str:
+        """``name``, or the nearest folder above it that is shown."""
+        rows = set(self.rows())
+        found: str | None = name
+
+        while found is not None and found not in rows:
+            found = (
+                self.folders[found].parent if found in self.folders else None
+            )
+
+        return found or ""
+
+    # ------------------------------------------------------------------------
+    def redraw(self) -> None:
+        """Draw the rows shown again, the cursor kept on its folder, or on
+        the folder above it once that is closed."""
+        cursor = self.cursor_node.data if self.cursor_node else None
+        self.clear()
+        rows = [self.folders[name] for name in self.rows()]
+        self.indent = max(
+            (min(each.depth, DEEPEST) for each in rows), default=0
+        )
+        self.count_width = max(
+            (len(str(each.messages)) for each in rows if each.messages),
+            default=0,
+        )
+
+        for folder in rows:
+            self.root.add_leaf(folder.part, data=folder.name)
+
+        self.root.expand()
+
+        if cursor:
+            self.point_at(self.shown_for(cursor))
+
+    # ------------------------------------------------------------------------
+    def point_at(self, name: str) -> None:
+        """Put the cursor on the row of ``name``, if it is shown."""
+        # The rows' line numbers are worked out as the lines are read.
+        _ = self.last_line
+
+        for node in self.root.children:
+            if node.data == name:
+                self.move_cursor(node)
+
+    # ------------------------------------------------------------------------
+    def mark(self, folder: str) -> None:
+        """``folder`` is the one listed: drawn bold, its parents opened so
+        it is seen, and the cursor on it."""
+        self.listed = folder
+        parent = (
+            self.folders[folder].parent if folder in self.folders else None
+        )
+
+        opened = False
+
+        while parent is not None:
+            opened = opened or parent not in self.open
+            self.open.add(parent)
+            parent = self.folders[parent].parent
+
+        self.redraw()
+        self.point_at(folder)
+
+        if opened:
+            self.post_message(self.Changed())
+
+    # ------------------------------------------------------------------------
+    def room(self) -> int:
+        """The columns a row has."""
+        return self.scrollable_content_region.width
+
+    # ------------------------------------------------------------------------
+    def count_cell(self, folder: Folder) -> str:
+        """The count at the row's end, lined up with the others; blank
+        for an empty folder or one with no count."""
+        words = str(folder.messages) if folder.messages else ""
+
+        return " " + words.rjust(self.count_width)
+
+    # ------------------------------------------------------------------------
+    def counts_shown(self) -> bool:
+        """Whether the rows show the counts at the column's width now:
+        where any folder has one, and every name keeps ``NAME_KEEPS``
+        columns beside them."""
+        keeps = self.room() - self.indent - 1 - NAME_KEEPS
+
+        return bool(self.count_width) and keeps >= 1 + self.count_width
+
+    # ------------------------------------------------------------------------
+    def render_label(
+        self, node: TreeNode[str], base_style: Style, style: Style
+    ) -> Text:
+        """The row: its mark in the column left of its name, the name cut
+        to the room the tree has now."""
+        folder = self.folders.get(node.data or "")
+
+        if folder is None:
+            return super().render_label(node, base_style, style)
+
+        indent = " " * min(folder.depth, DEEPEST)
+        mark = " "
+
+        if folder.children:
+            mark = "-" if folder.name in self.open else "+"
+
+        counts = self.count_cell(folder) if self.counts_shown() else ""
+        room = max(1, self.room() - len(indent) - 1 - len(counts))
+        name = cut(one_line(folder.part), room)
+        label = Text(indent + mark + name)
+
+        if counts:
+            label.append(" " * (room - cell_len(name)) + counts)
+
+        # The folder listed, or the row it is hidden under, is bold.
+        if self.listed and folder.name == self.shown_for(self.listed):
+            label.stylize("bold")
+
+        label.stylize(style)
+
+        return label
+
+    # ------------------------------------------------------------------------
+    def set_open(self, name: str, wanted: bool) -> None:
+        if wanted:
+            self.open.add(name)
+
+        else:
+            self.open.discard(name)
+
+        self.redraw()
+        self.post_message(self.Changed())
+
+    # ------------------------------------------------------------------------
+    def set_all(self, wanted: bool) -> None:
+        """Every folder with folders in it opened, or closed."""
+        self.open.clear()
+
+        if wanted:
+            self.open.update(
+                name
+                for name, folder in self.folders.items()
+                if folder.children
+            )
+
+        self.redraw()
+        self.post_message(self.Changed())
+
+    # ------------------------------------------------------------------------
+    def at_cursor(self) -> Folder | None:
+        node = self.cursor_node
+
+        return self.folders.get(node.data or "") if node else None
+
+    # ------------------------------------------------------------------------
+    def say(self, words: str) -> None:
+        """Say so on the screen's status line."""
+        show = getattr(self.screen, "show_status", None)
+
+        if show is not None:
+            show(words)
+
+    # ------------------------------------------------------------------------
+    def action_toggle_folder(self) -> None:
+        folder = self.at_cursor()
+
+        if folder is None:
+            return
+
+        if not folder.children:
+            self.say(f"{one_line(folder.part)} has no folders inside it.")
+
+            return
+
+        self.set_open(folder.name, folder.name not in self.open)
+
+    # ------------------------------------------------------------------------
+    def action_unfold(self) -> None:
+        folder = self.at_cursor()
+
+        if folder is not None and folder.children:
+            self.set_open(folder.name, True)
+
+    # ------------------------------------------------------------------------
+    def action_fold(self) -> None:
+        folder = self.at_cursor()
+
+        if folder is not None and folder.children:
+            self.set_open(folder.name, False)
+
+    # ------------------------------------------------------------------------
+    def action_unfold_or_down(self) -> None:
+        """Open a closed folder; in an open one, go to its first folder."""
+        folder = self.at_cursor()
+
+        if folder is None or not folder.children:
+            return
+
+        if folder.name in self.open:
+            self.point_at(folder.children[0])
+
+        else:
+            self.set_open(folder.name, True)
+
+    # ------------------------------------------------------------------------
+    def action_fold_or_up(self) -> None:
+        """Close an open folder; otherwise go to the folder above."""
+        folder = self.at_cursor()
+
+        if folder is None:
+            return
+
+        if folder.name in self.open:
+            self.set_open(folder.name, False)
+
+        elif folder.parent is not None:
+            self.point_at(folder.parent)
+
+    # ------------------------------------------------------------------------
+    def action_toggle_node(self) -> None:
+        # Textual's own Space; the tree's nodes are all leaves to it.
+        self.action_toggle_folder()
+
+    # ------------------------------------------------------------------------
+    async def _on_click(self, event: events.Click) -> None:
+        """A click on a folder's mark opens or closes it, and moves
+        neither the cursor nor the listing; a click on a name is Textual's
+        own, which opens the folder."""
+        line = event.style.meta.get("line")
+        node = self.get_node_at_line(line) if isinstance(line, int) else None
+        folder = self.folders.get(node.data or "") if node else None
+
+        if event.chain >= 2:
+            # A double click does no more than its first click did, unless
+            # the double_click_folder setting says to open or close a
+            # folder of mail that holds folders (#584).
+            event.prevent_default()
+            screen = self.screen
+
+            if (
+                folder is not None
+                and folder.children
+                and folder.listed
+                and event.x + self.scroll_x != min(folder.depth, DEEPEST)
+                and isinstance(screen, Gated)
+                and screen.mailctl.prefs.double_click_folder
+            ):
+                self.set_open(folder.name, folder.name not in self.open)
+
+            return
+
+        if folder is None or not folder.children:
+            return
+
+        if event.x + self.scroll_x == min(folder.depth, DEEPEST):
+            # Textual's own handler, on the class above, is not run.
+            event.prevent_default()
+            self.set_open(folder.name, folder.name not in self.open)
+
+
+class Divider(Widget):
+    """The line right of the folder tree, which a drag widens or narrows
+    the tree by, and a double click puts back to its usual width. Heavy
+    while the pointer is on it or it is being dragged."""
+
+    # A press on it must not start a text selection.
+    ALLOW_SELECT = False
+
+    DEFAULT_CSS = """
+    Divider {
+        width: 1;
+        height: 1fr;
+        color: $border-blurred;
+        pointer: ew-resize;
+    }
+    """
+
+    class Drag(Message):
+        """The divider is being dragged: ``x`` is the pointer's column on
+        the screen, ``None`` once the button is let go; ``start`` on the
+        press."""
+
+        def __init__(self, x: int | None, start: bool = False) -> None:
+            super().__init__()
+            self.x = x
+            self.start = start
+
+    class Reset(Message):
+        """A double click: the usual width."""
+
+    # ------------------------------------------------------------------------
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.hot = False
+        self.dragging = False
+
+    # ------------------------------------------------------------------------
+    def render(self) -> Text:
+        glyph = "┃" if self.hot or self.dragging else "│"
+
+        return Text("\n".join(glyph for _ in range(self.size.height)))
+
+    # ------------------------------------------------------------------------
+    def on_enter(self, event: events.Enter) -> None:
+        self.hot = True
+        self.refresh()
+
+    # ------------------------------------------------------------------------
+    def on_leave(self, event: events.Leave) -> None:
+        self.hot = False
+        self.refresh()
+
+    # ------------------------------------------------------------------------
+    def on_mouse_down(self, event: events.MouseDown) -> None:
+        event.stop()
+        self.capture_mouse()
+        self.dragging = True
+        self.refresh()
+        self.post_message(self.Drag(event.screen_x, start=True))
+
+    # ------------------------------------------------------------------------
+    def on_mouse_move(self, event: events.MouseMove) -> None:
+        # Keyed on the press seen, never on the move's button: a terminal
+        # reports the button held, Textual's Pilot reports none.
+        if self.dragging:
+            event.stop()
+            self.post_message(self.Drag(event.screen_x))
+
+    # ------------------------------------------------------------------------
+    def on_mouse_up(self, event: events.MouseUp) -> None:
+        if self.dragging:
+            event.stop()
+            self.end()
+            self.post_message(self.Drag(None))
+
+    # ------------------------------------------------------------------------
+    def on_click(self, event: events.Click) -> None:
+        event.stop()
+
+        if event.chain >= 2:
+            self.post_message(self.Reset())
+
+    # ------------------------------------------------------------------------
+    def end(self) -> None:
+        """The drag is over, let go or called off."""
+        if self.dragging:
+            self.dragging = False
+            self.release_mouse()
+            self.refresh()
