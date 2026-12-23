@@ -25,6 +25,8 @@ from mailctl_tui.remove import (
     Scope,
 )
 from mailctl_tui.screens import MailScreen
+from mailctl_tui.tree import FolderTree
+from rich.cells import cell_len
 from test_app import PasswordScreen
 from test_delete import (
     FOLDERS,
@@ -1088,6 +1090,101 @@ async def test_a_move_stopped_once_sent_says_what_came_of_it(scene, partway):
 # ############################################################################
 # Every popup
 # ############################################################################
+
+
+# ----------------------------------------------------------------------------
+async def test_m_from_the_tree_names_the_folder_listed(scene):
+    """The tree's cursor is on another folder than the one listed. Break:
+    name the folder the tree's cursor is on."""
+    scene_of(scene)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await listed(pilot, app, scene)
+        tree = app.screen.query_one("#tree", FolderTree)
+        tree.focus()
+        await pilot.press("home")
+        await settle(pilot, lambda: tree.cursor_node.data == "INBOX")
+        await which_folder(pilot, app)
+
+        assert "listed from 'INBOX.Lists'" in words(app)
+
+        await pilot.press(*"arc", "enter")
+        await reach(pilot, app, MoveScopeScreen)
+        await pilot.pause()
+
+        assert "45 match this search in 'INBOX.Lists'." in boxed(app)
+        assert scene.params("mail.move.plan")[0]["folder"] == "INBOX.Lists"
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("size", [SMALL, NARROW], ids=["80x24", "60x20"])
+async def test_folders_that_differ_at_the_end_read_differently(scene, size):
+    """Two destinations alike for more than the 48 columns shown, in both
+    questions. Break: cut the end off a folder's name."""
+    ends = ("Invoices", "Receipts")
+    scene_of(scene)
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await listed(pilot, app, scene)
+
+        for end in ends:
+            plan = {
+                "folder": "INBOX.Lists",
+                "destination": f"{LONG}.{end}",
+                "count": 45,
+            }
+
+            for popup in (
+                MoveListedScreen(plan),
+                MoveScopeScreen(
+                    Scope("d-1", {**plan, "count": 20}, 25, None),
+                    Scope("d-2", plan, 0, None),
+                    True,
+                ),
+            ):
+                app.push_screen(popup)
+                await reach(pilot, app, type(popup))
+                await pilot.pause()
+                drawn = boxed(app)
+
+                assert f"{end}'" in drawn
+                assert "…" in drawn
+
+                await pilot.press("escape")
+                await reach(pilot, app, MailScreen)
+
+
+# ----------------------------------------------------------------------------
+async def test_a_long_folder_name_leaves_room_for_how_many_are_left(scene):
+    """At 60 columns the row still says what was left, and both ends of
+    the name. Break: put the name in the row whole."""
+    name = "INBOX.Customers.Northern-Region.Correspondence"
+    first = COUNTED["folders"][0]
+    scene_of(
+        scene,
+        folders={
+            **COUNTED,
+            "folders": [*COUNTED["folders"], {**first, "name": name}],
+        },
+    )
+    app = scene.app()
+
+    async with app.run_test(size=NARROW) as pilot:
+        await listed(pilot, app, scene)
+        await which_folder(pilot, app)
+        await pilot.press(*"cust", "enter")
+        await reach(pilot, app, MoveScopeScreen)
+        await pilot.press("y")
+        await settle(pilot, lambda: "25 more match." in text(app))
+
+        row = next(r for r in text(app).splitlines() if "25 more match." in r)
+
+        assert row.strip().startswith("Moved 20 messages to INBOX.")
+        assert "…" in row
+        assert "ence. 25 more match." in row
+        assert cell_len(row.strip()) == 58
 
 
 # ----------------------------------------------------------------------------

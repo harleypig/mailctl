@@ -2797,10 +2797,14 @@ class MailScreen(Framed):
             self.drop(set(uids), left)
 
         if say:
-            words = render.removed_words(result)
-
             if left:
-                words += f" {render.left_words(left, self.in_search)}"
+                more = f" {render.left_words(left, self.in_search)}"
+                # The row's padding is two columns.
+                room = self.size.width - 2 - cell_len(more)
+                words = render.removed_words(result, room) + more
+
+            else:
+                words = render.removed_words(result)
 
             self.show_status(words)
 

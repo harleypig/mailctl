@@ -19,7 +19,7 @@ from urllib.parse import unquote
 from rich.cells import cell_len
 
 from .client import ApiError, ApiGone
-from .fit import cut
+from .fit import cut, cut_middle
 from .text import in_quotes, one_line
 
 __all__ = [
@@ -1095,10 +1095,11 @@ def applied_words(document: dict) -> str:
 
 
 # ----------------------------------------------------------------------------
-def removed_words(result: dict) -> str:
+def removed_words(result: dict, room: int | None = None) -> str:
     """What ``mail.delete.execute`` or ``mail.move.execute`` did: ``Moved
     to Trash.``, by the folder's own name; ``Deleted 37 messages for
-    good.``"""
+    good.``. A folder's name too long for ``room`` columns loses its
+    middle."""
     deleted = int(result.get("deleted") or 0)
     count = deleted or int(result.get("moved") or 0)
 
@@ -1110,7 +1111,13 @@ def removed_words(result: dict) -> str:
     if deleted:
         return f"Deleted{many} for good."
 
-    return f"Moved{many} to {one_line(str(result.get('destination') or ''))}."
+    said = f"Moved{many} to "
+    folder = one_line(str(result.get("destination") or ""))
+
+    if room is not None:
+        folder = cut_middle(folder, max(1, room - cell_len(said) - 1))
+
+    return f"{said}{folder}."
 
 
 # ----------------------------------------------------------------------------

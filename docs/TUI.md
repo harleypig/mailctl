@@ -53,9 +53,9 @@ like it:
   the nearest one still listed, and the TUI says so. `n` searches again
   and keeps your place the same way. Opening a folder starts at the top,
   even if it is the one you are in.
-* **Move** the message to another folder (`m`), or every message listed
-  (`M`). Choosing the folder is all `m` asks. After you choose one, `M`
-  asks once more before anything moves. When more match than are listed,
+* **Move** the message to another folder (`m`), or every message listed or
+  all that match (`M`). Choosing the folder is all `m` asks. After you
+  choose one, `M` asks once more before anything moves. When more match than are listed,
   `M` counts them and asks which you mean: the ones listed, which it
   starts on, or all of them. A folder's own list offers every message in
   the folder. The arrows and Space choose, `y` moves them, and Escape moves

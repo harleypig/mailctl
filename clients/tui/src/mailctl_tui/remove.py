@@ -22,7 +22,7 @@ from textual.widgets._select import SelectOverlay
 
 from . import render
 from .apply import CountField
-from .fit import cut
+from .fit import cut, cut_middle
 from .matches import (
     FolderGroups,
     ListSelect,
@@ -95,8 +95,9 @@ def about(message: dict) -> str:
 
 # ----------------------------------------------------------------------------
 def folder_words(name: object) -> str:
-    """A folder's name, quoted, as a question about a group shows it."""
-    return render.quoted(cut(one_line(str(name or "")), FOLDER_WIDTH))
+    """A folder's name, quoted, as a question about a group shows it: a
+    long one keeps its end, which tells it from its siblings."""
+    return render.quoted(cut_middle(one_line(str(name or "")), FOLDER_WIDTH))
 
 
 # ----------------------------------------------------------------------------
