@@ -144,7 +144,13 @@ mode `0777` whatever you set, so it is always refused. Exactly one trailing
 newline is stripped from it, and nothing else, since a trailing space can be
 part of a password. The path may start with `~` and may use `$VAR` or
 `${VAR}`, wherever it is given — `password_file = "~/.config/mail/pw"`
-works. An unset variable is left as written, so the error names it.
+works. An unset variable is left as written, so the file is usually not
+found.
+
+Where the password file does not exist, or the password command cannot be
+run, the error says so without naming the file or command: what was given
+may be the password itself, in the wrong place. `mailctl config test` shows
+which setting gave it.
 
 An env file that sets `MAILCTL_PASSWORD` is held to the same mode rule as a
 password file: `0600` or `0400`, or it is refused with the `chmod` that fixes
