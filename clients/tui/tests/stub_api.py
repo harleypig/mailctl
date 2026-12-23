@@ -500,13 +500,14 @@ def removal_plan(scene: dict, method: str, params: dict) -> dict:
         if item["uid"] not in scene.get("gone", [])
     }
     deletes = method == "mail.delete.plan"
-    uids = params["uids"] if deletes else [params["uid"]]
+    several = "uids" in params
+    uids = params["uids"] if several else [params["uid"]]
     limit = params.get("max_messages", 500)
 
     if not uids:
         raise Refused("name at least one message UID", "no_uids", {})
 
-    if deletes and len(uids) > limit:
+    if several and len(uids) > limit:
         raise Refused(
             f"{len(uids)} message(s) selected but the ceiling is {limit}",
             "max_messages",
@@ -553,6 +554,16 @@ def removal_plan(scene: dict, method: str, params: dict) -> dict:
                 {},
             )
 
+        if params["destination"] == folder:
+            raise Refused(
+                f"the messages are already in {folder!r}",
+                "move_same_folder",
+                {},
+            )
+
+        if several:
+            plan["count"] = len(uids)
+
     if missing := [uid for uid in uids if uid not in held]:
         raise Refused(
             f"no message with uid {missing[0]} in {folder!r}; nothing was "
@@ -561,7 +572,7 @@ def removal_plan(scene: dict, method: str, params: dict) -> dict:
             {"folder": folder, "uids": missing},
         )
 
-    if deletes:
+    if several:
         plan["messages"] = [held[uid] for uid in uids]
 
     else:
@@ -575,15 +586,17 @@ def removal_result(plan: dict) -> dict:
     """What an ``execute`` of ``plan`` returns."""
     kept = {key: plan[key] for key in ("command", "folder", "destination")}
 
-    if plan["command"] == "mail move":
+    if "message" in plan:
         kept |= {"uid": plan["message"]["uid"], "moved": 1}
 
     else:
         kept |= {
             "uids": [item["uid"] for item in plan["messages"]],
-            "moved": 0 if plan["discard"] else plan["count"],
-            "deleted": plan["count"] if plan["discard"] else 0,
+            "moved": 0 if plan.get("discard") else plan["count"],
         }
+
+        if "discard" in plan:
+            kept["deleted"] = plan["count"] if plan["discard"] else 0
 
     return {"version": 2, "result": kept}
 

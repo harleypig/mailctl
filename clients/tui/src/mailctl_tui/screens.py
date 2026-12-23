@@ -81,10 +81,13 @@ from .offer import (
 from .popup import FolderAliasScreen, ResetScreen, SetChangedScreen
 from .prefs import NEVER
 from .remove import (
-    DeleteLimitScreen,
-    DeleteScopeScreen,
+    DELETING,
+    MOVING,
     DeleteScreen,
+    MoveListedScreen,
+    MoveListedToScreen,
     MoveScreen,
+    Removal,
     Scope,
     heading,
 )
@@ -891,7 +894,12 @@ class MailScreen(Framed):
                 and self.pane_with_focus() != "folder-pane"
             )
 
-        if action in ("delete_for_good", "delete_listed", "move_message"):
+        if action in (
+            "delete_for_good",
+            "delete_listed",
+            "move_message",
+            "move_listed",
+        ):
             return self.highlighted_key() is not None
 
         if action in ("previous_message", "next_message"):
@@ -930,6 +938,7 @@ class MailScreen(Framed):
             "delete_for_good",
             "delete_listed",
             "move_message",
+            "move_listed",
             "toggle_unread",
             "toggle_flag",
         ):
@@ -2303,6 +2312,10 @@ class MailScreen(Framed):
         self.take_out("move_message")
 
     # ------------------------------------------------------------------------
+    def action_move_listed(self) -> None:
+        self.take_out("move_listed")
+
+    # ------------------------------------------------------------------------
     def take_out(self, action: str) -> None:
         """Start ``action`` on the message highlighted, or on every one
         listed, pinned to the listing they were chosen from."""
@@ -2333,10 +2346,15 @@ class MailScreen(Framed):
 
         params["uids"] = (
             [item.get("uid") for item in messages]
-            if action == "delete_listed"
+            if action in ("delete_listed", "move_listed")
             else [uid]
         )
-        self.deleting(params, action)
+
+        if action == "move_listed":
+            self.moving_listed(params)
+
+        else:
+            self.deleting(params, action)
 
     # ------------------------------------------------------------------------
     @work(group="remove")
@@ -2353,7 +2371,7 @@ class MailScreen(Framed):
 
         try:
             scope = (
-                await self.choose_scope(params)
+                await self.choose_scope(params, DELETING)
                 if action == "delete_listed" and self.listing.get("more")
                 else None
             )
@@ -2363,7 +2381,9 @@ class MailScreen(Framed):
                 doing = f"Deleting {render.messages_words(scope.count)}"
 
             else:
-                plan_id, plan = await self.plan_delete(params, asks)
+                plan_id, plan = await self.plan_removal(
+                    params, DELETING, DELETING.looking if asks else doing
+                )
 
             if scope is None and (asks or plan.get("discard") is not False):
                 listed = action == "delete_listed"
@@ -2402,10 +2422,13 @@ class MailScreen(Framed):
             self.done_removing()
 
     # ------------------------------------------------------------------------
-    async def choose_scope(self, params: dict) -> Scope | None:
-        """Ask whether the messages listed go, ``params`` naming them, or
-        every one the listing's own search finds, counted now; both are
-        planned before the question, and the one not chosen is dropped.
+    async def choose_scope(
+        self, params: dict, removal: Removal
+    ) -> Scope | None:
+        """Ask whether ``removal`` takes the messages listed, ``params``
+        naming them, or every one the listing's own search finds, counted
+        now; both are planned before the question, and the one not chosen
+        is dropped.
         None where the list holds every one after all. A message gone
         between the count and the plans has them counted once more.
         Declined, ``Stopped`` is raised."""
@@ -2421,7 +2444,7 @@ class MailScreen(Framed):
                     "previews": False,
                 },
                 doing="Counting",
-                if_stopped="Nothing was deleted.",
+                if_stopped=removal.nothing,
             )
             uids = [item.get("uid") for item in found.get("messages", [])]
             unlisted = len(set(uids) - set(params["uids"]))
@@ -2429,7 +2452,8 @@ class MailScreen(Framed):
             if not unlisted:
                 return None
 
-            every: dict = {"folder": folder, "uids": uids}
+            every = {**params, "uids": uids}
+            every.pop("uidvalidity", None)
 
             if found.get("uidvalidity") is not None:
                 every["uidvalidity"] = found["uidvalidity"]
@@ -2437,8 +2461,8 @@ class MailScreen(Framed):
             scopes: list[Scope] = []
 
             try:
-                scopes.append(await self.plan_scope(params, unlisted))
-                scopes.append(await self.plan_scope(every, 0))
+                scopes.append(await self.plan_scope(params, removal, unlisted))
+                scopes.append(await self.plan_scope(every, removal, 0))
 
             except (Stopped, ApiError, ApiGone) as exc:
                 for scope in scopes:
@@ -2452,12 +2476,14 @@ class MailScreen(Framed):
                     raise
 
             else:
-                return await self.ask_scope(*scopes)
+                return await self.ask_scope(removal, *scopes)
 
         raise AssertionError("the second count returns or raises")
 
     # ------------------------------------------------------------------------
-    async def plan_scope(self, params: dict, left: int) -> Scope:
+    async def plan_scope(
+        self, params: dict, removal: Removal, left: int
+    ) -> Scope:
         """Plan one of the two choices, ``left`` of the matches staying. The
         limit is raised for one over it, as choosing it will be the user's
         leave to; nothing is carried out before that."""
@@ -2466,9 +2492,10 @@ class MailScreen(Framed):
         while True:
             try:
                 reply = await self.ask(
-                    "mail.delete.plan",
+                    f"{removal.method}.plan",
                     params,
-                    doing="Looking at what to delete",
+                    doing=removal.looking,
+                    if_stopped=removal.if_stopped,
                 )
 
             except ApiError as exc:
@@ -2493,9 +2520,11 @@ class MailScreen(Framed):
                 )
 
     # ------------------------------------------------------------------------
-    async def ask_scope(self, listed: Scope, every: Scope) -> Scope:
+    async def ask_scope(
+        self, removal: Removal, listed: Scope, every: Scope
+    ) -> Scope:
         answer = await self.question(
-            DeleteScopeScreen(listed, every, self.in_search),
+            removal.scope(listed, every, self.in_search),
             listed.plan_id,
             every.plan_id,
         )
@@ -2506,21 +2535,26 @@ class MailScreen(Framed):
                 self.discarding(scope.plan_id)
 
         if chosen is None:
-            self.show_status("Nothing was deleted.")
+            self.show_status(removal.nothing)
 
             raise Stopped
 
         return chosen
 
     # ------------------------------------------------------------------------
-    async def plan_delete(self, params: dict, asks: bool) -> tuple[str, dict]:
-        """``mail.delete.plan``'s id and plan. One over the limit offers to
+    async def plan_removal(
+        self, params: dict, removal: Removal, doing: str
+    ) -> tuple[str, dict]:
+        """The id and plan of ``removal``. One over the limit offers to
         raise it for this run; declined, ``Stopped`` is raised."""
-        doing = "Looking at what to delete" if asks else "Deleting the message"
-
         while True:
             try:
-                reply = await self.ask("mail.delete.plan", params, doing=doing)
+                reply = await self.ask(
+                    f"{removal.method}.plan",
+                    params,
+                    doing=doing,
+                    if_stopped=removal.if_stopped,
+                )
 
             except ApiError as exc:
                 fields = render.error_fields(exc)
@@ -2534,11 +2568,11 @@ class MailScreen(Framed):
                     raise
 
                 answer = await self.question(
-                    DeleteLimitScreen(count, fields.get("limit"))
+                    removal.limit(count, fields.get("limit"))
                 )
 
                 if answer != "raise":
-                    self.show_status("Nothing was deleted.")
+                    self.show_status(removal.nothing)
 
                     raise Stopped from None
 
@@ -2594,6 +2628,70 @@ class MailScreen(Framed):
             self.done_removing()
 
     # ------------------------------------------------------------------------
+    @work(group="remove")
+    async def moving_listed(self, params: dict) -> None:
+        """Ask for the folder, then once whether to move there the messages
+        ``params`` names, every one listed, or, where more match, those or
+        all that match (#647)."""
+        document = self.mailctl.folders
+        form = MoveListedToScreen(
+            len(params["uids"]),
+            str(params["folder"]),
+            folder_groups(document) if isinstance(document, dict) else None,
+        )
+        changing = False
+        left = None
+
+        try:
+            destination = await self.question(form)
+
+            if destination is None:
+                return
+
+            params = {**params, "destination": destination}
+            scope = (
+                await self.choose_scope(params, MOVING)
+                if self.listing.get("more")
+                else None
+            )
+
+            if scope is not None:
+                plan_id, plan, left = scope.plan_id, scope.plan, scope.left
+
+            else:
+                plan_id, plan = await self.plan_removal(
+                    params, MOVING, MOVING.looking
+                )
+                answer = await self.question(MoveListedScreen(plan), plan_id)
+
+                if answer != "move":
+                    self.discarding(plan_id)
+                    self.show_status(MOVING.nothing)
+
+                    return
+
+            count = int(plan.get("count") or 0)
+            changing = True
+            self.removed(
+                await self.ask(
+                    "mail.move.execute",
+                    {"plan_id": plan_id},
+                    doing=f"Moving {render.messages_words(count)}",
+                    write=True,
+                ),
+                left=left,
+            )
+
+        except Stopped:
+            return
+
+        except (ApiError, ApiGone) as exc:
+            self.remove_failed(exc, "move_listed", changing)
+
+        finally:
+            self.done_removing()
+
+    # ------------------------------------------------------------------------
     def done_removing(self) -> None:
         """The keys are the user's again, and the pane follows the
         highlight; under a popup or in another section, once Mail is back
@@ -2628,6 +2726,16 @@ class MailScreen(Framed):
                 "the list is read again."
             )
 
+        elif action == "move_listed" and code == "no_such_folder":
+            reload = key_words(command(MAIL, "reload").key or "")
+            then = f"{reload} reads the folders again."
+
+        elif changing and action == "move_listed":
+            then = (
+                "Some of the messages may already have moved, so the list is "
+                "read again."
+            )
+
         elif changing and action == "delete_listed":
             then = (
                 "Some of the messages may already be gone, so the list is "
@@ -2636,6 +2744,9 @@ class MailScreen(Framed):
 
         if action == "move_message":
             short = "Couldn't move the message"
+
+        elif action == "move_listed":
+            short = "Couldn't move them"
 
         elif action == "delete_listed":
             short = "Couldn't delete them"
@@ -2683,7 +2794,7 @@ class MailScreen(Framed):
             )
 
         if folder == self.listing.get("folder"):
-            self.drop(set(uids), again=left is not None)
+            self.drop(set(uids), left)
 
         if say:
             words = render.removed_words(result)
@@ -2694,9 +2805,10 @@ class MailScreen(Framed):
             self.show_status(words)
 
     # ------------------------------------------------------------------------
-    def drop(self, uids: set, again: bool = False) -> None:
+    def drop(self, uids: set, left: int | None = None) -> None:
         """Take ``uids`` out of the list, reading it again only where
-        nothing is left of a list that had more, or ``again``. The
+        nothing is left of a list that had more, or where ``left``, how
+        many more its search finds, is known. The
         highlight stays on its message, or goes to the next one left, or
         the last, and the pane follows it."""
         messages = self.listing.get("messages", [])
@@ -2706,7 +2818,7 @@ class MailScreen(Framed):
         place = sum(item.get("uid") not in uids for item in above)
         self.listing = {**self.listing, "messages": kept}
 
-        if again or (not kept and self.listing.get("more")):
+        if left is not None or (not kept and self.listing.get("more")):
             # The folder holds more than were listed. A search refused
             # since is not what they were listed by.
             self.list_again(self.listed)
@@ -2718,7 +2830,7 @@ class MailScreen(Framed):
         self.follow()
         self.note_pane()
 
-        if not kept and self.pane_with_focus() == "reader-pane":
+        if not kept and not left and self.pane_with_focus() == "reader-pane":
             table.focus()
 
     # ------------------------------------------------------------------------

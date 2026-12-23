@@ -8,6 +8,7 @@ from conftest import CAPABILITIES, reach, settle
 from mailctl_tui import screens
 from mailctl_tui.folders import FolderNameScreen
 from mailctl_tui.frame import CommandScreen, KeyMapScreen, MenuScreen
+from mailctl_tui.remove import MoveListedToScreen
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.sections import FiltersScreen
 from mailctl_tui.wait import Wait
@@ -20,6 +21,7 @@ from test_folder_actions import on_folder
 from test_folder_actions import scenery as folder_scene
 from test_folder_alias import alias_plan, plan_it
 from test_follow import listing, message, shows
+from textual.widgets._select import SelectOverlay
 
 OVERLAYS = {
     "ctrl+p": CommandScreen,
@@ -194,6 +196,45 @@ async def test_the_limit_stays_on_a_letter_typed_over_it(scene, overlay):
         await idle(pilot, app)
 
         assert sent(scene, "mail.delete.plan") == 1
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("overlay", OVERLAYS)
+@pytest.mark.parametrize(
+    ("total", "page", "typed", "hold"),
+    [
+        (45, 20, "y", {"hold": "mail.search", "hold_with": "previews"}),
+        (45, 20, "y", {"hold": "mail.move.plan", "hold_from": 2}),
+        (20, 20, "y", {"hold": "mail.move.plan"}),
+        (501, 501, "l", {"hold": "mail.move.plan"}),
+    ],
+    ids=["counting", "listed or all", "every one listed", "the limit"],
+)
+async def test_no_group_moves_on_a_letter_typed_over_it(
+    scene, overlay, total, page, typed, hold
+):
+    """Check 33 of #647. Break: ask about the move whatever is over
+    Mail."""
+    scene_of(scene, total=total, page=page, **hold)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await ready(pilot, app, scene, page=page)
+        await pilot.press("M")
+        await reach(pilot, app, MoveListedToScreen)
+        await settle(pilot, lambda: isinstance(app.focused, SelectOverlay))
+        await pilot.press("a", "r", "c", "enter")
+        await reach(pilot, app, MailScreen)
+        await typed_over(pilot, app, scene, overlay, typed)
+
+        if typed == "y":
+            await settle(pilot, lambda: all_dropped(scene))
+
+        else:
+            # Refused, so there was no plan to drop, and none is made anew.
+            assert sent(scene, "mail.move.plan") == 1
+
+        await idle(pilot, app)
 
 
 # ----------------------------------------------------------------------------

@@ -1,13 +1,14 @@
 """The popups over Mail that ask about a message leaving its folder
 (#548): deleting it, where that cannot be undone or takes every message
-listed, or every one that matches (#635), and choosing the folder to move
-it to.
+listed, or every one that matches (#635); choosing the folder to move it
+to; and moving every message listed, or every match (#647).
 
 What a delete does is mailctl's to say, never worked out here:
 :class:`DeleteScreen` words the plan mailctl made, and
 :class:`DeleteScopeScreen` the two it chooses between.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -35,6 +36,8 @@ from .offer import (
     DELETE,
     MAIL,
     MOVE,
+    MOVE_LISTED,
+    MOVE_LISTED_TO,
     bindings,
     command,
     enter_binding,
@@ -44,12 +47,22 @@ from .popup import LimitScreen, Popup, named
 from .text import one_line
 
 __all__ = [
+    "DELETING",
+    "MOVING",
     "DeleteLimitScreen",
     "DeleteScopeScreen",
     "DeleteScreen",
     "MoveField",
+    "MoveLimitScreen",
+    "MoveListedField",
+    "MoveListedScreen",
+    "MoveListedToScreen",
+    "MoveScopeScreen",
     "MoveScreen",
+    "Removal",
     "Scope",
+    "ScopeScreen",
+    "ToFolderScreen",
     "about",
     "heading",
 ]
@@ -57,8 +70,8 @@ __all__ = [
 # How much of a From or a Subject a popup shows: two lines of it.
 ABOUT_WIDTH = 120
 
-# How much of a folder's name DeleteScopeScreen shows: one line of it at 60
-# columns, with its quotes and what follows it.
+# How much of a folder's name a question about a group shows: one line of it
+# at 60 columns, with its quotes and what follows it.
 FOLDER_WIDTH = 48
 
 
@@ -78,6 +91,18 @@ def about(message: dict) -> str:
         f"From:    {cut(sender, ABOUT_WIDTH)}\n"
         f"Subject: {cut(subject, ABOUT_WIDTH)}"
     )
+
+
+# ----------------------------------------------------------------------------
+def folder_words(name: object) -> str:
+    """A folder's name, quoted, as a question about a group shows it."""
+    return render.quoted(cut(one_line(str(name or "")), FOLDER_WIDTH))
+
+
+# ----------------------------------------------------------------------------
+def where_they_are(one: bool) -> str:
+    """What Close does to mail not moved, ``one`` message or more."""
+    return f"leave {'it where it is' if one else 'them where they are'}"
 
 
 class DeleteScreen(Popup):
@@ -189,9 +214,9 @@ class DeleteLimitScreen(LimitScreen):
 
 @dataclass(frozen=True)
 class Scope:
-    """One answer to how many to delete: the ``mail.delete.plan`` that does
-    it, how many of the matches it leaves, and the limit it is over, if it
-    is over one."""
+    """One answer to how many go: the plan that does it, how many
+    of the matches it leaves, and the limit it is over, if it is over
+    one."""
 
     plan_id: str
     plan: dict
@@ -218,38 +243,26 @@ class ScopeCountField(CountField):
     SCREEN_KEYS = ("y", "Y", "n")
 
 
-class DeleteScopeScreen(Popup):
+class ScopeScreen(Popup):
     """Asked where more match than are ``listed``: whether those go, or
     ``every`` match, each planned already (#635). It starts on those
     listed, or on neither where even they are over the limit, as choosing
-    one is what raises it. ``y`` or the button moves the choice to the
-    trash folder; for good takes a capital ``Y``, and every match its count
-    typed first, as nobody has seen them all. Dismissed with ``listed``,
-    ``all`` or None. ``search`` says whether the list is a search's, or a
-    folder's own."""
+    one is what raises it. Dismissed with ``listed``, ``all`` or None.
+    ``search`` says whether the list is a search's, or a folder's own.
 
-    SCREEN = DELETE
-    BINDINGS: ClassVar[list[BindingType]] = [*bindings(DELETE)]
+    ``GO`` is what the popup does to them: the action of its lower-case key
+    and the id of the button that stands for it, both moving the choice to
+    a folder."""
+
+    GO: ClassVar[str]
 
     DEFAULT_CSS = """
-    DeleteScopeScreen > Vertical > RadioChoice {
+    ScopeScreen > Vertical > RadioChoice {
         margin: 1 0 0 0;
         width: 100%;
     }
-    DeleteScopeScreen > Vertical > RadioChoice.-line {
+    ScopeScreen > Vertical > RadioChoice.-line {
         layout: vertical;
-    }
-    DeleteScopeScreen > Vertical > #scope-typed-row Static {
-        width: auto;
-        padding: 0 1 0 0;
-    }
-    DeleteScopeScreen > Vertical > #scope-typed-row {
-        /* Tight, so Close stays on a screen of 20 lines. */
-        margin: 0;
-    }
-    DeleteScopeScreen #scope-typed {
-        width: 12;
-        margin-right: 1;
     }
     """
 
@@ -257,7 +270,7 @@ class DeleteScopeScreen(Popup):
     def __init__(self, listed: Scope, every: Scope, search: bool):
         self.scopes = {"listed": listed, "all": every}
         self.chosen = "" if listed.limit is not None else "listed"
-        folder = self.folder_words(every.plan.get("folder"))
+        folder = folder_words(every.plan.get("folder"))
         total = every.count
         are = "message is" if listed.count == 1 else "messages are"
         holds = (
@@ -275,29 +288,30 @@ class DeleteScopeScreen(Popup):
                 "all",
             ),
         ]
-        go = key_words(str(command(DELETE, "delete").key))
+        go = key_words(str(command(self.SCREEN, self.GO).key))
         self.labels = {
             "listed": f"Move {listed.count}  {go}",
             "all": f"Move all {total}  {go}",
         }
         super().__init__(
-            "Delete messages",
+            f"{self.GO.capitalize()} messages",
             [
                 ("scope-what", f"{listed.count} {are} listed. {holds}"),
                 ("scope-keys", self.key_lines()),
             ],
-            (("delete", self.labels["all"]),),
+            ((self.GO, self.labels["all"]),),
         )
-
-    # ------------------------------------------------------------------------
-    @staticmethod
-    def folder_words(name: object) -> str:
-        return render.quoted(cut(one_line(str(name or "")), FOLDER_WIDTH))
 
     # ------------------------------------------------------------------------
     @property
     def scope(self) -> Scope | None:
         return self.scopes.get(self.chosen)
+
+    # ------------------------------------------------------------------------
+    def choice_words(self, scope: Scope, them: str, one: bool) -> str:
+        """What the keys do with ``scope``, the choice, which are ``them``,
+        and only ``one`` message or not."""
+        raise NotImplementedError
 
     # ------------------------------------------------------------------------
     def key_lines(self) -> str:
@@ -306,38 +320,21 @@ class DeleteScopeScreen(Popup):
 
         if scope is None:
             return (
-                "Choose which to delete. mailctl deletes at most "
+                f"Choose which to {self.GO}. mailctl {self.GO}s at most "
                 f"{self.scopes['listed'].limit} in one run; either choice "
                 "raises that for this run."
             )
 
         every = self.chosen == "all"
         them = f"all {scope.count}" if every else f"the {scope.count} listed"
-        one = scope.count == 1 and not every
-        close = f"or Close to keep {'it' if one else 'them'}."
-
-        if not scope.for_good:
-            key = key_words(str(command(DELETE, "delete").key))
-            trash = self.folder_words(scope.plan.get("destination"))
-            words = f"Press {key} to move {them} to {trash}, {close}"
-
-        else:
-            key = key_words(str(command(DELETE, "delete_for_good").key))
-            words = (
-                f"Type {scope.count}, then press capital {key} to delete "
-                f"them all for good, {close} They cannot be brought back."
-                if every
-                else f"Press capital {key} to delete {them} for good, {close} "
-                f"{'It' if one else 'They'} cannot be brought back. A "
-                f"lower-case {key.lower()} does nothing."
-            )
+        words = self.choice_words(scope, them, scope.count == 1 and not every)
 
         if scope.limit is None:
             return words
 
         return (
-            f"mailctl deletes at most {scope.limit} in one run; this choice "
-            f"raises that for this run. {words}"
+            f"mailctl {self.GO}s at most {scope.limit} in one run; this "
+            f"choice raises that for this run. {words}"
         )
 
     # ------------------------------------------------------------------------
@@ -348,19 +345,12 @@ class DeleteScopeScreen(Popup):
         yield RadioChoice(self.choices, self.chosen, id="scope")
         yield keys
 
-        with Horizontal(id="scope-typed-row"):
-            yield Static(
-                f"Type {self.scopes['all'].count} to confirm:", markup=False
-            )
-            yield ScopeCountField(id="scope-typed", type="integer")
-            yield Static("", id="scope-first", markup=False)
-
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
         super().on_mount()
-        # Enter never deletes, so the button is the mouse's; ``y`` is its
+        # Enter never answers, so the button is the mouse's; ``y`` is its
         # key.
-        self.query_one("#delete", Button).can_focus = False
+        self.query_one(f"#{self.GO}", Button).can_focus = False
         self.show_choice()
 
     # ------------------------------------------------------------------------
@@ -369,22 +359,103 @@ class DeleteScopeScreen(Popup):
 
     # ------------------------------------------------------------------------
     def show_choice(self) -> None:
-        """The sentence, the button and the count's field, as the choice
-        now is."""
-        scope = self.scope
+        """The sentence and the button, as the choice now is."""
         self.lines[1] = ("scope-keys", self.key_lines())
         self.query_one("#scope-keys", Static).update(Text(self.lines[1][1]))
 
-        go = self.query_one("#delete", Button)
-        go.display = scope is not None and not scope.for_good
+        go = self.query_one(f"#{self.GO}", Button)
+        go.display = self.wanted(self.GO)
 
         if go.display:
             go.label = Text(self.labels[self.chosen])
             # A new label alone keeps the old one's width.
             go.refresh(layout=True)
 
-        self.query_one("#scope-typed-row").display = self.typing
         self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def on_radio_set_changed(self, event: RadioSet.Changed) -> None:
+        event.stop()
+        self.chosen = self.query_one("#scope", RadioChoice).value
+        self.show_choice()
+
+    # ------------------------------------------------------------------------
+    def wanted(self, action: str) -> bool:
+        return action != self.GO or self.scope is not None
+
+    # ------------------------------------------------------------------------
+    def pressed(self, ident: str | None) -> None:
+        self.dismiss(self.chosen if ident == self.GO else None)
+
+
+class DeleteScopeScreen(ScopeScreen):
+    """Whether those listed are deleted, or every match. ``y`` or the
+    button moves the choice to the trash folder; for good takes a capital
+    ``Y``, and every match its count typed first, as nobody has seen them
+    all."""
+
+    SCREEN = DELETE
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(DELETE)]
+    GO = "delete"
+
+    DEFAULT_CSS = """
+    DeleteScopeScreen > Vertical > #scope-typed-row Static {
+        width: auto;
+        padding: 0 1 0 0;
+    }
+    DeleteScopeScreen > Vertical > #scope-typed-row {
+        /* Tight, so Close stays on a screen of 20 lines. */
+        margin: 0;
+    }
+    DeleteScopeScreen #scope-typed {
+        width: 12;
+        margin-right: 1;
+    }
+    """
+
+    # ------------------------------------------------------------------------
+    def choice_words(self, scope: Scope, them: str, one: bool) -> str:
+        close = f"or Close to keep {'it' if one else 'them'}."
+
+        if not scope.for_good:
+            key = key_words(str(command(DELETE, "delete").key))
+            trash = folder_words(scope.plan.get("destination"))
+
+            return f"Press {key} to move {them} to {trash}, {close}"
+
+        key = key_words(str(command(DELETE, "delete_for_good").key))
+
+        return (
+            f"Type {scope.count}, then press capital {key} to delete "
+            f"them all for good, {close} They cannot be brought back."
+            if self.chosen == "all"
+            else f"Press capital {key} to delete {them} for good, {close} "
+            f"{'It' if one else 'They'} cannot be brought back. A "
+            f"lower-case {key.lower()} does nothing."
+        )
+
+    # ------------------------------------------------------------------------
+    def compose_lines(self) -> ComposeResult:
+        yield from super().compose_lines()
+
+        with Horizontal(id="scope-typed-row"):
+            yield Static(
+                f"Type {self.scopes['all'].count} to confirm:", markup=False
+            )
+            yield ScopeCountField(id="scope-typed", type="integer")
+            yield Static("", id="scope-first", markup=False)
+
+    # ------------------------------------------------------------------------
+    def show_choice(self) -> None:
+        """The count's field too, empty, as a count typed for one choice
+        never stands for a later one; it has the focus where it is needed."""
+        super().show_choice()
+        self.query_one("#scope-typed", Input).value = ""
+        self.query_one("#scope-first", Static).update("")
+        self.query_one("#scope-typed-row").display = self.typing
+
+        if self.typing:
+            self.query_one("#scope-typed").focus()
 
     # ------------------------------------------------------------------------
     @property
@@ -393,18 +464,6 @@ class DeleteScopeScreen(Popup):
         scope = self.scope
 
         return self.chosen == "all" and scope is not None and scope.for_good
-
-    # ------------------------------------------------------------------------
-    def on_radio_set_changed(self, event: RadioSet.Changed) -> None:
-        event.stop()
-        self.chosen = self.query_one("#scope", RadioChoice).value
-        # A count typed for one choice never stands for a later one.
-        self.query_one("#scope-typed", Input).value = ""
-        self.query_one("#scope-first", Static).update("")
-        self.show_choice()
-
-        if self.typing:
-            self.query_one("#scope-typed").focus()
 
     # ------------------------------------------------------------------------
     def on_input_changed(self, event: Input.Changed) -> None:
@@ -428,10 +487,6 @@ class DeleteScopeScreen(Popup):
         return True
 
     # ------------------------------------------------------------------------
-    def pressed(self, ident: str | None) -> None:
-        self.dismiss(self.chosen if ident == "delete" else None)
-
-    # ------------------------------------------------------------------------
     def action_delete(self) -> None:
         self.dismiss(self.chosen)
 
@@ -450,16 +505,30 @@ class DeleteScopeScreen(Popup):
         self.dismiss(self.chosen)
 
 
+# ############################################################################
+# Moving
+# ############################################################################
+
+
 class MoveField(Input):
     """The folder to move a message to, typed; its Enter moves it."""
 
     BINDINGS: ClassVar[list[BindingType]] = [*enter_binding(MOVE, "submit")]
 
 
+class MoveListedField(Input):
+    """The folder to move every message listed to, typed; its Enter goes on
+    to the question."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        *enter_binding(MOVE_LISTED_TO, "submit")
+    ]
+
+
 class MoveFolder(ListSelect):
-    """The folder to move a message to: the filter form's drop-down, open
-    as the popup opens. Choosing one moves the message; Escape closes the
-    popup with it."""
+    """The folder to move mail to: the filter form's drop-down, open as the
+    popup opens. Choosing one answers the popup; Escape closes the popup
+    with it."""
 
     PROMPT = "choose a folder"
     NAME_WIDTH = 40
@@ -470,37 +539,26 @@ class MoveFolder(ListSelect):
             self.screen.dismiss(None)
 
 
-class MoveScreen(Popup):
-    """The folder to move ``message``, in ``folder``, to: chosen from the
-    account's ``folders``, its own left out; or typed, where they are not
-    known. Dismissed with the folder, or None."""
+class ToFolderScreen(Popup):
+    """The folder to move mail in ``folder`` to, asked as ``label`` under
+    ``lines``: chosen from the account's ``folders``, its own left out; or
+    typed, where they are not known. Dismissed with the folder, or None."""
 
-    SCREEN = MOVE
-    BINDINGS: ClassVar[list[BindingType]] = [*bindings(MOVE)]
+    FIELD: ClassVar[type[Input]]
 
-    DEFAULT_CSS = row_css("MoveScreen")
+    DEFAULT_CSS = row_css("ToFolderScreen")
 
     # ------------------------------------------------------------------------
     def __init__(
-        self, message: dict, folder: str, folders: FolderGroups | None
+        self,
+        heading: str,
+        lines: list[tuple[str, str]],
+        label: str,
+        folder: str,
+        folders: FolderGroups | None,
     ):
-        super().__init__(
-            heading("move_message"),
-            [
-                ("move-about", about(message)),
-                (
-                    "move-keys",
-                    f"It is in {render.quoted(folder)}. Enter on another "
-                    "folder moves it there; typing a name finds it.",
-                )
-                if folders is not None
-                else (
-                    "move-keys",
-                    f"It is in {render.quoted(folder)}. Type another "
-                    "folder's name; Enter moves it there.",
-                ),
-            ],
-        )
+        super().__init__(heading, lines)
+        self.label = label
         server, user = folders or ([], [])
         self.entries = grouped(
             (
@@ -513,10 +571,10 @@ class MoveScreen(Popup):
     def compose_lines(self) -> ComposeResult:
         yield from super().compose_lines()
         yield from row(
-            "Move it to",
+            self.label,
             MoveFolder(self.entries, None, id="move-folder")
             if self.entries
-            else MoveField(placeholder="the folder's name", id="move-folder"),
+            else self.FIELD(placeholder="the folder's name", id="move-folder"),
         )
 
     # ------------------------------------------------------------------------
@@ -543,3 +601,199 @@ class MoveScreen(Popup):
 
         if name := event.value.strip():
             self.dismiss(name)
+
+
+class MoveScreen(ToFolderScreen):
+    """The folder to move ``message`` to, which choosing it does."""
+
+    SCREEN = MOVE
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(MOVE)]
+    FIELD = MoveField
+
+    # ------------------------------------------------------------------------
+    def __init__(
+        self, message: dict, folder: str, folders: FolderGroups | None
+    ):
+        super().__init__(
+            heading("move_message"),
+            [
+                ("move-about", about(message)),
+                (
+                    "move-keys",
+                    f"It is in {render.quoted(folder)}. Enter on another "
+                    "folder moves it there; typing a name finds it.",
+                )
+                if folders is not None
+                else (
+                    "move-keys",
+                    f"It is in {render.quoted(folder)}. Type another "
+                    "folder's name; Enter moves it there.",
+                ),
+            ],
+            "Move it to",
+            folder,
+            folders,
+        )
+
+
+class MoveListedToScreen(ToFolderScreen):
+    """The folder to move the ``count`` messages listed to, which choosing
+    it does not yet do. At the top of the screen, its list short, so the
+    list open under the field covers neither the field nor the words at 60
+    columns by 20 rows (#647)."""
+
+    SCREEN = MOVE_LISTED_TO
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(MOVE_LISTED_TO)]
+    FIELD = MoveListedField
+
+    DEFAULT_CSS = """
+    MoveListedToScreen {
+        align: center top;
+    }
+    MoveListedToScreen MoveFolder > SelectOverlay {
+        max-height: 10;
+    }
+    """
+
+    # ------------------------------------------------------------------------
+    def __init__(self, count: int, folder: str, folders: FolderGroups | None):
+        are = "is" if count == 1 else "are"
+        choose = (
+            "Choose a folder."
+            if folders is not None
+            else "Type another folder's name and press Enter."
+        )
+        super().__init__(
+            heading("move_listed"),
+            [
+                (
+                    "move-listed-what",
+                    f"{render.messages_words(count)} {are} listed from "
+                    f"{folder_words(folder)}. {choose} Nothing moves until "
+                    "you answer the next question.",
+                )
+            ],
+            "Move it to" if count == 1 else "Move them to",
+            folder,
+            folders,
+        )
+
+
+class MoveListedScreen(Popup):
+    """Asked before ``plan``, a ``mail.move.plan``'s of every message
+    listed, is carried out. Close, the button the focus starts on, or ``n``
+    leaves them; ``y`` or the button moves them (#647)."""
+
+    SCREEN = MOVE_LISTED
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(MOVE_LISTED)]
+
+    # ------------------------------------------------------------------------
+    def __init__(self, plan: dict):
+        count = int(plan.get("count") or 0)
+        key = key_words(str(command(MOVE_LISTED, "move").key))
+        them = "it" if count == 1 else "them"
+        super().__init__(
+            heading("move_listed"),
+            [
+                (
+                    "move-what",
+                    f"Move the {render.messages_words(count)} listed from "
+                    f"{folder_words(plan.get('folder'))} to "
+                    f"{folder_words(plan.get('destination'))}?",
+                ),
+                (
+                    "move-only",
+                    "Only the messages in the list go. Any others in the "
+                    "folder stay.",
+                ),
+                (
+                    "move-keys",
+                    f"Press {key} to move {them}, or Close to "
+                    f"{where_they_are(count == 1)}.",
+                ),
+            ],
+            (("move", f"Move {them}  {key}"),),
+        )
+
+    # ------------------------------------------------------------------------
+    def action_move(self) -> None:
+        self.dismiss("move")
+
+
+class MoveLimitScreen(LimitScreen):
+    """Every message listed, but more than mailctl moves in one run."""
+
+    SCREEN = CEILING
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(CEILING)]
+
+    # ------------------------------------------------------------------------
+    def __init__(self, count: int, limit: object):
+        super().__init__(
+            heading("move_listed"),
+            f"Can't move all {render.messages_words(count)} listed: mailctl "
+            f"moves at most {limit} in one run. Nothing has been moved.",
+            f"To move all {count}, press {named(CEILING, 'raise_limit')}. "
+            "It still asks before anything is moved.",
+            count,
+        )
+
+
+class MoveScopeScreen(ScopeScreen):
+    """Whether those listed are moved, or every match, to the folder
+    already chosen: ``y`` or the button does either (#647)."""
+
+    SCREEN = MOVE_LISTED
+    BINDINGS: ClassVar[list[BindingType]] = [*bindings(MOVE_LISTED)]
+    GO = "move"
+
+    # ------------------------------------------------------------------------
+    def choice_words(self, scope: Scope, them: str, one: bool) -> str:
+        key = key_words(str(command(MOVE_LISTED, "move").key))
+
+        return (
+            f"Press {key} to move {them} to "
+            f"{folder_words(scope.plan.get('destination'))}, or Close to "
+            f"{where_they_are(one)}."
+        )
+
+    # ------------------------------------------------------------------------
+    def action_move(self) -> None:
+        self.dismiss(self.chosen)
+
+
+# ############################################################################
+# A group of messages
+# ############################################################################
+
+
+@dataclass(frozen=True)
+class Removal:
+    """What is done to every message listed, or every match, and how it is
+    asked about: the API's ``method``, whose ``.plan`` is waited on as
+    ``looking``; ``nothing``, what a no comes to, and ``if_stopped``, what
+    stopping the plan does; and the popups that ask which of them go
+    (``scope``) and offer to raise the ``limit``."""
+
+    method: str
+    looking: str
+    nothing: str
+    scope: type[ScopeScreen]
+    limit: Callable[[int, object], LimitScreen]
+    if_stopped: str = ""
+
+
+DELETING = Removal(
+    "mail.delete",
+    "Looking at what to delete",
+    "Nothing was deleted.",
+    DeleteScopeScreen,
+    DeleteLimitScreen,
+)
+MOVING = Removal(
+    "mail.move",
+    "Looking at what to move",
+    "Nothing was moved.",
+    MoveScopeScreen,
+    MoveLimitScreen,
+    if_stopped="Nothing was moved.",
+)

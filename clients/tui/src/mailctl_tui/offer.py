@@ -82,6 +82,8 @@ ERROR = "error"
 FIND = "find"
 DELETE = "delete"
 MOVE = "move"
+MOVE_LISTED_TO = "move-listed-to"
+MOVE_LISTED = "move-listed"
 SUBFOLDER = "subfolder"
 FOLDER_NAME = "folder-name"
 FOLDER_CHANGE = "folder-change"
@@ -472,6 +474,16 @@ COMMANDS: tuple[Command, ...] = (
         menu="Message",
         group=2,
     ),
+    # Every message in the list, as X deletes them (#647).
+    Command(
+        MAIL,
+        "M",
+        "move_listed",
+        "Move all listed...",
+        path="mail move",
+        menu="Message",
+        group=2,
+    ),
     Command(
         MAIL,
         "delete",
@@ -700,6 +712,12 @@ COMMANDS: tuple[Command, ...] = (
     Command(DELETE, "y", "delete", "Delete"),
     Command(DELETE, "Y", "delete_for_good", "Delete for good"),
     Command(MOVE, "escape", "back", "Close"),
+    # The folder to move every message listed to, then which of them go. A
+    # move loses nothing, so a lower-case y is enough for any of it (#647).
+    Command(MOVE_LISTED_TO, "escape", "back", "Close"),
+    Command(MOVE_LISTED, "escape", "back", "Close"),
+    Command(MOVE_LISTED, "n", "back", "Close", shown=False),
+    Command(MOVE_LISTED, "y", "move", "Move"),
     # A new folder inside another, for the filter form (#634).
     Command(SUBFOLDER, "escape", "back", "Close"),
     # A folder named, to create or rename it from the tree; and the
@@ -809,6 +827,7 @@ COMMANDS: tuple[Command, ...] = (
 ENTER: tuple[Command, ...] = (
     Command(FIND, "enter", "submit", "Search"),
     Command(MOVE, "enter", "submit", "Move it there"),
+    Command(MOVE_LISTED_TO, "enter", "submit", "Use this folder"),
     Command(SUBFOLDER, "enter", "submit", "Use this folder"),
     Command(FOLDER_NAME, "enter", "submit", "Show what it does"),
     Command(MAIL, "enter", "select_cursor", "Open"),

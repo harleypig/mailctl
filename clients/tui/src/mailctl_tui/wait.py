@@ -11,7 +11,13 @@ import asyncio
 import time
 
 from .client import CANCELLED, ApiError, Call
-from .render import APPLY_STOPPED, error_code, failure
+from .render import (
+    APPLY_STOPPED,
+    PARTWAY,
+    error_code,
+    error_message,
+    failure,
+)
 from .text import one_line
 
 __all__ = [
@@ -77,8 +83,8 @@ def wait_line(wait: Wait, tick: int) -> str:
 def stopped_words(wait: Wait, answer: object) -> str:
     """What a stopped request did, from the API's answer to it: refused as
     cancelled, nothing changed; or a result, so it ran. A request that ran
-    is never called stopped, and an apply that failed partway is never
-    called finished (#625)."""
+    is never called stopped, and an apply, or a move of a group, that
+    failed partway is never called finished (#625, #647)."""
     if wait.if_stopped:
         return wait.if_stopped
 
@@ -94,6 +100,11 @@ def stopped_words(wait: Wait, answer: object) -> str:
 
     if isinstance(answer, ApiError) and error_code(answer) == APPLY_STOPPED:
         return failure(answer)
+
+    if isinstance(answer, ApiError) and error_code(answer) == PARTWAY:
+        return (
+            f"Some mail may have been changed. mailctl {error_message(answer)}"
+        )
 
     if wait.write:
         return "It had already started writing, so it finished."

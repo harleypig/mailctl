@@ -25,6 +25,9 @@ ManageSieve double lists the file's ``sieve_caps`` as its extensions
 where it is set, and the IMAP double advertises the file's ``imap_caps``
 beside its own. A MOVE of
 the file's ``move_fails``, a UID, is refused by the server. Where the
+file has ``mail``, each folder's messages by UID, the IMAP double holds
+those in place of ``messages`` and a MOVE takes them from one folder to
+the other in the file, under new UIDs, as a server does. Where the
 file's ``unreachable`` is set, neither server can be reached: each
 connection fails as a refused socket does, before any login, or, where it
 is ``"tls"``, fails its TLS handshake.
@@ -274,6 +277,7 @@ def imap_double() -> FakeIMAPClient:
             raise IMAPClientError("over quota")
 
         move(uids, destination)
+        carry(client.selected, uids, destination)
 
     client.move = moving
 
@@ -296,10 +300,20 @@ def imap_double() -> FakeIMAPClient:
 
     def selecting(folder, readonly=True):
         client.uidvalidity.update(load().get("uidvalidity", {}))
+        hold_mail(client)
 
         return select(folder, readonly)
 
     client.select_folder = selecting
+    listed = client.list_folders
+
+    def listing():
+        hold_mail(client)
+
+        return listed()
+
+    client.list_folders = listing
+    hold_mail(client)
 
     alert = state.get("alert")
 
@@ -319,6 +333,35 @@ def imap_double() -> FakeIMAPClient:
         client.search = alerting
 
     return client
+
+
+# ----------------------------------------------------------------------------
+def hold_mail(client: FakeIMAPClient) -> None:
+    """Give the double the mail the file's ``mail`` holds now, and count
+    it."""
+    for folder, held in load().get("mail", {}).items():
+        client.folder_messages[folder] = {
+            int(uid): raw.encode("utf-8") for uid, raw in held.items()
+        }
+        client.counts[folder] = (len(held), 0, 0)
+
+
+# ----------------------------------------------------------------------------
+def carry(folder: str | None, uids, destination: str) -> None:
+    """Move ``uids`` in the file's ``mail``, where it has any."""
+    state = load()
+    mail = state.get("mail")
+
+    if mail is None:
+        return
+
+    there = mail.setdefault(destination, {})
+
+    for uid in uids:
+        new = max(map(int, there), default=0) + 1
+        there[str(new)] = mail[folder].pop(str(uid))
+
+    save(state)
 
 
 # ----------------------------------------------------------------------------

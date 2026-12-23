@@ -24,6 +24,7 @@ from .text import in_quotes, one_line
 
 __all__ = [
     "APPLY_STOPPED",
+    "PARTWAY",
     "actions",
     "activation",
     "alert_line",
@@ -74,6 +75,8 @@ ANSWERED = "\\answered"
 # The code of an apply over several folders that stopped at one that
 # failed, the folders before it done.
 APPLY_STOPPED = "apply_stopped"
+# The code of any other change that did some of what was asked and failed.
+PARTWAY = "partial_execution"
 
 
 # ----------------------------------------------------------------------------
