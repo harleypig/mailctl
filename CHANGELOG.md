@@ -152,6 +152,11 @@ FEATURES:
   A filter that would create a folder under a name the mail server treats
   as one of its own, such as `Spam`, asks first ([#616]), unless
   `folder_alias_notice` is `false`.
+* **The TUI's filter form can name a new folder inside one you have**
+  ([#634]). "New subfolder..." in the folder list asks which folder to put
+  it under and for its name, and joins the two with the mail server's own
+  separator. It shows the whole name as you type, and says when that
+  folder is already there. The folder is created when the filter is saved.
 * **The TUI says when a filter is saved on the mail server, and applies
   it to mail already there** ([#584], [#524]). After a save, or with `x`
   on Filters, choose the open folder, the default one, or every folder.
@@ -2492,6 +2497,7 @@ NOTES:
 [#547]: https://github.com/harleypig/mailctl/issues/547
 [#548]: https://github.com/harleypig/mailctl/issues/548
 [#584]: https://github.com/harleypig/mailctl/issues/584
+[#634]: https://github.com/harleypig/mailctl/issues/634
 [#616]: https://github.com/harleypig/mailctl/issues/616
 [#612]: https://github.com/harleypig/mailctl/issues/612
 [#609]: https://github.com/harleypig/mailctl/issues/609

@@ -45,6 +45,7 @@ from mailctl_tui.render import header_block
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.sections import CantEditScreen, FiltersScreen
 from mailctl_tui.settings import SaveSettingsScreen
+from mailctl_tui.subfolder import SubfolderScreen
 from mailctl_tui.tips import TIPS
 from textual.command import CommandPalette
 from textual.widgets import DataTable, Static
@@ -596,6 +597,7 @@ OVERLAYS = {
     "DeleteLimitScreen": lambda app: DeleteLimitScreen(612, 500),
     "DeleteScreen": lambda app: DeleteScreen({"count": 1}),
     "MoveScreen": lambda app: MoveScreen({}, "INBOX", (["INBOX"], ["Lists"])),
+    "SubfolderScreen": lambda app: SubfolderScreen(FOLDERS, "INBOX"),
     "AboutScreen": lambda app: AboutScreen(
         lambda: app.client.request("version")
     ),

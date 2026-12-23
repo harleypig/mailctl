@@ -33,6 +33,7 @@ from mailctl_tui.popup import (
 from mailctl_tui.remove import DeleteLimitScreen, DeleteScreen, MoveScreen
 from mailctl_tui.screens import PlanScreen
 from mailctl_tui.sections import AccountScreen, CantEditScreen, FiltersScreen
+from mailctl_tui.subfolder import SubfolderScreen
 from test_flow import held_message, open_plan, ready, shown
 from test_guards import listed
 from textual.widgets import (
@@ -192,6 +193,21 @@ def popups() -> dict:
         "about": AboutScreen(about_answer),
         "about, too old": AboutScreen(about_too_old),
         "move, typed": MoveScreen({}, "INBOX", None),
+        **{
+            f"subfolder, {state}": SubfolderScreen(
+                {"delimiter": ".", "folders": [{"name": "Lists.GitHub"}]},
+                parent,
+                name,
+            )
+            for state, parent, name in (
+                ("no parent", "", ""),
+                ("no name", "Lists", ""),
+                ("separator", "Lists", "a.b"),
+                ("new", "Lists", "a"),
+                ("there", "Lists", "GitHub"),
+                ("capitals", "Lists", "github"),
+            )
+        },
         "refused": ErrorScreen("Read the folders", *error_words(refused)),
         "find": FindScreen({}, (["INBOX"], ["Lists"])),
         "no connection": ErrorScreen(

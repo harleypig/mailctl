@@ -69,6 +69,7 @@ from mailctl_tui.sections import (
     FoldersScreen,
 )
 from mailctl_tui.settings import SaveSettingsScreen
+from mailctl_tui.subfolder import SubfolderName, SubfolderScreen
 from textual.app import get_system_commands_provider
 from textual.binding import Binding
 from textual.command import CommandList, CommandPalette
@@ -212,6 +213,7 @@ SCREENS = (
     DeleteScreen,
     DeleteLimitScreen,
     MoveScreen,
+    SubfolderScreen,
     AboutScreen,
 )
 
@@ -231,6 +233,7 @@ ENTER_WIDGETS = {
     FindName: "find",
     FindValue: "find",
     MoveField: "move",
+    SubfolderName: "subfolder",
 }
 
 

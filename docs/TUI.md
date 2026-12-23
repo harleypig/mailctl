@@ -23,7 +23,9 @@ makes a filter for mail like it:
   message, its List-Id, else its From, as `mail search --like` does, and
   you choose what the filter does. The form offers only what your
   provider declares: where the filter goes, letting later filters see the
-  mail, showing a new folder in webmail, and each action.
+  mail, showing a new folder in webmail, and each action. In the list of
+  folders, "New subfolder..." names a new one inside a folder you have,
+  without your typing the separator.
 * **See what would change** (`Ctrl+S`): what the filter matches and does,
   any filter that would keep it from firing, the folder it would create,
   and the diff. `y` saves it, backing the filter set up first and saying

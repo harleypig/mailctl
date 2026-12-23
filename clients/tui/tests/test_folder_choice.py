@@ -96,8 +96,9 @@ async def saved_actions(pilot, app, scene) -> dict:
 async def test_the_server_s_folders_come_first_then_the_user_s(scene):
     """The operator: "grouped by server provided first, then user created
     in alphabetic order", with "a divider line between". No folder is
-    first of all, and New folder... ends the server's. Break: list the
-    folders as sent, or in one group, and this goes red."""
+    first of all, and New folder... and New subfolder... end the server's.
+    Break: list the folders as sent, or in one group, and this goes
+    red."""
     scene.flow(folders=FOLDERS)
     app = scene.app()
 
@@ -109,6 +110,7 @@ async def test_the_server_s_folders_come_first_then_the_user_s(scene):
             "Don't move it",
             *SERVER,
             "New folder...",
+            "New subfolder...",
             "─" * 52,
             *USER,
         ]
@@ -202,15 +204,15 @@ async def test_a_folder_is_chosen_by_the_mouse(scene):
 
         overlay = select.query_one(SelectOverlay)
         # The entries in order, one a row, inside the overlay's border:
-        # Don't move it, INBOX, drafts, Trash, New folder..., the divider,
-        # bills.
-        await pilot.click(overlay, offset=(3, 6))
+        # Don't move it, INBOX, drafts, Trash, New folder..., New
+        # subfolder..., the divider, bills.
+        await pilot.click(overlay, offset=(3, 7))
         await pilot.pause(0.1)
 
         assert select.value is FolderSelect.NULL
         assert select.expanded
 
-        await pilot.click(overlay, offset=(3, 7))
+        await pilot.click(overlay, offset=(3, 8))
         await pilot.pause(0.1)
 
         assert select.value == "bills"
