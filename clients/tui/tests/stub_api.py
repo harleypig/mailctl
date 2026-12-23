@@ -23,9 +23,9 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   the scene gives one, for a request with none; without either the
   listing's own ``more`` is sent, but to a ``limit`` of null, which lists
   every match, so nothing is left. ``previews`` false empties each
-  ``preview``. ``arrives``: a message that is there from the ``from``th
-  search on; ``renumbered``: the UIDVALIDITY every search after the first
-  gives;
+  ``preview``. ``arrives``: a ``message``, or ``messages``, there from the
+  ``from``th search on; ``renumbered``: the UIDVALIDITY every search after
+  the first gives;
 - ``message``: the ``mail.view`` document, and ``source``: what it
   returns with ``raw``; ``messages``, where given, the ``mail.view``
   document for each UID it names, as text, ``message`` serving the rest;
@@ -373,7 +373,7 @@ def search_document(
     arrives = scene.get("arrives")
     there = [
         *(
-            [arrives["message"]]
+            arrives.get("messages", [arrives.get("message")])
             if arrives and number >= arrives["from"]
             else []
         ),

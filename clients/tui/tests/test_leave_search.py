@@ -337,7 +337,7 @@ async def test_the_command_list_leaves_a_search_only_while_in_one(scene):
 async def test_the_status_line_says_results_are_listed(scene):
     """Before the words that there may be more. Break: say it after them,
     or not at all, and this goes red."""
-    scenery(scene, found=[41], listing={**listing(), "more": True})
+    scenery(scene, found=[41, 40], listing={**listing(), "more": True})
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
@@ -346,11 +346,11 @@ async def test_the_status_line_says_results_are_listed(scene):
         assert RESULTS not in shown(app, "#status")
 
         await find(pilot, app, sender="github")
-        await settle(pilot, lambda: uids(app) == [41] and not mail.busy)
+        await settle(pilot, lambda: uids(app) == [41, 40] and not mail.busy)
 
         assert shown(app, "#status").startswith(RESULTS)
         assert "there may be more" in shown(app, "#status")
-        assert f"INBOX.Lists  1 of 1  {RESULTS}" in screen_text(app)
+        assert f"INBOX.Lists  1 of 2  {RESULTS}" in screen_text(app)
 
 
 # ----------------------------------------------------------------------------

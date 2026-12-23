@@ -106,6 +106,7 @@ TIPS: tuple[Tip, ...] = (
         "Tip: {} and {} move down and up a list, as the arrow keys do.",
         ((MAIL, "cursor_down"), (MAIL, "cursor_up")),
     ),
+    Tip("Tip: Down on the last message listed looks for more."),
     Tip(
         "Tip: {} puts the message beside the list instead of under it.",
         ((MAIL, "flip"),),
