@@ -30,6 +30,7 @@ from textual.containers import (
 from textual.coordinate import Coordinate
 from textual.message import Message
 from textual.timer import Timer
+from textual.visual import Visual
 from textual.widget import Widget
 from textual.widgets import (
     Button,
@@ -225,6 +226,13 @@ class Reader(TextPane):
 
     OWN_KEYS = READER_KEYS
     BINDINGS: ClassVar[list[BindingType]] = [*widget_bindings(READER_KEYS)]
+
+    class Resized(Message):
+        """The pane has another size, whatever gave it that."""
+
+    # ------------------------------------------------------------------------
+    def on_resize(self) -> None:
+        self.post_message(self.Resized())
 
     # Those above that scroll, and Textual's own.
     SCROLL_KEYS = frozenset(
@@ -430,6 +438,15 @@ class MailScreen(Framed):
         # something else was asked, and so is still to be read (#646).
         self.source_owed = False
         self.raw = False
+        # Whether every header is shown, for this run only; the message it
+        # was turned on over, and the text being read there; and how wide
+        # the pane was when the headers were last drawn (#624).
+        self.every_header = False
+        self.read_before: tuple[tuple | None, tuple[str, int] | None] = (
+            None,
+            None,
+        )
+        self.drawn_width = 0
         self.side = False
         self.tree_shown = True
         self.folders_read = False
@@ -568,7 +585,6 @@ class MailScreen(Framed):
         laid out again."""
         self.query_one("#folder-pane").styles.width = self.folder_width()
         self.call_after_refresh(self.lay_out)
-        self.call_after_refresh(self.show_message)
         self.call_after_refresh(self.restate)
 
     # ------------------------------------------------------------------------
@@ -863,6 +879,10 @@ class MailScreen(Framed):
         if action in ("tree", "flip", "find_moved"):
             return True
 
+        # It asks mailctl for nothing, so it waits for nothing.
+        if action == "every_header":
+            return self.highlighted_key() is not None and not self.raw
+
         if action == "find":
             # The filter form about to open would land on the search form,
             # and so would what a delete asks.
@@ -919,6 +939,12 @@ class MailScreen(Framed):
     def why(self, action: str) -> str | None:
         if action in ("wider", "narrower", "usual_width"):
             return "the folder tree is hidden; t shows it."
+
+        if action == "every_header":
+            if self.highlighted_key() is None:
+                return "the list is empty; choose a folder first."
+
+            return "u leaves the source first."
 
         if self.busy:
             return "waiting for mailctl; Esc stops it."
@@ -1148,6 +1174,22 @@ class MailScreen(Framed):
         self.show_message()
         self.refresh_bindings()
         self.text_shown()
+
+    # ------------------------------------------------------------------------
+    def action_every_header(self) -> None:
+        """Every header of the message, or the short list again, back at
+        the text being read before, where it is the same message."""
+        place = None
+
+        if not self.every_header:
+            self.read_before = (self.shown, self.place())
+
+        elif self.read_before[0] == self.shown:
+            place = self.read_before[1]
+
+        self.every_header = not self.every_header
+        self.show_message(place)
+        self.refresh_bindings()
 
     # ------------------------------------------------------------------------
     def read_again(self) -> object:
@@ -1806,8 +1848,9 @@ class MailScreen(Framed):
             self.text_shown()
 
     # ------------------------------------------------------------------------
-    def show_message(self) -> None:
-        """The message open, readable or as its source, in the reader."""
+    def show_message(self, place: tuple[str, int] | None = None) -> None:
+        """The message open, readable or as its source, in the reader; at
+        ``place`` in its text, or at the top."""
         headers = self.query_one("#headers", Static)
         body = self.query_one("#body", Static)
         headers.set_class(self.raw or not self.message, "-raw")
@@ -1822,9 +1865,14 @@ class MailScreen(Framed):
             headers.update(Text(self.headers()))
             body.update(Text(self.body()))
 
-        self.query_one("#reader", ScrollableContainer).scroll_home(
-            animate=False
-        )
+        if place is None:
+            self.query_one("#reader", ScrollableContainer).scroll_home(
+                animate=False
+            )
+
+        else:
+            self.go_to_place(place)
+
         self.show_where()
 
     # ------------------------------------------------------------------------
@@ -1845,14 +1893,100 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def headers(self) -> str:
-        """The headers the preferences name, then a blank line before
-        the body; none named, and nothing at all."""
-        width = self.query_one("#reader", ScrollableContainer).size.width
-        words = render.header_block(
-            self.message, self.mailctl.prefs.headers, max(20, width - 2)
-        )
+        """The headers the preferences name, or every one, then a blank
+        line before the body; none named, and nothing at all."""
+        self.drawn_width = self.query_one("#reader", Reader).size.width
+
+        if self.every_header:
+            words = render.every_header(
+                self.message, self.beside_bar(self.drawn_width)
+            )
+
+        else:
+            words = render.header_block(
+                self.message,
+                self.mailctl.prefs.headers,
+                max(20, self.drawn_width - 2),
+            )
 
         return words + "\n" if words else ""
+
+    # ------------------------------------------------------------------------
+    def beside_bar(self, width: int) -> int:
+        """The columns for text in a pane ``width`` wide, its scroll bar
+        shown and its padding a column either side."""
+        reader = self.query_one("#reader", Reader)
+
+        return max(10, width - 2 - reader.styles.scrollbar_size_vertical)
+
+    # ------------------------------------------------------------------------
+    def text_lines(self, part: str, width: int) -> list[int]:
+        """How much text is on each line of ``part`` of the message, the
+        headers or the body, wrapped to ``width``: its characters but for
+        spaces, which wrapping adds and drops, and one for a blank line."""
+        widget = self.query_one(f"#{part}", Static)
+        strips = Visual.to_strips(
+            widget, widget.visual, width, None, widget.visual_style
+        )
+
+        return [len("".join(strip.text.split())) or 1 for strip in strips]
+
+    # ------------------------------------------------------------------------
+    def place(self) -> tuple[str, int] | None:
+        """The text at the top of the pane, as the part it is in and how
+        much of that is above it, which holds at any width; None at the
+        top, and where no readable message is shown. Only text longer
+        than the pane scrolls, so the scroll bar is there."""
+        top = round(self.query_one("#reader", Reader).scroll_target_y)
+
+        if not self.message or self.raw or not top:
+            return None
+
+        width = self.beside_bar(self.drawn_width)
+
+        if top < len(lines := self.text_lines("headers", width)):
+            return "headers", sum(lines[:top])
+
+        top -= len(lines)
+
+        return "body", sum(self.text_lines("body", width)[:top])
+
+    # ------------------------------------------------------------------------
+    def go_to_place(self, place: tuple[str, int]) -> None:
+        """Put the text ``place`` names back at the top of the pane."""
+        reader = self.query_one("#reader", Reader)
+        width = self.beside_bar(reader.size.width)
+        part, above = place
+        top = len(self.text_lines("headers", width)) if part == "body" else 0
+
+        for line in self.text_lines(part, width):
+            if above < line:
+                break
+
+            above -= line
+            top += 1
+
+        reader.scroll_to(y=top, animate=False, immediate=True, force=True)
+
+        # At the text's end there is no such line until the new text is
+        # laid out.
+        if reader.scroll_target_y < top:
+            reader.call_after_refresh(
+                reader.scroll_to,
+                y=top,
+                animate=False,
+                immediate=True,
+                force=True,
+            )
+
+    # ------------------------------------------------------------------------
+    def on_reader_resized(self, event: Reader.Resized) -> None:
+        """The headers wrapped to the pane's new width, the text being read
+        kept at its top."""
+        event.stop()
+
+        if self.query_one("#reader", Reader).size.width != self.drawn_width:
+            self.redraw_headers()
 
     # ------------------------------------------------------------------------
     def body(self) -> str:
@@ -2216,34 +2350,18 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def redraw_headers(self) -> None:
-        """The headers again, a line more or less, the text being read kept
-        on its line of the screen; at the top, the headers are what is
-        read. Hidden behind the raw source, they are drawn on leaving it."""
-        if self.raw:
+        """The headers again, a line more or less or at another width, the
+        text being read kept on its line of the screen; at the top, the
+        headers are what is read. Hidden behind the raw source, they are
+        drawn on leaving it."""
+        if self.raw or not self.message:
             return
 
-        headers = self.query_one("#headers", Static)
-        reader = self.query_one("#reader", Reader)
-        old = str(headers.render()).count("\n")
-        new = self.headers()
-        headers.update(Text(new))
+        place = self.place()
+        self.query_one("#headers", Static).update(Text(self.headers()))
 
-        if not (top := reader.scroll_target_y):
-            return
-
-        top += new.count("\n") - old
-        reader.scroll_to(y=top, animate=False, immediate=True, force=True)
-
-        # At the text's end there is no such line until the new one is
-        # laid out.
-        if reader.scroll_target_y < top:
-            reader.call_after_refresh(
-                reader.scroll_to,
-                y=top,
-                animate=False,
-                immediate=True,
-                force=True,
-            )
+        if place is not None:
+            self.go_to_place(place)
 
     # ------------------------------------------------------------------------
     def mark_failed(

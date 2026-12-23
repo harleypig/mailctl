@@ -436,6 +436,19 @@ COMMANDS: tuple[Command, ...] = (
         menu="Message",
     ),
     Command(MAIL, "u", "source", "Raw source", menu="Message", checked="raw"),
+    # What names the message, and its headers whole, in the message pane.
+    Command(
+        MAIL,
+        None,
+        "every_header",
+        "Every header",
+        path="mail view",
+        menu="Message",
+        menu_key="h",
+        pane=(LIST_PANE, READER_PANE),
+        checked="every_header",
+        listed=True,
+    ),
     # Opening a message marks it read; this is how that is undone, or done
     # by hand (#519). r is kept for Reply.
     Command(
@@ -884,7 +897,9 @@ def step_keys(screen: str, noun: str, suffix: str = "") -> tuple[Command, ...]:
 
 # Mail's list's keys, and the message's steps.
 MESSAGE_STEPS = step_keys(MAIL, "message", "_message")
-LIST_KEYS = (*list_keys(MAIL), *MESSAGE_STEPS)
+# Not the screen's key: in the tree, h closes a folder (#624).
+EVERY_HEADER = Command(MAIL, "h", "screen.every_header", "Every header")
+LIST_KEYS = (*list_keys(MAIL), *MESSAGE_STEPS, EVERY_HEADER)
 
 
 # ----------------------------------------------------------------------------
@@ -902,7 +917,7 @@ def reader_keys(screen: str) -> tuple[Command, ...]:
 # The message's own keys, and the filter shown's; each steps as its list
 # does.
 FILTER_STEPS = step_keys(FILTERS, "filter")
-READER_KEYS = (*reader_keys(MAIL), *MESSAGE_STEPS)
+READER_KEYS = (*reader_keys(MAIL), *MESSAGE_STEPS, EVERY_HEADER)
 FILTER_KEYS = (*reader_keys(FILTERS), *FILTER_STEPS)
 
 # The folder tree's own keys, bound on the tree so they reach neither a

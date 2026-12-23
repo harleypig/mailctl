@@ -42,6 +42,19 @@ like it:
   it again until you have been on another message. To wait before a
   message is marked, or never to mark one by itself, set
   `mark_read_after` (below). An attachment is named, never saved.
+* **See every header** (`h`) of the message, from the list or the message:
+  each one whole and as it was sent, where the usual short list shows only
+  the ones your settings name. It stays on as you move from message to
+  message, and marks nothing read. `h` again brings back the short list and
+  the line you were reading. In the folder tree `h` closes a folder instead;
+  from there, choose "Every header" in the Message menu. Above the headers
+  are the message's folder, UID and UIDVALIDITY, which name it to the
+  command line:
+
+  ```sh
+  mailctl mail view 26 --folder INBOX.Lists --uidvalidity 1700
+  ```
+
 * **Flag** a message (`f`) to come back to it, from the list or the
   message; `f` again unflags it. The list's first column says `u` for
   unread or `r` for read, then `f` if the message is flagged, and an open

@@ -479,7 +479,7 @@ async def test_the_menu_has_u_as_a_switch(scene, size):
         lines = entries(app)
         place = next(i for i, line in enumerate(lines) if "Unread" in line)
 
-        assert "Raw source" in lines[place - 1]
+        assert "Every header" in lines[place - 1]
         assert lines[place].split() == ["[x]", "Unread", "U"]
 
         await pilot.press(*["down"] * place, "enter")

@@ -41,6 +41,7 @@ __all__ = [
     "criteria",
     "error_code",
     "event_line",
+    "every_header",
     "failure",
     "findings",
     "folder_lines",
@@ -318,6 +319,90 @@ def header_block(message: dict, names: list[str], width: int) -> str:
         lines.append(f"{one_line(label) + ':':<{pad}} {shown[0]}")
         lines += [f"{'':<{pad}} {line}" for line in shown[1:]]
 
+    return "\n".join(lines + other_lines(message))
+
+
+# ----------------------------------------------------------------------------
+def every_header(message: dict, width: int) -> str:
+    """Every header of ``message``, whole, under what names the message.
+
+    That comes first and apart, as mailctl's own words: a message may
+    carry a header called UID (#624). No line is wider than ``width``
+    columns, and a header's later lines are indented."""
+    validity = message.get("uidvalidity")
+    names = [
+        f"UID: {one_line(str(message.get('uid')))}",
+        "UIDVALIDITY: "
+        + ("the server gives none" if validity is None else str(validity)),
+    ]
+
+    if cell_len(both := "  ".join(names)) <= width:
+        named = [both]
+
+    else:
+        named = [line for name in names for line in fold(name, width)]
+
+    lines = [
+        *fold("Every header; h goes back to the short headers.", width, ""),
+        *fold(f"Folder: {one_line(str(message.get('folder', '')))}", width),
+        *named,
+        "",
+    ]
+    headers = message.get("headers", [])
+
+    for item in headers:
+        name, value = (
+            one_line(str(item.get(part, ""))) for part in ("name", "value")
+        )
+        lines += fold(f"{name}: {value}" if value else f"{name}:", width)
+
+    if not headers:
+        lines.append("This message has no headers.")
+
+    if others := other_lines(message):
+        lines += ["", *(line for each in others for line in fold(each, width))]
+
+    return "\n".join(lines)
+
+
+# ----------------------------------------------------------------------------
+def fold(words: str, width: int, indent: str = "  ") -> list[str]:
+    """``words`` in lines of at most ``width`` columns, each after the
+    first behind ``indent``; a word too long for a line is broken."""
+    lines = []
+    line = ""
+    empty = True
+
+    for word in words.split(" "):
+        if not empty and cell_len(f"{line} {word}") <= width:
+            line += f" {word}"
+
+            continue
+
+        if not empty:
+            lines.append(line)
+            line = indent
+
+        while word and cell_len(line + word) > width:
+            fits = 1
+
+            while cell_len(line + word[: fits + 1]) <= width:
+                fits += 1
+
+            lines.append(line + word[:fits])
+            line, word = indent, word[fits:]
+
+        line += word
+        empty = False
+
+    return [*lines, line]
+
+
+# ----------------------------------------------------------------------------
+def other_lines(message: dict) -> list[str]:
+    """What the headers do not say, a line each: the message's other
+    marks, its attachments, and that its text was made from HTML."""
+    lines = []
     marks = [
         word.capitalize() if index == 0 else word
         for index, word in enumerate(
@@ -343,7 +428,7 @@ def header_block(message: dict, names: list[str], width: int) -> str:
     if message.get("body_from_html"):
         lines.append("Shown from the message's HTML; u shows the source.")
 
-    return "\n".join(lines)
+    return lines
 
 
 # A List-Id's description, if any, and its identifier (RFC 2919); and the
