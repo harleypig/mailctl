@@ -383,6 +383,13 @@ BUG FIXES:
   out a delete or a filter to save, the question opened on top, and a `y`
   or `Y` typed for the list deleted the messages or saved the filter. The
   question now does not open: nothing is changed, and the TUI says so.
+* **Quick key presses in the TUI's message each move the text** ([#652]).
+  `j`, `k`, Up, Down, PgUp and PgDn pressed faster than the screen was
+  redrawn counted as one press, so tapping `j` five times could move the
+  message one line. Each press now counts, in a message, its raw source,
+  and the filter shown on Filters. In the folder tree, Home pressed just
+  after End, or `g` after `G`, no longer leaves the highlight out of
+  sight.
 
 NOTES:
 
@@ -2603,3 +2610,4 @@ NOTES:
 [#641]: https://github.com/harleypig/mailctl/issues/641
 [#646]: https://github.com/harleypig/mailctl/issues/646
 [#645]: https://github.com/harleypig/mailctl/issues/645
+[#652]: https://github.com/harleypig/mailctl/issues/652

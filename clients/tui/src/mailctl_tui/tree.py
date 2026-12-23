@@ -340,6 +340,14 @@ class FolderTree(Tree[str]):
                 self.move_cursor(node)
 
     # ------------------------------------------------------------------------
+    def scroll_to_line(self, line: int, animate: bool = True) -> None:
+        """Bring ``line`` into sight from where a scroll still moving will
+        end: Textual asks whether it is in sight now, so Home pressed just
+        after End left the cursor out of sight (#652)."""
+        self.app.animator.force_stop_animation(self, "scroll_y")
+        super().scroll_to_line(line, animate)
+
+    # ------------------------------------------------------------------------
     def mark(self, folder: str, stay: bool = False) -> None:
         """``folder`` is the one listed: drawn bold, its parents opened so
         it is seen, and the cursor on it; or ``stay``, left where it

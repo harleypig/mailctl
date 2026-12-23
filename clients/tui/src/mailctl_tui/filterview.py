@@ -19,6 +19,7 @@ from textual.containers import VerticalScroll
 from .offer import FILTER_KEYS, widget_bindings
 from .render import quoted
 from .screens import FiltersAddScreen
+from .scroll import TextPane
 from .text import block, one_line
 
 __all__ = [
@@ -630,7 +631,7 @@ def raw_lines(item: dict, width: int) -> list[Text]:
 # ############################################################################
 
 
-class FilterText(VerticalScroll):
+class FilterText(TextPane, VerticalScroll):
     """The filter highlighted, under the list: j and k scroll a line, g and
     G go to its top and bottom, as the arrows, PgUp, PgDn, Home and End
     do; Left and Right step to the filter before or after, as on the list,

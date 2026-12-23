@@ -86,6 +86,7 @@ from .remove import (
     Scope,
     heading,
 )
+from .scroll import TextPane
 from .subfolder import SubfolderScreen, parent_for
 from .text import block, one_line
 from .themes import Toggle
@@ -198,7 +199,7 @@ class MessageList(DataTable):
             await super()._on_click(event)
 
 
-class Reader(ScrollableContainer):
+class Reader(TextPane):
     """The message highlighted, which j and k scroll a line, and g and G
     to its top and bottom; Left and Right go to the message before or
     after, so it never scrolls sideways."""
