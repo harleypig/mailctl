@@ -565,10 +565,13 @@ COMMANDS: tuple[Command, ...] = (
     Command(FIND, "ctrl+n", "add_match", "Add a match"),
     Command(FIND, "ctrl+y", "remove_match", "Remove this match"),
     # Asked before mail is deleted for good, or every message listed is;
-    # and the folder to move one to (#548).
+    # and the folder to move one to (#548). For good takes a capital Y, so
+    # that Shift is held to do what cannot be undone; the popup offers the
+    # one of the two that is its own.
     Command(DELETE, "escape", "back", "Close"),
     Command(DELETE, "n", "back", "Close", shown=False),
     Command(DELETE, "y", "delete", "Delete"),
+    Command(DELETE, "Y", "delete_for_good", "Delete for good"),
     Command(MOVE, "escape", "back", "Close"),
     # Help's About; Up and Down scroll it where it is taller than the
     # terminal (#612).
