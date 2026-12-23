@@ -153,10 +153,11 @@ FEATURES:
   as one of its own, such as `Spam`, asks first ([#616]), unless
   `folder_alias_notice` is `false`.
 * **The TUI's filter form can name a new folder inside one you have**
-  ([#634]). "New subfolder..." in the folder list asks which folder to put
-  it under and for its name, and joins the two with the mail server's own
-  separator. It shows the whole name as you type, and says when that
-  folder is already there. The folder is created when the filter is saved.
+  ([#634]). "New subfolder..." in the folder list asks for the new
+  folder's name and which folder to put it under, and joins the two with
+  the mail server's own separator. It shows the whole name as you type,
+  and says when a folder of that name is already there. The folder is
+  created when the filter is saved.
 * **The TUI says when a filter is saved on the mail server, and applies
   it to mail already there** ([#584], [#524]). After a save, or with `x`
   on Filters, choose the open folder, the default one, or every folder.

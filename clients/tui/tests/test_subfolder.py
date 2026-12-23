@@ -31,7 +31,7 @@ from textual.widgets._select import SelectOverlay
 
 SMALL = (80, 24)
 NARROW = (60, 20)
-READY = "Finances.HSA: created when the filter is saved."
+READY = '"Finances.HSA": created when the filter is saved.'
 
 
 # ----------------------------------------------------------------------------
@@ -234,7 +234,7 @@ async def test_a_subfolder_is_named_and_sent(scene, delimiter):
         await pilot.pause(0.1)
 
         assert says(app) == (
-            f"{whole}: created when the filter is saved.",
+            f'"{whole}": created when the filter is saved.',
             False,
         )
 
@@ -347,7 +347,7 @@ async def test_a_folder_already_there_is_chosen(scene, ticked):
         await pilot.pause(0.1)
 
         assert says(app) == (
-            "Finances.Amazon is already there. The filter will use it.",
+            '"Finances.Amazon" is already there. The filter will use it.',
             False,
         )
 
@@ -373,8 +373,8 @@ async def test_a_name_unlike_only_in_capitals_is_warned_of(scene):
         await pilot.pause(0.1)
 
         assert says(app) == (
-            '"Finances.Amazon" is already there. Capitals count, so this '
-            "makes a second folder.",
+            '"Finances.Amazon" is already there. Capitals count, so the '
+            "name you typed makes a second folder.",
             True,
         )
 
@@ -704,3 +704,81 @@ async def test_a_long_name_is_wrapped_and_never_cut(scene):
         assert app.screen.region.contains_region(
             app.screen.query_one("#use").region
         )
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("size", [SMALL, NARROW])
+async def test_typing_moves_nothing_in_the_popup(scene, size):
+    """Each message the line can hold, in the room it has. Break: let the
+    line take one row and grow."""
+    scene.flow(folders=FOLDERS)
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await open_form(pilot, app, "Finances")
+        await ask(pilot, app)
+        popup = app.screen
+        seen = set()
+
+        for name in ("", "HSA", "Amazon", "amazon", "a/b"):
+            popup.query_one(SubfolderName).value = name
+            await pilot.pause(0.1)
+            seen.add(
+                tuple(
+                    popup.query_one(part).region
+                    for part in (
+                        "#subfolder-parent",
+                        "#subfolder-says",
+                        "#use",
+                    )
+                )
+            )
+
+        assert len(seen) == 1
+        assert popup.region.contains_region(popup.query_one("#use").region)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("name", ["", "amazon", "a/b"])
+async def test_a_warning_is_told_without_colour(scene, name):
+    """The terminal theme draws a warning in the text's own colour. Break:
+    tell it by colour alone."""
+    scene.flow(folders=FOLDERS)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await open_form(pilot, app, "Finances")
+        await ask(pilot, app)
+        line = app.screen.query_one("#subfolder-says", Static)
+
+        assert not line.styles.text_style.bold
+
+        if name:
+            app.screen.query_one(SubfolderName).value = name
+
+        else:
+            await pilot.press("enter")
+
+        await pilot.pause(0.1)
+
+        assert line.styles.text_style.bold
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("size", [SMALL, NARROW])
+async def test_the_parent_list_stays_inside_the_popup(scene, size):
+    """Break: open the list from the field's own left edge."""
+    scene.flow(folders=FOLDERS)
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await open_form(pilot, app)
+        await ask(pilot, app)
+        parent = app.screen.query_one(ParentFolder)
+        await settle(pilot, lambda: parent.expanded)
+        await pilot.pause(0.1)
+        listed = parent.query_one(SelectOverlay).region
+        box = app.screen.query_one("#close").parent.parent.region
+
+        assert listed.x >= box.x
+        assert listed.right <= box.right

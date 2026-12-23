@@ -72,6 +72,14 @@ class ParentFolder(ListSelect):
     PROMPT = "choose a folder"
     NAME_WIDTH = 40
 
+    # The list is wider than the field: moved left, it ends inside the
+    # popup's border rather than past it.
+    DEFAULT_CSS = """
+    ParentFolder > SelectOverlay {
+        offset-x: -5;
+    }
+    """
+
     class Picked(Message):
         """``folder`` was chosen from the list, whether or not it already
         was: ``Select.Changed`` is not sent for the one that was."""
@@ -100,8 +108,14 @@ class SubfolderScreen(Popup):
     DEFAULT_CSS = (
         row_css("SubfolderScreen")
         + """
+    /* Room for the longest message, so typing moves nothing. */
+    SubfolderScreen #subfolder-says {
+        min-height: 2;
+    }
+    /* Bold too: the terminal theme's warning has no colour of its own. */
     SubfolderScreen #subfolder-says.-warning {
         color: $warning;
+        text-style: bold;
     }
     """
     )
@@ -203,18 +217,19 @@ class SubfolderScreen(Popup):
 
         elif whole in alike:
             words = (
-                f"{one_line(whole)} is already there. The filter will use it."
+                f'"{one_line(whole)}" is already there. The filter will '
+                "use it."
             )
 
         elif alike:
             words = (
                 f'"{one_line(alike[0])}" is already there. Capitals count, '
-                "so this makes a second folder."
+                "so the name you typed makes a second folder."
             )
             warning = True
 
         else:
-            words = f"{one_line(whole)}: created when the filter is saved."
+            words = f'"{one_line(whole)}": created when the filter is saved.'
 
         says = self.query_one("#subfolder-says", Static)
         says.update(Text(words))
