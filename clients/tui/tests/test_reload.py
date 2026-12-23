@@ -370,6 +370,34 @@ async def test_the_message_being_read_is_read_after_the_reload(
         assert app.focused is mail.query_one(DataTable)
 
 
+# ----------------------------------------------------------------------------
+async def test_a_source_being_read_is_all_that_is_read_again(scene, size):
+    """Rule 14: the message is shown, so only its raw source, stopped by
+    the reload, is read after it. Break: forget the message with the
+    source."""
+    folder_of(scene, hold="mail.view", hold_with="raw")
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        mail = await on_fourth(pilot, app)
+        message = mail.message
+        await pilot.press("u")
+        await held(pilot, scene, "mail.view")
+        await reload(pilot, app, scene)
+        await settle(pilot, lambda: "Raw 5" in shown(app, "#body"))
+        # Longer than the highlight rests before its message is read.
+        await pilot.pause(0.2)
+        asked = [
+            bool(params.get("raw"))
+            for params in scene.params("mail.view")
+            if params["uid"] == UIDS[3]
+        ]
+
+        assert asked == [False, True, True]
+        assert mail.message is message
+        assert shown(app, "Notice") == RELOADED
+
+
 # ############################################################################
 # A new listing
 # ############################################################################

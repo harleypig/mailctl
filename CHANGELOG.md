@@ -346,12 +346,12 @@ BUG FIXES:
 * **Reloading in the TUI's Mail keeps your place** ([#646]). `Ctrl+R` and
   `n` leave the highlight on the message you were on, the focus where it
   was, and the message as far down as you had read it. Before, a reload
-  went to the first message, so `Delete` right after one deleted that
-  message instead of the one you were reading. If your message is gone,
-  the highlight goes to the nearest one still listed, and the TUI says so.
-  The same holds when the TUI reads the list again itself, such as after
-  a filter is applied or a delete fails. Opening a folder or making a new
-  search still starts at the top.
+  moved the highlight to the first message, so pressing `Delete` right
+  after a reload deleted that message instead of the one you were reading.
+  If your message is gone, the highlight goes to the nearest one still
+  listed, and the TUI says so. The same holds when the TUI reads the list
+  again itself, such as after a filter is applied or a delete fails.
+  Opening a folder or making a new search still starts at the top.
 * **Pressing Enter twice quickly in the TUI's search form no longer closes
   the TUI with an error** ([#645]). The second Enter closed the screen under
   the form as well as the form. The same could happen when a popup's button

@@ -358,6 +358,9 @@ class MailScreen(Framed):
         self.listing_doing = ""
         self.message: dict = {}
         self.source: dict | None = None
+        # Whether the source of the message shown was being read when
+        # something else was asked, and so is still to be read (#646).
+        self.source_owed = False
         self.raw = False
         self.side = False
         self.tree_shown = True
@@ -1407,12 +1410,16 @@ class MailScreen(Framed):
         key = self.highlighted_key()
 
         if key == self.shown:
+            if self.source_owed and self.raw and not self.busy:
+                self.read_source()
+
             return
 
         self.stop_reading()
         self.shown = key
         self.message = {}
         self.source = None
+        self.source_owed = False
         self.pane_words = "Opening the message ..." if key else ""
 
         if key is not None:
@@ -1473,8 +1480,11 @@ class MailScreen(Framed):
             self.workers.cancel_group(self, "view")
             self.workers.cancel_group(self, "source")
 
-        if not self.message or (self.raw and self.source is None):
+        if not self.message:
             self.shown = None
+
+        elif self.raw and self.source is None:
+            self.source_owed = True
 
     # ------------------------------------------------------------------------
     def leave(self) -> None:
@@ -1578,6 +1588,7 @@ class MailScreen(Framed):
     @work(exclusive=True, group="source")
     async def read_source(self) -> None:
         """Read the open message's raw source, as the server has it."""
+        self.source_owed = False
         message = self.message
 
         if not message:
