@@ -995,8 +995,11 @@ class When(Vertical):
     def on_select_changed(self, event: Select.Changed) -> None:
         select = event.select
 
-        if isinstance(select, HeaderSelect) and isinstance(
-            match := select.parent, MatchRow
+        # A row on its way out may have lost its value already (``rows``).
+        if (
+            isinstance(select, HeaderSelect)
+            and isinstance(match := select.parent, MatchRow)
+            and match.display
         ):
             if event.value == OTHER:
                 self.run_worker(match.type_name())

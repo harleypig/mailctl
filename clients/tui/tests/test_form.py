@@ -23,6 +23,7 @@ from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from mailctl_tui.sections import CantEditScreen, FiltersScreen
 from test_flow import error_popup, open_form, open_message, ready, shown
 from test_menus import entries, open_menu, screen_text
+from textual.containers import VerticalScroll
 from textual.widgets import Button, Input, Select, Static
 from textual.widgets._select import SelectOverlay
 
@@ -337,8 +338,22 @@ async def test_sections_fields_and_the_action_row_line_up(scene):
         assert next(line for line in shot if "Mark it read" in line)[17] == "["
         assert "Save filter" in shot[20]
 
-        app.screen.query_one("#where", Select).focus()
-        await pilot.pause(0.2)
+        where_field = app.screen.query_one("#where", Select)
+        form = next(
+            node
+            for node in where_field.ancestors
+            if isinstance(node, VerticalScroll)
+        )
+        where_field.focus()
+        # Shown, and the scroll at rest: on its way, the scrollbar's end can
+        # be drawn in the row above the heading.
+        await settle(
+            pilot,
+            lambda: (
+                form.scroll_y == form.scroll_target_y
+                and "Where" in [line.strip() for line in lines(app)]
+            ),
+        )
         shot = lines(app)
 
         assert "Save filter" in shot[20]
@@ -443,7 +458,8 @@ async def test_a_row_on_its_way_out_is_not_a_match(scene, monkeypatch):
     header with no value (#641). The checks run from the header's own exit,
     held until the value is gone. Break: drop ``match.display`` from
     ``When.rows`` and ``gaps`` raises NoMatches; count every MatchRow in
-    ``mark_single`` and the row left still offers Remove."""
+    ``mark_single`` and the row left still offers Remove; drop it from
+    ``on_select_changed`` and a header chosen as the row goes raises."""
     seen = {}
 
     async def leaving(self) -> None:
@@ -461,6 +477,9 @@ async def test_a_row_on_its_way_out_is_not_a_match(scene, monkeypatch):
         seen["gaps"] = [words for words, _field in when.gaps()]
         when.mark_single()
         seen["single"] = when.has_class("-single")
+        # A header chosen just before, its word arriving only now.
+        cell = second.query_one(HeaderSelect)
+        when.on_select_changed(Select.Changed(cell, "Subject"))
         # A second Remove in the same moment: the only match left stays.
         when.remove_row(first)
         seen["rows after"] = when.rows()
