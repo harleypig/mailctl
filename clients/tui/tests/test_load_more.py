@@ -3,6 +3,7 @@ a folder, or a search, of 45 messages listed 20 at a time. The checks are
 the design's, by number, by keyboard alone unless one says otherwise."""
 
 import copy
+import re
 
 import pytest
 from conftest import CAPABILITIES, MESSAGE, keep_settings, reach, settle
@@ -102,10 +103,10 @@ async def at_end(pilot, app, scene, search: bool = False, **how) -> MailScreen:
 
 # ----------------------------------------------------------------------------
 async def loads(pilot, app, scene, key: str = "down") -> None:
-    """Press ``key``, and let the one load it asks for end."""
+    """Press ``key``, and let the load it asks for end."""
     before = sent(scene, "mail.search")
     await pilot.press(key)
-    await settle(pilot, lambda: sent(scene, "mail.search") == before + 1)
+    await settle(pilot, lambda: sent(scene, "mail.search") > before)
     await settle(pilot, lambda: not app.mail_screen().loading_more)
     await rests(pilot, app)
 
@@ -728,8 +729,9 @@ async def test_a_load_refused_keeps_the_list_and_can_be_tried_again(
 
         assert heading == "List more messages"
         assert words[-1].endswith(
-            "The messages already listed are still here. Down on the last "
-            "one, or List more messages in the Search menu, tries again."
+            "The messages already listed are still here. To try again, press "
+            'Down on the last one, or choose "List more messages" in the '
+            "Search menu."
         )
 
         await pilot.press("escape")
@@ -760,9 +762,7 @@ async def test_a_load_stopped_keeps_the_list_and_can_be_tried_again(scene):
         await holding(pilot, scene)
         await settle(
             pilot,
-            lambda: (
-                "Listing more messages in 'INBOX.Lists' ... " in status(app)
-            ),
+            lambda: "Listing more messages ... " in status(app),
         )
 
         assert "Esc stops it" in status(app)
@@ -888,14 +888,95 @@ async def test_new_mail_is_said_and_the_message_keeps_its_place(scene, size):
 
 
 # ----------------------------------------------------------------------------
-@pytest.mark.parametrize("new", [20, 25])
-async def test_only_new_mail_says_down_looks_for_more(scene, new):
-    """Check 26; with 25, the message highlighted is pushed off the list's
-    end, and is not called gone. Break: say there are no more."""
+async def test_only_new_mail_says_down_looks_for_more(scene):
+    """Check 26: as many new as a load lists. Break: say there are no
+    more, or ask again though the message is still listed."""
+    scene_of(scene, **with_new(20))
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await at_end(pilot, app, scene)
+        await loads(pilot, app, scene)
+
+        assert note(app) == "20 new messages at the top; Down looks for more."
+        assert highlighted(app) == 26
+        assert sent(scene, "mail.search") == 2
+        assert status(app).startswith(HINT)
+
+        await loads(pilot, app, scene)
+
+        assert note(app) == "20 more messages listed."
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("new", "limits", "said"),
+    [
+        (
+            25,
+            [40, 65],
+            "20 more messages listed, and 25 new ones at the top.",
+        ),
+        (
+            100,
+            [40, 80, 120],
+            "100 new messages at the top; Down looks for more.",
+        ),
+    ],
+)
+async def test_more_new_mail_than_a_load_lists_is_asked_for(
+    scene, new, limits, said
+):
+    """Checks 26 and 38: enough is asked for that the message highlighted
+    stays, and only that list is laid out. Break: ask once, or lay out
+    each answer."""
+    scene_of(scene, **with_new(new))
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        mail = await at_end(pilot, app, scene)
+        views, laid = viewed(scene), []
+        lay_out = mail.lay_out
+        mail.lay_out = lambda: laid.append(1) or lay_out()
+        await loads(pilot, app, scene)
+
+        asked = [each.get("limit") for each in scene.params("mail.search")]
+
+        assert asked[1:] == limits
+        assert len(laid) == 1
+        assert highlighted(app) == 26
+        assert mail.message["uid"] == 26
+        assert viewed(scene) == views
+        assert note(app) == said
+
+
+# ----------------------------------------------------------------------------
+async def test_a_message_still_listed_needs_no_second_request(scene):
+    """The rulings' 2: from the menu on the first message, which stays
+    however much of the old list is pushed off. Break: ask again whenever
+    much new mail came in."""
+    scene_of(scene, **with_new(25))
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await ready(pilot, app, scene, search=False)
+        await rests(pilot, app)
+        app.mail_screen().action_list_more()
+        await settle(pilot, lambda: len(uids(app)) == 40)
+        await rests(pilot, app)
+
+        assert highlighted(app) == 45
+        assert sent(scene, "mail.search") == 2
+        assert note(app) == "25 new messages at the top; Down looks for more."
+
+
+# ----------------------------------------------------------------------------
+async def test_new_mail_past_three_requests_moves_the_highlight(scene):
+    """Check 38. Break: ask until the message is found, or call it gone."""
     scene_of(
         scene,
-        **with_new(new),
-        messages={str(uid): view(uid) for uid in range(1, 71)},
+        **with_new(110),
+        messages={str(uid): view(uid) for uid in range(1, 46)},
     )
     app = scene.app()
 
@@ -903,15 +984,88 @@ async def test_only_new_mail_says_down_looks_for_more(scene, new):
         await at_end(pilot, app, scene)
         await loads(pilot, app, scene)
 
-        assert note(app) == (
-            f"{new} new messages at the top; Down looks for more."
-        )
-        assert highlighted(app) == 6 + new
-        assert status(app).startswith(HINT)
+        asked = [each.get("limit") for each in scene.params("mail.search")]
 
+        assert asked[1:] == [40, 80, 120]
+        assert note(app) == screens.MUCH_NEW_MAIL
+        assert note(app) == (
+            "A lot of new mail came in; the highlight has moved."
+        )
+        # The nearest one still listed.
+        assert highlighted(app) == uids(app)[-1] == 36
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("nth", [1, 2, 3])
+async def test_escape_during_any_request_of_a_load_keeps_the_list(scene, nth):
+    """Check 38. Break: lay out what the requests before it brought."""
+    scene_of(scene, **with_new(110), hold="mail.search", hold_from=1 + nth)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        mail = await at_end(pilot, app, scene)
+        listed, views = uids(app), viewed(scene)
+        await pilot.press("down")
+        await holding(pilot, scene)
+        await settle(pilot, lambda: mail.wait is not None)
+        await pilot.press("escape")
+        await settle(pilot, lambda: note(app).startswith("Stopped"))
+        await rests(pilot, app)
+
+        assert uids(app) == listed
+        assert highlighted(app) == 26
+        assert mail.message["uid"] == 26
+        assert viewed(scene) == views
+        assert sent(scene, "mail.search") == 1 + nth
+
+
+# ----------------------------------------------------------------------------
+async def test_gone_and_new_mail_too_says_only_that_it_is_gone(scene):
+    """The rulings' section 6: two requests, since the first cannot tell;
+    then the message is not there though there is room for it. Break: call
+    it pushed off."""
+    scene_of(
+        scene,
+        **with_new(25),
+        gone=[26],
+        messages={str(uid): view(uid) for uid in range(1, 46)},
+    )
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await at_end(pilot, app, scene)
         await loads(pilot, app, scene)
 
-        assert note(app) == "20 more messages listed."
+        assert sent(scene, "mail.search") == 3
+        assert note(app) == (
+            "21 more messages listed. The one you were on is gone."
+        )
+
+
+# ----------------------------------------------------------------------------
+@SIZES
+async def test_the_wait_line_does_not_name_the_folder_again(scene, size):
+    """Check 37. Break: name the folder, which cuts the seconds at 60x20."""
+    scene_of(scene, **hold_load())
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await at_end(pilot, app, scene)
+        await pilot.press("down")
+        await holding(pilot, scene)
+        await settle(pilot, lambda: "Listing more" in last_line(app))
+        whole = re.search(
+            r"Listing more messages \.\.\. \d+ s  (.*)", last_line(app)
+        )
+
+        assert whole is not None
+
+        if size == SMALL:
+            assert whole[1].rstrip() == "Esc stops it"
+
+        else:
+            assert whole[1].rstrip().startswith("E")
+            assert whole[1].rstrip().endswith("…")
 
 
 # ----------------------------------------------------------------------------
@@ -1024,9 +1178,8 @@ async def test_all_those_listed_moved_the_next_list_is_the_usual_one(scene):
 
 # ----------------------------------------------------------------------------
 async def test_a_load_leaves_the_open_message_as_it_is(scene):
-    """Check 34: the countdown goes on, and the text
-    stays where it was read to. Break: open the message again once the
-    list has loaded."""
+    """Check 34: the countdown goes on, and the text stays where it was
+    read to. Break: open the message again once the list has loaded."""
     keep_settings(mark_read_after=10)
     scene_of(scene)
     app = scene.app()
@@ -1137,6 +1290,7 @@ def test_every_note_fits_the_tip_row():
     others = {
         LAST,
         WARNING,
+        screens.MUCH_NEW_MAIL,
         "The folder changed on the server; the list starts again.",
         f"Right Next message: {NO_MORE}",
         f"{named}: there are no more messages.",

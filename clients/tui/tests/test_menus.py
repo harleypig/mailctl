@@ -1086,7 +1086,7 @@ async def test_left_and_right_go_to_the_message_before_and_after(scene):
         await pilot.press("left")
         await pilot.pause(0.1)
 
-        assert "This is the first message." in mail.note_words
+        assert "this is the first message." in mail.note_words
 
         await pilot.press("right_square_bracket", "left_square_bracket")
         await pilot.pause(0.4)

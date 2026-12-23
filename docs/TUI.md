@@ -41,8 +41,8 @@ like it:
   message, and so does "List more messages" in the Search menu, from
   anywhere in the list. mailctl cannot tell beforehand whether there are
   more, so the status line says only that Down looks for them. Escape stops
-  it. `Ctrl+R` and `n` then read the longer list again; opening the folder
-  again, or a new search, starts from its own number.
+  the listing. `Ctrl+R` and `n` then read the longer list again; opening the
+  folder again, or a new search, lists only as many as it asks for.
 * **Read** a message by opening it, which marks it read. Enter or a
   double click opens it, as does Tab or a click into the message, or Left
   and Right once you are in it. Moving through the list only shows each

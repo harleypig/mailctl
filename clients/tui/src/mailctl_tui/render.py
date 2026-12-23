@@ -1144,8 +1144,7 @@ def loaded_words(
     the ``last``."""
     listed = f"{more} more message{'' if more == 1 else 's'} listed"
 
-    # Gone for certain only where the list now ends past where it was.
-    if not kept and (more or not may_be_more):
+    if not kept:
         start = f"{listed}." if more else "There are no more messages."
 
         return f"{start} The one you were on is gone."

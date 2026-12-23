@@ -144,6 +144,12 @@ COUNT_EVERY = 1.0
 # search and lose the longer list (#623). Tests patch it, for the same reason.
 ESCAPE_GRACE = 1.0
 
+# How many requests one load of more messages may send, where so much new
+# mail came in that the message highlighted is past what was asked for; and
+# what is said where it still is after the last (#623).
+LOAD_REQUESTS = 3
+MUCH_NEW_MAIL = "A lot of new mail came in; the highlight has moved."
+
 # What the pane says of a message not read yet while more are listed (#623).
 AFTER_LOADING = (
     "This message opens once the list has loaded; Esc stops the loading."
@@ -202,8 +208,8 @@ class MessageList(DataTable):
     # ------------------------------------------------------------------------
     def further(self, move: Callable[[], None]) -> None:
         """``move`` down the list; or, on its last row already, look for
-        more messages (#623). The wheel only scrolls, and comes by here
-        never."""
+        more messages (#623). The wheel only scrolls, and never comes
+        through here."""
         screen = self.screen
 
         if (
@@ -460,8 +466,8 @@ class MailScreen(Framed):
         # said there may be more; 0 until then. Kept apart from what was
         # asked for, which the search form shows (#623).
         self.own_number = 0
-        # Whether more messages are being listed; whether they are to be
-        # once the message on its way is read; and when they last were.
+        # Whether more messages are being listed; whether to list them once
+        # the message on its way is read; and when they last were listed.
         self.loading_more = False
         self.more_owed = False
         self.loaded_at = float("-inf")
@@ -1032,7 +1038,7 @@ class MailScreen(Framed):
             return "the list is empty; choose a folder first."
 
         if action == "previous_message":
-            return "This is the first message."
+            return "this is the first message."
 
         if action == "next_message":
             return "this is the last; there are no more."
@@ -1542,23 +1548,35 @@ class MailScreen(Framed):
     @work(exclusive=True, group="search")
     async def load_more(self) -> None:
         """Read the listing shown again with its search's own number more,
-        the API having no way to ask for those after the last one (#623)."""
+        the API having no way to ask for those after the last one (#623).
+        Where new mail has pushed the message highlighted past the end of
+        that, ask again for enough to hold it."""
         folder = self.listing.get("folder")
         listed = len(self.listing.get("messages", []))
+        limit = listed + self.own_number
+        listing: dict = {}
+        pushed = False
         self.loading_more = True
         self.refresh_bindings()
 
         try:
-            listing = await self.ask(
-                "mail.search",
-                {
-                    **self.listed,
-                    "folder": folder,
-                    "limit": listed + self.own_number,
-                    "previews": False,
-                },
-                doing=f"Listing more messages in {render.quoted(folder)}",
-            )
+            for _ in range(LOAD_REQUESTS):
+                listing = await self.ask(
+                    "mail.search",
+                    {
+                        **self.listed,
+                        "folder": folder,
+                        "limit": limit,
+                        "previews": False,
+                    },
+                    doing="Listing more messages",
+                )
+                pushed = self.pushed_off(listing, limit - listed)
+
+                if not pushed:
+                    break
+
+                limit = listed + self.own_number + self.new_in(listing)[0]
 
         except Stopped:
             return
@@ -1569,9 +1587,9 @@ class MailScreen(Framed):
                 exc,
                 named.description,
                 "Couldn't list more messages",
-                then="The messages already listed are still here. "
-                f"{key_words('down')} on the last one, or "
-                f"{named.description} in the {named.menu} menu, tries again.",
+                then="The messages already listed are still here. To try "
+                f"again, press {key_words('down')} on the last one, or choose "
+                f'"{named.description}" in the {named.menu} menu.',
             )
 
             return
@@ -1581,20 +1599,14 @@ class MailScreen(Framed):
             self.note_pane()
             self.refresh_bindings()
 
-        words = self.loaded_words(listing)
+        words = MUCH_NEW_MAIL if pushed else self.loaded_words(listing)
         self.show_listing(listing, self.listed, say=False, loaded=True)
         self.show_status(words)
 
     # ------------------------------------------------------------------------
-    def loaded_words(self, listing: dict) -> str:
-        """What ``listing``, the one shown with more asked for, brought. No
-        message is called gone where new ones may only have pushed it past
-        the end of ``listing``."""
-        if (place := self.kept_place(listing)) is None:
-            return "The folder changed on the server; the list starts again."
-
-        table = self.query_one("#messages", DataTable)
-        last = table.cursor_row == table.row_count - 1
+    def new_in(self, listing: dict) -> tuple[int, int]:
+        """How many messages of ``listing``, the one shown with more asked
+        for, are new to it: at the top, and below the first one it had."""
         before = {item.get("uid") for item in self.listing["messages"]}
         new = [
             item.get("uid") not in before
@@ -1602,8 +1614,34 @@ class MailScreen(Framed):
         ]
         top = new.index(False) if False in new else len(new)
 
+        return top, sum(new) - top
+
+    # ------------------------------------------------------------------------
+    def pushed_off(self, listing: dict, added: int) -> bool:
+        """Whether the message highlighted is not in ``listing`` because
+        more new ones came in at the top than the rows ``added`` to what
+        was asked for, and not because it is gone."""
+        place = self.kept_place(listing)
+
+        return (
+            place is not None
+            and not place[1]
+            and bool(listing.get("more"))
+            and self.new_in(listing)[0] > added
+        )
+
+    # ------------------------------------------------------------------------
+    def loaded_words(self, listing: dict) -> str:
+        """What ``listing``, the one shown with more asked for, brought."""
+        if (place := self.kept_place(listing)) is None:
+            return "The folder changed on the server; the list starts again."
+
+        table = self.query_one("#messages", DataTable)
+        last = table.cursor_row == table.row_count - 1
+        top, more = self.new_in(listing)
+
         return render.loaded_words(
-            sum(new) - top, top, bool(listing.get("more")), place[1], last
+            more, top, bool(listing.get("more")), place[1], last
         )
 
     # ------------------------------------------------------------------------
@@ -1614,8 +1652,8 @@ class MailScreen(Framed):
         folder named is the one the API searched, which may be spelt
         otherwise than typed. A new listing starts at its top, with the
         focus; one read again keeps the user's place and focus (#646), and
-        one ``loaded`` with more messages the tree's cursor and a refused
-        mark besides (#623)."""
+        one ``loaded`` with more messages also keeps the tree's cursor and
+        a refused mark (#623)."""
         table = self.query_one("#messages", DataTable)
         place = None if self.unshown else self.kept_place(listing)
         row, still_listed = place or (0, False)
@@ -1726,12 +1764,11 @@ class MailScreen(Framed):
         """The status line while the listing shows: only what the screen
         does not. On the last message, the key that looks for more, first
         so that it is never the part cut off (#623). That it is a search's
-        results, and what leaves them;
-        how many messages the open folder holds, where the tree is hidden
-        or too narrow to show it and the listing has fewer; and that there
-        may be more than are listed. The folder and the count listed are
-        at the line's start, and an empty listing is said in the list pane
-        (#584, #636)."""
+        results, and what leaves them; how many messages the open folder
+        holds, where the tree is hidden or too narrow to show it and the
+        listing has fewer; and that there may be more than are listed. The
+        folder and the count listed are at the line's start, and an empty
+        listing is said in the list pane (#584, #636)."""
         words = []
         table = self.query_one("#messages", DataTable)
         key = {"list-pane": "down", "reader-pane": "right"}.get(
@@ -1883,8 +1920,8 @@ class MailScreen(Framed):
         """Stop reading the message the pane follows: the highlight has
         left it (``moving``), or something else is asked, and the API
         answers one request at a time. Whatever was not read is read again
-        once the highlight next rests on it. More messages that waited for
-        it are not listed, but where the highlight only moved."""
+        once the highlight next rests on it. A load of more messages that
+        waited for it is dropped, unless the highlight only moved."""
         if not moving:
             self.more_owed = False
 

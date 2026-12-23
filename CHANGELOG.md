@@ -171,9 +171,8 @@ FEATURES:
   shows both ends of a long name.
 * **The TUI lists more messages when you go past the end of the list**
   ([#623]). Down on the last message, or any other key that goes further
-  down, lists as many again as the search lists at a time, below the ones
-  already there, and you stay on the message you were on. Right on the last
-  message does the same, and so does "List more messages" in the Search
+  down, lists the next ones below, as many as the search lists at a time,
+  and you stay on the message you were on. Right on the last message does the same, and so does "List more messages" in the Search
   menu. The tip row says how many came, and whether any mail arrived at the
   top meanwhile. Reload and "Search again" then keep the longer list.
 * **When moving or deleting many messages fails part way, the TUI says so**
