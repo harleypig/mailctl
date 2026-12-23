@@ -8,10 +8,11 @@ Every request goes to the API through the app's one client, and every
 answer is laid out by :mod:`.render`.
 """
 
+import asyncio
 import contextlib
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from rich.text import Text
 from textual import events, work
@@ -24,6 +25,7 @@ from textual.containers import (
     Vertical,
     VerticalScroll,
 )
+from textual.coordinate import Coordinate
 from textual.message import Message
 from textual.timer import Timer
 from textual.widget import Widget
@@ -75,6 +77,7 @@ from .offer import (
     widget_bindings,
 )
 from .popup import FolderAliasScreen, ResetScreen, SetChangedScreen
+from .prefs import NEVER
 from .remove import (
     DeleteLimitScreen,
     DeleteScopeScreen,
@@ -124,13 +127,17 @@ LIKE_PARAMETERS = ("like", "build_filter")
 # to fake.
 FOLLOW_AFTER = 0.2
 
+# How long each second of the countdown before a message is marked read
+# lasts (#519). Tests patch it, for the same reason.
+COUNT_EVERY = 1.0
 
 # The refusals of ``folder.list``'s counts that leave the folders to read
 # without them: a provider that cannot count, or a server that cannot
 # count every folder in one request.
 COUNTS_REFUSED = ("unsupported", "server_capability_missing")
 
-# The refusals of a delete or a move that mean the list is out of date.
+# The refusals of a delete, a move or a mark that mean the list is out of
+# date.
 LIST_STALE = ("no_such_message", "uidvalidity_changed")
 
 
@@ -198,6 +205,45 @@ class Reader(ScrollableContainer):
 
     OWN_KEYS = READER_KEYS
     BINDINGS: ClassVar[list[BindingType]] = [*widget_bindings(READER_KEYS)]
+
+    # Those above that scroll, and Textual's own.
+    SCROLL_KEYS = frozenset(
+        ["j", "k", "g", "G", "up", "down", "home", "end", "pageup", "pagedown"]
+    )
+
+    class Touched(Message):
+        """The user scrolled or clicked in the message, whether or not
+        its text is long enough to move (#519)."""
+
+    # ------------------------------------------------------------------------
+    def on_key(self, event: events.Key) -> None:
+        if event.key in self.SCROLL_KEYS:
+            self.post_message(self.Touched())
+
+    # ------------------------------------------------------------------------
+    def on_click(self) -> None:
+        self.post_message(self.Touched())
+
+    # ------------------------------------------------------------------------
+    def on_mouse_scroll_down(self) -> None:
+        self.post_message(self.Touched())
+
+    # ------------------------------------------------------------------------
+    def on_mouse_scroll_up(self) -> None:
+        self.post_message(self.Touched())
+
+    # The scroll bar keeps its clicks to itself, and sends these instead.
+    # ------------------------------------------------------------------------
+    def on_scroll_to(self) -> None:
+        self.post_message(self.Touched())
+
+    # ------------------------------------------------------------------------
+    def on_scroll_down(self) -> None:
+        self.post_message(self.Touched())
+
+    # ------------------------------------------------------------------------
+    def on_scroll_up(self) -> None:
+        self.post_message(self.Touched())
 
 
 class TreeStrip(Static):
@@ -368,6 +414,23 @@ class MailScreen(Framed):
         # A delete or a move under way, from its key to its answer, the
         # question it may ask between the two included.
         self.removing = False
+        # Whether the message pane has the focus; the message the user has
+        # opened there, as ``shown`` is, and whether its text has shown
+        # since; the seconds left before it is marked read, 0 with no
+        # countdown, and what counts them (#519).
+        self.in_pane = False
+        self.open_key: tuple | None = None
+        self.open_seen = False
+        self.counting = 0
+        self.count_timer: Timer | None = None
+        # The message U left unread, until the highlight leaves it; the
+        # folder mailctl refused a mark in, until it is listed again; and
+        # whether the user is in another section.
+        self.kept_unread: tuple | None = None
+        self.marks_refused: object = None
+        self.away = False
+        # Marks go one at a time, so each knows what the last one did.
+        self.mark_turn = asyncio.Lock()
         # The folder column's width where a drag began, while it goes on.
         self.drag_from: int | None = None
         # Where Mail is while no folder is open, so the status line's.
@@ -590,6 +653,16 @@ class MailScreen(Framed):
         self.show_where()
         self.refresh_bindings()
 
+        # The terminal losing the focus and getting it back is no change.
+        if (inside := self.pane_with_focus() == "reader-pane") != self.in_pane:
+            self.in_pane = inside
+
+            if inside:
+                self.open_message()
+
+            else:
+                self.close_message()
+
     # ------------------------------------------------------------------------
     def focused_menu(self, names: list[str]) -> str:
         """F10's menu: Folder while the tree has the focus, Message while
@@ -684,13 +757,14 @@ class MailScreen(Framed):
             )
             for item in messages
         ]
-        # An unread row is bold, so the letter is not its only mark.
-        styles = [
-            "bold" if render.read_mark(item) == "u" else ""
-            for item in messages
-        ]
+        styles = [self.row_style(item) for item in messages]
         fill(table, self.HEADINGS, rows, self.WEIGHTS, self.CAPS, styles)
         self.show_empty()
+
+    # ------------------------------------------------------------------------
+    def row_style(self, item: dict) -> str:
+        """An unread row is bold, so the letter is not its only mark."""
+        return "bold" if render.read_mark(item) == "u" else ""
 
     # ------------------------------------------------------------------------
     def show_empty(self) -> None:
@@ -735,6 +809,9 @@ class MailScreen(Framed):
         if action in ("toggle_folder", "open_all", "close_all"):
             return self.folders_read
 
+        if action == "toggle_unread" and self.counting:
+            return True
+
         if self.busy:
             return False
 
@@ -747,7 +824,7 @@ class MailScreen(Framed):
         if action == "open":
             return self.shown is not None
 
-        if action == "delete":
+        if action in ("delete", "toggle_unread"):
             # Not from the tree, where it would read as the folder's.
             return (
                 self.highlighted_key() is not None
@@ -790,9 +867,15 @@ class MailScreen(Framed):
             "delete_for_good",
             "delete_listed",
             "move_message",
+            "toggle_unread",
         ):
             if self.highlighted_key() is None:
                 return "the list is empty; choose a folder first."
+
+            if action == "toggle_unread":
+                return (
+                    "it marks a message, not a folder; Tab goes to the list."
+                )
 
             return "it deletes a message, not a folder; Tab goes to the list."
 
@@ -916,6 +999,9 @@ class MailScreen(Framed):
         if (row := self.step_to(action)) is not None:
             self.query_one("#messages", DataTable).move_cursor(row=row)
 
+            if self.in_pane:
+                self.open_message()
+
     # ------------------------------------------------------------------------
     def action_previous_message(self) -> None:
         self.step("previous_message")
@@ -983,6 +1069,7 @@ class MailScreen(Framed):
 
         self.show_message()
         self.refresh_bindings()
+        self.text_shown()
 
     # ------------------------------------------------------------------------
     def read_again(self) -> object:
@@ -1216,6 +1303,7 @@ class MailScreen(Framed):
         self.listing = listing
         self.listed = asked
         self.unshown = False
+        self.marks_refused = None
         self.lay_out()
         table.move_cursor(row=row)
 
@@ -1384,6 +1472,7 @@ class MailScreen(Framed):
             self.read_worker = self.view(self.shown)
 
         self.query_one("#reader", Reader).focus()
+        self.touched()
 
     # ------------------------------------------------------------------------
     def highlighted_key(self) -> tuple | None:
@@ -1408,6 +1497,13 @@ class MailScreen(Framed):
         ``FOLLOW_AFTER``, so a run of quick moves reads only the last
         (#584)."""
         key = self.highlighted_key()
+
+        # One that comes into the pane by itself is not open (#519).
+        if key != self.open_key:
+            self.close_message()
+
+        if key is not None and key != self.kept_unread:
+            self.kept_unread = None
 
         if key == self.shown:
             if self.source_owed and self.raw and not self.busy:
@@ -1489,7 +1585,10 @@ class MailScreen(Framed):
     # ------------------------------------------------------------------------
     def leave(self) -> None:
         """Going to another section: the message the pane follows is not
-        read meanwhile, and is read on coming back."""
+        read meanwhile, and is read on coming back; nor is it open."""
+        self.close_message()
+        self.away = True
+
         if self.opening or self.follow_timer is not None:
             self.stop_reading()
             self.refresh_bindings()
@@ -1500,6 +1599,13 @@ class MailScreen(Framed):
     # ------------------------------------------------------------------------
     def on_screen_resume(self) -> None:
         self.follow()
+
+        # Back from another section, not from a popup.
+        if self.away:
+            self.away = False
+
+            if self.in_pane:
+                self.open_message()
 
     # ------------------------------------------------------------------------
     def note_pane(self) -> None:
@@ -1517,8 +1623,8 @@ class MailScreen(Framed):
         """Read the message ``key`` names from the folder the listing came
         from, pinned to the UIDVALIDITY the listing reported, so the API
         refuses it should the folder have been renumbered since. Every
-        read is a peek: nothing marks it read (#519). An answer for a
-        message the highlight has left is no one's."""
+        read is a peek: only opening the message marks it read (#519). An
+        answer for a message the highlight has left is no one's."""
         folder, uidvalidity, uid = key
         params: dict = {"uid": uid, "folder": folder}
 
@@ -1584,6 +1690,8 @@ class MailScreen(Framed):
         if self.raw:
             self.read_source()
 
+        self.text_shown()
+
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="source")
     async def read_source(self) -> None:
@@ -1626,6 +1734,7 @@ class MailScreen(Framed):
         if message is self.message and isinstance(document, dict):
             self.source = document.get("source") or {}
             self.show_message()
+            self.text_shown()
 
     # ------------------------------------------------------------------------
     def show_message(self) -> None:
@@ -1703,6 +1812,305 @@ class MailScreen(Framed):
             )
 
         return text
+
+    # ------------------------------------------------------------------------
+    # Marking read and unread
+    # ------------------------------------------------------------------------
+
+    # ------------------------------------------------------------------------
+    def open_message(self) -> None:
+        """The user has opened the message highlighted: the focus put in
+        the pane, or something done there (#519)."""
+        self.close_message()
+        self.open_key = self.highlighted_key()
+        self.text_shown()
+
+    # ------------------------------------------------------------------------
+    def close_message(self) -> None:
+        """No message is open: a countdown for one ends, nothing sent."""
+        self.stop_counting()
+        self.open_key = None
+        self.open_seen = False
+
+    # ------------------------------------------------------------------------
+    def touched(self) -> None:
+        """Something done in the pane opens a message that came into it by
+        itself."""
+        if self.in_pane and self.open_key != self.highlighted_key():
+            self.open_message()
+
+    # ------------------------------------------------------------------------
+    def on_reader_touched(self, event: Reader.Touched) -> None:
+        event.stop()
+        self.touched()
+
+    # ------------------------------------------------------------------------
+    def text_shown(self) -> None:
+        """Once the text of the message open shows, readable or as its
+        source, mark it read after the ``mark_read_after`` delay; once for
+        each time it is opened, so a mark that fails is not tried again."""
+        key = self.open_key
+
+        if (
+            self.open_seen
+            or key is None
+            or key != self.shown
+            or not self.message
+            or (self.raw and self.source is None)
+        ):
+            return
+
+        self.open_seen = True
+        delay = self.mailctl.prefs.mark_read_after
+
+        if (
+            delay == NEVER
+            or not self.offers("toggle_unread")
+            or not self.marks_itself(key)
+        ):
+            return
+
+        if not delay:
+            self.mark(key)
+
+            return
+
+        self.counting = int(delay)
+        self.show_prompt(self.count_words())
+        self.count_timer = self.set_interval(COUNT_EVERY, self.count)
+
+    # ------------------------------------------------------------------------
+    def marks_itself(self, key: tuple) -> bool:
+        """Whether opening the message ``key`` names marks it read."""
+        item = self.listed_item(key)
+
+        return (
+            item is not None
+            and render.read_mark(item) == "u"
+            and key != self.kept_unread
+            and key[0] != self.marks_refused
+        )
+
+    # ------------------------------------------------------------------------
+    def count_words(self) -> str:
+        return (
+            f"Marks read in {self.counting} s. "
+            f"{self.mark_key()} keeps it unread."
+        )
+
+    # ------------------------------------------------------------------------
+    def mark_key(self) -> str:
+        return key_words(command(MAIL, "toggle_unread").key or "")
+
+    # ------------------------------------------------------------------------
+    def count(self) -> None:
+        """A second of the delay has passed."""
+        # Another section, gone to from a screen over this one.
+        if self.app.current_mode != self.SECTION:
+            self.close_message()
+            self.away = True
+
+            return
+
+        key = self.open_key
+
+        if key is None or not self.marks_itself(key):
+            self.stop_counting()
+
+            return
+
+        if self.counting > 1:
+            self.counting -= 1
+            # Under a note, which stands until the next key.
+            self.prompt_words = self.count_words()
+            self.put_note(self.note_words, self.note_kind)
+
+            return
+
+        self.stop_counting()
+        self.mark(key)
+
+    # ------------------------------------------------------------------------
+    def stop_counting(self) -> None:
+        if self.count_timer is None:
+            return
+
+        self.count_timer.stop()
+        self.count_timer = None
+        self.counting = 0
+        self.show_prompt("")
+
+    # ------------------------------------------------------------------------
+    @property
+    def message_unread(self) -> bool:
+        """Whether the message highlighted is unread, for its menu entry."""
+        key = self.highlighted_key()
+        item = self.listed_item(key) if key is not None else None
+
+        return item is not None and render.read_mark(item) == "u"
+
+    # ------------------------------------------------------------------------
+    def listed_item(self, key: tuple) -> dict | None:
+        """The message ``key`` names, where it is still listed."""
+        folder, uidvalidity, uid = key
+
+        if (folder, uidvalidity) != (
+            self.listing.get("folder"),
+            self.listing.get("uidvalidity"),
+        ):
+            return None
+
+        for item in self.listing.get("messages", []):
+            if item.get("uid") == uid:
+                return item
+
+        return None
+
+    # ------------------------------------------------------------------------
+    def action_toggle_unread(self) -> None:
+        """Mark the message highlighted read, or unread; while a countdown
+        goes on, end it and leave the message unread."""
+        if self.counting:
+            self.kept_unread = self.open_key
+            self.stop_counting()
+            self.show_status(f"Left unread. {self.mark_key()} marks it read.")
+
+        elif (key := self.highlighted_key()) is not None:
+            self.mark(key, asked=True)
+
+    # ------------------------------------------------------------------------
+    @work(group="mark")
+    async def mark(self, key: tuple, asked: bool = False) -> None:
+        """Mark the message ``key`` names read, having been opened; or,
+        ``asked`` for by its key, read or unread, whichever it is not when
+        its turn comes. In the background: no wait shows and no key is
+        dimmed, and moving on does not stop it."""
+        async with self.mark_turn:
+            item = self.listed_item(key)
+
+            if item is None or not (asked or self.marks_itself(key)):
+                return
+
+            read = render.read_mark(item) == "u"
+
+            if asked and key == self.highlighted_key():
+                self.kept_unread = None if read else key
+
+            folder, uidvalidity, uid = key
+            params: dict = {"folder": folder, "uids": [uid], "read": read}
+
+            if uidvalidity is not None:
+                params["uidvalidity"] = uidvalidity
+
+            try:
+                reply = await self.in_background("mail.mark.plan", params)
+                plan_id = str(reply.get("plan_id", ""))
+                plan = (reply.get("document") or {}).get("plan") or {}
+                changes = plan.get("changes") is not False
+
+                if changes:
+                    await self.in_background(
+                        "mail.mark.execute", {"plan_id": plan_id}
+                    )
+
+                else:
+                    # Another client marked it first; an execute of a plan
+                    # that changes nothing is refused.
+                    self.discard_plan(plan_id)
+
+            except (ApiError, ApiGone) as exc:
+                self.mark_failed(exc, key, read, asked)
+
+                return
+
+            self.show_marked(key, read)
+
+            # On another message by now, the key would not undo this.
+            if (changes or asked) and key == self.highlighted_key():
+                self.show_status(
+                    f"Marked {'read' if read else 'unread'}. "
+                    f"{self.mark_key()} undoes."
+                )
+
+    # ------------------------------------------------------------------------
+    async def in_background(self, method: str, params: dict) -> Any:
+        """Send a request no screen waits on."""
+        client = self.mailctl.client
+        reply = await self.mailctl.logging_in(
+            lambda: client.request(method, params), None
+        )
+
+        # As in ``ask``: the app is ending, and its widgets may be gone.
+        if not self.app.is_running:
+            raise asyncio.CancelledError
+
+        return reply
+
+    # ------------------------------------------------------------------------
+    def show_marked(self, key: tuple, read: bool) -> None:
+        """Redraw the one row, now ``read`` or unread, the list left where
+        it is and not read again."""
+        item = self.listed_item(key)
+
+        if item is None:
+            return
+
+        item["flags"] = render.flags_marked(item, read)
+        table = self.query_one("#messages", DataTable)
+        row = table.get_row_index(str(key[2]))
+        style = self.row_style(item)
+
+        for column, cell in enumerate(table.get_row_at(row)):
+            words = cell.plain if column else render.read_mark(item)
+            table.update_cell_at(
+                Coordinate(row, column), Text(words, style=style)
+            )
+
+    # ------------------------------------------------------------------------
+    def mark_failed(
+        self, exc: ApiError | ApiGone, key: tuple, read: bool, asked: bool
+    ) -> None:
+        """Say why a mark failed: on the tip row, and in a popup too where
+        the user ``asked`` for it. A folder mailctl refuses one in marks
+        nothing more by itself until it is listed again."""
+        word = "read" if read else "unread"
+        short = f"Couldn't mark it {word}"
+        stale = render.error_code(exc) in LIST_STALE
+        # On another message by now, the key would not try this one again.
+        again = self.mark_key() if key == self.highlighted_key() else ""
+        reload = key_words(command(MAIL, "reload").key or "")
+
+        if not (
+            stale or isinstance(exc, ApiGone) or retry.connection_failed(exc)
+        ):
+            self.marks_refused = key[0]
+
+        if asked:
+            self.failed(
+                exc,
+                f"Mark {word}",
+                short,
+                again,
+                f"The list is out of date; {reload} reloads it."
+                if stale
+                else "",
+            )
+
+        elif isinstance(exc, ApiGone) or self.listed_item(key) is None:
+            # mailctl ending has a screen of its own, and a message gone
+            # from the list needs no mark.
+            return
+
+        if stale:
+            self.show_status(
+                f"{short}: list out of date. {reload} reloads.",
+                attention=True,
+            )
+
+        elif not asked:
+            self.show_status(
+                popup.short_words(exc, short, again), attention=True
+            )
 
     # ------------------------------------------------------------------------
     # Deleting and moving

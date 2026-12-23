@@ -51,6 +51,10 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   ``listing`` as the API works them out, refusals included, and kept
   under ``d-1``, ``d-2``, and on; what an ``execute`` takes away is gone
   from every later ``mail.search``;
+- ``mail.mark.plan`` is worked out from ``listing`` too, and kept under
+  ``m-1``, ``m-2``, and on; a mark carried out shows in every later
+  ``mail.search``. ``read_elsewhere``: UIDs listed as unread that another
+  client has read since the first search;
 - ``refuse``: a method name to answer with a refusal, as mailctl words
   one, from ``refusal_message``, coded ``refusal_code`` (``refused``
   where absent) with ``refusal_fields``; from its ``refuse_from``th
@@ -327,10 +331,14 @@ class Refused(Exception):
 
 # ----------------------------------------------------------------------------
 def search_document(
-    scene: dict, params: dict, away: set[int], number: int
+    scene: dict,
+    params: dict,
+    away: set[int],
+    number: int,
+    marked: dict[int, bool],
 ) -> dict:
     """The ``mail.search`` document, the scene's ``number``th, with those
-    ``away`` left out."""
+    ``away`` left out and those ``marked`` read or unread as they are."""
     listing = scene["listing"]
     arrives = scene.get("arrives")
     there = [
@@ -342,7 +350,7 @@ def search_document(
         *listing["messages"],
     ]
     matches = [
-        item
+        {**item, "flags": flags_now(item, marked)}
         for item in there
         if item["uid"] not in away
         # What a search with criteria finds of the folder's.
@@ -367,6 +375,67 @@ def search_document(
         listing = {**listing, "uidvalidity": scene["renumbered"]}
 
     return {**listing, "messages": matches, "more": more}
+
+
+# ----------------------------------------------------------------------------
+def flags_now(item: dict, marked: dict[int, bool]) -> list[str]:
+    if item["uid"] not in marked:
+        return item["flags"]
+
+    kept = [flag for flag in item["flags"] if flag != "\\Seen"]
+
+    return [*kept, "\\Seen"] if marked[item["uid"]] else kept
+
+
+# ----------------------------------------------------------------------------
+def mark_plan(
+    scene: dict, params: dict, away: set[int], marked: dict[int, bool]
+) -> dict:
+    """The document ``mail.mark.plan`` returns, or its refusal, as
+    mailctl/utilities/flags.py decides them."""
+    listing = scene["listing"]
+    held = {
+        item["uid"]: flags_now(item, marked)
+        for item in listing["messages"]
+        if item["uid"] not in away
+    }
+
+    if missing := [uid for uid in params["uids"] if uid not in held]:
+        raise Refused(
+            f"no message with uid {missing[0]} in {params['folder']!r}; "
+            "nothing was marked",
+            "no_such_message",
+            {"folder": params["folder"], "uids": missing},
+        )
+
+    changing = [
+        uid
+        for uid in params["uids"]
+        if ("\\Seen" in held[uid]) is not params["read"]
+    ]
+    flag = ["\\Seen"]
+    gains, loses = (flag, []) if params["read"] else ([], flag)
+
+    return {
+        "version": 2,
+        "plan": {
+            "command": "mail mark",
+            "changes": bool(changing),
+            "folder": params["folder"],
+            "uidvalidity": listing["uidvalidity"],
+            "set": gains,
+            "clear": loses,
+            "messages": [
+                {
+                    "uid": uid,
+                    "flags": held[uid],
+                    "set": gains if uid in changing else [],
+                    "clear": loses if uid in changing else [],
+                }
+                for uid in params["uids"]
+            ],
+        },
+    }
 
 
 # ----------------------------------------------------------------------------
@@ -477,6 +546,8 @@ def main() -> int:
     plans = set()
     removals: dict[str, dict] = {}
     removed: set[int] = set()
+    marks: dict[str, dict] = {}
+    marked = dict.fromkeys(scene.get("read_elsewhere", []), True)
     executed = False
     logged_in = False
     threading.Thread(target=read_lines, daemon=True).start()
@@ -619,7 +690,8 @@ def main() -> int:
         elif method == "mail.search":
             number = called.count(method)
             away = {*removed, *scene.get("gone", [])} if number > 1 else set()
-            result = search_document(scene, params, away, number)
+            now = marked if number > 1 else {}
+            result = search_document(scene, params, away, number, now)
 
         elif method == "mail.view" and params.get("raw"):
             result = scene["source"]
@@ -685,6 +757,49 @@ def main() -> int:
             result = removal_result(removals[params["plan_id"]])
             done = result["result"]
             removed.update(done.get("uids") or [done["uid"]])
+
+        elif method == "mail.mark.plan":
+            away = {*removed, *scene.get("gone", [])}
+
+            try:
+                document = mark_plan(scene, params, away, marked)
+
+            except Refused as exc:
+                send(refusal(ident, *exc.args))
+
+                continue
+
+            plan_id = f"m-{len(marks) + 1}"
+            marks[plan_id] = {**document["plan"], "read": params["read"]}
+            plans.add(plan_id)
+            result = {"plan_id": plan_id, "document": document}
+
+        elif method == "mail.mark.execute":
+            plan = marks.get(params.get("plan_id"), {})
+
+            if params.get("plan_id") not in plans:
+                send(refusal(ident, "no plan with that id", "plan_unknown"))
+
+                continue
+
+            plans.discard(params["plan_id"])
+
+            if not plan["changes"]:
+                send(refusal(ident, "nothing to do", "nothing_to_change"))
+
+                continue
+
+            uids = [item["uid"] for item in plan["messages"]]
+            marked.update(dict.fromkeys(uids, plan["read"]))
+            result = {
+                "version": 2,
+                "result": {
+                    "command": "mail mark",
+                    "folder": plan["folder"],
+                    "added": len(uids) if plan["read"] else 0,
+                    "removed": 0 if plan["read"] else len(uids),
+                },
+            }
 
         elif method in ("filter.add.execute", "plan.discard"):
             if params.get("plan_id") not in plans:

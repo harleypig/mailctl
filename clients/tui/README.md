@@ -11,7 +11,8 @@ like it:
 
 1. **Search** a folder, or leave the folder empty for your default one,
    optionally for messages whose From or Subject holds some text.
-2. **Read** a message by choosing it. Nothing is marked read.
+2. **Read** a message by choosing it. That marks it read; `U` marks it
+   unread again.
 3. **Add a filter like it.** mailctl fills in what identifies the message,
    its mailing list or else its sender, and you choose what the filter
    does: the folder to move it to, and whatever else your mail host
@@ -76,6 +77,7 @@ mailctl-tui --env-file ~/.config/mailctl/work.env
 | Mail | `Enter` | Searches, or reads the chosen message |
 | Mail | `Ctrl+R` | Reads the folders and the list again, keeping your place |
 | Mail | `Escape` | From the list or the folders, leaves a search and lists the folder's newest messages |
+| Mail | `U` | Marks the message read, or unread; while a countdown to marking it read runs, keeps it unread |
 | Message | `a` | Adds a filter for mail like this one |
 | Add a filter | `Ctrl+S` | Shows what would change |
 | What would change | `y` | Saves it |

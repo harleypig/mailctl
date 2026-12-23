@@ -130,7 +130,12 @@ FEATURES:
   list is the one highlighted, and follows as you move; `v` puts it
   beside the list instead. `u` switches between the readable message and
   its raw source. The readable one shows Cc, and a List line for mail
-  from a mailing list. Nothing is marked read.
+  from a mailing list.
+* **Opening a message in the TUI marks it read** ([#519]). Enter, a
+  double click, or moving into the message opens it; moving through the
+  list does not. `U` switches a message between read and unread.
+  `mark_read_after` in `tui.toml` waits up to 60 seconds first, showing
+  the seconds left, or with `"never"` leaves marking to `U`.
 * **Search in the TUI is a popup form** ([#584]), opened with `/`. It
   finds mail by any header or by the message's text, with as many rows as
   you want, in the folder you choose. `n` runs the same search again.
@@ -2567,6 +2572,7 @@ NOTES:
 [#513]: https://github.com/harleypig/mailctl/issues/513
 [#514]: https://github.com/harleypig/mailctl/issues/514
 [#515]: https://github.com/harleypig/mailctl/issues/515
+[#519]: https://github.com/harleypig/mailctl/issues/519
 [#530]: https://github.com/harleypig/mailctl/issues/530
 [#579]: https://github.com/harleypig/mailctl/issues/579
 [#521]: https://github.com/harleypig/mailctl/issues/521

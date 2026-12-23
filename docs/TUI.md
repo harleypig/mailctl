@@ -18,8 +18,14 @@ makes a filter for mail like it:
   the field is left empty, optionally for mail whose From or Subject holds
   some text. Escape in the results leaves the search and lists the
   folder's newest messages.
-* **Read** a message by choosing it with Enter. It stays unread, and an
-  attachment is named, never saved.
+* **Read** a message by choosing it with Enter. Opening it marks it
+  read: with Enter, a double click, Tab or a click into the message, or
+  Left and Right once you are in it. Moving through the list only shows
+  each message, and leaves it unread. `U` switches the message between
+  read and unread, and one you leave unread stays so until you have been
+  on another. To wait before a message is marked, or never to mark one
+  by itself, set `mark_read_after` (below). An attachment is named, never
+  saved.
 * **Reload** (`Ctrl+R`) reads the folders and the list again and keeps
   your place: the same message stays highlighted, and scrolled as far
   down as you had read. If that message is gone, the highlight goes to
@@ -80,16 +86,23 @@ your terminal. `Ctrl+P` then `theme` offers the TUI's own dark and light
 themes instead, each with text at 4.5:1 or better and the focused field's
 border at 3:1 or better; choosing one puts it in force at once.
 
-**The TUI keeps its preferences** in `tui.toml` in mailctl's
-configuration directory, `~/.config/mailctl/` (or
-`$XDG_CONFIG_HOME/mailctl/`), beside mailctl's own settings, which never
-read it. The theme is the one preference so far, kept from one run to
-the next. Delete the file and the defaults come back; a file it cannot
-read, or a theme it does not offer, is set aside for the defaults, and
-the status line says so when the TUI starts. Under the published image
-the file is in `/config/mailctl/`, the directory the image requires you
-to mount, so it is kept only because that directory is a mount
-([DOCKER.md][docker]).
+**The TUI keeps its preferences** in `tui.toml` in mailctl's configuration
+directory, `~/.config/mailctl/` (or `$XDG_CONFIG_HOME/mailctl/`), beside
+mailctl's own settings, which never read it. The theme is one of them, kept
+from one run to the next. Delete the file and the defaults come back; a file
+it cannot read, or a theme it does not offer, is set aside for the defaults,
+and the status line says so when the TUI starts. Under the published image the
+file is in `/config/mailctl/`, the directory the image requires you to mount,
+so it is kept only because that directory is a mount ([DOCKER.md][docker]).
+
+**`mark_read_after`** in that file is how many seconds a message is open
+before it is marked read: `0`, the default, marks it at once, and `60` is
+the longest. While it counts down, the line at the bottom shows the
+seconds left, `U` keeps the message unread, and leaving the message
+before the end marks nothing. `mark_read_after = "never"` leaves every
+message as it is until you press `U`. If your mail server refuses to mark
+a message in a folder, the TUI says so once and stops marking there until
+that folder is listed again.
 
 **Errors show where you are looking**, in mailctl's own words: on the
 form that sent them, until you change a field, or on the status line.
