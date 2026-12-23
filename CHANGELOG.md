@@ -6,14 +6,14 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 
 FEATURES:
 
-* **`mailctl mail move UID FOLDER` moves one message, and `mailctl mail
-  delete UID [UID ...]` deletes one or several** ([#547], [#548]). `move`
-  puts the message in another folder, which must exist. `delete` moves
-  the messages to the trash folder: the one the server marks as holding
-  deleted mail, or the one `trash_folder` names where it marks none.
-  `--discard`, or deleting from the trash folder itself, removes them from
-  the server for good instead, as a filter's discard does; the question
-  then says `PERMANENTLY DELETE`. The new setting
+* **`mailctl mail move UID [UID ...] FOLDER` moves one message or several,
+  and `mailctl mail delete UID [UID ...]` deletes one or several** ([#547],
+  [#548], [#647]). `move` puts the messages in another folder, which must
+  exist. `delete` moves the messages to the trash folder: the one the server
+  marks as holding deleted mail, or the one `trash_folder` names where it
+  marks none. `--discard`, or deleting from the trash folder itself, removes
+  them from the server for good instead, as a filter's discard does; the
+  question then says `PERMANENTLY DELETE`. The new setting
   `delete_mode` (`trash`, the default, or `discard`) chooses what a plain
   `mail delete` does, and `--trash` overrides it for one run. With no
   trash folder the delete is refused as `no_trash_folder` (new), and
@@ -22,21 +22,15 @@ FEATURES:
   `--dry-run`, `--yes` and `--json` work as on every change. Both take
   `--folder` and `--uidvalidity`, and check the folder's UIDVALIDITY
   again just before the write, so a stale UID is refused and nothing
-  moves. A missing UID is refused as `no_such_message`, a missing folder
-  as `no_such_folder`, and a move into the folder the message is in as
-  `move_same_folder` (new). The API gains the pairs `mail.move` and
-  `mail.delete`.
-* **`mailctl mail move` takes several UIDs, and the API's `mail.move.plan`
-  takes `uids`** ([#647]): `mailctl mail move UID [UID ...] FOLDER`. The
-  messages are planned, confirmed and moved together. One missing UID, or
-  more than `--max-messages` (`max_messages` on the API, 500 unless given),
-  refuses them all, and the ceiling and the folder's UIDVALIDITY are checked
-  again just before the write. The plan for several holds `count` and
-  `messages`, and the API's result `uids`; one UID, or `uid`, gives the same
-  documents as before. A move, delete or flagging of several messages that
-  fails partway, `filter apply`'s included, now names, in the error's
-  `fields`, the UIDs `done`, the ones being sent when it `failed`, and the
-  ones `left`.
+  moves. One missing UID refuses the whole command as `no_such_message`, a
+  missing folder is refused as `no_such_folder`, and a move into the folder
+  the messages are in as `move_same_folder` (new). The API gains the pairs
+  `mail.move` and `mail.delete`. `mail.move.plan` takes one `uid`, or a list,
+  `uids`; the plan for `uids`, and the `--json` plan for several UIDs, hold
+  `count` and `messages` in place of the one `message`. When a `mail move`,
+  `mail delete`, or `filter apply` of several messages fails partway, the
+  error's `fields` now list the UIDs `done`, those `failed` (being sent when
+  it failed), and those `left`.
 * **`mailctl folder list --json` and the API's `folder.list` say what each
   folder is for** ([#584]). Each folder gains `role`: `trash`, `junk`,
   `drafts`, `sent`, `archive`, `all`, or `flagged`, as the server marks

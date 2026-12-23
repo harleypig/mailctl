@@ -348,6 +348,12 @@ def test_a_group_that_stops_part_way_names_what_moved_and_what_did_not(
     assert f"{len(range(*done))} of 600 message(s) were moved" in said
     assert "Re-running" not in said
 
+    # Nothing is said of messages left where none were.
+    count = len(range(*left))
+    untouched = f"The remaining {count} were not touched."
+    assert (untouched in said) is bool(count)
+    assert ("not touched" in said) is bool(count)
+
 
 # ############################################################################
 # Deleting
@@ -554,6 +560,67 @@ def test_executing_a_delete_checks_the_ceiling_again(sessions, mailbox):
 
     assert caught.value.code == "max_messages"
     assert writes(mailbox) == set()
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("discard", "call", "code", "did", "unsure"),
+    [
+        pytest.param(
+            False,
+            "move",
+            "move_failed",
+            "moved to 'Bin'",
+            "in either folder, or in both",
+            id="to-trash",
+        ),
+        pytest.param(
+            True,
+            "uid_expunge",
+            "delete_failed",
+            "deleted from 'INBOX'",
+            "still there and marked deleted",
+            id="for-good",
+        ),
+    ],
+)
+@pytest.mark.parametrize("batch", [1, 2, 3])
+def test_a_delete_that_stops_part_way_does_not_advise_the_same_uids_again(
+    sessions, mailbox, monkeypatch, discard, call, code, did, unsure, batch
+):
+    """Red if it says running the same command again is safe: the UIDs
+    already gone would refuse it. The codes are the transport's own."""
+    mailbox.messages = {uid: note(uid) for uid in range(1, 601)}
+    plan = delete(sessions, range(1, 601), discard=discard, max_messages=600)
+    write = getattr(mailbox, call)
+    sent = []
+
+    def refusing(*args):
+        sent.append(args)
+
+        if len(sent) == batch:
+            raise IMAPClientError("over quota")
+
+        write(*args)
+
+    monkeypatch.setattr(mailbox, call, refusing)
+
+    with pytest.raises(MailctlError) as caught:
+        move_delete.execute_delete(sessions, plan)
+
+    said = str(caught.value)
+    done = 250 * (batch - 1)
+    left = max(600 - 250 * batch, 0)
+
+    assert caught.value.code == (code if batch == 1 else "partial_execution")
+    assert caught.value.fields["done"] == list(range(1, done + 1))
+    assert caught.value.fields["left"] == list(range(601 - left, 601))
+    assert "over quota" in said
+    assert f"{done} of 600 message(s) were {did}" in said
+    assert unsure in said
+    assert (f"remaining {left} were not touched" in said) is bool(left)
+    assert ("not touched" in said) is bool(left)
+    assert "Re-running" not in said
 
 
 # ----------------------------------------------------------------------------

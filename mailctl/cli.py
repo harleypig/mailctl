@@ -5030,12 +5030,12 @@ def build_parser(
         parents=[common, connection, safety],
         help="move messages into another folder",
         description="Move messages, by UID ('mail search' lists them), "
-        "from --folder into FOLDER, which must exist and is named last. "
-        "The messages are shown first, then --dry-run stops, or you are "
-        "asked to confirm (--yes skips the question). A UID the folder "
-        "does not hold refuses the whole command, naming it; nothing is "
-        "moved. A move can be undone by moving them back; each has a new "
-        "UID in FOLDER.",
+        "from --folder into FOLDER, which must exist and comes right after "
+        "the UIDs. The messages are shown first, then --dry-run stops, or "
+        "you are asked to confirm (--yes skips the question). A UID the "
+        "folder does not hold refuses the whole command, naming it; nothing "
+        "is moved. A move can be undone by moving the messages back; each "
+        "has a new UID in FOLDER.",
     )
     move.add_argument(
         "uids", nargs="+", type=int, metavar="UID", help="the message UIDs"

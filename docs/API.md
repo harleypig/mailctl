@@ -391,13 +391,15 @@ was shown is what runs.
   is refused with `-32602`. The plan for `uid` holds the one `message`.
   The plan for `uids` holds `count` and `messages` instead, even for a list
   of one, and its result holds `uids`, with `moved` counting them. A UID
-  listed twice counts once. A UID the folder does not hold is refused with
-  `no_such_message`, its `fields` naming the missing `uids`; a
-  `destination` that does not exist with `no_such_folder`; the folder the
-  messages are already in with `move_same_folder`; an empty list with
-  `no_uids`; and more messages than `max_messages` allows, 500 unless
-  given, with the code `max_messages`, its `fields` holding the `count` and
-  the `limit`. Each refuses the whole plan before anything is sent.
+  listed twice counts once. The whole plan is refused, before anything is
+  sent, with:
+  * `no_such_message` for a UID the folder does not hold; `fields` name the
+    missing `uids`.
+  * `no_such_folder` for a `destination` that does not exist.
+  * `move_same_folder` for the folder the messages are already in.
+  * `no_uids` for an empty list.
+  * `max_messages` for more messages than the `max_messages` parameter
+    allows, 500 unless given; `fields` hold the `count` and the `limit`.
 * **A move of `uids` that fails once it has started** says which messages
   it reached. mailctl sends them 250 at a time and stops at the first
   failure. The error's `fields` then hold three lists of UIDs, which

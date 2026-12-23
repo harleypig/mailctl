@@ -370,14 +370,16 @@ A UID names one message only while its folder keeps the same UIDVALIDITY.
 A server that renumbers a folder — as one may when a folder is deleted and
 made again under the same name — gives it a new value, and a UID kept from
 before may then name other mail. A bare UID works unchecked. Within one
-run, `mark` and `apply` check the value again just before writing, so a
-folder renumbered while the confirmation was open is refused too.
+run, `mark`, `move`, `delete`, and `apply` check the value again just before
+writing, so a folder renumbered while the confirmation was open is refused
+too.
 
 ## Move or delete messages
 
 ```bash
-# Move messages, one or several, into another folder, which must exist and
-# comes last. The messages are shown first, then you confirm.
+# Move messages, one or several, into another folder, which must exist.
+# Name it right after the UIDs. The messages are shown first, then you
+# confirm.
 mailctl mail move 4127 Lists/News
 mailctl mail move 4127 4128 4131 Lists/News
 mailctl mail move 4127 INBOX --folder Lists/News --dry-run

@@ -50,13 +50,14 @@
   system flag is.
 * `mail move` and `mail delete` act on **only the messages you name by
   UID**. Each shows them first — date, sender, and subject, the first 20 of
-  a long list — then `--dry-run` stops, or you confirm. A UID the folder does not hold stops the whole command,
-  naming it; more messages than `--max-messages`, a destination that does
-  not exist, and a move into the folder the messages are in are refused
-  too, all before anything is sent; no folder is made. Both take
-  `--uidvalidity`, and both check the folder's again just before the write,
-  as `mail mark` does. A `mail move` of several that fails partway says how
-  many were moved, how many may have been, and how many were not touched.
+  a long list — then `--dry-run` stops, or you confirm. A UID the folder
+  does not hold stops the whole command, naming it; more messages than
+  `--max-messages`, a destination that does not exist, and a move into the
+  folder the messages are in are refused too, all before anything is sent;
+  no folder is made. Both take `--uidvalidity`, and both check the folder's
+  again just before the write, as `mail mark` does. When either fails
+  partway through several messages, it says how many were moved or deleted,
+  how many may have been, and how many were not touched.
 * `mail delete` **moves the messages to the trash folder**, where they
   stay until you or the server empties it. It is for good only with
   `--discard`, with `delete_mode` set to `discard`, or when the messages

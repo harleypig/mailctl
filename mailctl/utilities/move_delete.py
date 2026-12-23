@@ -308,26 +308,40 @@ def execute_move_group(
         if "done" not in exc.fields:
             raise
 
-        raise _move_stopped(exc, plan.mail) from exc
+        raise _stopped(exc, plan.mail) from exc
 
 
 # ----------------------------------------------------------------------------
-def _move_stopped(exc: MailctlError, plan: MailActionPlan) -> MailctlError:
+def _stopped(exc: MailctlError, plan: MailActionPlan) -> MailctlError:
     """``exc`` reworded for messages named by UID: the transport advises
     running the same command again, which here is refused, since the UIDs
-    that moved are gone from the folder."""
+    moved or deleted are gone from the folder."""
     done, failed, left = (
         len(exc.fields[name])  # type: ignore[arg-type]
         for name in ("done", "failed", "left")
     )
 
+    if plan.discard:
+        did = f"deleted from {plan.source!r}"
+        unsure = (
+            f"The {failed} being deleted when it failed may be gone, or "
+            f"still there and marked deleted."
+        )
+
+    else:
+        did = f"moved to {plan.destination!r}"
+        unsure = (
+            f"The {failed} being moved when it failed may be in either "
+            f"folder, or in both."
+        )
+
+    rest = f" The remaining {left} were not touched." if left else ""
+
     # The transport's own words end in that advice; its cause's do not.
     return MailctlError(
-        f"{exc.__cause__ or exc} -- the move stopped: {done} of {plan.count} "
-        f"message(s) were moved to {plan.destination!r}. The {failed} being "
-        f"moved when it failed may be in either folder, or in both. The "
-        f"other {left} were not touched. List {plan.source!r} again before "
-        f"moving the rest.",
+        f"{exc.__cause__ or exc} -- stopped part-way: {done} of {plan.count} "
+        f"message(s) were {did}. {unsure}{rest} List {plan.source!r} again "
+        f"before trying the rest.",
         code=exc.code,
         fields=exc.fields,
     )
@@ -336,8 +350,17 @@ def _move_stopped(exc: MailctlError, plan: MailActionPlan) -> MailctlError:
 # ----------------------------------------------------------------------------
 def execute_delete(session: Session, plan: DeletePlan) -> MailActionResult:
     """Carry out a plan from :func:`plan_delete`, its ceiling and the
-    folder's UIDVALIDITY checked again before anything is written."""
-    return execute_mail(session, plan.mail, plan.max_messages)
+    folder's UIDVALIDITY checked again before anything is written. A
+    failure once started is raised as :func:`execute_move_group` raises
+    one."""
+    try:
+        return execute_mail(session, plan.mail, plan.max_messages)
+
+    except MailctlError as exc:
+        if "done" not in exc.fields:
+            raise
+
+        raise _stopped(exc, plan.mail) from exc
 
 
 # ----------------------------------------------------------------------------
