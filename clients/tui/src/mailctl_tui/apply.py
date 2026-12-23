@@ -8,7 +8,6 @@ deletes mail for good asks for the count to be typed, then a capital ``Y``
 carries it out (#584 D7).
 """
 
-import contextlib
 from datetime import datetime
 from typing import ClassVar
 
@@ -542,15 +541,6 @@ class ApplyScreen(Framed):
         if self.plan_id:
             self.discarding(self.plan_id)
             self.plan_id = ""
-
-    # ------------------------------------------------------------------------
-    @work(group="discard")
-    async def discarding(self, plan_id: str) -> None:
-        # A plan the API no longer holds needs no discarding.
-        with contextlib.suppress(ApiError, ApiGone):
-            await self.mailctl.client.request(
-                "plan.discard", {"plan_id": plan_id}
-            )
 
     # ------------------------------------------------------------------------
     def action_back(self) -> None:

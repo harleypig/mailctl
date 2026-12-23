@@ -168,6 +168,15 @@ FEATURES:
   A filter that would create a folder under a name the mail server treats
   as one of its own, such as `Spam`, asks first ([#616]), unless
   `folder_alias_notice` is `false`.
+* **The TUI turns a filter on or off, moves it in the order, and removes
+  it** ([#521]). On Filters, `t` switches the highlighted filter, `m`
+  carries it to another place in the list, and `Delete` removes it. Each
+  asks first and changes nothing until you press `y`; the question before
+  a move names the filters that would stop running. mailctl backs the
+  filters up before each change, and `mailctl filterset restore` puts a
+  backup back. A filter that is off is no longer counted as broken, and
+  is shown in words like the rest. Reading the filters again keeps your
+  place in the list.
 * **The TUI's filter form can name a new folder inside one you have**
   ([#634]). "New subfolder..." in the folder list asks for the new
   folder's name and which folder to put it under, and joins the two with

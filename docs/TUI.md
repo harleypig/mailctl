@@ -10,6 +10,21 @@ It has four sections, named with their number keys on every screen:
 Mail, and each section stays where you left it when you go to another.
 **Filters** lists the filters in the active filter set, in the order they
 run, what each one does, and the ones that cannot fire where they are.
+There you can also change the filter that is highlighted:
+
+* **Turn it off or on** (`t`). An off filter keeps its place in the list,
+  and new mail goes past it.
+* **Move it** (`m`). Up and Down carry it through the list, and Enter
+  shows what the new place would change, including any filter that would
+  stop running.
+* **Remove it** (`Delete`).
+
+Each asks first: `y` goes ahead, and Enter or Escape leaves everything as
+it was. mailctl backs the filters up before every change. The TUI cannot
+put a backup back yet; `mailctl filterset restore` does. If the filters
+were changed somewhere else in the meantime, nothing is sent, and the TUI
+reads them again so you can check them first.
+
 Folders and Account are not built in the TUI yet, and each says which
 `mailctl` commands do their work meanwhile. **Mail** finds a message and
 makes a filter for mail like it:

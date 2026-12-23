@@ -28,8 +28,9 @@ __all__ = [
     "edit_form",
     "finding_marks",
     "has_source",
+    "in_quotes",
+    "in_words",
     "on_cell",
-    "readable",
     "then_cell",
     "view_lines",
     "when_cell",
@@ -50,6 +51,11 @@ TEST_WORDS = {
 }
 
 SEEN = "\\seen"
+
+# The steps ``then_cell`` and ``then_fields`` have words for.
+STEPS_IN_WORDS = frozenset(
+    ("file", "flag", "unflag", "keep", "discard", "stop")
+)
 
 # The view's grid, as the form's: a section's heading at column 2, labels
 # at column 4, values two past the longest label, column 18 at least.
@@ -87,7 +93,12 @@ def broken(item: dict, marks: dict[str, str]) -> bool:
     """Whether the filter is broken: one that can never run, as a finding
     says for certain, or one mailctl cannot read back. The heading counts
     these and ``!`` goes to them, so the two always agree; a filter that
-    only may not run is marked ``?`` and is neither (#584)."""
+    only may not run is marked ``?`` and is neither (#584). One that is off
+    is never broken: mailctl sends no document for any filter that is off
+    (#521)."""
+    if item.get("disabled"):
+        return False
+
     return marks.get(str(item.get("name", ""))) == "!" or not readable(item)
 
 
@@ -513,16 +524,35 @@ def readable(item: dict) -> bool:
 
 
 # ----------------------------------------------------------------------------
+def in_words(item: dict) -> bool:
+    """Whether the filter can be shown as When and Then: one mailctl reads
+    back, or one that is off, which it never does, where it sends every
+    part of it in words (#521)."""
+    if readable(item):
+        return True
+
+    return bool(
+        item.get("disabled")
+        and item.get("tests")
+        and not item.get("unmodelled")
+        and all(
+            step.get("kind") in STEPS_IN_WORDS
+            for step in item.get("steps", []) or []
+        )
+    )
+
+
+# ----------------------------------------------------------------------------
 def view_lines(
     item: dict, document: dict, width: int, raw: bool
 ) -> list[Text]:
     """The view of ``item``, the filter set ``document`` it came in, at
     ``width``, a blank line under the line over it: When and Then, or,
     ``raw``, its code alone, as a message is readable or its raw source.
-    Not its name, state or place, which its row shows (#584). One mailctl
-    cannot read back is shown only raw, even where its parts could be put
-    in words."""
-    if not readable(item) or (raw and has_source(item)):
+    Not its name, state or place, which its row shows (#584). One that is
+    on and mailctl cannot read back is shown only raw, even where its parts
+    could be put in words."""
+    if not in_words(item) or (raw and has_source(item)):
         return raw_lines(item, width)
 
     when = when_fields(item)

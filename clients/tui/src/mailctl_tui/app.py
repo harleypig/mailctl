@@ -496,6 +496,7 @@ class MailctlApp(App[None]):
         again: str = "",
         then: str = "",
         in_place: bool = False,
+        also: str = "",
     ) -> None:
         """A request of ``screen``'s that failed, after any retries: in a
         popup, and short on its status line. The API ended, and its own
@@ -521,7 +522,7 @@ class MailctlApp(App[None]):
                 short_words(exc, short, "" if then else again), attention=True
             )
 
-        self.show_error(heading, exc, again, then)
+        self.show_error(heading, exc, again, then, also)
 
     # ------------------------------------------------------------------------
     def show_error(
@@ -530,12 +531,14 @@ class MailctlApp(App[None]):
         exc: ApiError | ApiGone,
         again: str = "",
         then: str = "",
+        also: str = "",
     ) -> None:
         """The error popup, over the screen up now, ``then`` in place of
-        the key that tries ``again``; one saying the same is not opened
-        twice, as two reads failing on one connection would."""
+        the key that tries ``again``, and ``also`` after either; one saying
+        the same is not opened twice, as two reads failing on one connection
+        would."""
         why, next_step = error_words(exc, "" if then else again)
-        then = " ".join(words for words in (next_step, then) if words)
+        then = " ".join(words for words in (next_step, then, also) if words)
 
         for screen in self.screen_stack:
             if isinstance(screen, ErrorScreen) and screen.lines[0][1] == why:

@@ -12,7 +12,7 @@ from rich.cells import cell_len
 from rich.text import Text
 from textual.widgets import DataTable
 
-__all__ = ["ELLIPSIS", "budget", "cut", "fill"]
+__all__ = ["ELLIPSIS", "budget", "cut", "fill", "kept_top", "scroll_to_top"]
 
 ELLIPSIS = "…"
 
@@ -119,3 +119,25 @@ def fill(
 
     if rows:
         table.move_cursor(row=min(cursor, len(rows) - 1))
+
+
+# ----------------------------------------------------------------------------
+def kept_top(table: DataTable, row: int) -> int:
+    """The first row to show, so the highlight, going to ``row``, stays on
+    its line of the screen. A list at its top stays there while the
+    highlight still fits, so a row new above it shows."""
+    top = table.scroll_offset.y
+    fits = table.scrollable_content_region.height - table.header_height
+
+    if top == 0 and row < fits:
+        return 0
+
+    return max(0, row - (table.cursor_row - top))
+
+
+# ----------------------------------------------------------------------------
+def scroll_to_top(table: DataTable, top: int) -> None:
+    """Show the list from row ``top``, and the highlight whatever it has
+    moved to since."""
+    table.scroll_to(y=top, animate=False, immediate=True, force=True)
+    table.move_cursor(row=table.cursor_row)

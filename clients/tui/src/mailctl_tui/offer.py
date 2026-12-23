@@ -22,6 +22,7 @@ __all__ = [
     "APPLY",
     "CANT_EDIT",
     "CEILING",
+    "CHANGE",
     "COMMANDS",
     "DELETE",
     "ENTER",
@@ -39,6 +40,7 @@ __all__ = [
     "MENUS",
     "MESSAGE_STEPS",
     "MOVE",
+    "PLACE",
     "PLAN",
     "READER_KEYS",
     "RESET",
@@ -81,6 +83,8 @@ FIND = "find"
 DELETE = "delete"
 MOVE = "move"
 SUBFOLDER = "subfolder"
+CHANGE = "filter-change"
+PLACE = "filter-place"
 ABOUT = "about"
 STOPPED = "stopped"
 MENU = "menu"
@@ -203,6 +207,26 @@ COMMANDS: tuple[Command, ...] = (
         path="filter add --replace",
         menu="Filter",
     ),
+    # On or off, where it runs, and out of the set: each asks first (#521).
+    Command(
+        FILTERS,
+        "t",
+        "switch",
+        "Filter on...",
+        requires="disable",
+        path="filter enable|disable",
+        menu="Filter",
+        checked="filter_on",
+    ),
+    Command(
+        FILTERS,
+        "m",
+        "move_filter",
+        "Move in the order...",
+        requires="ordering",
+        path="filter move",
+        menu="Filter",
+    ),
     Command(
         FILTERS,
         "x",
@@ -226,6 +250,17 @@ COMMANDS: tuple[Command, ...] = (
         menu="Filter",
         group=1,
     ),
+    # Mail's key for a message; "Remove", since "Delete" is what a filter
+    # does to mail (#521).
+    Command(
+        FILTERS,
+        "delete",
+        "remove",
+        "Remove filter...",
+        path="filter remove",
+        menu="Filter",
+        group=2,
+    ),
     Command(
         FILTERS,
         "ctrl+r",
@@ -233,7 +268,7 @@ COMMANDS: tuple[Command, ...] = (
         "Reload",
         path="filter list",
         menu="Filter",
-        group=2,
+        group=3,
     ),
     Command(FILTERS, "escape", "stop", "Stop", menu="Go", group=1),
     Command(FILTERS, "escape", "back", "Back", menu="Go", group=1),
@@ -626,6 +661,20 @@ COMMANDS: tuple[Command, ...] = (
     Command(MOVE, "escape", "back", "Close"),
     # A new folder inside another, for the filter form (#634).
     Command(SUBFOLDER, "escape", "back", "Close"),
+    # Asked before a filter is turned on or off, removed or moved; and the
+    # place to move it to, chosen by carrying it through the list (#521).
+    Command(CHANGE, "escape", "back", "Close"),
+    Command(CHANGE, "y", "carry_out", "Do it"),
+    Command(PLACE, "escape", "back", "Close"),
+    Command(PLACE, "up", "carry(-1)", "Up"),
+    Command(PLACE, "k", "carry(-1)", "Up", shown=False),
+    Command(PLACE, "down", "carry(1)", "Down"),
+    Command(PLACE, "j", "carry(1)", "Down", shown=False),
+    Command(PLACE, "home", "first", "First"),
+    Command(PLACE, "g", "first", "First", shown=False),
+    Command(PLACE, "end", "last", "Last"),
+    Command(PLACE, "G", "last", "Last", shown=False),
+    Command(PLACE, "enter", "show", "Show the change"),
     # Help's About; Up and Down scroll it where it is taller than the
     # terminal (#612).
     Command(ABOUT, "escape", "back", "Close"),

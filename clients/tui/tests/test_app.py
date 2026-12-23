@@ -106,10 +106,10 @@ async def test_lists_the_filters_as_the_document_has_them(scene):
             ],
         ]
         assert shown(app, "Notice") == "Read 2 filters."
-        # Both are broken: one can never run, and neither carries a
-        # document mailctl can read back.
+        # all-lists carries no document mailctl can read back; announce is
+        # off, and so never broken (#521).
         assert shown(app, "#filters-heading") == (
-            "Filter set: managesieve (2 filters, 2 broken)"
+            "Filter set: managesieve (2 filters, 1 broken)"
         )
 
     assert scene.seen()["methods"][:2] == ["initialize", "filter.list"]
