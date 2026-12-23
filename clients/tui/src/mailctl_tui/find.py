@@ -20,6 +20,7 @@ from textual.widgets import Input, RadioSet, Select, Static
 from .matches import (
     FILTER_VERSION,
     OTHER_FOLDER,
+    Choice,
     FolderCell,
     FolderGroups,
     HeaderName,
@@ -80,7 +81,10 @@ class FindFolder(FolderCell):
     TYPING = OTHER_FOLDER
     ALONE = "your default folder"
     TYPED = "the folder's name"
-    entries = staticmethod(search_folders)
+
+    # ------------------------------------------------------------------------
+    def entries(self, folders: FolderGroups) -> list[Choice]:
+        return search_folders(folders)
 
 
 class FindName(HeaderName):

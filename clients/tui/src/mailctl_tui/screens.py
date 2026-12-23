@@ -24,6 +24,7 @@ from textual.containers import (
     Vertical,
     VerticalScroll,
 )
+from textual.message import Message
 from textual.timer import Timer
 from textual.widget import Widget
 from textual.widgets import (
@@ -48,6 +49,7 @@ from .matches import (
     FILTER_VERSION,
     NEW_FOLDER,
     NO_FOLDER,
+    Choice,
     FolderCell,
     FolderGroups,
     FolderSelect,
@@ -74,6 +76,7 @@ from .offer import (
 )
 from .popup import FolderAliasScreen, ResetScreen, SetChangedScreen
 from .remove import DeleteLimitScreen, DeleteScreen, MoveScreen, heading
+from .subfolder import SubfolderScreen, parent_for
 from .text import block, one_line
 from .themes import Toggle
 from .tree import (
@@ -1873,14 +1876,81 @@ class FormField(Input):
 
 class MoveTo(FolderCell):
     """Move it to: one of the account's folders, none, or a new one typed
-    (#523)."""
+    (#523), or named in a popup as a folder inside another (#634).
+
+    The popup's name and parent are kept while the form is open, its
+    parent only until another folder is chosen from the list.
+    ``document`` is ``folder.list``'s, None until it has been read."""
 
     IDENT = "move_to"
     LIST = FolderSelect
     FIELD = FormField
     TYPING = NEW_FOLDER
     TYPED = "the new folder's name"
-    entries = staticmethod(folder_choices)
+
+    class Added(Message):
+        """A subfolder new to the account was named."""
+
+    # ------------------------------------------------------------------------
+    def __init__(
+        self,
+        folders: FolderGroups | None,
+        folder: str,
+        document: dict | None = None,
+    ):
+        super().__init__(folders, folder)
+        self.document = document
+        self.popup_parent = ""
+        self.popup_name = ""
+
+    # ------------------------------------------------------------------------
+    def entries(self, folders: FolderGroups) -> list[Choice]:
+        nests = bool((self.document or {}).get("delimiter"))
+
+        return folder_choices(folders, subfolders=nests and any(folders))
+
+    # ------------------------------------------------------------------------
+    async def on_select_changed(self, event: Select.Changed) -> None:
+        # Runs before the cell's own handler, which keeps the new choice.
+        chosen = "" if event.value in (Select.NULL, NO_FOLDER) else event.value
+
+        if chosen not in (self.chosen, NEW_FOLDER):
+            self.popup_parent = ""
+
+    # ------------------------------------------------------------------------
+    def on_folder_select_subfolder_asked(
+        self, event: FolderSelect.SubfolderAsked
+    ) -> None:
+        event.stop()
+        document = self.document or {}
+        asked = SubfolderScreen(
+            document,
+            self.popup_parent or parent_for(document, self.chosen),
+            self.popup_name,
+        )
+
+        async def answered(folder: str | None) -> None:
+            self.popup_parent = asked.parent_folder
+            self.popup_name = asked.own_name
+
+            if folder is not None:
+                await self.use(folder)
+
+        self.app.push_screen(asked, answered)
+
+    # ------------------------------------------------------------------------
+    async def use(self, folder: str) -> None:
+        """Choose ``folder`` where the account has it, else type it."""
+        if self.lists(folder):
+            self.chosen = folder
+            self.query_one(FolderSelect).value = folder
+
+            return
+
+        self.typed = folder
+        await self.switch(typing=True)
+        self.query_one(FormField).focus()
+        self.post_message(self.Added())
 
 
 @dataclass
@@ -2142,7 +2212,11 @@ class AddScreen(Framed):
         if self.offers("move_to"):
             yield from row(
                 "Move it to",
-                MoveTo(self.folders(), str(done.get("move_to") or "")),
+                MoveTo(
+                    self.folders(),
+                    str(done.get("move_to") or ""),
+                    self.mailctl.folders,
+                ),
                 ident="move-row",
             )
 
@@ -2190,6 +2264,7 @@ class AddScreen(Framed):
 
         for cell in self.query(MoveTo).results(MoveTo):
             if folders is not None:
+                cell.document = document
                 await cell.know(folders)
 
     # ------------------------------------------------------------------------
@@ -2321,12 +2396,20 @@ class AddScreen(Framed):
         select = event.select
 
         if isinstance(select, FolderSelect) and event.value == NEW_FOLDER:
-            # A folder new to the account is one to create: ticked for
-            # the person, who can untick it; nothing after changes it.
-            for toggle in self.query("#create_folder").results(Toggle):
-                toggle.value = True
+            self.tick_create()
 
         self.changed()
+
+    # ------------------------------------------------------------------------
+    def on_move_to_added(self, event: MoveTo.Added) -> None:
+        self.tick_create()
+
+    # ------------------------------------------------------------------------
+    def tick_create(self) -> None:
+        """A folder new to the account is one to create: ticked for the
+        person, who can untick it; nothing after changes it."""
+        for toggle in self.query("#create_folder").results(Toggle):
+            toggle.value = True
 
     # ------------------------------------------------------------------------
     def on_radio_set_changed(self, event: RadioSet.Changed) -> None:
