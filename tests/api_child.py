@@ -28,6 +28,9 @@ file's ``unreachable`` is set, neither server can be reached: each
 connection fails as a refused socket does, before any login, or, where it
 is ``"tls"``, fails its TLS handshake.
 
+The items each IMAP FETCH asks for are appended to the file's
+``imap_fetches``, so a test can see what was never read.
+
 What the IMAP double is asked to write is appended to the file's
 ``imap_writes``, and its UIDVALIDITY is read from the file on every
 SELECT, so a test can see what an execute did to the mail and renumber a
@@ -264,7 +267,16 @@ def imap_double() -> FakeIMAPClient:
     for name in IMAP_WRITES:
         setattr(client, name, recorded(name, getattr(client, name)))
 
-    client.fetch = holding("fetch", client.fetch)
+    fetch = client.fetch
+
+    def fetching(uids, parts):
+        state = load()
+        state.setdefault("imap_fetches", []).append(list(parts))
+        save(state)
+
+        return fetch(uids, parts)
+
+    client.fetch = holding("fetch", fetching)
     client.create_folder = holding("create_folder", client.create_folder)
 
     select = client.select_folder

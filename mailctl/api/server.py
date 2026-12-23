@@ -724,6 +724,9 @@ def mail_search(server: Server, params: Params, _ident: object) -> dict:
     with ``filter`` as ``mail search --like`` merges them. With
     ``build_filter`` true the result is the filter document the criteria
     make, as ``filter.add.plan`` takes it, and nothing is listed or saved.
+
+    ``previews`` false reads no listed message's text, so every
+    ``preview`` is empty: for counting or naming every match.
     """
     session, config = server._open()
     folder = params.take("folder", str, config.source_folder)
@@ -733,6 +736,7 @@ def mail_search(server: Server, params: Params, _ident: object) -> dict:
     sort = params.take("sort", dict, None)
     like = params.take("like", dict, None)
     build_filter = params.take("build_filter", bool, False)
+    previews = params.take("previews", bool, True)
     params.done()
 
     if raw is not None and (build_filter or like is not None):
@@ -784,7 +788,7 @@ def mail_search(server: Server, params: Params, _ident: object) -> dict:
         raw=raw,
         limit=limit,
         order=order,
-        previews=True,
+        previews=previews,
     )
 
     return json_output.message_listing(listing)
