@@ -179,16 +179,17 @@ show nothing.
   It is read from the start of the message only, and is `""` where
   there is none. Nothing is marked read.
 * **`previews: false`** lists without reading any listed message's text,
-  which saves the server a request. The document keeps its shape: every
-  `preview` is there and is `""`, which then says nothing about whether the
-  message has text. `previews` is `true` unless given, and anything but
-  `true` or `false` is refused with `-32602`.
-* **`mail.search`'s `more`** is `true` when the listing stopped at `limit`
-  with candidates left unexamined. It is not a count, and it does not say
-  that another message matches: the server's search can return messages
-  that `filter` then rules out, and those left have not been checked.
-  (Only a `sort` the server cannot do itself has every candidate checked,
-  so there `true` does mean that more match.)
+  which is one request fewer to the mail server. The document keeps its
+  shape: every `preview` is there and is `""`, so an empty one no longer
+  tells you that the message has no text. `previews` is `true` unless given,
+  and anything but `true` or `false` is refused with `-32602`.
+* **`mail.search`'s `more`** is `true` when `limit` cut the listing short. It
+  is not a count, and with a `filter` or `like` it does not mean that
+  another message matches: the server's search can return messages that
+  those criteria then rule out, and the ones past the limit have not been
+  checked. The exception is a `sort` the server cannot do itself: every
+  message the search returned is checked first, so there `true` does mean
+  that more match.
   `false` is certain: every match is listed. To count the matches, send the
   same search with `limit: null` and `previews: false`; `more` is then
   `false`, and the number of `messages` is the count.
