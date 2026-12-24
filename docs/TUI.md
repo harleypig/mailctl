@@ -169,8 +169,8 @@ Quitting never waits long for a request that does not answer.
 and 8 seconds, as long as mailctl had not yet sent your login. The status
 line says `Connection failed, retry 1 of 3` meanwhile, and Escape stops it.
 When the tries run out, a popup says why the connection failed. If a server
-does not accept your login, or may not have, the TUI sends nothing more to
-either server until you ask, so one wrong password is not sent over and
+refuses your login, or may have refused it, the TUI sends nothing more to
+either server until you ask, so a wrong password is not sent over and
 over. A change, such as a save or a move, is never sent twice.
 
 **It fits an 80x24 terminal, and reads without colour.** A list never

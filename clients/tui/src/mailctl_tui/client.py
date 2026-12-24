@@ -66,8 +66,8 @@ class ApiError(Exception):
 
     What the TUI's retries add (:mod:`.retry`): ``tries``, how many times
     the request was sent; ``read``, that it was a read a screen waited for,
-    so that it changed nothing; ``halted``, that it was not sent again
-    because a login was not accepted meanwhile; and ``redo``, which starts
+    so that it changed nothing; ``halted``, why it was not sent again,
+    where that is a login not accepted meanwhile; and ``redo``, which starts
     the read again as the user first asked for it, where that can be done.
     """
 
@@ -79,7 +79,7 @@ class ApiError(Exception):
         self.data = data or {}
         self.tries = 1
         self.read = False
-        self.halted = False
+        self.halted = ""
         self.redo: Callable[[], object] | None = None
 
 
@@ -396,8 +396,11 @@ class ApiClient:
             )
 
             # Told first, and of an answer nobody waits for too.
+            # Whatever it raises, the answers after this one are still to
+            # be read, and this one goes to whoever waits (#599).
             if call is not None and self._on_answer is not None:
-                self._on_answer(call, answer)
+                with contextlib.suppress(Exception):
+                    self._on_answer(call, answer)
 
             if future is None or future.done():
                 return

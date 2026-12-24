@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from check_documents import CHECKED
 from conftest import digest, find, reach, settle
-from mailctl_tui import retry
+from mailctl_tui import retry, screens
 from mailctl_tui.app import PasswordScreen, StoppedScreen
 from mailctl_tui.checks import CheckScreen, ConnectionCheck
 from mailctl_tui.client import ApiError, Call
@@ -26,6 +26,8 @@ from mailctl_tui.sections import FiltersScreen
 from test_delete import idle, scenery, uids
 from test_filter_change import five
 from test_flow import error_popup, open_form, open_plan, search, shown
+from test_folder_actions import FolderChangeScreen, name_it, on_folder
+from test_folder_actions import scenery as folder_scenery
 from test_follow import listing
 from test_load_more import scene_of
 from test_mark_read import mail_of
@@ -57,6 +59,8 @@ FILTER_WORDS = (
 )
 
 STOPPED = "Stopped; nothing was changed."
+FOLDERS_UNREAD = "The folders could not be read. Ctrl+R tries again."
+MESSAGE_UNREAD = "This message was not read. Enter reads it."
 
 
 # ----------------------------------------------------------------------------
@@ -1075,6 +1079,19 @@ def pair(refused: str) -> tuple[str, str]:
 
 
 # ----------------------------------------------------------------------------
+def halted(answer: str, short: str) -> str:
+    """What a read says that was not sent again after ``answer``."""
+    if answer == "declined":
+        return "No password given. Ctrl+R asks again."
+
+    # The last two answers may not have been refusals.
+    unsure = answer in ("login sent", "not said")
+    why = "no connection" if unsure else "login refused"
+
+    return f"{short}: {why}. Ctrl+R retries."
+
+
+# ----------------------------------------------------------------------------
 @SIZES
 @pytest.mark.parametrize("answer", UNACCEPTED)
 @pytest.mark.parametrize("refused", ["filter.list", "folder.list"])
@@ -1082,9 +1099,10 @@ async def test_a_login_not_accepted_stops_every_retry(
     scene, pauses, size, refused, answer
 ):
     """Checks 41, 42, 44 and 46: nothing more reaches either server until
-    the user acts, whatever is opened and closed and wherever they go.
-    Break: stop only the server that refused, or read anything by itself
-    afterwards."""
+    the user acts, whatever is opened and closed and wherever they go, and
+    what was not read says why, then goes on saying that it was not.
+    Break: stop only the server that refused, read anything by itself
+    afterwards, or say "no connection" of a refusal."""
     waiting, other = pair(refused)
     scenery(
         scene,
@@ -1120,18 +1138,20 @@ async def test_a_login_not_accepted_stops_every_retry(
         assert popups(app) == []
 
         if waiting == "folder.list":
-            assert tip(app) == (
-                "Couldn't read the folders: no connection. Ctrl+R retries."
-            )
+            assert tip(app) == halted(answer, "Couldn't read the folders")
+
+            await pilot.press("tab")
+            await quiet(pilot, app)
+
+            assert "Couldn't" not in tip(app)
+            assert FOLDERS_UNREAD in " ".join(shown(app, "#body").split())
 
         await on_filters(pilot, app)
         await quiet(pilot, app)
 
         if waiting == "filter.list":
-            assert (
-                "Couldn't read the filters: no connection. Ctrl+R retries."
-                in screen_text(app)
-            )
+            assert tip(app) == halted(answer, "Couldn't read the filters")
+            assert "retry" not in bottom(app)
 
         await pilot.press("1")
         await reach(pilot, app, MailScreen)
@@ -1184,7 +1204,7 @@ async def test_a_refusal_inside_the_check_stops_them_too(scene, pauses):
 
         assert popups(app) == []
         assert tip(app) == (
-            "Couldn't read the folders: no connection. Ctrl+R retries."
+            "Couldn't read the folders: login refused. Ctrl+R retries."
         )
         assert scene.seen()["methods"] == asked
 
@@ -1378,8 +1398,9 @@ async def test_a_filter_change_whose_login_was_sent(scene):
         await reach(pilot, app, FiltersScreen)
         await quiet(pilot, app)
 
-        assert words[1].endswith(
-            "The change may have been made; Ctrl+R reads the filters again."
+        assert words[1] == (
+            "Check the network. The change may have been made; Ctrl+R reads "
+            "the filters again. Close this, then t tries again."
         )
         assert sent(scene, "filter.list") == 1
 
@@ -1521,9 +1542,9 @@ async def test_a_move_of_the_list_whose_login_was_sent(scene):
         await quiet(pilot, app)
         read = sent(scene, "mail.search")
 
-        assert words[1].endswith(
-            "Some of the messages may already have moved; Ctrl+R reads the "
-            "list again."
+        assert words[1] == (
+            "Check the network. Some of the messages may already have moved; "
+            "Ctrl+R reads the list again. Close this, then M tries again."
         )
 
         await pilot.press("escape")
@@ -1556,3 +1577,322 @@ async def test_a_refusal_counts_against_both_servers(refused):
 
     assert retries.may_send(retry.MAIL)
     assert not retries.may_send(retry.FILTER)
+
+
+# ############################################################################
+# Nothing sends a refused password again but the user
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+async def refuse_the_filters(pilot, app) -> None:
+    """On Filters, read them again, the login refused; the popup closed."""
+    await on_filters(pilot, app)
+    await pilot.press("ctrl+r")
+    await reach(pilot, app, ErrorScreen)
+    await pilot.press("escape")
+    await reach(pilot, app, FiltersScreen)
+    await quiet(pilot, app)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("form", ["result", "error"])
+async def test_a_refusal_inside_a_rename(scene, form):
+    """A rename goes on past a login refused part way, so its answer is no
+    plain refusal. Break: count either answer as the password accepted, or
+    read the folders after it, or the filters on going to them."""
+    left = [{"folder": "Lists.GitHub", "subscribe": False}]
+    checks = [
+        {"text": "the account was read back", "passed": False, "detail": "no"}
+    ]
+    changes: dict = (
+        {
+            "folder_result": {
+                "ok": False,
+                "checks": checks,
+                "subscriptions_not_attempted": left,
+            }
+        }
+        if form == "result"
+        else {
+            "failures": {
+                "folder.rename.execute": [
+                    fails(
+                        code="rename_interrupted",
+                        message="the login was refused",
+                        fields={"subscriptions_not_made": left},
+                    )
+                ]
+            }
+        }
+    )
+    folder_scenery(scene, **changes)
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await on_folder(pilot, app, "Lists.GitHub")
+        await quiet(pilot, app)
+        await name_it(pilot, app, "e", "Code")
+        await reach(pilot, app, FolderChangeScreen)
+        await pilot.press("y")
+        await reach(pilot, app, ErrorScreen)
+        await quiet(pilot, app)
+        asked = list(scene.seen()["methods"])
+
+        assert asked[-1] == "folder.rename.execute"
+
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
+        await quiet(pilot, app)
+
+        assert tip(app) == (
+            "Renamed, but the tree is out of date. Ctrl+R reloads."
+            if form == "result"
+            else "Couldn't rename it: mailctl refused."
+        )
+
+        await on_filters(pilot, app)
+        await quiet(pilot, app)
+
+        assert scene.seen()["methods"] == asked
+        assert app.filters_stale
+
+        await pilot.press("ctrl+r")
+        await settle(pilot, lambda: sent(scene, "filter.list") == 2)
+
+
+# ----------------------------------------------------------------------------
+async def test_a_name_refused_before_a_rename_stops_nothing(scene):
+    """Nothing was sent but the plan. Break: count every ``rename_`` code,
+    whatever asked."""
+    retries = retry.Retries(lambda call: None)
+    future = asyncio.get_running_loop().create_future()
+    refusal = {"code": "rename_same_name", "message": "no", "fields": {}}
+    retries.answered(
+        Call(1, "folder.rename.plan", future, ""),
+        ApiError(1, "no", {"error": refusal}),
+    )
+
+    assert retries.may_send(retry.MAIL)
+
+
+# ----------------------------------------------------------------------------
+@SIZES
+@pytest.mark.parametrize("read", ["folder.list", "mail.search"])
+async def test_coming_back_to_mail_after_a_refusal(scene, pauses, size, read):
+    """The read was stopped by leaving Mail, not by the refusal. Break:
+    start it again on coming back."""
+    scenery(
+        scene,
+        failures={
+            read: [fails(1, 1)],
+            "filter.list": [fails(1, 1), fails(2, 2, **REFUSED)],
+        },
+    )
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await pauses.reached(pilot, "filter.list")
+        await pauses.reached(pilot, read)
+        await on_filters(pilot, app)
+        await settle(pilot, lambda: not pauses.on(read))
+        pauses.go("filter.list")
+        await reach(pilot, app, ErrorScreen)
+        await pilot.press("escape")
+        await reach(pilot, app, FiltersScreen)
+        await quiet(pilot, app)
+        asked = list(scene.seen()["methods"])
+        await pilot.press("1")
+        await reach(pilot, app, MailScreen)
+        await quiet(pilot, app)
+
+        assert scene.seen()["methods"] == asked
+        assert tip(app) == "Not read: login refused. Ctrl+R retries."
+
+        if read == "folder.list":
+            assert FOLDERS_UNREAD in " ".join(shown(app, "#body").split())
+
+        await pilot.press("ctrl+r")
+        await settle(pilot, lambda: bool(uids(app)))
+
+
+# ----------------------------------------------------------------------------
+async def test_coming_back_to_filters_after_a_refusal(scene, pauses):
+    """The same the other way round. Break: ask of the server that is not
+    the section's, or not at all."""
+    scenery(
+        scene,
+        failures={
+            "filter.list": [fails(2, 2)],
+            "folder.list": [fails(2, 2, **REFUSED)],
+        },
+    )
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await to_filters(pilot, app)
+        await pauses.reached(pilot, "filter.list")
+        await pilot.press("1")
+        await reach(pilot, app, MailScreen)
+        await pilot.press("ctrl+r")
+        await reach(pilot, app, ErrorScreen)
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
+        await quiet(pilot, app)
+        asked = list(scene.seen()["methods"])
+        await on_filters(pilot, app)
+        await quiet(pilot, app)
+
+        assert scene.seen()["methods"] == asked
+        assert tip(app) == "Not read: login refused. Ctrl+R retries."
+
+        await pilot.press("ctrl+r")
+        await settle(pilot, lambda: sent(scene, "filter.list") == 3)
+
+
+# ----------------------------------------------------------------------------
+async def test_the_pane_is_not_read_on_coming_back(scene, pauses, monkeypatch):
+    """Break: read the message stopped by leaving Mail, a login refused
+    since."""
+    monkeypatch.setattr(screens, "FOLLOW_AFTER", 0.01)
+    scenery(
+        scene,
+        failures={
+            "mail.view": [fails(2, 2)],
+            "filter.list": [fails(2, 2, **REFUSED)],
+        },
+    )
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await to_message(pilot, app)
+        await pauses.reached(pilot, "mail.view")
+        await refuse_the_filters(pilot, app)
+        await pilot.press("1")
+        await reach(pilot, app, MailScreen)
+        await settle(pilot, lambda: app.screen.follow_timer is None)
+        await quiet(pilot, app)
+
+        assert sent(scene, "mail.view") == 2
+        assert MESSAGE_UNREAD in shown(app, "#body")
+
+        await pilot.press("enter")
+        await settle(pilot, lambda: bool(app.screen.message))
+
+        assert sent(scene, "mail.view") == 3
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("into", "moves"),
+    [([], ("up", "down", "up")), (["enter"], ("left", "right", "left"))],
+    ids=["list", "pane"],
+)
+async def test_moves_after_a_refusal_read_nothing(
+    scene, monkeypatch, into, moves
+):
+    """From the list, or going from message to message in the pane. Break:
+    send the refused password with each move of the highlight."""
+    monkeypatch.setattr(screens, "FOLLOW_AFTER", 0.01)
+    scenery(scene, failures={"mail.view": [fails(2, 2, **REFUSED)]})
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await on_mail(pilot, app)
+        await pilot.press(*into, "right" if into else "down")
+        await settle(pilot, lambda: "refused" in shown(app, "#body"))
+        await quiet(pilot, app)
+
+        for key in moves:
+            await pilot.press(key)
+            await settle(pilot, lambda: app.screen.follow_timer is None)
+            await quiet(pilot, app)
+
+            assert sent(scene, "mail.view") == 2
+            assert MESSAGE_UNREAD in shown(app, "#body")
+
+        await pilot.press("enter")
+        await settle(pilot, lambda: bool(app.screen.message))
+        await quiet(pilot, app)
+
+        assert sent(scene, "mail.view") == 3
+
+        # Accepted, so the pane follows the highlight again.
+        await pilot.press("escape", "down")
+        await settle(pilot, lambda: sent(scene, "mail.view") == 4)
+
+
+# ----------------------------------------------------------------------------
+async def test_an_answer_that_cannot_be_read(scene):
+    """The task that reads mailctl's output outlives it, whoever waits is
+    given it, and it counts as a login not accepted. Break: let what it
+    raises end the task."""
+    scenery(scene, config_test={"version": 2})
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await on_mail(pilot, app)
+        given = await asyncio.wait_for(app.client.request("config.test"), 10)
+
+        assert given == {"version": 2}
+        assert not app.retries.may_send(retry.MAIL)
+        assert not app.retries.may_send(retry.FILTER)
+
+        await asyncio.wait_for(app.client.request("filter.list"), 10)
+
+
+# ----------------------------------------------------------------------------
+@SIZES
+@pytest.mark.parametrize("ending", ["read", "ran out", "refused"])
+async def test_the_first_read_s_line_goes_when_it_ends(
+    scene, pauses, size, ending
+):
+    """Filters opened during the retries. Break: leave their line on the
+    status row once they are over."""
+    test = {
+        **CHECKED["test"],
+        "mail": {
+            **CHECKED["test"]["mail"],
+            "connected": False,
+            "error": REFUSED,
+        },
+    }
+    scenery(
+        scene,
+        config_test={**CHECKED, "test": test},
+        failures={"filter.list": [fails(1, 1 if ending == "read" else None)]},
+    )
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await pauses.reached(pilot, "filter.list")
+        await on_filters(pilot, app)
+        await settle(pilot, lambda: "retry 1 of 3" in bottom(app))
+
+        if ending == "read":
+            pauses.go("filter.list")
+            await settle(pilot, lambda: app.filters is not None)
+
+        elif ending == "ran out":
+            await pauses.run_out(pilot, "filter.list")
+            await reach(pilot, app, ErrorScreen)
+            await pilot.press("escape")
+
+        else:
+            app.push_screen(ConnectionCheck())
+            await settle(pilot, lambda: not pauses.held)
+            await quiet(pilot, app)
+            await pilot.press("escape")
+
+        await reach(pilot, app, FiltersScreen)
+        await quiet(pilot, app)
+
+        assert "retry" not in bottom(app)
+        assert "Reading" not in bottom(app)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("answer", UNACCEPTED)
+def test_what_a_stopped_read_says_fits(answer):
+    """Break: words longer than a 60-column row holds."""
+    assert len(halted(answer, "Couldn't read the folders")) <= 58

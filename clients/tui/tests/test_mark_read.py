@@ -859,6 +859,7 @@ async def test_a_lost_connection_leaves_the_message_readable(scene, size):
         refuse="mail.mark.plan",
         refusal_code="connection_failed",
         refusal_message="timed out",
+        refusal_fields={"login_sent": False},
         refuse_until=1,
     )
     app = scene.app()

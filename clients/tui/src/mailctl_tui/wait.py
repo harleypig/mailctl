@@ -17,6 +17,7 @@ from .render import (
     APPLY_STOPPED,
     error_code,
     failure,
+    no_password,
     part_way,
 )
 from .text import one_line
@@ -28,6 +29,7 @@ __all__ = [
     "SHOW_AFTER",
     "Stopped",
     "Wait",
+    "halted_words",
     "stopped_words",
     "wait_line",
 ]
@@ -56,10 +58,10 @@ class Stopped(Exception):
 class Wait:
     """One request a screen waits on, its retries and the pauses before
     them included: what it is doing, in the user's words, and whether it
-    changes anything; ``if_stopped``, what stopping it comes to, where the
-    usual words would mislead; ``since``, when the wait it goes on with
-    began; and ``redo``, which starts the read again, where coming back to
-    its section should."""
+    changes anything. ``if_stopped`` says what stopping it comes to, where
+    the usual words would mislead. ``since`` is when the wait began, where
+    it carries on from an earlier one. ``redo`` starts the read again, and
+    is given where coming back to the section should do that."""
 
     # ------------------------------------------------------------------------
     def __init__(
@@ -157,3 +159,13 @@ def stopped_words(wait: Wait, answer: object) -> str:
         return "It had already started writing, so it finished."
 
     return "It had already finished; nothing was changed."
+
+
+# ----------------------------------------------------------------------------
+def halted_words(short: str, why: str, again: str) -> str:
+    """What the status line says of a read not sent again, ``short``,
+    because of a login not accepted; ``why``, as :mod:`.retry` words it."""
+    if why == retry.DECLINED:
+        return no_password(again)
+
+    return f"{short}: {why}." + (f" {again} retries." if again else "")

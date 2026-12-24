@@ -46,6 +46,7 @@ from .offer import (
 )
 from .scroll import ScrollPane
 from .text import in_quotes, one_line
+from .wait import halted_words
 
 __all__ = [
     "NAME_WIDTH",
@@ -298,9 +299,12 @@ class ErrorScreen(Popup):
 
 
 # ----------------------------------------------------------------------------
-def error_words(exc: ApiError | ApiGone, again: str = "") -> tuple[str, str]:
+def error_words(
+    exc: ApiError | ApiGone, again: str = "", first: str = ""
+) -> tuple[str, str]:
     """What the error popup says of ``exc``: what happened, in mailctl's
-    words, and how to go on, ``again`` the key that tries again. After a
+    words, and how to go on, ``again`` the key that tries again and
+    ``first`` what to do before that. After a
     failed connection they name no server, since its code does not say
     which it was; mailctl's words do (#591)."""
     then = f"{again} tries again." if again else ""
@@ -311,6 +315,9 @@ def error_words(exc: ApiError | ApiGone, again: str = "") -> tuple[str, str]:
         if exc.tries > 1:
             steps.insert(0, f"mailctl tried {exc.tries} times.")
 
+        if first:
+            steps.append(first)
+
         if then:
             # The key does nothing while the popup is open.
             steps.append(f"Close this, then {then}")
@@ -319,6 +326,9 @@ def error_words(exc: ApiError | ApiGone, again: str = "") -> tuple[str, str]:
             f"The connection failed: {render.error_message(exc)}",
             " ".join(steps),
         )
+
+    if first:
+        then = f"{first} Close this, then {then}" if then else first
 
     return render.failure(exc), then
 
@@ -332,6 +342,11 @@ def short_words(exc: ApiError | ApiGone, short: str, again: str = "") -> str:
         why = "it stopped part way"
 
     elif retry.connection_failed(exc):
+        halted = exc.halted if isinstance(exc, ApiError) else ""
+
+        if halted:
+            return halted_words(short, halted, again)
+
         return f"{short}: no connection." + (
             f" {again} retries." if again else ""
         )

@@ -26,10 +26,12 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CONNECTION_CODES",
+    "DECLINED",
     "FILTER",
     "LIMIT",
     "MAIL",
     "PAUSES",
+    "REFUSED",
     "SILENT_CODES",
     "Retries",
     "connection_failed",
@@ -82,6 +84,13 @@ PASSWORD_CODES = frozenset(
     }
 )
 
+# Why a read was not sent again, in the words the status line has for it:
+# what is known of the login that was not accepted, or that may not have
+# been. A password declined has a sentence of its own.
+REFUSED = "login refused"
+DECLINED = "no password given"
+UNSURE = "no connection"
+
 # The two servers, as :meth:`Retries.may_send` names them.
 MAIL = "mail"
 FILTER = "filter"
@@ -117,6 +126,35 @@ def login_unaccepted(exc: BaseException) -> bool:
     does not say whether the login was sent, it may have been."""
     return _code(exc) in PASSWORD_CODES or (
         never_connected(exc) and not _login_unsent(exc)
+    )
+
+
+# ----------------------------------------------------------------------------
+def _halted_by(found: list[ApiError]) -> str:
+    """Why nothing more is sent, from the errors of one answer."""
+    codes = {_code(exc) for exc in found} & PASSWORD_CODES
+
+    if codes - {"password_declined"}:
+        return REFUSED
+
+    return DECLINED if codes else UNSURE
+
+
+# ----------------------------------------------------------------------------
+def _rename_unsure(call: Call, answer: object) -> bool:
+    """Whether a folder's rename may have had a login refused part way.
+    It goes on past one, so its answer is a result that lists the
+    subscriptions left, or an error of its own that does not say why. Any
+    of its own errors counts, though some have another cause: better one
+    read too few than a refused password sent again."""
+    if call.method != "folder.rename.execute":
+        return False
+
+    if isinstance(answer, ApiError):
+        return str(_code(answer)).startswith("rename_")
+
+    return isinstance(answer, dict) and bool(
+        answer.get("result", answer).get("subscriptions_not_attempted")
     )
 
 
@@ -180,6 +218,8 @@ class Retries:
         # How many times a login was not accepted: a read sent before the
         # last of them is not tried again.
         self.refusals = 0
+        # Why the last of them stopped everything else.
+        self.why = ""
         # The servers that have answered since a login was last not
         # accepted, by either, and since their own connection last failed.
         self.accepted: set[str] = set()
@@ -201,9 +241,10 @@ class Retries:
         send: Callable[[], Awaitable[Any]],
         began: Callable[[], None],
     ) -> Any:
-        """``send`` what ``wait`` is for, again after a pause while its
-        connection fails and it may be; ``began`` is called as each pause
-        begins. The last failure is raised, for the user to be told."""
+        """Do what ``wait`` is for by calling ``send``, and call it again
+        after a pause each time the connection fails and another try is
+        allowed. ``began`` is called as each pause begins. The last failure
+        is raised, for the user to be told."""
         self.waits.append(wait)
 
         try:
@@ -222,7 +263,7 @@ class Retries:
                         raise
 
                     if wait.refusals != self.refusals:
-                        exc.halted = True
+                        exc.halted = self.why
 
                         raise
 
@@ -272,16 +313,26 @@ class Retries:
     def answered(self, call: Call, answer: object) -> None:
         """``call`` has been answered, with an ``ApiError`` or a result,
         whether or not anyone still waits for it. Called before whoever
-        waits can act on the answer."""
+        waits can act on the answer. One that cannot be read may hold a
+        login refused, so it counts as one."""
         servers = _servers(call.method)
         found = [answer] if isinstance(answer, ApiError) else []
 
-        if call.method == "config.test" and isinstance(answer, dict):
-            found = failures(answer)
-            servers = frozenset({MAIL, FILTER})
+        try:
+            if call.method == "config.test" and isinstance(answer, dict):
+                found = failures(answer)
+                servers = frozenset({MAIL, FILTER})
 
-        if any(login_unaccepted(exc) for exc in found):
+            unaccepted = _rename_unsure(call, answer) or any(
+                login_unaccepted(exc) for exc in found
+            )
+
+        except Exception:
+            unaccepted = True
+
+        if unaccepted:
             self.refusals += 1
+            self.why = _halted_by(found)
             # Both: they share the password.
             self.accepted.clear()
             self.halt(call)
@@ -310,5 +361,5 @@ class Retries:
             if not wait.pausing and call is not None and call.succeeded:
                 continue
 
-            wait.failure.halted = True
+            wait.failure.halted = self.why
             self.end(wait, wait.failure)

@@ -280,10 +280,11 @@ def account_words(reply: dict) -> tuple[str, str]:
 
 @dataclass(frozen=True)
 class Owed:
-    """An error popup that waits for what is open over ``screen``, whose
-    request failed, to close; no screen for the first read of the filters.
-    Where that was a ``read``, it goes with the user's leaving the section,
-    and ``redo``, if any, starts the read again on coming back."""
+    """An error popup that waits until what is open over ``screen``
+    closes. ``screen`` is the one whose request failed; the first read of
+    the filters has none. If the request was a ``read``, the popup is
+    dropped when the user leaves the section, and ``redo``, where there is
+    one, starts the read again when they come back."""
 
     popup: ErrorScreen
     screen: Framed | None
@@ -646,8 +647,12 @@ class MailctlApp(App[None]):
             return
 
         finally:
+            # Its line goes with it, unless Ctrl+R's own read has the row.
             if self.first_read is wait:
                 self.first_read = None
+
+                if self.filters_screen is not None:
+                    self.filters_screen.waited(wait)
 
         self.show_filters(document)
 
@@ -764,6 +769,7 @@ class MailctlApp(App[None]):
         also: str = "",
         retry_key: str = "",
         once: bool = False,
+        first: str = "",
     ) -> None:
         """A request of ``screen``'s that failed, after any retries: in a
         popup, and short on its status line. The API ended, and its own
@@ -809,7 +815,15 @@ class MailctlApp(App[None]):
             return
 
         self.show_error(
-            heading, exc, again, then, also, short, once=once, screen=screen
+            heading,
+            exc,
+            again,
+            then,
+            also,
+            short,
+            once=once,
+            screen=screen,
+            first=first,
         )
 
     # ------------------------------------------------------------------------
@@ -823,9 +837,11 @@ class MailctlApp(App[None]):
         short: str = "",
         once: bool = False,
         screen: Framed | None = None,
+        first: str = "",
     ) -> None:
         """The error popup, over the screen up now, ``then`` in place of
-        the key that tries ``again``, and ``also`` after either; one saying
+        the key that tries ``again``, ``also`` after either, and ``first``
+        what to do before pressing the key; one saying
         the same is not opened twice, as two reads failing on one connection
         would. While a check is up it is a line there instead, after
         ``short``. ``once``, there is none where one has said that the
@@ -833,7 +849,7 @@ class MailctlApp(App[None]):
         the one whose request failed. Something else open, a menu say, is
         left alone, and the popup opens once it closes: it may come long
         after the key that asked (#599)."""
-        why, next_step = error_words(exc, "" if then else again)
+        why, next_step = error_words(exc, "" if then else again, first)
         then = " ".join(words for words in (next_step, then, also) if words)
         up = [
             each for each in self.screen_stack if isinstance(each, ErrorScreen)
@@ -853,7 +869,11 @@ class MailctlApp(App[None]):
 
         if any(isinstance(each, CheckScreen) for each in self.screen_stack):
             self.retries.told = self.retries.told or lost
-            self.open_error(popup, f"{said} {also}".strip(), short)
+            self.open_error(
+                popup,
+                " ".join(words for words in (said, first, also) if words),
+                short,
+            )
 
             return
 

@@ -249,6 +249,7 @@ class FiltersScreen(Framed):
 
     SCREEN = FILTERS
     SECTION = "filters"
+    SERVER = retry.FILTER
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(FILTERS)]
 
     # The list's columns: what the filter is and does share the width, and
@@ -682,10 +683,15 @@ class FiltersScreen(Framed):
 
             return
 
-        also = "The change may have been made, so the filters are read again."
+        first = also = ""
 
-        if not self.mailctl.retries.may_send(retry.FILTER):
+        if agreed and self.mailctl.retries.may_send(retry.FILTER):
             also = (
+                "The change may have been made, so the filters are read again."
+            )
+
+        elif agreed:
+            first = (
                 "The change may have been made; "
                 f"{key_words(str(command(FILTERS, 'reload').key))} reads the "
                 "filters again."
@@ -696,7 +702,8 @@ class FiltersScreen(Framed):
             change.heading,
             change.couldnt,
             change.key,
-            also=also if agreed else "",
+            also=also,
+            first=first,
         )
 
         if agreed and isinstance(exc, ApiError):
@@ -733,7 +740,10 @@ class FiltersScreen(Framed):
     # ------------------------------------------------------------------------
     def on_screen_resume(self) -> None:
         # A folder renamed in Mail changed the filters that name it (#526).
-        if self.mailctl.filters_stale:
+        # Not where that would send again a login not accepted (#599).
+        if self.mailctl.filters_stale and self.mailctl.retries.may_send(
+            retry.FILTER
+        ):
             self.mailctl.filters_stale = False
             self.read_again()
 

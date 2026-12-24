@@ -480,12 +480,14 @@ async def test_escape_before_the_message_is_asked_for_stops_the_load_too(
         ("no_such_message", 40),
         ("connection_failed", 20),
         ("password_declined", 20),
+        ("auth_failed", 20),
     ],
 )
 async def test_a_message_that_will_not_open(scene, code, listed):
     """Check 14's other end: a refusal of the message says nothing of the
-    list, which loads; a lost connection, or a password declined, would
-    fail the list too. Break: load only once a message shows, or always."""
+    list, which loads; a lost connection, or a password refused or
+    declined, would fail the list too. Break: load only once a message
+    shows, or always."""
     scene_of(
         scene,
         hold="mail.view",

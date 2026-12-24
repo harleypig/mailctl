@@ -58,6 +58,7 @@ from .wait import (
     SHOW_AFTER,
     Stopped,
     Wait,
+    halted_words,
     stopped_words,
     wait_line,
 )
@@ -145,8 +146,12 @@ class Gated(ClosesOnce):
     # What a drag of the screen's line started from, while one is on.
     drag_from: int | None = None
 
-    # The reads to start again when the user comes back to the section,
-    # stopped by leaving it (#599).
+    # The server the screen's own reads ask (:mod:`.retry`), where it has
+    # any.
+    SERVER: ClassVar[str] = ""
+
+    # Leaving the section stopped these reads; each starts again when the
+    # user comes back to it (#599).
     left: tuple[Callable[[], object], ...] = ()
 
     # ------------------------------------------------------------------------
@@ -223,12 +228,23 @@ class Gated(ClosesOnce):
 
     # ------------------------------------------------------------------------
     def come_back(self) -> None:
-        """Start again what leaving the section stopped."""
+        """Start again what leaving the section stopped; not once a login
+        was not accepted, since going to a section is not asking for the
+        password to be sent again (#599)."""
         left, self.left = self.left, ()
+
+        if left and not self.mailctl.retries.may_send(self.SERVER):
+            self.not_read_again()
+
+            return
 
         for redo in left:
             self.show_status("")
             redo()
+
+    # ------------------------------------------------------------------------
+    def not_read_again(self) -> None:
+        """Coming back started no read that leaving had stopped."""
 
     # ------------------------------------------------------------------------
     def waits(self) -> list[Wait]:
@@ -833,6 +849,15 @@ class Framed(Gated):
             self.put_status(self.steady_words, self.STEADY)
 
     # ------------------------------------------------------------------------
+    def not_read_again(self) -> None:
+        """Say so, where what the read last said is not still there."""
+        if not self.note_words:
+            self.show_status(
+                halted_words("Not read", self.mailctl.retries.why, "Ctrl+R"),
+                attention=True,
+            )
+
+    # ------------------------------------------------------------------------
     def show_wait(self) -> None:
         wait = self.wait
 
@@ -986,13 +1011,15 @@ class Framed(Gated):
         also: str = "",
         retry_key: str = "",
         once: bool = False,
+        first: str = "",
     ) -> None:
         """A request that failed where only the user can go on: said in
         full in a popup over the screen, and ``short`` left on the status
         line, until the next key after it closes; or nowhere, where the
         screen says it ``in_place``. ``again`` names the key that tries
         again; ``then``, how to go on, where no key does (#584); ``also``,
-        what the popup adds to either; ``retry_key``, the key the status
+        what the popup adds to either; ``first``, what it says to do
+        before pressing ``again``; ``retry_key``, the key the status
         line names after a failed connection where ``then`` has the
         popup's words; ``once``, no popup where one has said that the
         connection failed and nothing has been read since (#599)."""
@@ -1007,6 +1034,7 @@ class Framed(Gated):
             also=also,
             retry_key=retry_key,
             once=once,
+            first=first,
         )
 
     # ------------------------------------------------------------------------

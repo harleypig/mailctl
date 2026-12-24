@@ -438,10 +438,10 @@ ENHANCEMENTS:
 * **The TUI tries a failed connection again by itself, where no login was
   sent** ([#599]). A read that could not connect is sent again after 2, 4
   and 8 seconds, and the status line says "Connection failed, retry 1 of 3",
-  with the seconds so far and that Escape stops it. When the tries run out,
-  one popup says how many there were. Once a server has not accepted a
-  login, or may not have, nothing is sent again to either server until you
-  ask, since the two share one password. A change, such as a save or a
+  shows the seconds so far, and says that Escape stops it. When the tries
+  run out, one popup says how many there were. Once a server has refused a
+  login, or may have, nothing is sent again to either server until you ask,
+  since the two share one password. A change, such as a save or a
   move, is never sent twice, and the command line does not try again. The
   popup now starts "The connection failed:" and names no server itself; the
   line above the status line says "no connection"; an error popup's words
