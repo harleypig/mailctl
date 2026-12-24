@@ -2063,7 +2063,14 @@ class MailScreen(Framed):
 
             return
 
-        self.read_worker = self.view(self.shown)
+        # A login may have been refused since the wait began (#599).
+        if self.mailctl.retries.may_send(retry.MAIL):
+            self.read_worker = self.view(self.shown)
+
+        else:
+            self.pane_words = NOT_READ
+            self.show_message()
+
         self.refresh_bindings()
 
     # ------------------------------------------------------------------------
@@ -2528,7 +2535,8 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def marks_itself(self, key: tuple) -> bool:
-        """Whether opening the message ``key`` names marks it read."""
+        """Whether opening the message ``key`` names marks it read; not
+        where that would send again a login not accepted (#599)."""
         item = self.listed_item(key)
 
         return (
@@ -2536,6 +2544,7 @@ class MailScreen(Framed):
             and render.read_mark(item) == "u"
             and key != self.kept_unread
             and key[0] != self.marks_refused
+            and self.mailctl.retries.may_send(retry.MAIL)
         )
 
     # ------------------------------------------------------------------------
@@ -3346,12 +3355,17 @@ class MailScreen(Framed):
     async def read_what_is_left(self) -> None:
         """Read the folders again, for their counts, and then the list, some
         of whose messages may have gone; the list alone is left as it is
-        where the user has asked for another meanwhile."""
+        where the user has asked for another meanwhile, or where the
+        folders' login was not accepted (#599)."""
         reading = self.wait is not None and not self.opening
         searched = self.searched
         await self.folders_again(lambda: "")
 
-        if self.searched is searched and not reading:
+        if (
+            self.searched is searched
+            and not reading
+            and self.mailctl.retries.may_send(retry.MAIL)
+        ):
             self.list_again(self.listed)
 
     # ------------------------------------------------------------------------
@@ -4301,7 +4315,11 @@ class AddScreen(Framed):
         self.check()
         self.call_after_refresh(self.keep_opened_state)
 
-        if self.offers("move_to") and self.folders() is None:
+        if (
+            self.offers("move_to")
+            and self.folders() is None
+            and self.mailctl.retries.may_send(retry.MAIL)
+        ):
             self.read_folders()
 
     # ------------------------------------------------------------------------

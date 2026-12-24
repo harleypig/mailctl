@@ -13,15 +13,16 @@ from typing import Any
 
 import pytest
 from check_documents import CHECKED
-from conftest import digest, find, reach, settle
+from conftest import digest, find, keep_settings, reach, settle
 from mailctl_tui import retry, screens
 from mailctl_tui.app import PasswordScreen, StoppedScreen
+from mailctl_tui.apply import ApplyScreen
 from mailctl_tui.checks import CheckScreen, ConnectionCheck
 from mailctl_tui.client import ApiError, Call
 from mailctl_tui.frame import CommandScreen, KeyMapScreen, MenuScreen
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.remove import MoveScopeScreen
-from mailctl_tui.screens import MailScreen
+from mailctl_tui.screens import AddScreen, MailScreen
 from mailctl_tui.sections import FiltersScreen
 from test_delete import idle, scenery, uids
 from test_filter_change import five
@@ -32,9 +33,10 @@ from test_follow import listing
 from test_load_more import scene_of
 from test_mark_read import mail_of
 from test_menus import listed, screen_text
+from test_move_all import FAILED, to_archive
 from test_move_all import scene_of as several
-from test_move_all import to_archive
 from test_real_api import PASSWORD_KEYS
+from test_save_apply import apply_plan, planned, saved
 from textual.containers import ScrollableContainer
 from textual.widgets import Button
 
@@ -1896,3 +1898,170 @@ async def test_the_first_read_s_line_goes_when_it_ends(
 def test_what_a_stopped_read_says_fits(answer):
     """Break: words longer than a 60-column row holds."""
     assert len(halted(answer, "Couldn't read the folders")) <= 58
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("delay", [0, 3])
+async def test_an_open_message_is_not_marked_after_a_refusal(
+    scene, monkeypatch, delay
+):
+    """Break: mark it read by itself, at once or as the countdown ends."""
+    monkeypatch.setattr(screens, "COUNT_EVERY", 3600)
+    keep_settings(mark_read_after=delay)
+    mail_of(scene, failures={"filter.list": [fails(2, 2, **REFUSED)]})
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await on_mail(pilot, app)
+        mail = app.mail_screen()
+
+        if delay:
+            await pilot.press("enter")
+            await settle(pilot, lambda: mail.counting == delay)
+
+        with pytest.raises(ApiError):
+            await app.client.request("filter.list")
+
+        if delay:
+            for _ in range(delay):
+                mail.count()
+
+        else:
+            await pilot.press("enter")
+
+        await quiet(pilot, app)
+
+        assert sent(scene, "mail.mark.plan") == 0
+        assert not mail.counting
+
+        # Asked for by its key, it is.
+        await pilot.press("U")
+        await settle(pilot, lambda: sent(scene, "mail.mark.execute") == 1)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("code", "fields", "reads"),
+    [
+        ("auth_failed", {}, False),
+        ("apply_stopped", {"cause": "auth_failed"}, False),
+        ("apply_stopped", {"cause": "connection_failed"}, False),
+        ("apply_stopped", {"cause": "move_failed"}, True),
+    ],
+    ids=["refused", "stopped by it", "stopped, unsure", "stopped otherwise"],
+)
+async def test_closing_an_apply_that_was_refused(scene, code, fields, reads):
+    """An apply over several folders gives the cause in its fields. Break:
+    read the folder again on closing it, or look only at the code."""
+    scene.flow(
+        apply_plans=[apply_plan()],
+        failures={
+            "filter.apply.execute": [
+                fails(
+                    code=code,
+                    message="no",
+                    fields=fields
+                    and {**fields, "failed": "Lists", "done": [], "left": []},
+                )
+            ]
+        },
+    )
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await saved(pilot, app)
+        await pilot.press("enter")
+        await reach(pilot, app, ApplyScreen)
+        await pilot.press("end")
+        await planned(pilot, app, scene)
+        await pilot.press("y")
+        await reach(pilot, app, ErrorScreen)
+        await quiet(pilot, app)
+        asked = list(scene.seen()["methods"])
+        await pilot.press("escape")
+        await reach(pilot, app, ApplyScreen)
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
+
+        if reads:
+            await settle(
+                pilot, lambda: len(scene.seen()["methods"]) > len(asked)
+            )
+
+            return
+
+        await quiet(pilot, app)
+
+        assert scene.seen()["methods"] == asked
+        assert tip(app).endswith("Ctrl+R retries.")
+
+
+# ----------------------------------------------------------------------------
+async def test_the_filter_form_after_a_refusal_reads_no_folders(scene):
+    """Break: read them for Move it to each time the form opens."""
+    scenery(scene, failures={"folder.list": [fails(**REFUSED)]})
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await reach(pilot, app, ErrorScreen)
+        await pilot.press("escape")
+        await on_filters(pilot, app)
+        await settle(pilot, lambda: app.filters is not None)
+        await quiet(pilot, app)
+        asked = list(scene.seen()["methods"])
+        await pilot.press("a")
+        await settle(pilot, lambda: isinstance(app.screen, AddScreen))
+        await quiet(pilot, app)
+
+        assert scene.seen()["methods"] == asked
+
+
+# ----------------------------------------------------------------------------
+async def test_a_refusal_between_two_reads_stops_the_second(scene):
+    """A move of the list that failed part way reads the folders and then
+    the list. Break: read the list whatever came of the folders."""
+    several(
+        scene,
+        failures={
+            "mail.move.execute": [
+                fails(code="move_failed", message="no", fields=FAILED)
+            ],
+            "folder.list": [fails(2, **REFUSED)],
+        },
+    )
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await on_mail(pilot, app)
+        await to_archive(pilot, app, MoveScopeScreen)
+        read = sent(scene, "mail.search")
+        await pilot.press("y")
+        await settle(pilot, lambda: sent(scene, "folder.list") == 2)
+        await quiet(pilot, app)
+
+        assert sent(scene, "mail.search") == read
+
+
+# ----------------------------------------------------------------------------
+async def test_a_refusal_while_the_highlight_rests(scene, monkeypatch):
+    """The read waits until the highlight has rested, and longer while the
+    screen is busy. Break: look for a refusal only as the wait begins."""
+    scenery(scene, failures={"filter.list": [fails(2, 2, **REFUSED)]})
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await on_mail(pilot, app)
+        monkeypatch.setattr(screens, "FOLLOW_AFTER", 3600)
+        mail = app.mail_screen()
+        await pilot.press("down")
+        await settle(pilot, lambda: mail.follow_timer is not None)
+
+        with pytest.raises(ApiError):
+            await app.client.request("filter.list")
+
+        mail.follow_timer.stop()
+        mail.read_shown()
+        await quiet(pilot, app)
+
+        assert sent(scene, "mail.view") == 1
+        assert MESSAGE_UNREAD in shown(app, "#body")

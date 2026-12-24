@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from .client import ApiError, Call
 from .configtest import failures
+from .render import APPLY_STOPPED
 
 if TYPE_CHECKING:
     from .wait import Wait
@@ -123,7 +124,11 @@ def may_be_silent(exc: BaseException) -> bool:
 def login_unaccepted(exc: BaseException) -> bool:
     """Whether ``exc`` means that a login was, or may have been, sent and
     not accepted, or that there was no password to send. Where mailctl
-    does not say whether the login was sent, it may have been."""
+    does not say whether the login was sent, it may have been; an apply
+    that stopped part way never says."""
+    if _code(exc) == APPLY_STOPPED:
+        return _cause(exc) in PASSWORD_CODES | {"connection_failed"}
+
     return _code(exc) in PASSWORD_CODES or (
         never_connected(exc) and not _login_unsent(exc)
     )
@@ -132,7 +137,7 @@ def login_unaccepted(exc: BaseException) -> bool:
 # ----------------------------------------------------------------------------
 def _halted_by(found: list[ApiError]) -> str:
     """Why nothing more is sent, from the errors of one answer."""
-    codes = {_code(exc) for exc in found} & PASSWORD_CODES
+    codes = {_cause(exc) for exc in found} & PASSWORD_CODES
 
     if codes - {"password_declined"}:
         return REFUSED
@@ -168,6 +173,18 @@ def _error(exc: BaseException) -> dict:
 # ----------------------------------------------------------------------------
 def _code(exc: BaseException) -> object:
     return _error(exc).get("code")
+
+
+# ----------------------------------------------------------------------------
+def _cause(exc: BaseException) -> object:
+    """The code of what went wrong: an apply that stopped part way has a
+    code of its own, and gives the folder's in its fields."""
+    if _code(exc) != APPLY_STOPPED:
+        return _code(exc)
+
+    fields = _error(exc).get("fields")
+
+    return fields.get("cause") if isinstance(fields, dict) else None
 
 
 # ----------------------------------------------------------------------------

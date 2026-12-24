@@ -1274,15 +1274,22 @@ class MailctlApp(App[None]):
     async def applied(self, screen: Screen) -> None:
         """Applying a filter is closed: back where the path began, the
         form and its plan closed too where it began there, and the folder
-        open in Mail read again, so what moved is seen to have gone."""
+        open in Mail read again, so what moved is seen to have gone; not
+        where a login was not accepted (#599)."""
         if self.screen is screen:
             await self.pop_screen()
 
         if isinstance(self.screen, PlanScreen):
             await self.saved()
 
-        if (mail := self.mail_screen()) is not None:
+        if (mail := self.mail_screen()) is None:
+            return
+
+        if self.retries.may_send(retry.MAIL):
             mail.read_folders(again=True)
+
+        else:
+            mail.not_read_again()
 
     # ------------------------------------------------------------------------
     def record(self, words: str) -> None:
