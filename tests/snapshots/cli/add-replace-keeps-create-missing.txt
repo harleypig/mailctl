@@ -1,0 +1,45 @@
+$ mailctl filter add --subject newsletter --move-to INBOX.Gone --name made --replace --dry-run
+exit: 0
+--- stdout
+Folder 'INBOX.Gone' will be created by the filter, when the first message is filed into it
+  Nothing promises the server will subscribe to a folder a filter creates, so it may not appear in webmail until you subscribe to it: once the first message has created it, run 'mailctl folder subscribe INBOX.Gone'.
+
+Filter 'made' in filter set 'managesieve':
+  when:  Subject contains 'newsletter'
+  then:  files the message into 'INBOX.Gone', creating it if it is missing; stops
+  later: filters after it do not see the message -- usual for this server after a move
+
+Note: the filter set on the server is not in mailctl's formatting, so uploading re-indents the whole file. The diff below shows only the filter change; no filter body is altered.
+
+--- diff ---
+--- managesieve (current)
++++ managesieve (proposed)
+@@ -1,7 +1,7 @@
+ require ["fileinto", "mailbox"];
+ 
+ # rule:[made]
+-if anyof (header :contains "Subject" "news") {
+-    fileinto :create "INBOX.Lists";
++if anyof (header :contains "Subject" "newsletter") {
++    fileinto :create "INBOX.Gone";
+     stop;
+ }
+
+--- end diff ---
+
+[dry-run] the filter set was NOT uploaded.
+
+--- stderr
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls
+('login', 'user@example.com')
+('logout',)

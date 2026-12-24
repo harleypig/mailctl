@@ -1302,6 +1302,16 @@ if allof (header :contains "from" "bikeshop.example")
 }
 """
 
+# A filter that creates its folder as mail arrives (#679).
+CREATES_ITS_FOLDER = """require ["fileinto","mailbox"];
+# rule:[made]
+if anyof (header :contains "Subject" "news")
+{
+\tfileinto :create "INBOX.Lists";
+\tstop;
+}
+"""
+
 OPTIMIZE = {"script": OPTIMIZE_SCRIPT}
 
 SCENARIOS = {
@@ -2648,6 +2658,53 @@ SCENARIOS = {
             "--dry-run",
         ],
         {},
+    ),
+    "add-replace-keeps-create": (
+        [
+            "filter",
+            "add",
+            "--subject",
+            "newsletter",
+            "--move-to",
+            "INBOX.Lists",
+            "--name",
+            "made",
+            "--replace",
+            "--dry-run",
+        ],
+        {"script": CREATES_ITS_FOLDER},
+    ),
+    "add-replace-keeps-create-missing": (
+        [
+            "filter",
+            "add",
+            "--subject",
+            "newsletter",
+            "--move-to",
+            "INBOX.Gone",
+            "--name",
+            "made",
+            "--replace",
+            "--dry-run",
+        ],
+        {"script": CREATES_ITS_FOLDER},
+    ),
+    "add-replace-create-disabled": (
+        [
+            "filter",
+            "add",
+            "--subject",
+            "newsletter",
+            "--move-to",
+            "INBOX.Lists",
+            "--name",
+            "made",
+            "--replace",
+            "--disable-extension",
+            "mailbox",
+            "--dry-run",
+        ],
+        {"script": CREATES_ITS_FOLDER},
     ),
     "add-dup-name": (
         [
