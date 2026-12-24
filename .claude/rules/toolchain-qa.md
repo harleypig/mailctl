@@ -75,6 +75,23 @@ the `paths:` above is read or edited.
   TUI — hold whichever runs, and the TUI's `--api` is refused, since the
   command it names need not keep them.
 
+## The TUI's version
+
+`version` in `clients/tui/pyproject.toml` is the TUI's own. The rule in
+full is [RELEASING.md][tui-version] › *The TUI's version*; in short:
+
+- **Never bump it in a feature or fix pull request.** It changes only in a
+  release's version-bump pull request (operator, 2026-12-24,
+  [#744][i744]).
+- **At a release, bump it only if what the TUI ships changed** since the
+  last tag: `clients/tui/src/` or its runtime dependencies.
+- **By how much is mailctl's own major, minor, patch meaning**, read
+  against the TUI's screens, keys, options and settings file. The largest
+  change decides, and it is one bump per release.
+- **At `0.y.z` a break bumps the minor.** `1.0.0` is the operator's
+  explicit decision; never propose it as the result of a break.
+- **It gets no tag**, and a break in the TUI never raises mailctl's major.
+
 ## QA
 
 The global `qa.md` owns the pipeline and its ordering; this section is the
@@ -154,6 +171,8 @@ Full dimension status:
 
 [i231]: https://github.com/harleypig/mailctl/issues/231
 [i262]: https://github.com/harleypig/mailctl/issues/262
+[tui-version]: ../../RELEASING.md#the-tuis-version
+[i744]: https://github.com/harleypig/mailctl/issues/744
 [i229]: https://github.com/harleypig/mailctl/issues/229
 [adr9]: ../../adr/0009-python-textual-tui-as-a-separate-package.md
 [docker]: ../../docs/DOCKER.md

@@ -144,8 +144,9 @@ with no deprecation period.
 - Everything inside the Python package. mailctl offers no Python library:
   `import mailctl` is not supported, whatever it exposes.
 - The TUI (`mailctl-tui`). It is a separate package with its own version
-  number, and its screens, keys and options are not covered by mailctl's
-  v1. It reaches mailctl only through the API, which is frozen.
+  number (*The TUI's version*, below), and its screens, keys and options
+  are not covered by mailctl's v1. It reaches mailctl only through the
+  API, which is frozen.
 - The provider record's observations about MXroute, which describe the
   host rather than mailctl.
 
@@ -184,12 +185,13 @@ Steps:
 
 1. **In a pull request**, bump `version` in `pyproject.toml`, and move the
    accumulated [CHANGELOG.md](CHANGELOG.md) entries from `## Unreleased`
-   under a `## X.Y.Z` heading. `pyproject.toml` is the only file the
-   version is written in: `mailctl.__version__`, and so `mailctl
-   --version`, is read from the installed package's metadata (#106). An
-   editable install records the version when it is installed, so after a
-   bump run `uv pip install -e .` again before `mailctl --version` shows
-   it.
+   under a `## X.Y.Z` heading. `pyproject.toml` is the only file
+   mailctl's version is written in: `mailctl.__version__`, and so
+   `mailctl --version`, is read from the installed package's metadata
+   (#106). An editable install records the version when it is installed,
+   so after a bump run `uv pip install -e .` again before `mailctl
+   --version` shows it. In the same pull request, check whether the TUI's
+   version is due a bump, as *The TUI's version*, below, says.
 2. **Merge it to `master`.**
 3. **Wait for `master`'s *Tests* run on the merge commit to finish
    green.** Its `Lint` and `Test` checks are what the publish gate reads,
@@ -213,6 +215,48 @@ Steps:
 
 5. **Watch the *Publish image* run, then check the image**, as *What a
    tag publishes* says.
+
+## The TUI's version
+
+The TUI (`mailctl-tui`) has a version of its own, `version` in
+`clients/tui/pyproject.toml`. **It changes only in a release's
+version-bump pull request**, step 1 of *Cutting a tag*, and never in the
+pull request that changes the TUI (operator, 2026-12-24, [#744]).
+
+**It changes there only if what the TUI ships has changed since the last
+release**: its code, or the dependencies it installs with. A change to its
+tests, its documentation or its `dev` extra ships nothing. This, run on
+the release branch, shows what changed since the last tag:
+
+```sh
+git diff --stat "$(git describe --tags --abbrev=0)" -- \
+  clients/tui/src clients/tui/pyproject.toml
+```
+
+**How far it moves follows the same `vMajor.Minor.Patch` meaning as
+mailctl's version**, read against what the TUI offers its user: its
+screens, its keys, its command-line options, and its settings file.
+
+- **Major**: a break. Something the user relied on is gone or means
+  something else, such as an option removed, a key given another action,
+  or a setting no longer read.
+- **Minor**: an addition, such as a new screen, key, option or setting.
+- **Patch**: a fix, or any other shipped change that neither adds nor
+  breaks anything for the user.
+
+The largest change since the last release decides, and the version moves
+once, however many changes there were: two additions and a fix are one
+minor bump.
+
+**While the TUI is at `0.y.z`, a break moves the minor**, as
+[semver][semver-zero] allows before 1.0.0. Moving it to `1.0.0` is the
+maintainer's explicit decision, never the result of a break, because it
+starts a promise the TUI does not make today (*Free to change*).
+
+**The two versions move separately.** A break in the TUI does not raise
+mailctl's major version, since *What v1 promises* does not cover the TUI.
+The TUI gets no tag of its own: it ships in mailctl's image, under
+mailctl's tag.
 
 ## What a tag publishes
 
@@ -267,6 +311,8 @@ and whoever pulled it keeps it. So tag only a merged commit whose
 mistake gets a **new** tag, never a moved one.
 
 [#282]: https://github.com/harleypig/mailctl/issues/282
+[#744]: https://github.com/harleypig/mailctl/issues/744
+[semver-zero]: https://semver.org/
 [adr10]: adr/0010-one-published-image-for-every-interface.md
 [codes]: docs/ERROR-CODES.md
 [docker]: docs/DOCKER.md
