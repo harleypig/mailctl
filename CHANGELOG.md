@@ -724,6 +724,14 @@ BUG FIXES:
     * A plan's `folder`, in `--json` and in the API, has a new
       `parent_only`, which is `true`. The folder's `status` is then the one
       a folder that does not exist would have; before, it was `exists`.
+* **Changing how a filter's values are compared no longer leaves values that
+  cannot match** ([#689]). In the TUI's filter form opened from a message,
+  choosing "the value is the whole of it" kept `repo.github.com` where the
+  header is `<repo.github.com>`, so the filter never matched that message.
+  Now mailctl reads the values again to fit the comparison you choose, and
+  does the same for a header you then pick from the list. A value you typed
+  is left alone. If the values cannot be read, or you press Escape, the
+  comparison goes back to what it was.
 
 NOTES:
 
@@ -2972,3 +2980,4 @@ NOTES:
 [#599]: https://github.com/harleypig/mailctl/issues/599
 [#704]: https://github.com/harleypig/mailctl/issues/704
 [#711]: https://github.com/harleypig/mailctl/issues/711
+[#689]: https://github.com/harleypig/mailctl/issues/689

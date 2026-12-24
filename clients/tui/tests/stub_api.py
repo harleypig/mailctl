@@ -19,7 +19,10 @@ API says. ``STUB_SCENE`` names a JSON file holding:
 - ``listing``: the ``mail.search`` document, and ``like``: what
   ``mail.search`` returns for ``like`` with ``build_filter``; null or
   absent refuses those parameters, as an API without them does, and
-  ``like_refusal`` refuses with that -32602 message instead. A request's
+  ``like_refusal`` refuses with that -32602 message instead;
+  ``like_values``: for a request whose ``filter`` has a ``compare``, that
+  comparison's value for each header in lower case, of which it is sent
+  those ``derive`` names. A request's
   ``limit`` cuts the listing and says ``more``, as does ``page``, where
   the scene gives one, for a request with none; without either the
   listing's own ``more`` is sent, but to a ``limit`` of null, which lists
@@ -1182,6 +1185,41 @@ def main() -> int:
                 continue
 
             result = scene["like"]
+            criteria = params.get("filter", {}).get("criteria", {})
+            compare = criteria.get("compare")
+
+            if criteria and not any(
+                value
+                for key, value in criteria.items()
+                if key not in ("match", "compare")
+            ):
+                send(
+                    refusal(
+                        ident,
+                        "filter: criteria holds no terms, body, dates, or "
+                        "state; a filter must test something",
+                        "filter_invalid",
+                    )
+                )
+
+                continue
+
+            if compare in scene.get("like_values", {}):
+                values = scene["like_values"][compare]
+                result = {
+                    "version": 1,
+                    "criteria": {
+                        "match": "any",
+                        "compare": compare,
+                        "terms": [
+                            {"header": name, "value": values[name]}
+                            for name in params["like"]["derive"]
+                            .lower()
+                            .split(",")
+                            if name in values
+                        ],
+                    },
+                }
 
         elif method == "mail.search":
             number = called.count(method)

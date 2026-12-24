@@ -53,6 +53,7 @@ from .find import FindScreen
 from .fit import cut_middle, fill, kept_top, scroll_to_top
 from .frame import NOWHERE_BACK, Framed, Gated
 from .matches import (
+    ANYWHERE,
     FILTER_VERSION,
     NEW_FOLDER,
     NO_FOLDER,
@@ -60,7 +61,9 @@ from .matches import (
     FolderCell,
     FolderGroups,
     FolderSelect,
+    MatchRow,
     MatchValue,
+    RadioChoice,
     When,
     folder_choices,
     go_to,
@@ -3951,8 +3954,24 @@ class MailScreen(Framed):
                 headers=[
                     item for item in headers or [] if isinstance(item, dict)
                 ],
+                like=like_params(self.message),
             )
         )
+
+
+# ----------------------------------------------------------------------------
+def like_params(message: dict) -> dict:
+    """What asks mailctl for the filter for mail like ``message``."""
+    params: dict = {
+        "folder": message.get("folder"),
+        "like": {"uid": message.get("uid")},
+        "build_filter": True,
+    }
+
+    if message.get("uidvalidity") is not None:
+        params["like"]["uidvalidity"] = message["uidvalidity"]
+
+    return params
 
 
 # ----------------------------------------------------------------------------
@@ -3968,19 +3987,10 @@ async def like_filter(screen: Gated, message: dict) -> tuple[dict | None, str]:
     opens empty and says so, and nothing is worked out here in its place.
     Any other refusal is raised, for the screen to say (#584).
     """
-    params: dict = {
-        "folder": message.get("folder"),
-        "like": {"uid": message.get("uid")},
-        "build_filter": True,
-    }
-
-    if message.get("uidvalidity") is not None:
-        params["like"]["uidvalidity"] = message["uidvalidity"]
-
     try:
         document = await screen.ask(
             "mail.search",
-            params,
+            like_params(message),
             doing="Reading what makes mail like this one",
         )
 
@@ -4206,6 +4216,9 @@ class AddScreen(Framed):
     # What the action row says while nothing is still needed.
     NOT_SAVED = "Not saved yet."
 
+    # Why it cannot be saved while its values are on their way (#689).
+    STILL_READING = "the values are still being read."
+
     # ------------------------------------------------------------------------
     def takes_text(self) -> bool:
         """The whole form is fields to type in, whichever has the focus."""
@@ -4220,8 +4233,10 @@ class AddScreen(Framed):
         headers: list[dict] | None = None,
         editing: str | None = None,
         actions: dict | None = None,
+        like: dict | None = None,
     ):
-        """``headers``, the message's, where the form came from one;
+        """``headers``, the message's, where the form came from one, and
+        ``like``, what asks mailctl for values from it (``like_params``);
         ``editing``, the name of the filter whose ``document`` and
         ``actions`` fill it in."""
         super().__init__()
@@ -4235,7 +4250,16 @@ class AddScreen(Framed):
         self.original_actions = dict(actions or {})
         self.refusal = ""
         self.version = (document or {}).get("version", FILTER_VERSION)
-        self.when = When((document or {}).get("criteria", {}), headers)
+        self.like = like
+        self.when = When(
+            (document or {}).get("criteria", {}),
+            headers,
+            asks=like is not None,
+        )
+        # The comparison the form's own values go with, and whether it is
+        # waiting for the values of another, or of a header (#689).
+        self.fitted = self.when.compare
+        self.fitting = False
 
     # ------------------------------------------------------------------------
     def heading(self) -> str:
@@ -4521,7 +4545,9 @@ class AddScreen(Framed):
         """Save is offered only once nothing is still needed, and the
         action row names the first thing that is (D15)."""
         gaps = self.gaps()
-        self.query_one("#add-save", Button).disabled = bool(gaps)
+        self.query_one("#add-save", Button).disabled = (
+            bool(gaps) or self.fitting
+        )
         self.say(self.refusal, gaps)
         self.refresh_bindings()
 
@@ -4581,7 +4607,173 @@ class AddScreen(Framed):
 
     # ------------------------------------------------------------------------
     def on_radio_set_changed(self, event: RadioSet.Changed) -> None:
+        if event.radio_set.id == "compare":
+            self.fit_values()
+
         self.changed()
+
+    # ------------------------------------------------------------------------
+    def on_when_wanted(self, event: When.Wanted) -> None:
+        event.stop()
+        self.fit_values()
+        self.changed()
+
+    # ------------------------------------------------------------------------
+    def fit_values(self) -> None:
+        """Make the values the user has not touched go with the comparison
+        chosen (#689). mailctl gives them, since which part of a header a
+        comparison tests is its to say; the form has only those for
+        ``ANYWHERE``. Called only for a comparison or a header the user
+        has just chosen."""
+        if self.like is None:
+            return
+
+        compare = self.when.compared()
+        rows = [
+            match
+            for match in self.when.untouched_rows()
+            if match.wanted or compare != self.fitted
+        ]
+
+        if compare == ANYWHERE:
+            for match in rows:
+                match.fill(match.anywhere)
+
+        elif rows:
+            self.fitting = True
+            self.read_values(
+                compare, [(match, match.message_header()) for match in rows]
+            )
+
+            return
+
+        self.workers.cancel_group(self, "values")
+        self.fitted = compare
+        self.fitting = False
+
+    # ------------------------------------------------------------------------
+    @work(exclusive=True, group="values")
+    async def read_values(
+        self, compare: str, asked: list[tuple[MatchRow, str]]
+    ) -> None:
+        """Ask mailctl for each row's value from its header under
+        ``compare``. Without them the comparison goes back to the one the
+        values fit, so the two never disagree."""
+        params = {
+            **(self.like or {}),
+            "filter": {
+                "version": self.version,
+                # mailctl refuses criteria that test nothing, so a
+                # comparison cannot go alone. Nothing is listed, and only
+                # the headers' values are read from the answer.
+                "criteria": {"compare": compare, "unread": True},
+            },
+        }
+        names = dict.fromkeys(header for _match, header in asked)
+        params["like"] = {**params["like"], "derive": ",".join(names)}
+
+        try:
+            document = await self.ask(
+                "mail.search",
+                params,
+                doing="Reading values from the message",
+            )
+
+        except Stopped:
+            self.unfit()
+
+        except (ApiError, ApiGone) as exc:
+            header_only = compare == self.fitted
+            self.unfit()
+            self.not_fitted(exc, header_only)
+
+        else:
+            self.fitted = compare
+            self.fitting = False
+            self.show_status(
+                "The values were changed to fit; check them."
+                if self.fill_values(asked, document)
+                else ""
+            )
+            self.changed()
+
+    # ------------------------------------------------------------------------
+    def fill_values(
+        self, asked: list[tuple[MatchRow, str]], document: object
+    ) -> bool:
+        """Put the values of ``document`` in the rows ``asked`` for that
+        are still as they were, and say whether that changed a value the
+        user had seen. A header it lacks leaves its row as it is; a value
+        no field can show leaves it empty, to be typed."""
+        criteria = (
+            document.get("criteria") if isinstance(document, dict) else None
+        )
+        values = {
+            str(term.get("header")).lower(): str(term.get("value"))
+            for term in (criteria or {}).get("terms", [])
+        }
+        replaced = False
+        untouched = self.when.untouched_rows()
+
+        for match, header in asked:
+            if match not in untouched or match.message_header() != header:
+                continue
+
+            value = values.get(header.lower(), match.text())
+            old = match.text()
+            # Only a character no field can show makes the two differ.
+            shows = one_line(value) == " ".join(value.split())
+            match.fill(value if shows else "")
+            replaced = replaced or bool(old and match.text() != old)
+
+        return replaced
+
+    # ------------------------------------------------------------------------
+    def unfit(self) -> None:
+        """No values came: the comparison is again the one the form's
+        values go with, and a header just chosen has none, but for
+        ``ANYWHERE``, whose values the form has."""
+        self.fitting = False
+        self.when.query_one("#compare", RadioChoice).put_back(self.fitted)
+
+        for match in self.when.untouched_rows():
+            if match.wanted:
+                match.fill(match.anywhere if self.fitted == ANYWHERE else "")
+
+        self.changed()
+
+    # ------------------------------------------------------------------------
+    def not_fitted(self, exc: ApiError | ApiGone, header_only: bool) -> None:
+        """Say that the values could not be read, and how to go on."""
+        if isinstance(exc, ApiError) and (
+            exc.halted == retry.DECLINED
+            or render.error_code(exc) == "password_declined"
+        ):
+            # No key asks again here, so the usual words would mislead.
+            self.show_status(
+                "No password given; type the value yourself."
+                if header_only
+                else "No password given; the comparison is back as it was.",
+                attention=True,
+            )
+
+        elif header_only:
+            self.failed(
+                exc,
+                "Choose a header",
+                "Couldn't read its value",
+                then="The header is chosen, and its value is empty. Type "
+                "the value yourself.",
+            )
+
+        else:
+            self.failed(
+                exc,
+                "Change the comparison",
+                "Couldn't change the comparison",
+                then="The comparison is back as it was. To change it "
+                "anyway, type the values yourself, then choose it again.",
+            )
 
     # ------------------------------------------------------------------------
     def on_checkbox_changed(self, event: Toggle.Changed) -> None:
@@ -4601,7 +4793,7 @@ class AddScreen(Framed):
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
         if action == "plan":
-            return not self.gaps()
+            return not self.fitting and not self.gaps()
 
         if action == "remove_match":
             return (
@@ -4618,6 +4810,9 @@ class AddScreen(Framed):
     def why(self, action: str) -> str | None:
         """Why Save or Remove cannot be used now. Save, pressed or chosen
         while something is still needed, goes to it (#584 6)."""
+        if action == "plan" and self.fitting:
+            return self.STILL_READING
+
         if action == "plan" and (gaps := self.gaps()):
             go_to(gaps[0][1])
 
@@ -4682,6 +4877,7 @@ class AddScreen(Framed):
             headers=headers,
             editing=self.editing,
             actions=actions,
+            like=self.like,
         )
         await self.app.switch_screen(again)
         again.show_status(
@@ -4692,6 +4888,11 @@ class AddScreen(Framed):
 
     # ------------------------------------------------------------------------
     def action_plan(self) -> None:
+        if self.fitting:
+            self.show_status(f"Save filter: {self.STILL_READING}")
+
+            return
+
         if gaps := self.gaps():
             go_to(gaps[0][1])
             self.say(self.refusal, gaps)

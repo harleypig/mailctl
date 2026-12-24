@@ -31,6 +31,7 @@ from .text import one_line
 from .themes import Radio
 
 __all__ = [
+    "ANYWHERE",
     "BODY",
     "COMMON",
     "DIVIDER",
@@ -69,6 +70,10 @@ __all__ = [
 # filter document, version 1). The TUI writes one for a search or a filter
 # the user fills in; one the API hands back keeps its own version.
 FILTER_VERSION = 1
+
+# The comparison a form from a message opens with, whose values it has: the
+# part of each header that mailctl matches on, or the header as it is.
+ANYWHERE = "contains"
 
 # The headers most filters are made on, first in every drop-down, in the
 # CLI's spelling of them.
@@ -657,6 +662,17 @@ class RadioChoice(RadioSet):
         )
 
     # ------------------------------------------------------------------------
+    def put_back(self, value: str) -> None:
+        """Turn the button for ``value`` on, as the form's doing and not
+        the user's: no ``Changed`` is posted."""
+        for key, each in self.options.items():
+            with each.prevent(Radio.Changed):
+                each.value = key == value
+
+            if each.value:
+                self._pressed_button = each
+
+    # ------------------------------------------------------------------------
     def on_focus(self) -> None:
         # Textual starts on the first button, whichever is on; its index
         # for none, -1, would be the last.
@@ -689,7 +705,9 @@ class MatchRow(Horizontal):
     """One match: the header cell, the value, and ``Remove``.
 
     ``filled`` is the value the form last put in, so choosing a header
-    fills the message's value in only while the user has typed none.
+    fills the message's value in only while the user has typed none;
+    ``anywhere``, the one it has for "appears anywhere in it"; and
+    ``wanted``, whether the row is empty until mailctl gives its value.
     ``NAME`` and ``VALUE`` are the fields it is made of, whose Enter is
     the form's."""
 
@@ -727,6 +745,8 @@ class MatchRow(Horizontal):
         self.value = value
         self.typed = typed
         self.filled = value
+        self.anywhere = value
+        self.wanted = False
         # The header last chosen: a Select says its value changed as it
         # mounts, which is no choice of the user's.
         self.last = header
@@ -783,20 +803,50 @@ class MatchRow(Horizontal):
         field.focus()
 
     # ------------------------------------------------------------------------
-    def chose(self, key: str) -> None:
+    def fill(self, value: str) -> None:
+        """Put in a value of the form's, not the user's."""
+        self.query_one(MatchValue).value = value
+        self.filled = value
+        self.wanted = False
+
+    # ------------------------------------------------------------------------
+    def message_header(self) -> str:
+        """The row's header, where it was chosen from the list and the
+        message holds it; else empty."""
+        kind, name = self.chosen()
+
+        if kind != "header":
+            return ""
+
+        return name if self.query_one(HeaderSelect).message_value(name) else ""
+
+    # ------------------------------------------------------------------------
+    def untouched(self) -> bool:
+        """Whether the row's value is the form's own, for a header of the
+        message, so that it follows the comparison (#689)."""
+        return (
+            self.text() == self.filled
+            and bool(self.filled or self.wanted)
+            and bool(self.message_header())
+        )
+
+    # ------------------------------------------------------------------------
+    def chose(self, key: str, ask: bool = False) -> None:
         """A header chosen from the list: the message's value goes in,
-        unless the user has typed one of their own (D6)."""
+        unless the user has typed one of their own (D6). With ``ask``,
+        mailctl has to give the value, and the row is ``wanted`` until it
+        does."""
         if key == self.last:
             return
 
         self.last = key
-        field = self.query_one(MatchValue)
-        select = self.query_one(HeaderSelect)
-        found = select.message_value(key)
+        self.wanted = False
+        found = self.query_one(HeaderSelect).message_value(key)
 
-        if found and field.value == self.filled:
-            field.value = found
-            self.filled = found
+        if found and self.text() == self.filled:
+            self.anywhere = found
+            self.fill("" if ask else found)
+            self.wanted = ask
 
 
 # ############################################################################
@@ -914,7 +964,12 @@ class When(Vertical):
     and removed. What no match can show is carried as it came and shown.
 
     With ``blank_rows``, a match with no value is left out rather than
-    wanted: a search's. ``made_of`` is the row the form's matches are."""
+    wanted: a search's. ``made_of`` is the row the form's matches are.
+    With ``asks``, the values come from a message, and mailctl gives the
+    ones to go with any comparison but "appears anywhere in it" (#689)."""
+
+    class Wanted(Message):
+        """A header was chosen whose value mailctl has to give."""
 
     class Changed(Message):
         """A match was added or removed; ``said``, what was done, where
@@ -948,8 +1003,10 @@ class When(Vertical):
         *,
         blank_rows: bool = False,
         made_of: type[MatchRow] = MatchRow,
+        asks: bool = False,
     ):
         super().__init__()
+        self.asks = asks
         self.blank_rows = blank_rows
         self.made_of = made_of
         given = dict(criteria)
@@ -979,7 +1036,7 @@ class When(Vertical):
             "In every row",
             RadioChoice(
                 [
-                    ("the value appears anywhere in it", "contains"),
+                    ("the value appears anywhere in it", ANYWHERE),
                     ("the value is the whole of it", "is"),
                     (
                         "the value is a pattern (* and ?) for all of it",
@@ -1062,6 +1119,15 @@ class When(Vertical):
         ]
 
     # ------------------------------------------------------------------------
+    def compared(self) -> str:
+        """How each value is compared, as the form has it now."""
+        return self.query_one("#compare", RadioChoice).value
+
+    # ------------------------------------------------------------------------
+    def untouched_rows(self) -> list[MatchRow]:
+        return [match for match in self.rows() if match.untouched()]
+
+    # ------------------------------------------------------------------------
     def used_rows(self) -> list[tuple[int, MatchRow]]:
         """The matches that count, each with its number from the top."""
         return [
@@ -1111,7 +1177,7 @@ class When(Vertical):
                     )
                 )
 
-        if body and value_in(self, "#compare") != "contains":
+        if body and self.compared() != ANYWHERE:
             found.append(
                 (
                     "A body row needs 'appears anywhere in it'.",
@@ -1140,7 +1206,7 @@ class When(Vertical):
         criteria = {
             **self.carried_rest,
             "match": value_in(self, "#match"),
-            "compare": value_in(self, "#compare"),
+            "compare": self.compared(),
         }
 
         if terms := terms + self.carried:
@@ -1165,7 +1231,12 @@ class When(Vertical):
                 self.run_worker(match.type_name())
 
             elif isinstance(event.value, str):
-                match.chose(event.value)
+                match.chose(
+                    event.value, self.asks and self.compared() != ANYWHERE
+                )
+
+                if match.wanted:
+                    self.post_message(self.Wanted())
 
     # ------------------------------------------------------------------------
     def on_button_pressed(self, event: Button.Pressed) -> None:
