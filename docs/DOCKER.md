@@ -104,9 +104,9 @@ docker run --rm -it \
   field. `q` quits.
 - **Save the TUI's settings to keep them.** Choose "Save settings to file"
   in the View menu, and the theme and the rest go to
-  `/config/mailctl/tui.toml`, in the directory you mounted. What you change
-  and do not save lasts until you quit: the file the TUI otherwise remembers
-  it in cannot be written in the image.
+  `/config/mailctl/tui.toml`, in the directory you mounted. A change
+  you do not save lasts only until you quit, because the image cannot write
+  the file the TUI otherwise remembers it in.
 - **The API is for a program outside the container.** Run the same command
   with `-i` in place of `-it` and `api` in place of `tui`; the API reads
   one JSON-RPC message per line on stdin and answers on stdout until

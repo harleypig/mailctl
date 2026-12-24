@@ -209,8 +209,8 @@ show nothing.
   way (`build_filter`, below), changing `compare` does not change the
   value; send the search again with the new `compare` instead. A `filter`
   whose criteria hold only `match` or `compare` is refused with
-  `filter_invalid`, since a filter must test something, so add a test, such
-  as `"unread": true`, and take it out of the document you get back. The
+  `filter_invalid`, since a filter must test something. Add a test, such as
+  `"unread": true`, and take it out of the document you get back. The
   listing is of the message's folder, as the server spells it. With
   `uidvalidity` given and the folder renumbered since, it is refused
   with `uidvalidity_changed` before the UID is used.

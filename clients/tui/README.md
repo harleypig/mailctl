@@ -19,7 +19,7 @@ shortest way to a new filter:
    create.
 4. **Save it** (`y`), or go back (`Escape`). Saving backs the filter set up
    first and shows where the copy went.
-5. **Apply it to mail already here** (`Enter`), or finish (`Escape`). A
+5. **Go on to mail already here** (`Enter`), or finish (`Escape`). A
    filter alone acts only on new mail.
 
 An alert from the mail server is shown as it arrives, whichever screen
@@ -98,7 +98,7 @@ does not support is not offered.
 |-----|------|
 | `a` | Adds a filter for mail like this message |
 | `u` | Shows the message's raw source, or leaves it |
-| `U` | Marks the message unread, or read; before it is marked read, keeps it unread |
+| `U` | Marks the message unread, or read; during the delay before it is marked read, keeps it unread |
 | `f` | Flags the message, or unflags it |
 | `m` | Moves the message to the folder you choose |
 | `M` | Moves every message listed, or every one that matches; asks first |
@@ -117,11 +117,11 @@ does not support is not offered.
 
 | Key | Does |
 |-----|------|
-| `Enter` | Lists the folder's messages; on a folder that holds only folders, opens or closes it |
-| `Space` | Opens or closes the folder |
-| `+`, `-` | Opens the folder; closes it |
-| `Right`, `l` | Opens the folder, or goes into it |
-| `Left`, `h` | Closes the folder, or goes up to the one it is in |
+| `Enter` | Lists the folder's messages; on a folder that holds only folders, shows or hides them |
+| `Space` | Shows or hides the folders inside it |
+| `+`, `-` | Shows the folders inside it; hides them |
+| `Right`, `l` | Shows the folders inside it, or goes into it |
+| `Left`, `h` | Hides the folders inside it, or goes up to the one it is in |
 | `j`, `k` | Goes down or up a row |
 | `g`, `G` | Goes to the first or the last folder |
 | `N` | Makes a folder; asks first |
@@ -139,8 +139,8 @@ does not support is not offered.
 | `h` | Shows every header of the message, or the short list again |
 
 On the last message, `Down`, `j`, `PgDn`, `End`, `G` and `Right` list more.
-Just after more are listed, `Escape` in a search says so and stays in the
-search; again leaves it.
+In a search, the first `Escape` just after more are listed says so and
+stays; a second leaves the search.
 
 ### Mail, in the message
 
@@ -194,12 +194,12 @@ search; again leaves it.
 | `Ctrl+O` | Puts the form back as it was; asks first |
 | `Escape` | Stops a wait; leaves the form, and what you typed is gone |
 
-### What would change
+### Checking a filter before it is saved
 
 | Key | Does |
 |-----|------|
 | `y` | Saves the filter |
-| `Enter` | Saves it too, but only with nothing to check first; once saved, applies it to mail already here; after a save that was refused, goes back to the form |
+| `Enter` | Saves it too, but only with nothing to check first; once saved, goes on to mail already here; after a save that was refused, goes back to the form |
 | `v` | Shows or hides the change line by line |
 | `Escape` | Stops a wait; goes back to the form, saving nothing; once saved, finishes |
 
@@ -229,7 +229,7 @@ search; again leaves it.
 |-----|------|
 | `c` | Checks the connection, and shows the settings in use |
 | `t` | Tests what each server offers mailctl |
-| `Escape` | In the seconds, puts back the number in force |
+| `Escape` | In the box for the seconds, puts back the number in use |
 
 ### Popups and menus
 
@@ -243,10 +243,10 @@ search; again leaves it.
 | The question before a delete | `y` | Moves the mail to the trash folder |
 | The question before a delete | `Y` | Deletes the mail for good |
 | The question before a delete | `n` | Closes it, deleting nothing |
-| New folder, Rename folder | `Enter` | Shows what it does |
+| New folder, Rename folder | `Enter` | Shows what would change |
 | The question before a folder changes | `y` | Changes it |
 | New subfolder, on the filter form | `Enter` | Uses this folder |
-| A folder name the mail server gives one of its own | `y` | Creates it anyway |
+| The question about a name the mail server uses for a folder of its own | `y` | Creates it anyway |
 | Move filter | `Up`, `k` | Carries the filter up |
 | Move filter | `Down`, `j` | Carries the filter down |
 | Move filter | `Home`, `g` | Carries it to the first place |
@@ -255,7 +255,7 @@ search; again leaves it.
 | The question before a filter changes | `y` | Changes it |
 | Reset the form | `y` | Puts the form back as it was |
 | Over the limit | `l` | Raises the limit for this run |
-| Save settings to file | `y` | Saves them |
+| Save settings to file | `y` | Saves them, as `Enter` does |
 | Check the connection, Test the servers | `Ctrl+R` | Runs it again |
 | An error from a server that did not answer | `c` | Checks the connection |
 | The key list | `?`, `q` | Closes it |
@@ -278,3 +278,15 @@ make testtui
 
 That type-checks the package and runs its tests, which need mailctl
 installed in the same `.venv`: one test drives the real API.
+
+## Settings still to come
+
+Each value in the source that may become a setting is marked where it sits,
+with a proposed name and a first guess of simple or advanced. To list them,
+run this in a checkout of mailctl:
+
+```sh
+git grep -n 'TODO: #601 - ' -- clients/tui/src
+```
+
+[#727](https://github.com/harleypig/mailctl/issues/727) tracks the work.
