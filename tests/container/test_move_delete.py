@@ -303,6 +303,25 @@ def test_a_name_that_is_also_such_a_folder_finds_the_one_with_mail(
     assert held(account, "INBOX.Money") == {ident}
     assert held(account, "Money.Shop") == {parent}
 
+    # What can act on the parent does, and says the other is there.
+    for command in (
+        ("folder", "rename", "Money", "Cash"),
+        ("folder", "create", "Money"),
+        [
+            "filter",
+            "apply",
+            "--subject",
+            "one",
+            "--move-to",
+            "Money",
+            "--create-folder",
+        ],
+    ):
+        planned = account.run(*command, "--dry-run")
+
+        assert planned.code == 0, planned.err
+        assert planned.err.count("'INBOX.Money' can hold mail") == 1
+
 
 # ----------------------------------------------------------------------------
 def test_apply_makes_such_a_folder_only_when_told_to(account, parent):

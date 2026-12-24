@@ -157,3 +157,25 @@ def test_a_new_folder_goes_under_the_parent_that_exists(
         listed = {found for _, _, found in client.list_folders()}
 
     assert listed == {"INBOX", beside, made}
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("name", ["Old.Sub", "Old/Sub"])
+def test_a_subscription_whose_folder_is_gone_can_be_removed(account, name):
+    """#591. Red if the name is taken as a folder under INBOX.Old."""
+    with account.imap() as client:
+        client.create_folder("INBOX.Old")
+        client.create_folder("Old.Sub")
+        client.subscribe_folder("Old.Sub")
+        client.delete_folder("Old.Sub")
+
+        assert "Old.Sub" in {found for *_, found in client.list_sub_folders()}
+
+    result = account.run("folder", "unsubscribe", name)
+
+    assert result.code == 0, result.err
+
+    with account.imap() as client:
+        assert "Old.Sub" not in {
+            found for *_, found in client.list_sub_folders()
+        }

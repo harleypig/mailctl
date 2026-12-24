@@ -159,6 +159,7 @@ def test_a_folder_that_only_holds_folders_is_renamed(
     assert (planned.old, planned.new) == ("Money", "INBOX.Cash")
     assert [move.old for move in planned.moves] == ["Money", "Money.Shop"]
     assert (planned.messages, planned.parent_only) == (0, True)
+    assert planned.mail_folder == "INBOX.Money"
 
     result = execute_folder_rename(session, imap_config, planned)
 

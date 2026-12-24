@@ -771,7 +771,8 @@ BUG FIXES:
   parent of `Finances.2026`, `Finances` named the second: a move there was
   refused, and a search failed. Now it names `INBOX.Finances`. `folder
   create`, `folder rename`, `folder unsubscribe`, and `--create-folder` can
-  act on either, so they still take the name as listed.
+  act on either, so they still take the name as listed; all but `folder
+  unsubscribe` warn that the other folder is there.
 * **A new folder goes under the parent you name, wherever that parent is**
   ([#591]). `Lists/New` made a second, top-level `Lists` where the real one
   is `INBOX.Lists`. On a server that puts new folders under `INBOX`, a new

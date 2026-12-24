@@ -29,7 +29,12 @@ from .events import (
     ScriptBackedUp,
     SubscriptionChanged,
 )
-from .folders import FolderAlias, case_variant_hint, folder_alias
+from .folders import (
+    FolderAlias,
+    case_variant_hint,
+    folder_alias,
+    mail_folder_beside,
+)
 from .scripts import (
     activates,
     fetch_active,
@@ -82,7 +87,8 @@ class FolderRenamePlan:
     a finding, never a refusal.
 
     ``parent_only`` is set where the folder only holds others. It then has
-    no messages, and the server refuses to count them.
+    no messages, and the server refuses to count them. ``mail_folder`` is
+    then as in :class:`~.folders.FolderPlan`.
     """
 
     requested_old: str
@@ -101,6 +107,7 @@ class FolderRenamePlan:
     by_subscription: bool = True
     alias: FolderAlias | None = None
     parent_only: bool = False
+    mail_folder: str = ""
 
     # ------------------------------------------------------------------------
     @property
@@ -284,6 +291,7 @@ def plan_folder_rename(
         by_subscription=session.capabilities.folder_visibility,
         alias=folder_alias(session, new, delimiter),
         parent_only=parent_only,
+        mail_folder=mail_folder_beside(session, old_name, old, listing),
     )
 
 

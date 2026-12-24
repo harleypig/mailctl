@@ -366,8 +366,8 @@ and it is enforced by construction rather than by care:
   words every argparse refusal before it is shown — on the CLI's error
   line and its `--json` line, and on the API's stderr and in its answer
   to `initialize`. Only an option mailctl has is named, a long one up to
-  its `=`, a short one alone. Any other word is counted, and so is one that
-  may be the value of the option, or `--`, before it; and a message of
+  its `=`, a short one alone, and not where it may be the value of the
+  option, or `--`, before it. Any other word is at most counted. A message of
   no shape it knows reads *the command line was refused*
   (`json_output.REFUSED`), never argparse's text ([#364][i364]). Two
   values are refused below argparse, so the core words them itself, on

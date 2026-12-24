@@ -472,7 +472,9 @@ in case, `folder create` warns and goes on, since `Finances` is listed already.
 Where `INBOX.Finances` exists too and holds mail, `Finances` means that one.
 The exceptions are what can act on a folder that only holds others: `folder
 create`, `folder rename`, `folder unsubscribe`, and anything given
-`--create-folder`. There `Finances` is the folder listed by that name.
+`--create-folder`. There `Finances` is the folder listed by that name, and a
+warning says that `INBOX.Finances` is there too, except from `folder
+unsubscribe`.
 
 ## Manage the filters
 

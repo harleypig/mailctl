@@ -767,6 +767,19 @@ def show_folder_plan(plan: utilities.folders.FolderPlan) -> None:
         )
 
     warn_about_case_variants(plan)
+    warn_about_mail_folder(plan.folder, plan.mail_folder)
+
+
+# ----------------------------------------------------------------------------
+def warn_about_mail_folder(folder: str, other: str) -> None:
+    """Say that the name given also fits a folder that can hold mail, where
+    the one acted on only holds other folders."""
+    if other:
+        warn(
+            f"{folder!r} only holds other folders, and {other!r} can hold "
+            f"mail; this acts on {folder!r}. If you meant the other, give "
+            f"its full name."
+        )
 
 
 # ----------------------------------------------------------------------------
@@ -2201,6 +2214,7 @@ def cmd_create_folder(args) -> int:
             return 0
 
         warn_about_case_variants(target)
+        warn_about_mail_folder(target.folder, target.mail_folder)
         warn_about_folder_alias(config, target.folder, plan.alias)
 
         if plan.missing_parents:
@@ -2325,6 +2339,7 @@ def cmd_rename_folder(args) -> int:
             )
 
         warn_about_folder_alias(config, plan.new, plan.alias)
+        warn_about_mail_folder(plan.old, plan.mail_folder)
         print_folder_rename(plan)
 
         if args.dry_run:

@@ -246,6 +246,20 @@ def parent_only_refusal(folder: str, untouched: str) -> MailctlError:
 
 
 # ----------------------------------------------------------------------------
+def mail_folder_beside(
+    session: Session, name: str, folder: str, listing: FolderListing
+) -> str:
+    """The folder ``name`` also fits that can hold mail, where ``folder``,
+    the one it was taken as, only holds others; else ``""``."""
+    if not listing.parent_only(folder):
+        return ""
+
+    other = session.dialect.normalize(name, listing)
+
+    return other if listing.holds_mail(other) else ""
+
+
+# ----------------------------------------------------------------------------
 def plan_subscription(
     session: Session, name: str, subscribe: bool
 ) -> SubscriptionPlan:
@@ -267,6 +281,17 @@ def plan_subscription(
 
     listing = session.transport.list_folders()
     folder = session.dialect.normalize(name, listing, parent_ok=not subscribe)
+
+    if not subscribe and not listing.exists(folder):
+        # A subscription outlives its folder, so the name is looked up among
+        # the subscriptions too, before it is taken as a new folder's.
+        left = session.dialect.normalize(
+            name, replace(listing, folders=listing.subscribed), parent_ok=True
+        )
+
+        if listing.is_subscribed(left):
+            folder = left
+
     subscribed_now = listing.is_subscribed(folder)
 
     hint = case_variant_hint(listing.case_variants(folder))
@@ -351,7 +376,9 @@ class FolderPlan:
 
     ``parent_only`` is set where the host lists the folder only as the
     parent of others. No mail can go there, so it is planned as a folder
-    that does not exist (#711 - parent that holds no mail).
+    that does not exist (#711 - parent that holds no mail). ``mail_folder``
+    then names the folder that can hold mail and that the requested name
+    also fits, if there is one. It is a finding, never a refusal.
     """
 
     requested: str
@@ -366,6 +393,7 @@ class FolderPlan:
     alias: FolderAlias | None = None
     keeps_create: bool = False
     parent_only: bool = False
+    mail_folder: str = ""
 
     # ------------------------------------------------------------------------
     @property
@@ -464,6 +492,9 @@ def plan_folder(
 
     if listing is not None:
         shape["parent_only"] = listing.parent_only(folder)
+        shape["mail_folder"] = mail_folder_beside(
+            session, requested, folder, listing
+        )
         shape["case_variants"] = tuple(listing.case_variants(folder))
 
     delivery = session.dialect.delivery_create(
@@ -689,6 +720,7 @@ def plan_folder_creation(
             status=FOLDER_IMAP_CREATE,
             alias=folder_alias(session, folder, delimiter),
             parent_only=parent_only,
+            mail_folder=mail_folder_beside(session, name, folder, listing),
             case_variants=tuple(variants),
             **shape,
         ),

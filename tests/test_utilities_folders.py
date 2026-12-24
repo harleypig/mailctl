@@ -778,6 +778,47 @@ def test_what_can_act_on_a_parent_takes_the_name_as_listed(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("name", ["Old.Sub", "Old/Sub"])
+@pytest.mark.parametrize("gone", ["Old.Sub", "INBOX.Old.Sub"])
+def test_a_subscription_whose_folder_is_gone_can_be_removed(
+    fake_imap, sessions, name, gone
+):
+    """#591. Red if the name is only placed among the folders there are:
+    INBOX.Old would take it in, and the stale entry could not be named."""
+    fake_imap.listing.append(((), b".", b"INBOX.Old"))
+    fake_imap.subscriptions.append(((), b".", gone.encode()))
+    sessions.transport.read_folders()
+
+    plan = utilities.folders.plan_subscription(sessions, name, False)
+
+    assert (plan.folder, plan.changes) == (gone, True)
+
+
+# ----------------------------------------------------------------------------
+def test_acting_on_a_parent_names_the_folder_that_holds_mail(
+    same_name, sessions, imap_config
+):
+    """#591. Red if a plan for the parent does not say that INBOX.Money is
+    there, or one for anything else says so."""
+    folders = utilities.folders
+
+    assert (
+        folders.plan_folder_creation(sessions, "Money").target.mail_folder
+        == folders.plan_folder(
+            sessions, imap_config, "Money", create=True
+        ).mail_folder
+        == "INBOX.Money"
+    )
+    assert folders.plan_folder(sessions, imap_config, "Money").mail_folder == (
+        ""
+    )
+    assert (
+        folders.plan_folder_creation(sessions, "Other").target.mail_folder
+        == ""
+    )
+
+
+# ----------------------------------------------------------------------------
 def test_the_listing_document_marks_a_folder_that_only_holds_folders(
     parent_only, sessions
 ):
