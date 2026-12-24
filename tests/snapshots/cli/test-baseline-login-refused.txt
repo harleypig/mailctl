@@ -1,0 +1,40 @@
+$ mailctl server test
+exit: 1
+--- stdout
+Sources:   environment
+Provider:  mxroute  (default)
+Host:      mail.example.com  (environment)
+User:      user@example.com  (environment)
+Password:  set  (MAILCTL_PASSWORD, environment)
+IMAP:      mail.example.com:993  (host: same as host, port: default)
+Sieve:     mail.example.com:4190 (tls=starttls)  (default)
+Folder:    INBOX  (default)  -- the folder read when no --folder is given
+
+IMAP: connected
+  delimiter: '.'
+  folders:   3 (2 subscribed)
+  not subscribed (exist, but webmail will not show them): INBOX.spam
+  MOVE:      yes
+  UIDPLUS:   yes
+  FILTER=SIEVE: no -- no server-side retroactive filtering (Dovecot
+                imap_filter_sieve is not enabled).
+                mailctl's client-side search-and-move pass is the only option
+                here.
+
+Baseline:  not checked -- the mail server refused the login for 'user@example.com' (password set). [[AUTHENTICATIONFAILED] Authentication failed.]
+The filter server's own test was not run.
+
+--- stderr
+mailctl: the mail server refused the login for 'user@example.com' (password set). [[AUTHENTICATIONFAILED] Authentication failed.]
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('logout',)
+--- imap calls
+('login', 'user@example.com')
+('namespace',)
+('id_',)
+('logout',)
+('login refused', 'user@example.com')
+('shutdown',)

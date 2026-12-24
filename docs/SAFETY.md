@@ -28,8 +28,11 @@
   the folder list alone: it reads the account back and checks the new name is
   subscribed where the old one was, holds at least the messages the old one
   did, and that no filter still files into an old name, exiting non-zero
-  naming any that failed and, where one exists, the command that fixes it. A
-  step that fails part-way is not retried; the error says what was done and
+  naming any that failed and, where one exists, the command that fixes it.
+  If the connection drops after the rename and mailctl cannot log in again,
+  it makes no more subscription changes, so a refused password is not sent
+  once per folder. It still updates the filters, then lists each
+  subscription still to change, with the command for it. A step that fails part-way is not retried; the error says what was done and
   how to undo it (`mailctl folder rename NEW OLD`). If the filter set changed
   after the rename was planned, or another filter set was made active, it is
   refused and nothing is touched, even when no filter files into the folder.

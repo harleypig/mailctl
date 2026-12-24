@@ -35,6 +35,7 @@ from mailctl.utilities.folder_rename import (
     FolderRenamePlan,
     FolderRenameResult,
     PostCondition,
+    SubscriptionChange,
 )
 from mailctl.utilities.migration import ConfigDirPending
 from mailctl.utilities.rules import RulesReport
@@ -1150,6 +1151,9 @@ def test_a_folder_rename_result_carries_each_check_and_its_remedy():
                 arguments=("INBOX.Feeds",),
             ),
         ),
+        not_attempted=(
+            SubscriptionChange("INBOX.Lists.Old", False, "INBOX.Feeds.Old"),
+        ),
     )
 
     assert json_output.folder_rename_result(done)["result"] == {
@@ -1161,6 +1165,9 @@ def test_a_folder_rename_result_carries_each_check_and_its_remedy():
         "subscribed": ["INBOX.Feeds"],
         "unsubscribed": [],
         "subscription_errors": ["NO unsubscribe failed"],
+        "subscriptions_not_attempted": [
+            {"folder": "INBOX.Lists.Old", "subscribe": False}
+        ],
         "ok": False,
         "checks": [
             {
@@ -1188,6 +1195,7 @@ def test_a_folder_rename_that_repoints_no_filter_names_no_filter_set():
 
     assert result["filterset"] is None
     assert result["backup"] is None
+    assert result["subscriptions_not_attempted"] == []
     assert result["ok"] is True
 
 
