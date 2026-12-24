@@ -290,8 +290,10 @@ class ImapSession:
         """Connect, authenticate, and read the folder list.
 
         Raises :class:`ImapAuthenticationError` when the server refuses the
-        login, :class:`ImapTLSError` when TLS fails, and
-        :class:`ImapConnectionError` when the server cannot be reached.
+        login, :class:`ImapTLSError` when TLS fails,
+        :class:`ImapConnectionError` when the server cannot be reached, and
+        ``MailctlError``, coded ``connection_failed``, when it was reached
+        and then hung up.
         """
         use_ssl = self.tls == "ssl"
         where = f"{self.host}:{self.port}"
@@ -321,14 +323,9 @@ class ImapSession:
 
                 self._watch_responses(client, greeting=use_ssl)
 
-                client.login(self.username, self.password().reveal())
+                self._log_in(client, where)
 
                 unopened.pop_all()
-
-        except LoginError as exc:
-            raise ImapAuthenticationError(
-                self.username, str(exc), code="auth_failed"
-            ) from exc
 
         except UnicodeEncodeError:
             # imaplib sends LOGIN's arguments as ASCII, and its error names
@@ -375,6 +372,34 @@ class ImapSession:
             f"{len(self._folders)} folders, "
             f"{len(self._subscribed)} subscribed"
         )
+
+    # ------------------------------------------------------------------------
+    def _log_in(self, client: IMAPClient, where: str) -> None:
+        """Send the login, telling a refusal from a lost connection.
+
+        IMAPClient raises ``LoginError`` for both, from inside its handler
+        for imaplib's own error, so that error is the ``LoginError``'s
+        context. Only that one is looked at: :func:`connection_lost` would
+        follow the chain on to an earlier loss the caller was handling, and
+        take a real refusal for a hang-up.
+        """
+        password = self.password()
+
+        try:
+            client.login(self.username, password.reveal())
+
+        except (LoginError, ConnectionResetError) as exc:
+            if isinstance(exc, LoginError) and not isinstance(
+                exc.__context__, IMAPClientAbortError
+            ):
+                raise ImapAuthenticationError(
+                    self.username, str(exc), code="auth_failed"
+                ) from exc
+
+            raise MailctlError(
+                f"lost the connection to {where} during the login -- {exc}.",
+                code="connection_failed",
+            ) from exc
 
     # ------------------------------------------------------------------------
     def _start_tls(self, client: IMAPClient) -> None:

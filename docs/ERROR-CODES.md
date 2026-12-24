@@ -216,7 +216,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 
 | Code | Means |
 |------|-------|
-| `connection_failed` | the server cannot be reached, or the protocol failed while connecting; `fields.login_sent` says whether the login had been sent |
+| `connection_failed` | the server cannot be reached, it hung up before answering the login, or the protocol failed while connecting; `fields.login_sent` says whether the login had been sent |
 | `tls_failed` | the TLS handshake failed, or TLS failed later on the connection; or, with no login sent, the ManageSieve server refused STARTTLS or unexpected text arrived before TLS started. `fields.login_sent` says whether the login had been sent. Do not retry it automatically |
 | `starttls_not_offered` | the ManageSieve server does not offer STARTTLS, which the TLS mode asked for; nothing was sent |
 | `auth_failed` | the server refused the login, or the filter server offers no login method mailctl has |
