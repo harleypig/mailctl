@@ -328,24 +328,50 @@ def test_capabilities_named_before_tls_are_not_believed(serve):
 
 # ----------------------------------------------------------------------------
 @pytest.fixture
-def tampered(serve, monkeypatch, tmp_path):
-    """The environment of a run whose STARTTLS is answered with more text
-    than the OK. mailctl uses STARTTLS only on port 143, which a test cannot
-    listen on, so the test makes it treat the server's own port as 143."""
-    port = serve(forged_answers).port
-    monkeypatch.setattr("mailctl.providers.mxroute.imap.STARTTLS_PORT", port)
-    settings = {
-        "MAILCTL_HOST": LOOPBACK,
-        "MAILCTL_USER": "user@example.com",
-        "MAILCTL_IMAP_PORT": str(port),
-        "MAILCTL_PASSWORD": "not-a-real-password",
-        "XDG_CONFIG_HOME": str(tmp_path),
-    }
+def point_at(monkeypatch, tmp_path):
+    """Set the environment of a run against a server. mailctl uses STARTTLS
+    only on port 143, which a test cannot listen on, so this makes it treat
+    the server's own port as 143."""
 
-    for name, value in settings.items():
-        monkeypatch.setenv(name, value)
+    def point(server: Server) -> int:
+        port = server.port
+        monkeypatch.setattr(
+            "mailctl.providers.mxroute.imap.STARTTLS_PORT", port
+        )
+        settings = {
+            "MAILCTL_HOST": LOOPBACK,
+            "MAILCTL_USER": "user@example.com",
+            "MAILCTL_IMAP_PORT": str(port),
+            "MAILCTL_PASSWORD": "not-a-real-password",
+            "XDG_CONFIG_HOME": str(tmp_path),
+        }
 
-    return port
+        for name, value in settings.items():
+            monkeypatch.setenv(name, value)
+
+        return port
+
+    return point
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture
+def tampered(serve, point_at):
+    """A run whose STARTTLS is answered with more text than the OK."""
+    return point_at(serve(forged_answers))
+
+
+# ----------------------------------------------------------------------------
+def test_a_refused_starttls_says_no_login_was_sent(serve, point_at, capsys):
+    """Red if a client is told to ask the user before it tries again."""
+    point_at(serve(lambda ok, _tag: ok.replace(b" OK ", b" NO ")))
+
+    assert main(["folder", "list", "--json"]) == 1
+
+    error = json.loads(capsys.readouterr().err)["error"]
+
+    assert error["code"] == "connection_failed"
+    assert error["fields"] == {"login_sent": False}
 
 
 # ----------------------------------------------------------------------------

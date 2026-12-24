@@ -30,7 +30,7 @@ from ...components.imap.client import (
     ImapTextBeforeTLSError,
     ImapTLSError,
 )
-from ...config import Config
+from ...config import Config, Secret
 from .login import login_refused
 
 __all__ = ["imap_session", "new_imap_session"]
@@ -74,9 +74,24 @@ def imap_session(
     full-address username MXroute expects, where the user setting is not
     one (:func:`login_refused`), the port-to-TLS rule, or the settings that
     name the server. One that says somebody may be altering the connection
-    gains none, since no setting mends it.
+    gains none, since no setting mends it. A ``connection_failed`` also says
+    in ``fields`` whether the login was sent. If it was not, the caller can
+    try again without repeating a password the server may have refused.
     """
     session = new_imap_session(config, progress)
+    login_sent = False
+
+    # The session asks for the password as it sends the login, not before,
+    # so once it has it the login was sent, or may have been.
+    def password() -> Secret:
+        nonlocal login_sent
+
+        secret = config.password()
+        login_sent = True
+
+        return secret
+
+    session.password = password
 
     try:
         session.open()
@@ -101,7 +116,20 @@ def imap_session(
                 "advice": "check_settings",
                 "reason": str(exc),
                 "settings": ("imap_host", "imap_port"),
+                "login_sent": login_sent,
             },
+        ) from exc
+
+    except MailctlError as exc:
+        # A server that was reached and then hung up is not an
+        # ImapConnectionError, but has the same code.
+        if exc.code != "connection_failed":
+            raise
+
+        raise MailctlError(
+            str(exc),
+            code=exc.code,
+            fields={**exc.fields, "login_sent": login_sent},
         ) from exc
 
     try:

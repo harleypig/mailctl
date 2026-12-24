@@ -537,7 +537,13 @@ async def type_new(pilot, app) -> FormField:
 
 # ----------------------------------------------------------------------------
 async def to_list(pilot, app, how: str) -> FolderSelect:
-    """Back to the list, by Tab and Enter or by a click; it opens."""
+    """Back to the list, by Tab and Enter or by a click; it opens.
+
+    The button is first waited for on the screen. Displayed is not yet
+    drawn: Textual lays it out at its next frame, up to 1/60 s later, and
+    until then Tab goes past it to the option below (#701)."""
+    await settle(pilot, lambda: bool(back(app).region))
+
     if how == "keys":
         await pilot.press("tab", "enter")
 

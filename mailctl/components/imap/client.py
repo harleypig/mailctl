@@ -424,8 +424,6 @@ class ImapSession:
         client.starttls()
         imap._get_response = read
 
-        imap.untagged_responses.clear()
-
     # ------------------------------------------------------------------------
     def _watch_responses(self, client: IMAPClient, greeting: bool) -> None:
         """Hand every ALERT the server sends from now on to ``progress``,

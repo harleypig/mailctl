@@ -215,8 +215,8 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 
 | Code | Means |
 |------|-------|
-| `connection_failed` | the server cannot be reached, or the protocol failed while connecting |
-| `tls_failed` | the TLS handshake failed, the ManageSieve server refused STARTTLS, or unexpected text arrived before TLS started; no login was sent |
+| `connection_failed` | the server cannot be reached, or the protocol failed while connecting; `fields.login_sent` says whether the login had been sent |
+| `tls_failed` | the TLS handshake failed, or TLS failed later on the connection; or, with no login sent, the ManageSieve server refused STARTTLS or unexpected text arrived before TLS started. Do not retry it automatically |
 | `starttls_not_offered` | the ManageSieve server does not offer STARTTLS, which the TLS mode asked for; nothing was sent |
 | `auth_failed` | the server refused the login, or the filter server offers no login method mailctl has |
 | `noop_failed` | the mail connection's liveness check failed |
@@ -290,7 +290,8 @@ supports, including those with the fault [CVE-2026-115559][imaplib-cve].
 mailctl 1.1.0 and older do not check: with those, use port 993, the default.
 
 **A mail server that refuses STARTTLS** (answers `NO`) is reported as
-`connection_failed`, not `tls_failed`. No login is sent.
+`connection_failed`, not `tls_failed`. No login is sent, so
+`fields.login_sent` is `false`.
 
 **A filter server that offers only DIGEST-MD5 cannot be used.** mailctl does
 not have that login method, so it reports `auth_failed` without sending a
@@ -302,6 +303,19 @@ every other `tls_failed` carry the provider's advice in `fields.advice`:
 `try_setting`, with the other value of `fields.setting` to try in
 `fields.value`. The command line also turns the advice into the flags to
 check, in its message.
+
+**Before you retry a `connection_failed` automatically, read
+`fields.login_sent`.** Every `connection_failed` has it, whether from the
+mail server or the filter server.
+
+* `false`: this connection failed before its login was sent. Any earlier
+  login to the same server in the same request had been accepted. You can try
+  again automatically.
+* `true`: the login had been sent, or may have been. The server may have
+  refused the password without saying so, and trying again would send the same
+  password again. Ask the user first.
+
+Where the field is missing, as from an older mailctl, treat it as `true`.
 
 [promise]: ../RELEASING.md#what-v1-promises
 [out]: SCRIPTING.md
