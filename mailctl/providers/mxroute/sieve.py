@@ -393,12 +393,8 @@ def _read_criteria(test) -> Criteria:
 
 # ----------------------------------------------------------------------------
 def _flag_list(arguments):
-    """A flag action's flags. sievelib 1.5 parses a lone flag list as the
-    optional variable name (RFC 5232 section 3), so that is the list where
-    no other was given; given beside one, it is a variable, and refused."""
-    if "list-of-flags" not in arguments:
-        return arguments["variable-name"]
-
+    """A flag action's flags; refused where it names a variable to keep
+    them in (RFC 5232 section 3)."""
     if "variable-name" in arguments:
         raise _NotModelled("a flag action keeps its flags in a variable")
 

@@ -1,8 +1,39 @@
 ## Unreleased
 
 Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
-`FEATURES:`, `ENHANCEMENTS:`, `BUG FIXES:`, `NOTES:` — and move under a
-`## X.Y.Z` heading when a tag is cut.
+`SECURITY:`, `FEATURES:`, `ENHANCEMENTS:`, `BUG FIXES:`, `NOTES:` — and move
+under a `## X.Y.Z` heading when a tag is cut.
+
+SECURITY:
+
+* **Security fix: upgrade mailctl if it uses sievelib 1.6.0 or older**
+  ([#693], [GHSA-m36c-mjgf-j579]). sievelib is the library mailctl uses to
+  talk to the filter server.
+  * **Affected:** sievelib 1.6.0 or older, with the default connection
+    setting (`--sieve-tls starttls`). Any pipx, uv or pip install made
+    before 2026-12-16, and not upgraded since, has one of those versions. A
+    connection with `--sieve-tls ssl` was never affected.
+  * **What could happen:** someone able to alter the traffic between mailctl
+    and the filter server could forge the server's answers. During a
+    `filter add`, that could replace your filters with the attacker's. The
+    password was not exposed.
+  * **To upgrade,** run the line for the way you installed mailctl. Each is
+    safe to run if you are not sure which sievelib you have:
+    * pipx: `pipx runpip mailctl install -U 'sievelib>=1.7'`
+    * uv: `uv tool upgrade mailctl`
+    * pip, inside its virtual environment:
+      `pip install -U 'sievelib>=1.7'`
+
+    Installing again from an updated copy of this repository also works:
+    `pipx install --force .` or `uv tool install --reinstall .`.
+  * **Docker:** the published image `1.1.0` is not affected. Build again any
+    image you built yourself before 2026-12-16.
+  * **If you used an older install on a network you do not trust,** check
+    your filters with `mailctl filter list`. A backup made by such a run may
+    hold the forged filters.
+  * **mailctl now requires sievelib 1.7.0**, which has the fix.
+  * **mailctl now also refuses such text itself.** The run ends as
+    `tls_failed`, and no login is sent.
 
 FEATURES:
 
@@ -569,6 +600,10 @@ BUG FIXES:
 
 NOTES:
 
+* **mailctl no longer logs in to a filter server with DIGEST-MD5** ([#693]).
+  sievelib dropped it in 1.6.0. A filter server that offers nothing else is
+  reported as `auth_failed`. MXroute is not affected: it offers PLAIN, which
+  mailctl uses.
 * **Documentation only; no change to the tool. The README and
   docs/MAIL-READER-REQUIREMENTS.md say what mailctl is for now** ([#499]).
   Replying, from the mailbox's own address or from the one a message was
@@ -2801,3 +2836,5 @@ NOTES:
 [#681]: https://github.com/harleypig/mailctl/issues/681
 [#683]: https://github.com/harleypig/mailctl/issues/683
 [#647]: https://github.com/harleypig/mailctl/issues/647
+[#693]: https://github.com/harleypig/mailctl/issues/693
+[GHSA-m36c-mjgf-j579]: https://github.com/tonioo/sievelib/security/advisories/GHSA-m36c-mjgf-j579
