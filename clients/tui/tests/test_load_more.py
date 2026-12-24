@@ -376,7 +376,12 @@ async def test_more_that_brings_nothing_says_there_are_no_more(scene):
 
 # ----------------------------------------------------------------------------
 async def test_a_held_j_runs_to_the_end_in_two_loads(scene):
-    """Check 13. Break: send a second load while one is on its way."""
+    """Check 13. Break: send a second load while one is on its way.
+
+    A cancel is no fault here: keys further apart than ``FOLLOW_AFTER``, as
+    on a slow machine, begin to read a message, and the next key stops that
+    read (#682 - the held j). A load stopped would be asked for again, which
+    ``limits`` shows."""
     scene_of(scene)
     app = scene.app()
 
@@ -396,7 +401,6 @@ async def test_a_held_j_runs_to_the_end_in_two_loads(scene):
         limits = [each.get("limit") for each in scene.params("mail.search")]
 
         assert limits == [None, 40, 60]
-        assert "$/cancelRequest" not in scene.seen()["methods"]
 
 
 # ############################################################################
