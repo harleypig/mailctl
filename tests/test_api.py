@@ -2498,9 +2498,24 @@ def test_folder_list_lists_every_folder_and_opens_no_filter_set(start):
 
     assert listed["delimiter"] == "."
     assert listed["folders"] == [
-        {"name": "INBOX", "subscribed": True, "role": None},
-        {"name": "INBOX.Lists", "subscribed": True, "role": None},
-        {"name": "INBOX.spam", "subscribed": False, "role": "junk"},
+        {
+            "name": "INBOX",
+            "subscribed": True,
+            "role": None,
+            "parent_only": False,
+        },
+        {
+            "name": "INBOX.Lists",
+            "subscribed": True,
+            "role": None,
+            "parent_only": False,
+        },
+        {
+            "name": "INBOX.spam",
+            "subscribed": False,
+            "role": "junk",
+            "parent_only": False,
+        },
     ]
     assert "sieve_connects" not in client.read_state()
 
@@ -2557,6 +2572,30 @@ def test_folder_list_says_each_folders_role(start, monkeypatch, counts):
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("counts", [False, True])
+@pytest.mark.parametrize("mark", ["\\Noselect", "\\NonExistent"])
+def test_folder_list_says_which_folder_only_holds_folders(start, mark, counts):
+    """#711: red if a client cannot tell such a folder from one that holds
+    mail, by either mark a server may give it, with counts or without."""
+    client = initialized(
+        start,
+        marked={"INBOX.Money": mark, "Bin": "\\Trash"},
+        imap_caps=["LIST-STATUS"],
+    )
+    listed = client.request("folder.list", {"counts": counts})["result"]
+
+    assert {
+        item["name"]: item["parent_only"] for item in listed["folders"]
+    } == {
+        "Bin": False,
+        "INBOX": False,
+        "INBOX.Lists": False,
+        "INBOX.Money": True,
+        "INBOX.spam": False,
+    }
+
+
+# ----------------------------------------------------------------------------
 def test_folder_list_counts_each_folder_from_one_request(start):
     client = initialized(start, imap_caps=["LIST-STATUS", "STATUS=SIZE"])
     listed = client.request("folder.list", {"counts": True})["result"]
@@ -2566,6 +2605,7 @@ def test_folder_list_counts_each_folder_from_one_request(start):
         "name": "INBOX.spam",
         "subscribed": False,
         "role": "junk",
+        "parent_only": False,
         "messages": 12,
         "unseen": 12,
         "size": 30822,

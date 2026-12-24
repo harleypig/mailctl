@@ -18,7 +18,7 @@ exit status. `server probe --json` prints its own versioned document (see
 |---------|----------|
 | `filterset list` | `{"version", "filtersets": [{"name", "active"}]}` |
 | `filterset backups` | `{"version", "backups": [{"path", "taken", "filterset", "filters"}]}` — newest first; `taken` is UTC, as `2026-12-17T09:40:00.250Z`; `filters` is `null` where the file will not parse |
-| `folder list` | `{"version", "delimiter", "prefix", "folders": [{"name", "subscribed", "role"}]}`; `role` is what the folder is for (below); with `--counts`, each folder also has `"messages", "unseen", "size"` (`null` where the server gave none) |
+| `folder list` | `{"version", "delimiter", "prefix", "folders": [{"name", "subscribed", "role", "parent_only"}]}`; `role` is what the folder is for, and `parent_only` whether it only holds other folders (both below); with `--counts`, each folder also has `"messages", "unseen", "size"` (`null` where the server gave none) |
 | `mail search` | `{"version", "folder", "uidvalidity", "more", "sort", "messages": [{"uid", "received", "size", "flags", "has_attachments", "from", "subject", "folder", "preview"}]}`; `preview` is the message's opening line of text, `""` where it has none |
 | `mail senders` | `{"version", "folder", "by", "messages", "unread", "groups", "senders": [{"key", "name", "total", "unread", "unread_percent"}]}` — busiest first; `messages`, `unread`, and `groups` count everything matched, rows `--top` and `--min` left out included; `key` is `null` for mail with no address or no List-Id |
 | `mail view` | `{"version", "message": {"uid", "folder", "uidvalidity", "size", "flags", "headers": [{"name", "value"}], "body", "body_from_html", "attachments": [{"name", "content_type", "size"}]}}` |
@@ -45,6 +45,11 @@ exit status. `server probe --json` prints its own versioned document (see
   `sent`, and `Archives` is `archive` (see [*MXroute specifics*][mxroute]). So
   more than one folder can have the same role. Every other folder's `role` is
   `null`, the inbox's included: know it by its name, `INBOX`.
+* A folder's `parent_only` is `true` where the server lists it only as the
+  parent of other folders, so it cannot hold mail, and `false` for every
+  other folder. With `--counts` its counts are `null`, but `null` counts
+  alone do not mean this. `folder create` makes it a folder that can hold
+  mail.
 * A plan's `changes` is `false` where the command would do nothing; its
   `diff`, on a filter set change, is then `null`. A `folder rename` plan
   always changes something; its `diff` is `null` when no filter files into

@@ -80,7 +80,7 @@ anything connects, as the command line refuses the option it hides.
 | `filterset.show` | `name?` | `{"version", "filterset": {"name", "source", "filters"}}` |
 | `filterset.backup` | `output?`, `dry_run?` | `{"version", "result": {"command", "filterset", "path", "filters", "written"}}` |
 | `filterset.backups` | | the `filterset backups --json` document |
-| `folder.list` | `counts?` | the `folder list --json` document, each folder's `role` included, with `counts` as `--counts` gives it |
+| `folder.list` | `counts?` | the `folder list --json` document, each folder's `role` and `parent_only` included, with `counts` as `--counts` gives it |
 | `mail.search` | `folder?`, `filter?`, `raw?`, `limit?`, `sort?`, `like?`, `build_filter?`, `previews?` | the `mail search --json` document, each message with its `preview`, or with `build_filter` a filter document |
 | `mail.view` | `uid`, `folder?`, `uidvalidity?`, `raw?`, `max_bytes?` | the `mail view --json` document, or with `raw` `{"version", "source"}` (below) |
 | `mail.senders` | `folder?`, `filter?`, `by?`, `top?`, `minimum?`, `max_messages?` | the `mail senders --json` document |

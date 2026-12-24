@@ -1,0 +1,18 @@
+$ mailctl folder list
+exit: 0
+--- stdout
+Hierarchy delimiter: '.'
+6 folder(s), 4 subscribed (webmail shows only subscribed folders):
+  INBOX
+  INBOX.Lists
+  INBOX.Money       (not subscribed)  (only a parent of other folders)
+  INBOX.Money.Shop
+  INBOX.spam        (not subscribed)
+  Work              (only a parent of other folders)
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('logout',)
