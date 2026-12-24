@@ -296,6 +296,76 @@ def test_a_rejected_sieve_create_rule_leaves_no_folder_behind(
 
 
 # ############################################################################
+# Listing
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def test_a_subscription_changed_elsewhere_shows_in_the_next_listing(
+    sessions, fake_imap
+):
+    """#681: red if only the names are read again, and not which folders
+    are subscribed or what each is marked as."""
+    assert (
+        "INBOX.spam" in utilities.folders.list_folders(sessions).unsubscribed
+    )
+
+    fake_imap.subscriptions.append(((), b".", b"INBOX.spam"))
+    fake_imap.listing.append(((b"\\Trash",), b".", b"INBOX.Bin"))
+
+    listing = utilities.folders.list_folders(sessions)
+
+    assert listing.unsubscribed == ["INBOX.Bin"]
+    assert listing.roles == {"INBOX.Bin": "trash"}
+
+
+# ----------------------------------------------------------------------------
+def test_a_folder_listed_afresh_can_be_named_at_once(sessions, fake_imap):
+    """What a listing showed is what the next command goes by: red if the
+    names read again are shown but not kept."""
+    fake_imap.listing.append(((), b".", b"INBOX.New"))
+    utilities.folders.list_folders(sessions)
+
+    plan = utilities.folders.plan_subscription(sessions, "New", subscribe=True)
+
+    assert plan.folder == "INBOX.New"
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("method", ["list_folders", "list_sub_folders"])
+def test_a_listing_the_server_refuses_is_an_error_not_the_old_names(
+    sessions, fake_imap, method
+):
+    """Red if a refused read answers from memory, or leaves the names half
+    replaced for the next command."""
+    fake_imap.listing.append(((), b".", b"INBOX.New"))
+    fake_imap.failures[method] = IMAPClientError("NO try later")
+
+    with pytest.raises(MailctlError) as caught:
+        utilities.folders.list_folders(sessions)
+
+    assert caught.value.code == "folder_list_failed"
+    assert "INBOX.New" not in sessions.transport.list_folders().folders
+
+
+# ----------------------------------------------------------------------------
+def test_naming_a_folder_reads_no_folder_list(
+    sessions, fake_imap, monkeypatch
+):
+    """Red if every command that names a folder reads the whole list
+    again, rather than going by the one remembered."""
+    reads = []
+    listed = fake_imap.list_folders
+    monkeypatch.setattr(
+        fake_imap, "list_folders", lambda: reads.append(1) or listed()
+    )
+
+    utilities.folders.plan_subscription(sessions, "spam", subscribe=True)
+
+    assert reads == []
+
+
+# ############################################################################
 # Subscription
 # ############################################################################
 
@@ -790,10 +860,11 @@ def test_a_folder_the_server_gives_no_counts_for_has_none(sessions, fake_imap):
 
 # ----------------------------------------------------------------------------
 def test_inbox_is_matched_whatever_case_the_server_gives_it(
-    sessions, fake_imap
+    sessions, fake_imap, monkeypatch
 ):
-    """The session read LIST as it opened, so it still says INBOX; the
-    STATUS line now says Inbox."""
+    """LIST says INBOX; the STATUS line says Inbox."""
+    listed = list(fake_imap.listing)
+    monkeypatch.setattr(fake_imap, "list_folders", lambda: listed)
     fake_imap.caps |= LIST_STATUS
     fake_imap.listing[0] = ((), b".", b"Inbox")
     fake_imap.counts["Inbox"] = fake_imap.counts.pop("INBOX")

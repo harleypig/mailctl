@@ -2461,6 +2461,33 @@ def test_folder_list_lists_every_folder_and_opens_no_filter_set(start):
 
 # ----------------------------------------------------------------------------
 @pytest.mark.parametrize("counts", [False, True])
+def test_folder_list_shows_folders_changed_elsewhere(start, counts):
+    """#681: red if a second answer repeats the names read at login after
+    another client added, renamed, or removed a folder, or if reading them
+    again takes a second login."""
+    client = initialized(start, imap_caps=["LIST-STATUS"])
+
+    def names() -> list[str]:
+        listed = client.request("folder.list", {"counts": counts})["result"]
+
+        return [item["name"] for item in listed["folders"]]
+
+    assert names() == ["INBOX", "INBOX.Lists", "INBOX.spam"]
+
+    for folders in (
+        ["INBOX", "INBOX.Lists", "INBOX.New", "INBOX.spam"],
+        ["INBOX", "INBOX.Lists", "INBOX.Renamed", "INBOX.spam"],
+        ["INBOX", "INBOX.spam"],
+    ):
+        client.write_state({**client.read_state(), "folders": folders})
+
+        assert names() == folders
+
+    assert client.read_state()["imap_connects"] == 1
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("counts", [False, True])
 def test_folder_list_says_each_folders_role(start, monkeypatch, counts):
     """#584: red if a marked folder's role is dropped, with counts or
     without, if a setting's folder has none, or if a setting is read for a

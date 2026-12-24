@@ -42,8 +42,9 @@ DELIVERY_CREATE = "folder creation on delivery"
 
 # ----------------------------------------------------------------------------
 def list_folders(session: Session) -> FolderListing:
-    """Return the folder list, sorted, with the delimiter."""
-    listing = session.transport.list_folders()
+    """Return the folder list as the host has it now, sorted, with the
+    delimiter."""
+    listing = session.transport.read_folders()
 
     return replace(listing, folders=sorted(listing.folders))
 

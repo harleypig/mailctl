@@ -437,7 +437,9 @@ async def test_a_choice_is_in_force_for_the_next_message(scene):
     app = scene.app()
 
     async with app.run_test(size=(80, 24)) as pilot:
-        await settle(pilot, lambda: app.filters is not None)
+        # Leaving Mail stops its first read, and coming back does not ask
+        # again (#599), so the list has to be there first.
+        await ready(pilot, app)
         await pilot.press("3")
         await reach(pilot, app, AccountScreen)
         await choose(pilot, app, "never")
