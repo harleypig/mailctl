@@ -4,6 +4,8 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 `SECURITY:`, `FEATURES:`, `ENHANCEMENTS:`, `BUG FIXES:`, `NOTES:` — and move
 under a `## X.Y.Z` heading when a tag is cut.
 
+## 1.2.0
+
 SECURITY:
 
 * **Security fix: upgrade mailctl if it uses sievelib 1.6.0 or older**
@@ -55,11 +57,12 @@ SECURITY:
     * **3.14.11, 3.15.3 and later releases of each:** not affected; Python
       itself has the fix. The fixes for 3.12 and 3.13 are not released yet,
       and 3.11 has none.
-  * **What to do now:** use port 993, the default: remove `imap_port = 143`,
-    or pass `--imap-port 993`. Then upgrade to the release of mailctl that
-    has this fix; the image `1.1.0` does not. The `pipx runpip` and
-    `pip install` commands above upgrade only sievelib, so they do not fix
-    this.
+  * **What to do:** upgrade to mailctl 1.2.0, which has this fix; the image
+    `1.1.0` does not. Update your copy of this repository and install it
+    again, as above, or pull the image `1.2.0`. Until you can, use port 993,
+    the default: remove `imap_port = 143`, or pass `--imap-port 993`. The
+    `pipx runpip` and `pip install` commands above upgrade only sievelib, so
+    they do not fix this.
   * **mailctl now refuses text that arrives after the server agrees to start
     TLS and before TLS starts,** on every Python version. The run ends as
     `tls_failed`, and no login is sent. Anything sent before the server
@@ -126,10 +129,7 @@ FEATURES:
   `drafts`, `sent`, `archive`, `all`, or `flagged`, as the server marks
   it, or as `trash_folder`, `junk_folder`, or `drafts_folder` names it
   where the server marks none; `null` for every other folder, the inbox
-  included. On MXroute, an `INBOX.spam` the account has is `junk`
-  too, with nothing to set, even where another folder is, and so
-  `filter apply --all-folders` leaves it out; `--folder INBOX.spam` still
-  reads it.
+  included.
 * **mailctl knows the folder names MXroute documents as standing for its
   special folders** ([#616]): `spam` and `Spam` for Junk, `Sent Messages`
   and `Sent Items` for Sent, `Archive` and `Archives` for Archive. A folder
@@ -238,10 +238,13 @@ FEATURES:
 * **Search in the TUI is a popup form** ([#584]), opened with `/`. It
   finds mail by any header or by the message's text, with as many rows as
   you want, in the folder you choose. `n` runs the same search again.
-* **The TUI moves and deletes messages** ([#548]). `m` moves the
-  highlighted message to a folder you choose. `Delete` does what
-  `mailctl mail delete` does: it moves the message to the trash folder
-  at once, or asks first where the message would be gone for good. `D`
+  Escape in the results leaves the search and lists the folder's newest
+  messages ([#636]).
+* **The TUI moves and deletes messages** ([#548]). `m` moves the highlighted
+  message to a folder you choose; the list of folders opens with none
+  highlighted, and a name no folder has chooses nothing ([#683]). `Delete`
+  does what `mailctl mail delete` does: it moves the message to the trash
+  folder at once, or asks first where the message would be gone for good. `D`
   deletes for good and `X` deletes every message listed; both always ask.
   Deleting for good takes a capital `Y`; a lower-case `y` does nothing.
 * **Deleting all listed in the TUI can take every match** ([#635]). When
@@ -271,21 +274,25 @@ FEATURES:
   and you stay on the message you were on. Right on the last message does
   the same, and so does "List more messages" in the Search menu. The tip row
   says how many came, and whether any mail arrived at the top meanwhile.
-  Reload and "Search again" then keep the longer list.
+  Reload and "Search again" then keep the longer list, and the message you
+  were on ([#646]). If that message is gone, the highlight goes to the
+  nearest one, and the first Delete, `D`, `m`, `U` or `f` after that does
+  nothing but say so ([#591]).
 * **When moving or deleting many messages fails part way, the TUI says so**
   ([#647]). It says that some mail may have been changed, even if you had
   just pressed Escape to stop it, and reads the folders and the list again.
 * **The TUI's Filters shows each filter whole, and adds and edits them**
-  ([#584], [#521], [#523]). The list says whether each filter is on, what
-  it looks for, what it does, and whether it stops the ones after it; the
-  highlighted filter is shown in full below, readable or as the server
-  stores it (`u`). `a` adds a filter and `e` edits one, which keeps its
-  place in the order; a filter mailctl cannot edit says why. In the form,
-  how matches combine and how each value is compared are radio buttons,
-  and the folder is chosen from a list, which you can swap for a typed
-  name and back again. `Ctrl+O` puts the form back as it was last saved.
-  A filter that would create a folder under a name the mail server treats
-  as one of its own, such as `Spam`, asks first ([#616]), unless
+  ([#584], [#521], [#523]). The list says whether each filter is on, what it
+  looks for, what it does, and whether it stops the ones after it; the
+  highlighted filter is shown in full below, readable or as the server stores
+  it (`u`). `a` adds a filter and `e` edits one, which keeps its place in the
+  order; a filter mailctl cannot edit says why. In the form, how matches
+  combine and how each value is compared are radio buttons, and the folder is
+  chosen from a list, which you can swap for a typed name and back again. In a
+  form made from a message, changing how a value is compared changes the value
+  to fit, unless you typed it ([#689]). `Ctrl+O` puts the form back as it was
+  last saved. A filter that would create a folder under a name the mail server
+  treats as one of its own, such as `Spam`, asks first ([#616]), unless
   `folder_alias_notice` is `false`.
 * **The TUI turns a filter on or off, moves it in the order, and removes
   it** ([#521]). On Filters, `t` switches the highlighted filter, `m`
@@ -293,9 +300,7 @@ FEATURES:
   asks first and changes nothing until you press `y`; the question before
   a move says which filters would, or might, stop running. mailctl backs
   the filters up before each change, and `mailctl filterset restore` puts
-  a backup back. A filter that is off is no longer counted as broken, and
-  is now shown in words, as the others are. Reading the filters again
-  keeps your place in the list.
+  a backup back. Reading the filters again keeps your place in the list.
 * **The TUI creates, renames, and shows or hides folders** ([#526]). In
   Mail's folder tree, `N` makes a folder and `e` renames one or moves it
   under another; the Folder menu has both too. Each shows the folder's
@@ -316,7 +321,9 @@ FEATURES:
   It shows how many messages match and what would happen to them, and
   changes nothing until you confirm. Where it would delete mail for
   good, you type the number of messages first, and the final key is a
-  capital `Y`; a lower-case `y` does nothing ([#632]).
+  capital `Y`; a lower-case `y` does nothing ([#632]). If it fails partway,
+  it says which folders were done, which one failed and why, and which were
+  not started ([#625]).
 * **The TUI has a settings file of your own, and remembers the rest**
   ([#584]). It reads `~/.config/mailctl/tui.toml` and changes it only
   when you choose View, Save settings to file, which shows the change
@@ -340,8 +347,7 @@ FEATURES:
   use with where it came from; "Test the servers" shows what each one
   offers. Both are in the Help menu everywhere, and an error popup for a
   server that did not answer offers the check. On Account you also choose
-  whether opening a message marks it read at once, after a delay or never,
-  which until now took an edit to `tui.toml`.
+  whether opening a message marks it read at once, after a delay or never.
 
 ENHANCEMENTS:
 
@@ -355,17 +361,18 @@ ENHANCEMENTS:
   folders again by itself until a login works; after a secure connection
   fails, not until the mail server answers. `refresh_folders_every` in
   `tui.toml` sets how often, in seconds from 30 to 3600, or `"never"`.
-* **One large folder no longer hides the other folders' numbers in the TUI**
-  ([#600]). Each row now shows its own number where it fits, shortened from
-  1000 up where it must be: `1k`, `12k`, `2m`.
-* **The TUI's folder tree no longer has a scroll bar, which cut the names
-  short** ([#600]). With more folders than fit, the line beside the tree
-  shows which are in view, and the wheel over it scrolls them.
+* **The TUI's folder tree fits long names and large numbers** ([#600]). Each
+  row shows its own number where it fits, shortened from 1000 up where it
+  must be: `1k`, `12k`, `2m`. There is no scroll bar: with more folders than
+  fit, the line beside the tree shows which are in view, and the wheel over
+  it scrolls them.
 * **The API's `config.test` can show the settings when a server fails**
   ([#608]). With the new `partial: true` it goes on to the second server
   where the first one fails, and answers with the settings in use, where
   each server is, and each server's own result: connected, not tried, or the
-  error it gave. Without it, the answer is unchanged.
+  error it gave. Without it, the answer is unchanged. The API's
+  `setting_invalid` refusal of an option it was started with gains
+  `fields.option`, naming the option.
 * **`mail view` shows HTML-only mail as text that is easier to read**
   ([#584]). A table row stays on one line, list items are marked, an
   image shows its description, and each link is numbered, with the
@@ -419,18 +426,17 @@ ENHANCEMENTS:
   A release published after a higher one, such as a fix to an older minor
   line, gets its `X.Y.Z` and `X.Y` tags and leaves `latest` on the higher
   release. Before this, every release moved `latest`.
-* **The TUI has three sections, a key map and a command list** ([#513]).
-  `1` Mail, `2` Filters and `3` Account are in the Go menu, and each keeps
-  its place when you go to another. It opens on Mail; the filter list is
-  under Filters. Account is not built yet, and says which `mailctl`
-  commands do its work meanwhile. `?` lists the keys of
-  the screen you are on, `Ctrl+P` lists what you can do there, by name or by
-  the `mailctl` command that does the same, and a key you cannot use yet is
-  shown dimmed and says why when pressed. The menu bar names the account; a
-  server's alert, or a setting still under the old name, shows on the status
-  line on every screen. Reload is now `Ctrl+R`, Escape is Back everywhere
-  and leaves a text field, and `q` quits from any screen outside a text
-  field. `Ctrl+C` now quits from a text field too, where it used to copy.
+* **The TUI has three sections, a key map and a command list** ([#513]). `1`
+  Mail, `2` Filters and `3` Account are in the Go menu, and each keeps its
+  place when you go to another. It opens on Mail; the filter list is under
+  Filters. `?` lists the keys of the screen you are on, `Ctrl+P` lists what
+  you can do there, by name or by the `mailctl` command that does the same,
+  and a key you cannot use yet is shown dimmed and says why when pressed. The
+  menu bar names the account; a server's alert, or a setting still under the
+  old name, shows on the status line on every screen. Reload is now `Ctrl+R`,
+  Escape is Back everywhere and leaves a text field, and `q` quits from any
+  screen outside a text field. `Ctrl+C` now quits from a text field too, where
+  it used to copy.
 * **The TUI fits an 80x24 terminal, reads without colour, and has a theme it
   keeps** ([#515]). Its lists no longer scroll sideways: each column gets a
   share of the width and a cut cell ends in `…`, with the filter under the
@@ -473,14 +479,13 @@ ENHANCEMENTS:
   been accepted, so a client can try again automatically. With `true`, the
   login was sent or may have been, so a client should ask the user before
   trying again. No code or message changed, nor what mailctl itself retries.
-* **The TUI's tips fit where you are** ([#597]). The tips on the upper of
-  the two bottom lines are now about the screen and the pane you are in,
-  with a general one every third turn. What is highlighted can choose the
-  tip: on a filter that is off, it is the one about turning it on. The first
-  time in a run that you go to another pane or screen, the tip changes to
-  one about it. Every tip now fits a terminal 60 columns wide, where before
-  about half never showed. A tip waits while a menu or a popup is open, and
-  the next run carries on where each list of tips stopped.
+* **The TUI's tips fit where you are** ([#597]). The tips on the upper of the
+  two bottom lines are about the screen and the pane you are in, with a
+  general one every third turn. What is highlighted can choose the tip: on a
+  filter that is off, it is the one about turning it on. The first time in a
+  run that you go to another pane or screen, the tip changes to one about it.
+  Every tip fits a terminal 60 columns wide. A tip waits while a menu or a
+  popup is open, and the next run carries on where each list of tips stopped.
 * **The TUI tries a failed connection again by itself, where no login was
   sent** ([#599]). A read that could not connect is sent again after 2, 4
   and 8 seconds, and the status line says "Connection failed, retry 1 of 3",
@@ -488,11 +493,7 @@ ENHANCEMENTS:
   run out, one popup says how many there were. Once a server has refused a
   login, or may have, nothing is sent again to either server until you ask,
   since the two share one password. A change, such as a save or a
-  move, is never sent twice, and the command line does not try again. The
-  popup now starts "The connection failed:" and names no server itself; the
-  line above the status line says "no connection"; an error popup's words
-  scroll where they do not fit; and after a failed secure connection, the
-  check of the connection says to try a network you trust first.
+  move, is never sent twice, and the command line does not try again.
 * **`mailctl folder list` and the API's `folder.list` say which folders only
   hold other folders** ([#711]). Creating `Finances/Shops` alone leaves
   `Finances` in the list, but no mail can be put in it. Each folder in
@@ -500,8 +501,7 @@ ENHANCEMENTS:
   such a folder and `false` for every other. Without `--json`, the line of
   such a folder ends with `(only a parent of other folders)`.
 * **The TUI shows which folders only hold other folders, and offers to
-  create one when you move mail to it** ([#711]). Moving a message to such a
-  folder used to end in the mail server's error.
+  create one when you move mail to it** ([#711]).
   * The folder tree shows a `/` after its name. Enter, or a click on the
     name, opens or closes it.
   * `m` and `M` list it with `only folders` beside it, and choosing it asks
@@ -511,7 +511,7 @@ ENHANCEMENTS:
     folder if it is missing". What a filter would change says that the
     folder holds only folders, and whether it will take mail.
   * Find leaves it out, since it has no mail to find.
-  * `N` takes its name, where before it said the folder was already there.
+  * `N` takes its name, and makes it a folder that can hold mail.
   * When applying a filter is refused because of such a folder, the error
     says how to create it.
 * **Find in the TUI can use the headers of the message shown** ([#639]). Open
@@ -582,16 +582,15 @@ BUG FIXES:
 * **A folder made, renamed or removed in another mail client shows the next
   time the folders are listed** ([#681]). The API's `folder.list` read the
   folder names once, as it connected, and repeated them until the process
-  ended, so in the TUI `Ctrl+R` brought new counts but never a new folder.
+  ended.
   Each `folder.list` now reads the names, the subscriptions and the roles
   from the server, and so does `server.test`. The parameters and the result
   are unchanged. The CLI connects anew for each command, so it was never
   affected.
 * **An empty or unreadable password, or one given in the wrong place, is
-  handled safely** ([#663]). Of the faults below, two could show a whole
+  handled safely** ([#663]). One of the faults below could show a whole
   password: one given as the name of a password file, an env file or a
-  password command, and one typed at the prompt of `mailctl-tui config
-  test`.
+  password command.
   * An empty answer to the password prompt was kept, so through the API
     the next request did not ask again and sent an empty login. It is
     still refused as `no_password`, and the next request asks again.
@@ -609,15 +608,6 @@ BUG FIXES:
   * A prompted password that could not be sent (`credentials_not_ascii`,
     `credentials_not_utf8`) is forgotten, so the API asks again on the next
     request rather than failing every retry.
-  * A password typed at the prompt of `mailctl-tui config test`, new since
-    1.1.0 and so in no release, was printed on the terminal and the command
-    hung where the password was not valid UTF-8. The command now says that
-    it is not, shows none of it, and exits 1.
-* **`mailctl-tui config test` exits 2 for a connection option it cannot
-  read** ([#608]), such as `--imap-port many`, as `mailctl config test` does.
-  It used to exit 1. The API's `setting_invalid` refusal of its own argument gains
-  `fields.option`, naming the option, which a bad setting from anywhere else
-  does not have. No error code changed.
 * **`config test` and `server test` with no terminal no longer name the
   prompt as the password's source** ([#489]). Since [#485] a run with no
   terminal is never asked for a password, yet the two reports still said
@@ -626,14 +616,13 @@ BUG FIXES:
   same `no_password` refusal the run gives; where the account is not
   named yet, the missing setting is still refused first.
 
-* **The TUI's keys work while a message or a filter like it opens,
-  quitting included** ([#502]). While mailctl was reading a message, or
-  working out a filter like one, every key on that screen did nothing,
-  Escape and quitting too, so a mail server that never answered left
-  only killing the terminal. Now the status line says what is being
-  waited on, Escape stops waiting and asks mailctl to stop the request,
-  and `Ctrl+Q` quits from any screen, as does `Ctrl+C` outside a text
-  field. Other keys still do nothing until the answer comes.
+* **The TUI's keys work while a message or a filter like it opens, quitting
+  included** ([#502]). While mailctl was reading a message, or working out a
+  filter like one, every key on that screen did nothing, Escape and quitting
+  too, so a mail server that never answered left only killing the terminal.
+  Now the status line says what is being waited on, Escape stops waiting and
+  asks mailctl to stop the request, and `Ctrl+Q` or `Ctrl+C` quits from any
+  screen. Other keys still do nothing until the answer comes.
 * **The API no longer words a missing password as the person's refusal**
   ([#497]). Where `credentials.prompt` got no password back, the refusal
   read *the client declined to give a password*, which a person reads as
@@ -649,94 +638,28 @@ BUG FIXES:
   the connection is checked before a read as well as before a change. That
   check waits 10 seconds at most, so an open TUI or API client recovers
   quickly.
-* **When applying a filter to several folders fails partway, the TUI no
-  longer claims that nothing was changed** ([#625]). It now says that some
-  mail may have been changed, which folders were done, which one failed
-  and why, and which were not started. Press `p` to make a fresh plan.
-* **The TUI has a way out of a search** ([#636]). Escape in the message
-  list or the folder tree leaves the search and lists the folder's newest
-  messages, as does the new **Leave the search** in the Search menu. The
-  status line says when the list shows search results. Deleting or moving
-  every result used to leave a blank list; the list now says that nothing
-  matches, with buttons to show the whole folder or change the search. An
-  empty folder now says so in the list too.
-* **Removing a match in the TUI's filter or search form no longer risks
-  closing the TUI with an error** ([#641]). For a moment after a match was
-  removed, the form still counted it. If the screen was redrawn just then,
-  the TUI stopped with a traceback. In that same moment a second `Ctrl+Y`,
-  the key that removes the match you are in, could also remove the only
-  match left. A form with one match no longer shows a Remove button beside
-  it, since that button did nothing.
-* **Resizing the TUI's window keeps your place in a message** ([#624]).
-  Before, it went back to the top.
-* **Home and End work in the TUI's message list** ([#623]). They go to the
-  first and the last message listed, as `g` and `G` do; before, they did
-  nothing.
-* **Reloading in the TUI's Mail keeps your place** ([#646]). `Ctrl+R` and
-  `n` leave the highlight on the message you were on, the focus where it
-  was, and the message as far down as you had read it. Before, a reload
-  moved the highlight to the first message, so pressing `Delete` right
-  after a reload deleted that message instead of the one you were reading.
-  If your message is gone, the highlight goes to the nearest one still
-  listed, and the TUI says so. The same holds when the TUI reads the list
-  again itself, such as after a filter is applied or a delete fails.
-  Opening a folder or making a new search still starts at the top.
-* **Pressing Enter twice quickly in the TUI's search form no longer closes
-  the TUI with an error** ([#645]). The first Enter closed the form, and the
-  second tried to close the screen under it too, which ended the TUI. The
-  same could happen when a popup's button was pressed twice, when Enter was
-  pressed twice in the password prompt or the command list (`Ctrl+P`), when
-  Escape was pressed twice in the list of folders to move a message to, and
-  when a menu was double-clicked. Each now closes once, and what was chosen
-  runs once.
-* **A letter typed into the TUI's command list can no longer answer a
-  question that opens over it** ([#521]). With the command list
-  (`Ctrl+P`), the key map or a menu open while mailctl was still working
-  out a delete or a filter to save, the question opened on top, and a `y`
-  or `Y` typed for the list deleted the messages or saved the filter. The
-  question now does not open: nothing is changed, and the TUI says so.
-* **Each quick key press now scrolls the message open in the TUI**
-  ([#652]). `j`, `k`, Up, Down, PgUp and PgDn pressed faster than the screen
-  was redrawn counted as one press, so tapping `j` five times could move the
-  message one line. Each press now counts, whether you are reading a
-  message, its raw source, or the filter shown on Filters. Also, in the
-  folder tree, Home pressed just after End, or `g` after `G`, no longer
-  leaves the highlight out of sight.
-* **Quick key presses count in the rest of the TUI too** ([#655]). Up,
-  Down, PgUp and PgDn pressed faster than the screen was redrawn counted
-  as one press in the key map (`?`), the forms that add a filter and find
-  mail, the screens that show a filter's changes and apply it, and the
-  "mailctl stopped" screen. So did Up and Down in Help's About, and PgUp
-  and PgDn in the lists of server alerts. Each press now counts.
-* **PgUp, PgDn, Home and End scroll two more of the TUI's popups**
-  ([#655]): Help's About, and the question asked before a folder is made
-  or renamed. Before, only Up and Down scrolled them.
-* **In the TUI, a folder name that matches nothing no longer chooses a
-  folder** ([#683]). In "Move to folder", typing a name no folder has and
-  pressing Enter moved the message to the highlighted folder, usually the
-  inbox. When the letters typed match no folder in the list, Enter now does
-  nothing: the list stays open and says "No folder here has that name."
-  until you type letters that match one, or go to one with the arrow keys
-  or the mouse. The same holds for "Move all listed", for the folder lists
-  in the filter form, "Find mail" and the popups that make or rename a
-  folder, and for the header lists in the filter form and "Find mail".
-  Backspace takes off the last letter typed and searches again with the
-  rest. Letters from the middle of a long folder name, which the list
-  shortens, now find it.
-* **In the TUI, "Move to folder" and "Move all listed" open with no folder
-  highlighted** ([#683]), so Enter alone moves nothing. Type part of a
-  folder's name, or go to one with the arrow keys or the mouse. Letters
-  typed while the list is still opening are kept.
-* **Two errors that could stop the TUI while it closes are fixed**
-  ([#696]). A tip whose turn came after the last screen had closed ended
-  the TUI with `mailctl-tui stopped on an unexpected error
-  (ScreenStackError).` The same happened when the TUI was closed while still
-  starting, if mailctl's first reply came after that screen had closed. Both
-  were seen in the TUI's own tests; quitting with a key did not reproduce
-  them.
+* **The TUI no longer cuts off the list of filters that cannot run**
+  ([#503]). It showed eight lines, with no sign that there were more. Now
+  Filters marks each such filter in its list, `!` where it can never run and
+  `?` where it may not, and the filter shown below the list gives the reason.
+  The heading counts the broken filters, and the `!` key goes to the next one.
+* **Home and End work in the TUI's message and filter lists** ([#623],
+  [#591]). They go to the first and the last one listed, as `g` and `G` do;
+  before, they did nothing.
+* **Pressing Enter twice quickly in the TUI's password prompt no longer
+  closes the TUI with an error** ([#645]). The first Enter closed the
+  prompt, and the second tried to close the screen under it too.
+* **Each quick key press now scrolls the TUI's screens** ([#652], [#655]).
+  Up, Down, PgUp and PgDn pressed faster than the screen was redrawn counted
+  as one press, so tapping Down five times could move a message one line.
+  Each press now counts, in a message, in the form that adds a filter, and
+  on the screen that shows what a filter would change.
+* **Closing the TUI while it is still starting no longer ends in an error**
+  ([#696]). It could stop with one if mailctl's first reply came after the
+  screen had closed. This was seen in the TUI's own tests; quitting with a
+  key did not reproduce it.
 * **The TUI leaves its full screen when an error stops it while closing**
-  ([#696]). Before, the line naming the error could be printed on the TUI's
-  full screen, and the terminal could stay in full-screen mode after the TUI
+  ([#696]). Before, the terminal could stay in full-screen mode after the TUI
   had ended.
 * **A login the mail server refuses while it reads one message is reported as
   refused, and is sent once** ([#599]). This was wrong only where the
@@ -745,11 +668,6 @@ BUG FIXES:
   connected once more to check the `uidvalidity`. That sent a refused
   password again, and the last failure hid the first, so a refused login
   could be reported as a server that cannot be reached.
-* **Escape during a drag in the TUI calls off the drag, whatever is still
-  loading** ([#705]). While a message was opening or a list was being read,
-  Escape stopped that instead, and the folder column, or the line under the
-  filter list, stayed where it had been dragged. Now the drag is undone
-  and the loading goes on; Escape again stops it.
 * **`folder rename` no longer sends a refused password once per folder**
   ([#704]). It could happen when the connection dropped just after the rename
   and the server then refused the password. mailctl then logged
@@ -771,18 +689,13 @@ BUG FIXES:
   saved baseline** ([#704]). It used to go on to the filter server with the
   same password. It now exits 1, where before it exited 0 if the filter
   server took the password.
-* **A popup opened during a drag in the TUI ends the drag** ([#705]). The
-  drag went on after the button was let go, so the next Escape undid it
-  instead of stopping what was loading. Now the line stays where it was
-  dragged, and Escape stops the loading. While a drag is on, the status line
-  says "Esc undoes the drag" and no longer "Esc stops it".
 * **mailctl now says when a folder cannot hold mail because it exists only as
   the parent of others** ([#711]). Creating `Finances/Shops` alone leaves
   `Finances` in the folder list, but no mail can be put in it.
   * `mail move` and `filter apply` into such a folder are refused before
     anything is sent, with the new code `folder_parent_only`, and name the
-    command that fixes it. Before, the server refused the move with
-    `[TRYCREATE] Mailbox doesn't exist`.
+    command that fixes it. Before, the server refused `filter apply`'s move
+    with `[TRYCREATE] Mailbox doesn't exist`.
   * `folder create Finances` now makes it a folder that can hold mail, and
     keeps the folders under it. Before, it said the folder already existed
     and changed nothing.
@@ -796,8 +709,8 @@ BUG FIXES:
   * **For scripts**, where the folder is one of these:
     * `filter apply` without `--create-folder` exits 1 even when no mail
       matches. Before, it exited 0 until some did.
-    * The dry runs of `mail move`, `filter apply` and `folder subscribe`
-      exit 1. Before, they exited 0 and showed a plan that could not work.
+    * The dry runs of `filter apply` and `folder subscribe` exit 1. Before,
+      they exited 0 and showed a plan that could not work.
     * `folder create` makes a change, so it needs `--yes` where there is no
       terminal. Before, it exited 0.
     * `filter apply --keep` is refused as `folder_parent_only`. Before, the
@@ -805,14 +718,6 @@ BUG FIXES:
     * A plan's `folder`, in `--json` and in the API, has a new
       `parent_only`, which is `true`. The folder's `status` is then the one
       a folder that does not exist would have; before, it was `exists`.
-* **Changing how a filter's values are compared no longer leaves values that
-  cannot match** ([#689]). In the TUI's filter form opened from a message,
-  choosing "the value is the whole of it" kept `repo.github.com` where the
-  header is `<repo.github.com>`, so the filter never matched that message.
-  Now mailctl reads the values again to fit the comparison you choose, and
-  does the same for a header you then pick from the list. A value you typed
-  is left alone. If the values cannot be read, or you press Escape, the
-  comparison goes back to what it was.
 * **A typed folder name finds the folder that can hold mail** ([#591]). With
   a real `INBOX.Finances`, and a top-level `Finances` listed only as the
   parent of `Finances.2026`, `Finances` named the second: a move there was
@@ -838,45 +743,18 @@ BUG FIXES:
     `file_unwritable`, or, for `backup_dir` and `MAILCTL_BACKUP_ROOT`,
     `setting_invalid`. A password command that holds a NUL character is
     `password_command_invalid`. The exit status is still 1.
-* **Small faults fixed in the TUI's filters, apply and connection check**
-  ([#591]).
-  * Enter on Back while a filter was being applied closed the screen, and
-    the apply went on unseen. Now the screen stays and says that Esc stops
-    it.
-  * After a secure connection that failed when your login may already have
-    been sent, the TUI no longer tries the other server again by itself.
-    That could have sent a refused password again.
-  * A password with a letter one server cannot be sent no longer brings a
-    second password prompt over the check's answer.
-  * An answer to the check or the test of the servers that the TUI cannot
-    read no longer ends the TUI, nor `mailctl-tui config test`, with an
-    error.
-  * Home and End go to the first and last filter, as `g` and `G` do.
-  * After a folder rename, Ctrl+R on Filters no longer leaves the filters to
-    be read once more on the next visit.
-  * An apply that finds one message says "1 message matches" and "moves
-    it".
-  * What Filters says where it has no filter to show is no longer broken in
-    the middle of a word.
-  * The note at the start about a setting that is not used says which one
-    and why before the file's path, which can be too long for the line.
-* **The TUI says when a filter deletes mail for good, and no longer gives
-  advice that cannot work** ([#529]).
-  * A filter with "Delete it" ticked destroys each new message it matches,
-    with no copy in Trash, and nothing said so. The form, the review, the
-    list and the filter itself now say "for good", and saving one takes a
-    capital `Y`. One that also keeps the mail in the inbox loses none, so
-    Enter still saves it.
-  * After a refused login, the TUI said `Ctrl+R` tries again, which sent the
-    same password. Where the password comes from a file, a command or a
-    setting, it now says to correct it and start the TUI again.
-  * In the folder tree, the bottom line spoke of the open folder's list
-    beside the name of the folder highlighted. It is now about the
-    highlighted folder, and `X`, `M`, `D` and `m` do nothing from the tree,
-    as `Delete`, `U` and `f` already did.
+* **The TUI says when a filter deletes mail for good** ([#529]). A filter
+  with "Delete it" ticked destroys each new message it matches, with no copy
+  in Trash, and nothing said so. The form, the review, the list and the
+  filter itself now say "for good", and saving one takes a capital `Y`. One
+  that also keeps the mail in the inbox loses none, so `y` saves it, as it
+  does any other filter. Enter now saves too, when there is nothing to check
+  first.
 
 NOTES:
 
+* **The terminal UI in this release is version 0.2.0** ([#742]). Help, About
+  and `mailctl-tui --version` now say so.
 * **mailctl no longer logs in to a filter server with DIGEST-MD5** ([#693]).
   sievelib dropped it in 1.6.0. A filter server that offers nothing else is
   reported as `auth_failed`. MXroute is not affected: it offers PLAIN, which
@@ -911,24 +789,6 @@ NOTES:
   as any address on its own domain; that imitates the switch MXroute
   documents, not yet checked against MXroute itself. Nothing is sent off
   the container: any other recipient is refused.
-* **TUI: a key pressed just as the list is read again no longer acts on
-  the wrong message** ([#591]). Where the message you were on has gone,
-  the highlight moves to another; the first Delete, `D`, `m`, `U` or `f`
-  after that does nothing and says "Not done: the highlight moved. Check,
-  then press Delete.", naming its own key. The same key again works, and
-  so does the first press once you have moved the highlight or pressed
-  Enter.
-* **TUI: a change you stopped that then failed is no longer said to have
-  finished** ([#591]). It says "It failed before it stopped; something
-  may have changed."
-* **TUI: small faults on the Mail screen** ([#591]). At 60 columns,
-  "Esc stops it", a message's place in the list, and how to go on after a
-  dimmed key stay on screen: the folder's name is cut in its middle
-  instead, and a menu at the right edge keeps its border. A reload leaves
-  a folder you closed closed. An empty list, an empty search, a hidden
-  folder tree, a lost connection, and a value the filter form cannot show
-  each say what is so and what to do. A filter made from a message no
-  longer opens over a menu or the key map.
 
 ## 1.1.0
 
@@ -3078,6 +2938,8 @@ NOTES:
 [codes]: docs/ERROR-CODES.md
 [docs-index]: docs/README.md
 [#499]: https://github.com/harleypig/mailctl/issues/499
+[#742]: https://github.com/harleypig/mailctl/issues/742
+[#503]: https://github.com/harleypig/mailctl/issues/503
 [#502]: https://github.com/harleypig/mailctl/issues/502
 [#497]: https://github.com/harleypig/mailctl/issues/497
 [#509]: https://github.com/harleypig/mailctl/issues/509
@@ -3118,7 +2980,6 @@ NOTES:
 [#526]: https://github.com/harleypig/mailctl/issues/526
 [#608]: https://github.com/harleypig/mailctl/issues/608
 [#635]: https://github.com/harleypig/mailctl/issues/635
-[#641]: https://github.com/harleypig/mailctl/issues/641
 [#646]: https://github.com/harleypig/mailctl/issues/646
 [#645]: https://github.com/harleypig/mailctl/issues/645
 [#652]: https://github.com/harleypig/mailctl/issues/652
@@ -3129,7 +2990,6 @@ NOTES:
 [#666]: https://github.com/harleypig/mailctl/issues/666
 [#690]: https://github.com/harleypig/mailctl/issues/690
 [#696]: https://github.com/harleypig/mailctl/issues/696
-[#705]: https://github.com/harleypig/mailctl/issues/705
 [#681]: https://github.com/harleypig/mailctl/issues/681
 [#683]: https://github.com/harleypig/mailctl/issues/683
 [#647]: https://github.com/harleypig/mailctl/issues/647
