@@ -12,11 +12,13 @@ import ssl
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import pytest
 
+from mailctl import MailctlError
 from mailctl.cli import main
 from mailctl.components.imap.client import ImapSession, ImapTLSError
 from mailctl.config import Secret
@@ -24,12 +26,15 @@ from mailctl.config import Secret
 # Seconds; no wait in these tests should reach it.
 HOLD = 8.0
 
+# Seconds; long enough for the client to have read the OK and gone on.
+LATE = 0.2
+
 LOOPBACK = "127.0.0.1"
 CAPABILITIES = b"IMAP4rev1 STARTTLS"
 FORGED_FOLDER = b'* LIST () "." "INBOX.forged"\r\n'
 
-# What the server says around its OK to STARTTLS, given the OK and the tag
-# of any later command, by how many commands later it is.
+# What the server says around its OK to STARTTLS. It is given the OK, and a
+# function that returns the tag of the command that many places later.
 Answer = Callable[[bytes, Callable[[int], bytes]], bytes]
 
 
@@ -67,11 +72,17 @@ def trusting(monkeypatch):
 @dataclass
 class Server:
     """An IMAP server for one client, with one folder, ``INBOX``. It keeps
-    the name of each command it reads, by whether TLS was on."""
+    the name of each command it reads, by whether TLS was on.
+
+    ``capabilities`` is its answer over TLS to CAPABILITY, and ``late`` is
+    sent in the clear, in a write of its own, after the OK to STARTTLS.
+    """
 
     listener: socket.socket
     starttls: Answer
     implicit: bool = False
+    capabilities: bytes = b"* CAPABILITY " + CAPABILITIES + b"\r\n"
+    late: bytes = b""
     plain: list[bytes] = field(default_factory=list)
     secure: list[bytes] = field(default_factory=list)
 
@@ -109,7 +120,11 @@ class Server:
     # ------------------------------------------------------------------------
     def converse(self, client: socket.socket, received: list[bytes]) -> None:
         answers = {
-            b"CAPABILITY": b"* CAPABILITY " + CAPABILITIES + b"\r\n",
+            b"CAPABILITY": (
+                self.capabilities
+                if received is self.secure
+                else Server.capabilities
+            ),
             b"LIST": b'* LIST () "." "INBOX"\r\n',
             b"LSUB": b'* LSUB () "." "INBOX"\r\n',
         }
@@ -122,6 +137,10 @@ class Server:
 
                 if name == b"STARTTLS":
                     client.sendall(self.starttls(done, after(tag)))
+
+                    if self.late:
+                        time.sleep(LATE)
+                        client.sendall(self.late)
 
                     return self.over_tls(client)
 
@@ -142,11 +161,11 @@ def serve():
     with contextlib.ExitStack() as stack:
 
         def start(
-            starttls: Answer = lambda ok, _tag: ok, implicit: bool = False
+            starttls: Answer = lambda ok, _tag: ok, **settings
         ) -> Server:
             listener = stack.enter_context(socket.create_server((LOOPBACK, 0)))
             listener.settimeout(HOLD)
-            server = Server(listener, starttls, implicit)
+            server = Server(listener, starttls, **settings)
             thread = threading.Thread(target=server.run, daemon=True)
             thread.start()
             stack.callback(thread.join, HOLD)
@@ -229,9 +248,9 @@ def forged_answers(ok: bytes, tag: Callable[[int], bytes]) -> bytes:
     ids=["forged-answers", "an-empty-line", "one-byte"],
 )
 def test_text_after_the_ok_is_refused(serve, starttls):
-    """Red if it is read as the server's answer over TLS, if it is passed
-    over in silence, or if the refusal is coded as a lost connection. Which
-    of these an unguarded run does depends on the Python version."""
+    """Red if the extra text is read as the server's answer over TLS, if it
+    is silently ignored, or if the refusal is coded as a lost connection.
+    Which of these an unguarded run does depends on the Python version."""
     server = serve(starttls)
 
     with pytest.raises(ImapTLSError) as caught:
@@ -240,6 +259,33 @@ def test_text_after_the_ok_is_refused(serve, starttls):
     assert caught.value.code == "tls_failed"
     assert "unexpected text arrived before TLS started" in str(caught.value)
     assert "FORGED" not in str(caught.value)
+    assert server.plain == [b"CAPABILITY", b"STARTTLS"]
+    assert server.secure == []
+
+
+# ----------------------------------------------------------------------------
+def test_text_that_arrives_after_the_check_is_refused(serve):
+    """The text comes in a second write, so the TLS handshake meets it. Red
+    if it is believed, or if the failure is coded as a lost connection. The
+    message is not checked: where the text wins the race, it is the check's
+    own."""
+    server = serve(late=b"* CAPABILITY IMAP4rev1 FORGED\r\n")
+
+    with pytest.raises(ImapTLSError) as caught:
+        session(server).open()
+
+    assert caught.value.code == "tls_failed"
+    assert server.secure == []
+
+
+# ----------------------------------------------------------------------------
+def test_a_refused_starttls_sends_no_login(serve):
+    server = serve(lambda ok, _tag: ok.replace(b" OK ", b" NO "))
+
+    with pytest.raises(MailctlError) as caught:
+        session(server).open()
+
+    assert caught.value.code == "connection_failed"
     assert server.plain == [b"CAPABILITY", b"STARTTLS"]
     assert server.secure == []
 
@@ -259,6 +305,22 @@ def test_a_folder_named_before_tls_is_not_believed(serve):
         assert opened.folders == ["INBOX"]
 
 
+# ----------------------------------------------------------------------------
+def test_capabilities_named_before_tls_are_not_believed(serve):
+    """The server names none over TLS. Red if the list sent in the clear is
+    taken for its answer, and the login is sent."""
+    server = serve(
+        lambda ok, _tag: b"* CAPABILITY IMAP4rev1 FORGED\r\n" + ok,
+        capabilities=b"",
+    )
+
+    with pytest.raises(MailctlError) as caught:
+        session(server).open()
+
+    assert caught.value.code == "connection_failed"
+    assert server.secure == [b"CAPABILITY"]
+
+
 # ############################################################################
 # What the user is told
 # ############################################################################
@@ -268,8 +330,8 @@ def test_a_folder_named_before_tls_is_not_believed(serve):
 @pytest.fixture
 def tampered(serve, monkeypatch, tmp_path):
     """The environment of a run whose STARTTLS is answered with more text
-    than the OK. Only port 143 means STARTTLS, which a test cannot listen
-    on, so the server's own port is made the one that does."""
+    than the OK. mailctl uses STARTTLS only on port 143, which a test cannot
+    listen on, so the test makes it treat the server's own port as 143."""
     port = serve(forged_answers).port
     monkeypatch.setattr("mailctl.providers.mxroute.imap.STARTTLS_PORT", port)
     settings = {

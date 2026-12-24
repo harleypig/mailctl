@@ -14,8 +14,9 @@ pytestmark = pytest.mark.container
 
 # ----------------------------------------------------------------------------
 def test_an_ordinary_starttls_login_is_not_refused(account, monkeypatch):
-    """Only port 143 means STARTTLS, and Docker publishes the container's
-    on another, so that one is made the port that does."""
+    """mailctl uses STARTTLS only on port 143, and Docker publishes the
+    container's STARTTLS port under another number, so the test makes
+    mailctl treat that number as 143."""
     port = account.server.starttls_port
     monkeypatch.setattr("mailctl.providers.mxroute.imap.STARTTLS_PORT", port)
     monkeypatch.setenv("MAILCTL_IMAP_PORT", str(port))

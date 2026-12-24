@@ -34,28 +34,36 @@ SECURITY:
   * **mailctl now requires sievelib 1.7.0**, which has the fix.
   * **mailctl now also refuses such text itself.** The run ends as
     `tls_failed`, and no login is sent.
-* **Security fix: upgrade mailctl if you read mail on port 143** ([#694],
-  [CVE-2026-115559]). The fault is in Python's own mail library.
-  * **Affected:** mailctl 1.1.0 or older with `--imap-port 143`, or
-    `imap_port` set to 143, which starts TLS partway through the connection
+* **Security fix: upgrade mailctl if it connects to your mail server on port
+  143** ([#694], [CVE-2026-115559]). The fault is in Python's own mail
+  library.
+  * **Affected:** mailctl 1.1.0 or older, when the mail server's port is set
+    to 143 (`--imap-port`, `MAILCTL_IMAP_PORT`, or `imap_port` in the config
+    file). On that port, TLS starts partway through the connection
     (STARTTLS). Port 993, the default, was never affected.
-  * **What could happen:** someone able to alter the traffic between mailctl
-    and the mail server could forge some of the server's answers. How much
-    depends on the Python version mailctl runs on:
-    * **3.14.0 to 3.14.10, and 3.15.0 to 3.15.2:** any answer, the one to
-      the login included.
-    * **3.11, 3.12 up to 3.12.16, and 3.13 up to 3.13.18:** answers sent
-      before TLS started, such as extra folders in your folder list. The
-      published Docker image `1.1.0` runs Python 3.12.16, so it is affected
-      in this way.
-    * **3.14.11 and 3.15.3** have Python's fix.
-
-    The password was not exposed.
-  * **What to do:** upgrade mailctl. Until you do, use port 993.
+  * **Docker:** the published image `1.1.0` is affected if you use port 143.
+    It runs Python 3.12.16, so the second case below applies.
+  * **What could happen:** it depends on the Python version mailctl runs on,
+    and on someone able to alter the traffic between mailctl and the mail
+    server. The password was not exposed.
+    * **3.14.0 to 3.14.10, and 3.15.0 to 3.15.2:** they could forge any
+      answer, including the one to the login, so mailctl could show a
+      mailbox that is entirely made up.
+    * **3.11, 3.12 up to 3.12.16, and 3.13 up to 3.13.18:** they could forge
+      only answers sent before TLS started, for example to add folders to
+      your folder list.
+    * **3.14.11, 3.15.3 and later releases of each:** not affected; Python
+      itself has the fix. The fixes for 3.12 and 3.13 are not released yet,
+      and 3.11 has none.
+  * **What to do now:** use port 993, the default: remove `imap_port = 143`,
+    or pass `--imap-port 993`. Then upgrade to the release of mailctl that
+    has this fix; the image `1.1.0` does not. The `pipx runpip` and
+    `pip install` commands above upgrade only sievelib, so they do not fix
+    this.
   * **mailctl now refuses text that arrives after the server agrees to start
     TLS and before TLS starts,** on every Python version. The run ends as
-    `tls_failed`, and no login is sent. Anything the server said earlier is
-    dropped.
+    `tls_failed`, and no login is sent. Anything sent before the server
+    agreed is ignored.
 
 FEATURES:
 

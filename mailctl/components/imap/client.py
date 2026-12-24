@@ -387,9 +387,10 @@ class ImapSession:
         so what came then is dropped instead (RFC 9051 section 6.2.1); most
         Python versions keep it, and add it to a later answer.
 
-        The check runs as the OK is read, through the private reader
-        :meth:`_watch_responses` wraps, because a fixed Python makes one of
-        its own straight after, and reports it as a lost connection.
+        The check runs as the OK is read, through the private reader that
+        :meth:`_watch_responses` wraps. It cannot wait: a fixed Python makes
+        its own check straight after, and reports a failure as a lost
+        connection.
         """
         imap: Any = client._imap
         read = imap._get_response
@@ -412,6 +413,10 @@ class ImapSession:
                     f"sent. Try again from a network you trust.",
                     code="tls_failed",
                 )
+
+            # Now, because imaplib reads the capabilities over TLS before
+            # starttls() returns, and would take an old list for the answer.
+            imap.untagged_responses.clear()
 
             return line
 

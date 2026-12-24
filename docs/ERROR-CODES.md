@@ -283,11 +283,14 @@ and the filter server or the mail server may be altering the connection. Try
 again from a network you trust. This `tls_failed` carries no advice in
 `fields`, because no setting puts it right.
 
-**The mail server is checked for it on port 143 only,** the one port where
-its connection starts without TLS. mailctl makes the check itself, so port
-143 is safe on every Python version mailctl supports, including those with
-the fault [CVE-2026-115559][imaplib-cve]. mailctl 1.1.0 and older do not
-make it: use port 993, the default, with those.
+**For the mail server, mailctl checks for this on port 143 only,** the one
+port where the connection starts without TLS. mailctl makes the check
+itself, so port 143 is protected from this fault on every Python version it
+supports, including those with the fault [CVE-2026-115559][imaplib-cve].
+mailctl 1.1.0 and older do not check: with those, use port 993, the default.
+
+**A mail server that refuses STARTTLS** (answers `NO`) is reported as
+`connection_failed`, not `tls_failed`. No login is sent.
 
 **A filter server that offers only DIGEST-MD5 cannot be used.** mailctl does
 not have that login method, so it reports `auth_failed` without sending a
