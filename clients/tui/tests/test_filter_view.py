@@ -1682,6 +1682,35 @@ async def test_a_drag_moves_the_line_within_half(scene):
 
 
 # ----------------------------------------------------------------------------
+async def test_escape_during_a_drag_leaves_a_reload_waiting(scene):
+    """As on Mail: Escape puts the line back, and the filters are still
+    being read (#705). Break: offer Stop while a drag is on."""
+    scene.write(
+        capabilities=CAPABILITIES,
+        filters=many(30),
+        hold="filter.list",
+        hold_from=2,
+    )
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        screen = await on_filters(pilot, app)
+        await settle(pilot, lambda: list_height(app) == 9)
+        await pilot.press("ctrl+r")
+        await settle(pilot, lambda: screen.wait is not None)
+        edge = screen.query_one("#between", Rule)
+        top = screen.query_one("#filters", DataTable).region.y
+        await pilot.mouse_down(None, offset=(5, edge.region.y))
+        await pilot.hover(None, offset=(5, top + 4))
+        await settle(pilot, lambda: list_height(app) == 4)
+        await pilot.press("escape")
+        await settle(pilot, lambda: list_height(app) == 9)
+
+        assert screen.drag_from is None
+        assert screen.wait is not None
+
+
+# ----------------------------------------------------------------------------
 async def test_the_heading_and_bang_count_the_same_filters(scene):
     """The operator, 2026-12-21: the heading said 1 broken and ! said
     none. The heading counted a filter mailctl cannot read back, which no
