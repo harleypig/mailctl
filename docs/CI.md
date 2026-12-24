@@ -54,7 +54,7 @@ on `master`.
   place; zizmor runs offline.
 - **The unit tier** (`Test (3.x, sievelib V)`, two jobs per Python
   version in the matrix, from `requires-python` up): `make test`, once
-  with the newest sievelib allowed and once with `sievelib==1.5.0`, the
+  with the newest sievelib allowed and once with `sievelib==1.7.0`, the
   floor of its allowed range, since the install alone would only ever
   pick the newest.
 - **The TUI** (`TUI (3.x, K/4)`, on the oldest and newest Python the
@@ -340,7 +340,7 @@ Runs on:
 
 - Matrix:
   - `python`: `3.11`, `3.12`, `3.13` and `3.14`
-  - `sievelib`: `newest` and `1.5.0`
+  - `sievelib`: `newest` and `1.7.0`
 
 #### TUI (<python>, <shard>) (`tui`)
 

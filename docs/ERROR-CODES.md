@@ -216,7 +216,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | Code | Means |
 |------|-------|
 | `connection_failed` | the server cannot be reached, or the protocol failed while connecting |
-| `tls_failed` | the TLS handshake failed, or the ManageSieve server refused STARTTLS; no login was sent |
+| `tls_failed` | the TLS handshake failed, the ManageSieve server refused STARTTLS, or unexpected text arrived before TLS started; no login was sent |
 | `starttls_not_offered` | the ManageSieve server does not offer STARTTLS, which the TLS mode asked for; nothing was sent |
 | `auth_failed` | the server refused the login |
 | `noop_failed` | the mail connection's liveness check failed |
@@ -277,6 +277,14 @@ addresses has 15 seconds to accept the connection. The server then has 30
 seconds to answer the login, because it may hold its answer back for many
 seconds after a wrong password. Past either limit the run fails as
 `connection_failed`.
+
+**Unexpected text before TLS starts** means that something between mailctl
+and the filter server may be altering the connection. Try again from a
+network you trust.
+
+**A filter server that offers only DIGEST-MD5 cannot be used.** mailctl no
+longer has that login method, so it reports `auth_failed` without sending a
+login. MXroute offers PLAIN.
 
 `connection_failed` and the ManageSieve half's `tls_failed` and
 `starttls_not_offered` carry the provider's advice in `fields.advice`:

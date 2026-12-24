@@ -6,17 +6,17 @@ ADR 0006 names closed where they are: GETSCRIPT read byte-exact (S1, mailctl
 (S5), debug output impossible (S8), and a closed connection an error rather
 than an endless loop (S9, mailctl #95); it also reads an OK's text, which
 sievelib drops, so a WARNINGS is kept and a literal is not left unread
-(mailctl #208), and it sends a script and a name the same way under every
-sievelib it is bounded to (mailctl #232). :class:`SieveSession` sits on it,
-turns sievelib's two failure conventions -- a raised ``Error`` and a
-returned ``False`` -- into ``MailctlError`` with a readable message, and
-takes plain connection parameters so that nothing here knows which host,
+(mailctl #208), sends a script's bytes unchanged (mailctl #232), and refuses
+text that arrives before TLS starts (mailctl #693). :class:`SieveSession`
+sits on it, turns sievelib's two failure conventions -- a raised ``Error``
+and a returned ``False`` -- into ``MailctlError`` with a readable message,
+and takes plain connection parameters so that nothing here knows which host,
 which configuration, or which front-end is calling.
 
 sievelib keeps what :class:`SieveClient` needs as name-mangled privates of
 its ``Client``: the read buffer, the response reader, the capability table,
-the argument and script formatters, and the STARTTLS, TLS, error, and
-authentication steps. Reaching them is why sievelib is bounded below 2 in
+the argument and script formatters, the command sender, and the TLS, error,
+and authentication steps. Reaching them is why sievelib is bounded below 2 in
 ``pyproject.toml``; a release that renames one fails
 ``tests/test_managesieve_client.py`` rather than a user's backup.
 """
@@ -55,8 +55,7 @@ __all__ = [
     "connection_lost",
 ]
 
-# sievelib's own hard-coded read timeout, in seconds, so a caller that sets
-# nothing sees no change in any read but the login's.
+# sievelib's own default read timeout, in seconds.
 DEFAULT_TIMEOUT = 5.0
 
 # How long, in seconds, one address of the server may take to accept the
@@ -99,7 +98,7 @@ def _quote(value: bytes) -> bytes:
     """``value`` as a ManageSieve quoted string, escaped as RFC 5804 asks.
 
     Raises sievelib's ``Error`` for a CR, LF, or NUL, which no quoted
-    string can carry, as sievelib 1.6 does -- without the value, since an
+    string can carry, as sievelib does -- without the value, since an
     AUTHENTICATE argument is the password, base64-encoded.
     """
     if _UNQUOTABLE.search(value):
@@ -115,7 +114,8 @@ class _StartTLSNotOffered(SieveProtocolError):
 
 
 class _TLSFailed(SieveProtocolError):
-    """The server refused STARTTLS, or the TLS handshake failed."""
+    """The server refused STARTTLS, text arrived before TLS started, or the
+    handshake failed."""
 
 
 class SieveConnectionError(MailctlError):
@@ -176,9 +176,9 @@ class SieveClient(Client):
     def _Client__prepare_content(self, content: str) -> bytes:
         """Frame a script as a literal, sending its bytes unchanged.
 
-        sievelib 1.6 rewrites every LF to CRLF here (tonioo/sievelib#141),
+        sievelib rewrites every LF to CRLF here (tonioo/sievelib#141),
         which would make a restored backup or a renamed rule other bytes
-        than mailctl promises; 1.5 sends the script as given, as this does.
+        than mailctl promises.
         """
         body = content.encode("utf-8")
 
@@ -186,11 +186,11 @@ class SieveClient(Client):
 
     # ------------------------------------------------------------------------
     def _Client__prepare_args(self, args: list[Any]) -> list[bytes]:
-        """Quote and escape every string argument, as sievelib 1.6 does.
+        """Quote and escape every string argument, as GETSCRIPT's name is.
 
-        sievelib 1.5 wraps a name in quotes unescaped, and sends any
-        argument that starts like a literal's size raw. Only a whole
-        literal from :meth:`_Client__prepare_content` goes out as it is.
+        sievelib's own does the same, but its error for an argument it
+        cannot quote shows the argument. Only a whole literal from
+        :meth:`_Client__prepare_content` goes out as it is.
         """
         prepared = []
 
@@ -292,10 +292,9 @@ class SieveClient(Client):
         """sievelib's ``connect``, reading with ``self.timeout`` (S5), and
         with ``self.login_timeout`` while the login is answered.
 
-        sievelib sets its socket timeout from the class attribute
-        ``Client.read_timeout``, so an instance cannot change it without
-        changing it for every client in the process. The steps are
-        sievelib's own, in its order.
+        sievelib has one timeout for connecting, reading, and the login,
+        where each has its own here. The steps are sievelib's own, in its
+        order.
         """
         try:
             self.sock = socket.create_connection(
@@ -315,15 +314,7 @@ class SieveClient(Client):
             raise SieveProtocolError("Failed to read capabilities from server")
 
         if not ssl and starttls:
-            # sievelib refuses this with the same error as any protocol
-            # failure, so it is checked here, where it can be told apart.
-            if not self.has_tls_support():
-                raise _StartTLSNotOffered("the server does not offer STARTTLS")
-
-            # sievelib answers a refusal with False, as it does a refused
-            # login.
-            if not self._private("starttls")():
-                raise _TLSFailed("the server refused STARTTLS")
+            self._start_tls()
 
         self.sock.settimeout(self.login_timeout)
         authenticated = bool(
@@ -334,9 +325,43 @@ class SieveClient(Client):
         return authenticated
 
     # ------------------------------------------------------------------------
+    def _start_tls(self) -> None:
+        """Send STARTTLS, start TLS, and read the capabilities again.
+
+        sievelib's own raises one error for every failure but a refusal,
+        which it returns as it does a refused login. Here each is raised as
+        what it is.
+        """
+        if not self.has_tls_support():
+            raise _StartTLSNotOffered("the server does not offer STARTTLS")
+
+        code, _data = self._private("send_command")("STARTTLS")
+
+        if code != "OK":
+            raise _TLSFailed("the server refused STARTTLS")
+
+        self._private("enable_ssl")()
+
+        # What was read before TLS proves nothing about the server.
+        setattr(self, _SIEVELIB_PRIVATE + "capabilities", {})
+        self._private("get_capabilities")()
+
+    # ------------------------------------------------------------------------
     def _Client__enable_ssl(self, **kwargs: str | None) -> None:
         """sievelib's TLS handshake, its failure told apart from any other
-        protocol failure, which sievelib raises as the same error."""
+        protocol failure, which sievelib raises as the same error.
+
+        Text already read is refused, never cleared: a server says nothing
+        between its OK to STARTTLS and the handshake, so somebody else on
+        the network sent it, and left in the buffer it would be read as the
+        server's answer over TLS (GHSA-m36c-mjgf-j579).
+        """
+        if self._private("read_buffer"):
+            raise _TLSFailed(
+                "unexpected text arrived before TLS started, so somebody "
+                "may be altering the connection; no login was sent"
+            )
+
         try:
             getattr(super(), _SIEVELIB_PRIVATE + "enable_ssl")(**kwargs)
 
@@ -479,7 +504,8 @@ def connection_lost(error: BaseException) -> bool:
     than the server refusing a command.
 
     The client reports a BYE or an EOF as :data:`CONNECTION_CLOSED`, a
-    failed send arrives as an ``OSError``, and this session wraps either in
+    failed send arrives as sievelib's error with the ``OSError`` as its
+    context or as the ``OSError`` itself, and this session wraps any in
     ``MailctlError`` with the original as its cause.
     """
     seen: set[int] = set()

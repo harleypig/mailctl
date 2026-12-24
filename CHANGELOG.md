@@ -1,8 +1,34 @@
 ## Unreleased
 
 Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
-`FEATURES:`, `ENHANCEMENTS:`, `BUG FIXES:`, `NOTES:` — and move under a
-`## X.Y.Z` heading when a tag is cut.
+`SECURITY:`, `FEATURES:`, `ENHANCEMENTS:`, `BUG FIXES:`, `NOTES:` — and move
+under a `## X.Y.Z` heading when a tag is cut.
+
+SECURITY:
+
+* **mailctl now requires sievelib 1.7.0, which fixes a security fault in how
+  the filter server connection starts TLS. Upgrade any install made from a
+  copy of this repository** ([#693], [GHSA-m36c-mjgf-j579]). With sievelib
+  1.6.0 or older, someone able to alter the traffic between mailctl and the
+  filter server could add text just before TLS started, and mailctl read it
+  as the server's own answer. Forged answers to a `filter add` could make it
+  replace your filters with the attacker's. The password was not exposed.
+  * **Affected:** connections that use STARTTLS, the default. A connection
+    with `--sieve-tls ssl` was never affected.
+  * **The published image `1.1.0`, the first one, already has sievelib
+    1.7.0.** An image you built yourself before 2026-12-16 does not: build
+    it again.
+  * **To upgrade an install you have,** run the line for the tool that made
+    it: `pipx runpip mailctl install -U 'sievelib>=1.7'`,
+    `uv tool upgrade mailctl`, or, inside the virtual environment,
+    `pip install -U 'sievelib>=1.7'`. Installing mailctl again from an
+    updated copy does it too: `pipx install --force .` or
+    `uv tool install --reinstall .`.
+  * **mailctl now also checks for this itself.** Text that arrives before
+    TLS starts ends the run as `tls_failed`, with no login sent.
+  * **DIGEST-MD5 logins are gone.** sievelib dropped them in 1.6.0. A filter
+    server that offers nothing else is reported as `auth_failed`; MXroute
+    offers PLAIN.
 
 FEATURES:
 
@@ -2739,3 +2765,5 @@ NOTES:
 [#690]: https://github.com/harleypig/mailctl/issues/690
 [#681]: https://github.com/harleypig/mailctl/issues/681
 [#647]: https://github.com/harleypig/mailctl/issues/647
+[#693]: https://github.com/harleypig/mailctl/issues/693
+[GHSA-m36c-mjgf-j579]: https://github.com/tonioo/sievelib/security/advisories/GHSA-m36c-mjgf-j579

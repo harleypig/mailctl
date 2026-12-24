@@ -17,9 +17,8 @@ closed here (ADR 0006 S1, S4, S5, S8, S9) live in how the wire is read:
   sievelib's own reader asks for the next line forever.
 * **#208** -- an OK's WARNINGS text is kept, and read whole when it is a
   literal; sievelib drops the text and leaves a literal unread.
-* **#232** -- a script goes out as given and a name is escaped, under
-  sievelib 1.5 and 1.6 alike; 1.6 rewrites line endings, 1.5 escapes
-  nothing.
+* **#232** -- a script goes out as given and a name is escaped; sievelib
+  rewrites a script's line endings.
 
 They also stand guard over sievelib's private names, which the wrapper
 reaches into; a sievelib release that renames one fails here first.
@@ -241,9 +240,9 @@ def test_the_name_is_sent_as_sievelib_sends_every_other_name():
 def test_putscript_sends_the_script_unchanged(script):
     """A restore or a rename uploads exactly the bytes it was given.
 
-    Red under sievelib 1.6.0 without the client's own script formatter:
-    it rewrites every LF to CRLF before sending, so an LF backup put back
-    is no longer the backup.
+    Red without the client's own script formatter: sievelib's rewrites
+    every LF to CRLF before sending, so an LF backup put back is no longer
+    the backup.
     """
     sock = ScriptedSocket(b'OK "Putscript completed."\r\n')
     open_client(sock).putscript("s", script)
@@ -284,8 +283,7 @@ def test_a_name_is_escaped_alike_by_getscript_and_every_other_command():
 
     Red while GETSCRIPT quoted the name without escaping it, which sent a
     name another command would read as a different script, or a broken
-    command. sievelib 1.5.0 escapes no name at all, so this also holds the
-    client's own argument quoting to the same rule.
+    command.
     """
     name = 'a"b\\c'
     quoted = b'"a\\"b\\\\c"'

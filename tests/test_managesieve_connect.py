@@ -1,5 +1,5 @@
 """How long connecting to the filter server may wait, and what a failure on
-the way is called (#690).
+the way is called (#690), and what is refused before TLS starts (#693).
 
 These tests check that a wait on a real socket ends. A scripted socket
 cannot show that, so they connect to a loopback port. The limits are a
@@ -9,6 +9,7 @@ fraction of a second, injected through the session's own arguments.
 import contextlib
 import signal
 import socket
+import ssl
 import threading
 import time
 import traceback
@@ -228,6 +229,92 @@ def test_a_failed_handshake_is_a_tls_failure(serve, tls):
 
     assert caught.value.code == "tls_failed"
     assert b"AUTHENTICATE" not in b"".join(received)
+
+
+# ----------------------------------------------------------------------------
+def anonymous(protocol: int) -> ssl.SSLContext:
+    """A context for real TLS with no certificate on either side, so that no
+    key has to be kept with the tests."""
+    context = ssl.SSLContext(protocol)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    context.maximum_version = ssl.TLSVersion.TLSv1_2
+    context.set_ciphers("AECDH-AES256-SHA:@SECLEVEL=0")
+
+    return context
+
+
+# ----------------------------------------------------------------------------
+def starts_tls(injected: bytes, inside: list[bytes]) -> Answer:
+    """Answer STARTTLS with ``injected`` in the same write as the OK, then
+    go on over TLS, keeping in ``inside`` what the client says there."""
+
+    def answer(client: socket.socket, received: list[bytes]) -> None:
+        received.append(client.recv(4096))
+        client.sendall(b"OK\r\n" + injected)
+
+        context = anonymous(ssl.PROTOCOL_TLS_SERVER)
+
+        with context.wrap_socket(client, server_side=True) as secure:
+            secure.sendall(GREETING)
+
+            while said := secure.recv(4096):
+                inside.append(said)
+                secure.sendall(b"OK\r\n")
+
+    return answer
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture
+def trusting(monkeypatch):
+    """Have the client accept :func:`starts_tls`'s server."""
+    monkeypatch.setattr(
+        ssl,
+        "create_default_context",
+        lambda: anonymous(ssl.PROTOCOL_TLS_CLIENT),
+    )
+
+
+# ----------------------------------------------------------------------------
+def test_a_login_goes_out_over_tls(serve, trusting):
+    """The server of the next test accepts a login when nothing is
+    injected, so a refusal there is for the injected text."""
+    inside: list[bytes] = []
+    port, received = serve(starts_tls(b"", inside))
+
+    with session(port, tls="starttls") as opened:
+        assert opened.client is not None
+
+    assert received == [b"STARTTLS\r\n"]
+    assert inside[0].startswith(b"AUTHENTICATE")
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "injected",
+    [
+        b'"IMPLEMENTATION" "forged"\r\n"SASL" "PLAIN"\r\nOK\r\n',
+        b"\r\n",
+        b"f",
+    ],
+    ids=["capabilities", "an-empty-line", "one-byte"],
+)
+def test_text_sent_before_tls_starts_is_refused(serve, trusting, injected):
+    """Red if it is read as the server's first words over TLS, where a
+    forged answer is believed and the login is sent (GHSA-m36c-mjgf-j579),
+    or if the refusal is coded as an ordinary lost connection."""
+    inside: list[bytes] = []
+    port, received = serve(starts_tls(injected, inside))
+
+    with pytest.raises(SieveConnectionError) as caught:
+        session(port, tls="starttls").open()
+
+    assert caught.value.code == "tls_failed"
+    assert "unexpected text arrived before TLS started" in str(caught.value)
+    assert "forged" not in str(caught.value)
+    assert received == [b"STARTTLS\r\n"]
+    assert inside == []
 
 
 # ############################################################################
