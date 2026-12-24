@@ -14,13 +14,15 @@ from collections.abc import Iterable
 from typing import Any, ClassVar
 
 from rich.text import Text
+from textual import events
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.dom import DOMNode
 from textual.message import Message
+from textual.reactive import var
 from textual.widget import Widget
 from textual.widgets import Button, Input, Label, RadioSet, Select, Static
-from textual.widgets._select import SelectOverlay
+from textual.widgets._select import SelectCurrent, SelectOverlay
 from textual.widgets.option_list import Option
 
 from . import render
@@ -39,6 +41,7 @@ __all__ = [
     "OTHER",
     "OTHER_FOLDER",
     "Choice",
+    "FindingOverlay",
     "FolderCell",
     "FolderGroups",
     "FolderSelect",
@@ -211,20 +214,160 @@ def valid_name(name: str) -> bool:
     )
 
 
+class FindingOverlay(SelectOverlay):
+    """The open list of a :class:`ListSelect`; ``names`` are its entries in
+    full. While the letters last typed are found in no entry, Enter chooses
+    nothing and the list's bottom edge says ``unfound``. The words go there
+    because an open list covers the lines where its form or popup shows
+    messages (#683)."""
+
+    DEFAULT_CSS = """
+    FindingOverlay {
+        border-subtitle-color: $warning;
+        border-subtitle-style: bold;
+    }
+    /* The row Enter would not take is drawn as in a list without the
+       focus. */
+    FindingOverlay.-missed:focus > .option-list--option-highlighted {
+        color: $block-cursor-blurred-foreground;
+        background: $block-cursor-blurred-background;
+        text-style: $block-cursor-blurred-text-style;
+    }
+    """
+
+    missed: var[bool] = var(False)
+
+    # ------------------------------------------------------------------------
+    def __init__(self, names: list[str], unfound: str):
+        super().__init__()
+        self.names = names
+        self.unfound = unfound
+        self.waiting = ""
+        # The letters last typed, kept when Textual forgets them, for
+        # Backspace; the entry they find; and where the highlight was
+        # before them.
+        self.typed = ""
+        self.found: int | None = None
+        self.before: int | None = None
+
+    # ------------------------------------------------------------------------
+    def _find_search_match(self, query: str) -> int | None:
+        if not self.typed or not query.startswith(self.typed):
+            self.before = self.highlighted
+
+        found = super()._find_search_match(query)
+
+        if found is None:
+            # A long name is listed with part of it cut out, so search the
+            # full names too.
+            found = next(
+                (
+                    index
+                    for index, name in enumerate(self.names)
+                    if query.lower() in name.lower()
+                ),
+                None,
+            )
+
+        self.typed = query
+        self.found = found
+        self.missed = found is None
+
+        return found
+
+    # ------------------------------------------------------------------------
+    def validate_highlighted(self, highlighted: int | None) -> int | None:
+        # Textual calls this each time the highlight is put somewhere, by a
+        # key, a click or letters found, even where it already was.
+        self.missed = False
+
+        if highlighted != self.found:
+            self.typed = self._search_query = ""
+
+        return super().validate_highlighted(highlighted)
+
+    # ------------------------------------------------------------------------
+    def watch_missed(self, missed: bool) -> None:
+        self.border_subtitle = self.unfound if missed else ""
+        self.set_class(missed, "-missed")
+
+    # ------------------------------------------------------------------------
+    def watch_has_focus(self, value: bool) -> None:
+        super().watch_has_focus(value)
+        self.typed = ""
+
+        if value and self.waiting:
+            waiting, self.waiting = self.waiting, ""
+            self.find(waiting)
+
+    # ------------------------------------------------------------------------
+    def find(self, letters: str) -> None:
+        """Go to the entry ``letters`` find, as typing them here does.
+        Without the focus, the list keeps them until it has it, since gaining
+        the focus forgets the letters typed."""
+        if not self.has_focus:
+            self.waiting += letters
+
+            return
+
+        self._search_reset_timer.reset()
+        self.search(self._search_query + letters)
+
+    # ------------------------------------------------------------------------
+    def search(self, letters: str) -> None:
+        """Go to the entry that ``letters``, all that is typed, find."""
+        self._search_query = letters
+        index = self._find_search_match(letters)
+
+        if index is not None:
+            self.select(index)
+
+    # ------------------------------------------------------------------------
+    def on_key(self, event: events.Key) -> None:
+        """Backspace takes off the last letter typed and searches for the
+        rest; with none left, the highlight is where it was before them."""
+        if event.key != "backspace":
+            return
+
+        event.stop()
+
+        if not self.typed:
+            return
+
+        before = self.before
+
+        if left := self.typed[:-1]:
+            self.search(left)
+            self.before = before
+
+        else:
+            self.typed = self._search_query = ""
+            self.highlighted = before
+
+    # ------------------------------------------------------------------------
+    def action_select(self) -> None:
+        if not self.missed:
+            super().action_select()
+
+
 class ListSelect(Select[str]):
     """The form's drop-down: a divider no cursor, click or search lands
     on, dim words beside an entry, and an overlay wider than the cell, so
     one form has one kind of drop-down (#584). Typing moves to the entry
-    the letters typed are found in, as Textual's ``Select`` does.
+    the letters typed are found in, as Textual's ``Select`` does; letters
+    found in none choose nothing (:class:`FindingOverlay`).
 
     Textual's ``Select`` offers neither a divider nor an option that
-    cannot be chosen, so this overrides two of its private set-up methods,
-    as Textual 8.2 has them; ``OptionList`` under it does both.
+    cannot be chosen, though the ``OptionList`` under it does, so this
+    overrides two of its private set-up methods. It overrides ``compose`` to
+    use :class:`FindingOverlay`. All three are as Textual 8.2 has them.
     """
 
-    # What the closed cell says while nothing is chosen, and the width of
-    # an entry's own words in the list before the dim words beside it.
+    # What the closed cell says while nothing is chosen, what the list says
+    # of letters found in no entry, and the width of an entry's own words in
+    # the list before the dim words beside it.
     PROMPT: ClassVar[str] = ""
+    UNFOUND: ClassVar[str] = "No folder here has that name."
     NAME_WIDTH: ClassVar[int] = NAME_WIDTH
 
     DEFAULT_CSS = f"""
@@ -243,6 +386,13 @@ class ListSelect(Select[str]):
             value=value if value is not None else Select.NULL,
             **kwargs,
         )
+
+    # ------------------------------------------------------------------------
+    def compose(self) -> ComposeResult:
+        yield SelectCurrent(self.prompt)
+        yield FindingOverlay(
+            [words for _, words, _ in self.entries], self.UNFOUND
+        ).data_bind(compact=Select.compact)
 
     # ------------------------------------------------------------------------
     def _setup_variables_for_options(self, options: Iterable[Any]) -> None:
@@ -286,6 +436,7 @@ class HeaderSelect(ListSelect):
     from a message, its other headers, each value dim beside it."""
 
     PROMPT = "choose a header"
+    UNFOUND = "No header here has that name."
 
     # ------------------------------------------------------------------------
     def message_value(self, key: str) -> str:
