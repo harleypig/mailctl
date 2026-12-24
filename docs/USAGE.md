@@ -76,6 +76,8 @@ nothing to report. The body goes to stdout; how to file it goes to stderr.
 
 ```bash
 # What does this server call its folders, and which does webmail show?
+# One marked "only a parent of other folders" cannot hold mail until
+# 'mailctl folder create' makes it a folder that can.
 mailctl folder list
 
 # The same, with each folder's total and unread messages (and size, where

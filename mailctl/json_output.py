@@ -476,8 +476,10 @@ def filterset_source(
 
 # ----------------------------------------------------------------------------
 def folder_listing(listing, roles, statuses=None) -> dict:
-    """``folders``: every folder, whether webmail shows it, and its role
-    in ``roles`` (``utilities.mail.folder_roles``), null for none.
+    """``folders``: every folder, whether webmail shows it, its role in
+    ``roles`` (``utilities.mail.folder_roles``), null for none, and as
+    ``parent_only`` whether it is listed only as the parent of other
+    folders, so that no mail can go in it.
 
     With ``--counts``, ``statuses`` holds one record per folder, in the
     listing's order, and each folder gains ``messages``, ``unseen``, and
@@ -488,6 +490,7 @@ def folder_listing(listing, roles, statuses=None) -> dict:
             "name": name,
             "subscribed": listing.is_subscribed(name),
             "role": roles.get(name),
+            "parent_only": listing.parent_only(name),
         }
         for name in listing.folders
     ]

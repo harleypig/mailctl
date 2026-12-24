@@ -447,6 +447,12 @@ ENHANCEMENTS:
   line above the status line says "no connection"; an error popup's words
   scroll where they do not fit; and after a failed secure connection, the
   check of the connection says to try a network you trust first.
+* **`mailctl folder list` and the API's `folder.list` say which folders only
+  hold other folders** ([#711]). Creating `Finances/Shops` alone leaves
+  `Finances` in the list, but no mail can be put in it. Each folder in
+  `folder list --json` and `folder.list` gains `parent_only`, `true` for
+  such a folder and `false` for every other. Without `--json`, the line of
+  such a folder ends with `(only a parent of other folders)`.
 
 BUG FIXES:
 

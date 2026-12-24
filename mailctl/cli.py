@@ -2028,13 +2028,29 @@ def cmd_folders(args) -> int:
         width = max((len(name) for name in listing.folders), default=0)
 
         for folder in listing.folders:
-            if not shown or listing.is_subscribed(folder):
-                print(f"  {folder}")
+            marks = folder_marks(listing, folder, shown)
 
-            else:
-                print(f"  {folder:<{width}}  (not subscribed)")
+            print(f"  {folder:<{width}}{marks}" if marks else f"  {folder}")
 
     return 0
+
+
+# ----------------------------------------------------------------------------
+def folder_marks(listing, folder: str, shown: bool) -> str:
+    """What the folder list says after a folder's name; "" for nothing.
+
+    An unsubscribed folder is marked only where ``shown``, the host showing
+    folders by subscription.
+    """
+    marks = ""
+
+    if shown and not listing.is_subscribed(folder):
+        marks += "  (not subscribed)"
+
+    if listing.parent_only(folder):
+        marks += "  (only a parent of other folders)"
+
+    return marks
 
 
 # ----------------------------------------------------------------------------
@@ -2043,9 +2059,8 @@ def show_folder_counts(
 ) -> None:
     """The folder list as a table of counts; "-" where the host gave none.
 
-    The size column appears only when the host reports sizes, and an
-    unsubscribed folder is marked only where ``shown``, the host showing
-    folders by subscription.
+    The size column appears only when the host reports sizes; ``shown`` is
+    as :func:`folder_marks` takes it.
     """
     listing = counts.listing
     columns = [("Messages", "messages"), ("Unread", "unseen")]
@@ -2074,11 +2089,7 @@ def show_folder_counts(
     print(line("Folder", [title for title, _ in columns]))
 
     for folder, row in zip(listing.folders, rows, strict=True):
-        if not shown or listing.is_subscribed(folder):
-            print(line(folder, row))
-
-        else:
-            print(f"{line(folder, row)}  (not subscribed)")
+        print(f"{line(folder, row)}{folder_marks(listing, folder, shown)}")
 
 
 # ----------------------------------------------------------------------------

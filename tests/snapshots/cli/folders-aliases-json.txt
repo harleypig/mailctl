@@ -9,42 +9,50 @@ exit: 0
     {
       "name": "Archives",
       "subscribed": true,
-      "role": "archive"
+      "role": "archive",
+      "parent_only": false
     },
     {
       "name": "INBOX",
       "subscribed": true,
-      "role": null
+      "role": null,
+      "parent_only": false
     },
     {
       "name": "INBOX.Lists",
       "subscribed": true,
-      "role": null
+      "role": null,
+      "parent_only": false
     },
     {
       "name": "INBOX.Lists.Spam",
       "subscribed": true,
-      "role": null
+      "role": null,
+      "parent_only": false
     },
     {
       "name": "INBOX.spam",
       "subscribed": false,
-      "role": "junk"
+      "role": "junk",
+      "parent_only": false
     },
     {
       "name": "Sent Items",
       "subscribed": true,
-      "role": "sent"
+      "role": "sent",
+      "parent_only": false
     },
     {
       "name": "Spam",
       "subscribed": true,
-      "role": "junk"
+      "role": "junk",
+      "parent_only": false
     },
     {
       "name": "Spammy",
       "subscribed": true,
-      "role": null
+      "role": null,
+      "parent_only": false
     }
   ]
 }
