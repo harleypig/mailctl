@@ -414,10 +414,10 @@ class MailctlApp(App[None]):
 
     # ------------------------------------------------------------------------
     def finish_output(self) -> None:
-        """Wait for what was sent to the terminal to be written. Textual
-        writes it on a thread it waits for last of all, so an error while
-        closing skips that, and the terminal could be left on the TUI's
-        own screen (#696)."""
+        """Wait until everything sent to the terminal has been written.
+        Textual writes on a separate thread, and waits for that thread as
+        its last step in closing. An error while closing skips the wait,
+        which could leave the terminal on the TUI's own screen (#696)."""
         if self._driver is not None:
             self._driver.close()
 
@@ -490,8 +490,9 @@ class MailctlApp(App[None]):
                 )
 
             finally:
-                # The app is closing, its screens perhaps gone (#696): the
-                # worker ends as quitting ends it, whatever the answer.
+                # The app is closing and its screens may be gone (#696), so
+                # whatever the answer, end this worker as cancelled, as
+                # quitting does.
                 if not self.is_running:
                     raise asyncio.CancelledError
 
@@ -1145,7 +1146,7 @@ class MailctlApp(App[None]):
         """The row's time is up: a notification clears, and the row stays
         blank for a turn before the tips come back, the reminders first;
         after that, the next tip."""
-        # The app is closing, its screens perhaps gone (#696).
+        # The app is closing and its screens may be gone (#696).
         if not self.is_running:
             return
 

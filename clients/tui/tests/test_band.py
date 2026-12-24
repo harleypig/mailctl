@@ -477,7 +477,8 @@ async def test_each_kind_of_message_is_on_its_row(scene):
 # ----------------------------------------------------------------------------
 async def test_a_turn_once_the_screens_are_gone_does_nothing(scene):
     """A turn that comes due while the app closes finds no screen (#696).
-    Called once the screens are gone, rather than timed to land there.
+    The test calls ``row_turn`` itself once the screens are gone, rather
+    than timing a turn to land then.
     Break: let ``row_turn`` show a tip then, and this goes red."""
     scene.flow(folders=FOLDERS)
     app = scene.app()
@@ -524,14 +525,14 @@ async def test_quitting_stops_the_timers_first(scene, monkeypatch):
 
 
 # ----------------------------------------------------------------------------
-@pytest.mark.parametrize("refused", [False, True], ids=["", "refused"])
+@pytest.mark.parametrize("refused", [False, True], ids=["answered", "refused"])
 async def test_the_start_answered_once_the_screens_are_gone(
     scene, monkeypatch, refused
 ):
     """mailctl answers the start after the last screen has gone, and the
-    app still ends without an error (#696). The answer is held until
-    Textual has closed the screens, not timed. Break: let the start go on
-    with the answer and this goes red."""
+    app still ends without an error (#696). The test holds the
+    answer until Textual has closed the screens, rather than relying on
+    timing. Break: let the start go on with the answer and this goes red."""
     scene.flow(folders=FOLDERS)
     app = scene.app()
     request, close_all = app.client.request, app._close_all

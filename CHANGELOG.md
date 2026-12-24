@@ -589,14 +589,17 @@ BUG FIXES:
   highlighted** ([#683]), so Enter alone moves nothing. Type part of a
   folder's name, or go to one with the arrow keys or the mouse. Letters
   typed while the list is still opening are kept.
-* **The TUI no longer changes the tip row while it closes** ([#696]). A tip
-  whose turn came after the last screen had closed ended the TUI with
-  `mailctl-tui stopped on an unexpected error (ScreenStackError).` So did
-  mailctl's answer to the TUI's start, where it came that late. Both came
-  up in the TUI's own tests; quitting with a key did not reproduce them.
+* **Two errors that could stop the TUI while it closes are fixed**
+  ([#696]). A tip whose turn came after the last screen had closed ended
+  the TUI with `mailctl-tui stopped on an unexpected error
+  (ScreenStackError).` The same happened when the TUI was closed while still
+  starting, if mailctl's first reply came after that screen had closed. Both
+  were seen in the TUI's own tests; quitting with a key did not reproduce
+  them.
 * **The TUI leaves its full screen when an error stops it while closing**
-  ([#696]). The one line that says so could be printed on the TUI's own
-  screen, and the terminal left there.
+  ([#696]). Before, the line naming the error could be printed on the TUI's
+  full screen, and the terminal could stay in full-screen mode after the TUI
+  had ended.
 
 NOTES:
 

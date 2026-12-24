@@ -607,9 +607,9 @@ def test_a_fatal_error_shows_nothing_typed_and_exits_1(
     ids=["quitting", "after-an-error"],
 )
 def test_an_error_while_closing_still_leaves_the_screen(terminal, then):
-    """The terminal is back on the user's own screen before the sentence is
-    printed (#696). Break: print it without waiting for the TUI's output and
-    this goes red."""
+    """The terminal is back on the user's own screen before the line naming
+    the error is printed (#696). Break: print it without waiting for the
+    TUI's output and this goes red."""
     failing = FAILING.replace(
         "{raising}", f"closing_fails(OSError(typed)); {then}"
     )
