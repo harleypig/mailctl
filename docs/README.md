@@ -30,8 +30,9 @@ in [MXroute specifics][mxroute] get settled for your account.
 * [API.md][api] — the JSON-RPC API for a program in any language.
 * [ERROR-CODES.md][codes] — every error code, what it means, and the fields
   it carries.
-* [TUI.md][tui] — the terminal UI, the API's first client. Installing it
-  for development and its keys are in [clients/tui/README.md][tui-readme].
+* [TUI.md][tui] — the terminal UI: what you can do in it, and its settings
+  file. Every key, screen by screen, and installing it for development are
+  in [clients/tui/README.md][tui-readme].
 
 ## The provider and the scope
 

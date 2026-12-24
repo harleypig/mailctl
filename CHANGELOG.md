@@ -252,9 +252,10 @@ FEATURES:
 * **The TUI lists more messages when you go past the end of the list**
   ([#623]). Down on the last message, or any other key that goes further
   down, lists the next ones below, as many as the search lists at a time,
-  and you stay on the message you were on. Right on the last message does the same, and so does "List more messages" in the Search
-  menu. The tip row says how many came, and whether any mail arrived at the
-  top meanwhile. Reload and "Search again" then keep the longer list.
+  and you stay on the message you were on. Right on the last message does
+  the same, and so does "List more messages" in the Search menu. The tip row
+  says how many came, and whether any mail arrived at the top meanwhile.
+  Reload and "Search again" then keep the longer list.
 * **When moving or deleting many messages fails part way, the TUI says so**
   ([#647]). It says that some mail may have been changed, even if you had
   just pressed Escape to stop it, and reads the folders and the list again.
@@ -618,9 +619,10 @@ BUG FIXES:
 * **Removing a match in the TUI's filter or search form no longer risks
   closing the TUI with an error** ([#641]). For a moment after a match was
   removed, the form still counted it. If the screen was redrawn just then,
-  the TUI stopped with a traceback. In that same moment a second `Ctrl+Y`
-  could also remove the only match left. And the only match left no longer
-  shows a Remove button, which did nothing.
+  the TUI stopped with a traceback. In that same moment a second `Ctrl+Y`,
+  the key that removes the match you are in, could also remove the only
+  match left. A form with one match no longer shows a Remove button beside
+  it, since that button did nothing.
 * **Resizing the TUI's window keeps your place in a message** ([#624]).
   Before, it went back to the top.
 * **Home and End work in the TUI's message list** ([#623]). They go to the
@@ -636,25 +638,26 @@ BUG FIXES:
   again itself, such as after a filter is applied or a delete fails.
   Opening a folder or making a new search still starts at the top.
 * **Pressing Enter twice quickly in the TUI's search form no longer closes
-  the TUI with an error** ([#645]). The second Enter closed the screen under
-  the form as well as the form. The same could happen when a popup's button
-  was pressed twice, in the password prompt, in the command list
-  (`Ctrl+P`), when Escape was pressed twice in the list of folders to move a
-  message to, and when a menu was double-clicked. Each now closes once, and
-  what was chosen runs once.
+  the TUI with an error** ([#645]). The first Enter closed the form, and the
+  second tried to close the screen under it too, which ended the TUI. The
+  same could happen when a popup's button was pressed twice, when Enter was
+  pressed twice in the password prompt or the command list (`Ctrl+P`), when
+  Escape was pressed twice in the list of folders to move a message to, and
+  when a menu was double-clicked. Each now closes once, and what was chosen
+  runs once.
 * **A letter typed into the TUI's command list can no longer answer a
   question that opens over it** ([#521]). With the command list
   (`Ctrl+P`), the key map or a menu open while mailctl was still working
   out a delete or a filter to save, the question opened on top, and a `y`
   or `Y` typed for the list deleted the messages or saved the filter. The
   question now does not open: nothing is changed, and the TUI says so.
-* **Quick key presses in the TUI's message each move the text** ([#652]).
-  `j`, `k`, Up, Down, PgUp and PgDn pressed faster than the screen was
-  redrawn counted as one press, so tapping `j` five times could move the
-  message one line. Each press now counts, in a message, its raw source,
-  and the filter shown on Filters. In the folder tree, Home pressed just
-  after End, or `g` after `G`, no longer leaves the highlight out of
-  sight.
+* **Each quick key press now scrolls the message open in the TUI**
+  ([#652]). `j`, `k`, Up, Down, PgUp and PgDn pressed faster than the screen
+  was redrawn counted as one press, so tapping `j` five times could move the
+  message one line. Each press now counts, whether you are reading a
+  message, its raw source, or the filter shown on Filters. Also, in the
+  folder tree, Home pressed just after End, or `g` after `G`, no longer
+  leaves the highlight out of sight.
 * **Quick key presses count in the rest of the TUI too** ([#655]). Up,
   Down, PgUp and PgDn pressed faster than the screen was redrawn counted
   as one press in the key map (`?`), the forms that add a filter and find
@@ -3081,4 +3084,3 @@ NOTES:
 [#711]: https://github.com/harleypig/mailctl/issues/711
 [#591]: https://github.com/harleypig/mailctl/issues/591
 [#689]: https://github.com/harleypig/mailctl/issues/689
-[#591]: https://github.com/harleypig/mailctl/issues/591

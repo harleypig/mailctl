@@ -248,6 +248,8 @@ here.
   the invented name. The filter itself is unchanged; only its label is new.
 * **The `require` line may gain entries** such as `fileinto` or `imap4flags`.
   That is mailctl keeping the header correct for the union of all filters.
+  Removing a filter later can leave an entry no filter uses, such as
+  `"mailbox"`. It is harmless.
 
 **Stop if:**
 
