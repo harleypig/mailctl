@@ -202,7 +202,11 @@ show nothing.
   them with `filter` (a header `filter` gives replaces the one taken, and
   `filter`'s `match` and `compare` apply). `derive` names the headers to
   take them from, comma separated, as `--derive` takes them; unless
-  given it is `auto`, the message's List-Id, else its From. The listing
+  given it is `auto`, the message's List-Id, else its From. The value
+  taken depends on `compare`, so that it matches that message: the address
+  or list id for `contains`, the same between `*` wildcards for `matches`,
+  and the whole header for `is`. Changing `compare` in the document
+  afterwards does not change the value; ask again instead. The listing
   is of the message's folder, as the server spells it. With
   `uidvalidity` given and the folder renumbered since, it is refused
   with `uidvalidity_changed` before the UID is used.

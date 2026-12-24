@@ -13,11 +13,17 @@ import email.utils
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
+from email.header import Header
 from email.message import Message
 
 from .. import MailctlError
 from ..config import Config
-from ..criteria import Criteria, Term, merge_criteria
+from ..criteria import (
+    Criteria,
+    Term,
+    escape_sieve_pattern,
+    merge_criteria,
+)
 from ..engine import Session
 from ..providers.base import (
     ActionSpec,
@@ -49,6 +55,12 @@ LEFT_OUT_ROLES = ("trash", "junk", "drafts")
 # Why a folder is left out of a pass over several: it is where the mail
 # goes, or one of LEFT_OUT_ROLES.
 DESTINATION = "destination"
+
+# The headers a criterion made from a message takes an address from.
+ADDRESS_HEADERS = ("from", "to", "cc", "sender", "reply-to")
+
+# A line break inside a header value, and the space or tab after it.
+_FOLD = re.compile(r"\r?\n[ \t]")
 
 
 # ############################################################################
@@ -269,13 +281,15 @@ def header_values(message: Message) -> dict[str, list[str]]:
 
     for name, raw in message.items():
         key = name.upper()
-        decoded = decode_header_value(raw)
+        decoded = header_text(raw)
 
         values = collected.setdefault(key, [])
         values.append(decoded)
 
-        if decoded != raw:
-            values.append(raw)
+        # A header holding 8-bit bytes is a Header, not text, and has no
+        # raw form to compare.
+        if isinstance(raw, str) and decoded != unfold(raw):
+            values.append(unfold(raw))
 
     return collected
 
@@ -705,7 +719,7 @@ def derive_criteria(
             skipped.append(header)
             continue
 
-        criteria.add(header, extract_value(header, raw))
+        criteria.add(header, derived_value(header, raw, compare))
 
     return DerivedCriteria(criteria, skipped)
 
@@ -763,16 +777,56 @@ def criteria_like(
 
 
 # ----------------------------------------------------------------------------
-def extract_value(header: str, raw: str) -> str:
+def unfold(value: str) -> str:
+    """A folded header value on one line, each line break and the one space
+    or tab after it read as a space, as Pigeonhole reads it in a rule."""
+    return _FOLD.sub(" ", value)
+
+
+# ----------------------------------------------------------------------------
+def header_text(raw: str | Header) -> str:
+    """A header's value as a rule tests it: decoded, and on one line."""
+    return unfold(decode_header_value(raw))
+
+
+# ----------------------------------------------------------------------------
+def derived_value(header: str, raw: str | Header, compare: str) -> str:
+    """What a criterion on ``header`` compares with, so that ``compare``
+    matches the message it came from.
+
+    ``is`` and ``matches`` test the whole header, display name and angle
+    brackets included, and no saved filter tests less (#680 - like with
+    is). So ``is`` takes the whole value, and ``matches`` the part
+    :func:`extract_value` keeps, between wildcards where the header holds
+    more than that part.
+    """
+    if compare == "is":
+        return header_text(raw).strip()
+
+    part = extract_value(header, raw)
+
+    if compare != "matches":
+        return part
+
+    pattern = escape_sieve_pattern(part)
+
+    if header in (*ADDRESS_HEADERS, "list-id"):
+        return f"*{pattern}*"
+
+    return pattern
+
+
+# ----------------------------------------------------------------------------
+def extract_value(header: str, raw: str | Header) -> str:
     """Reduce a header to the part worth matching on.
 
     An address header keeps only the address, and a List-Id keeps only the
     bracketed identifier -- the display name around either is cosmetic and
     changes between messages.
     """
-    value = decode_header_value(raw).strip()
+    value = header_text(raw).strip()
 
-    if header in ("from", "to", "cc", "sender", "reply-to"):
+    if header in ADDRESS_HEADERS:
         address = email.utils.parseaddr(value)[1]
 
         return address or value

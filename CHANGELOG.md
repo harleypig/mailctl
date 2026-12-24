@@ -362,6 +362,16 @@ ENHANCEMENTS:
 
 BUG FIXES:
 
+* **`--like` with `--compare is` or `matches` makes a filter that matches
+  the message** ([#680]). It took the bare address or list id, which those
+  comparisons never find in a header that also holds a name or angle
+  brackets, so `filter add` saved a filter that never fired and `filter
+  apply` and `mail search` found nothing. `is` now takes the whole header,
+  and `matches` the address or list id between `*` wildcards; `contains`,
+  the default, is unchanged. The API's `like` does the same. A header
+  folded over two lines is also read as one line, so a value taken from it
+  matches, and a header holding raw 8-bit text no longer stops `mail
+  search` or `filter apply` with an unexpected error.
 * **An empty or unreadable password, or one given in the wrong place, is
   handled safely** ([#663]). Of the faults below, two could show a whole
   password: one given as the name of a password file, an env file or a
@@ -2711,4 +2721,5 @@ NOTES:
 [#652]: https://github.com/harleypig/mailctl/issues/652
 [#655]: https://github.com/harleypig/mailctl/issues/655
 [#663]: https://github.com/harleypig/mailctl/issues/663
+[#680]: https://github.com/harleypig/mailctl/issues/680
 [#647]: https://github.com/harleypig/mailctl/issues/647

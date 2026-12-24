@@ -304,6 +304,75 @@ def test_the_uploaded_rule_files_new_mail(account):
     assert [subject for subject, _ in inbox.values()] == ["lunch?"]
 
 
+# A message whose every header holds more than the part worth matching on:
+# a name, brackets, a folded line, an encoded word, raw 8-bit text, and
+# characters a pattern reads as wildcards.
+LIKE_MAIL = (
+    "From: GitHub <noreply@github.com>\r\n"
+    'To: "Doe, J" <j+tag@example.test>,\r\n\tB <b@example.test>\r\n'
+    "Cc: =?utf-8?q?J=C3=B6rg?= <jorg@example.test>\r\n"
+    "Sender: Jörg <sender@example.test>\r\n"
+    "Reply-To: Reply <reply@example.test>\r\n"
+    'List-Id: The "x" list\r\n <l.example.com>\r\n'
+    "Subject: [a] what*? is\r\n\tthis \\ thing\r\n"
+    "\r\n"
+    "Body.\r\n"
+).encode()
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("compare", ["contains", "is", "matches"])
+def test_a_filter_like_a_message_matches_that_message(account, compare):
+    """For each header ``--like`` builds from, the saved filter files the
+    message it was built from when it is delivered again, and ``filter
+    apply --like`` with the same options finds it (#680).
+
+    Red if a value is less than ``is`` or ``matches`` tests, or is not the
+    header as Pigeonhole or the IMAP search reads it.
+    """
+    derivable = ("from", "to", "cc", "sender", "reply-to", "list-id")
+    uid = str(account.append("INBOX", LIKE_MAIL))
+    missed = []
+
+    for header in (*derivable, "subject"):
+        options = ("--like", uid, "--derive", header, "--compare", compare)
+        name = f"by-{header}"
+
+        added = account.run(
+            "filter",
+            "add",
+            *options,
+            "--name",
+            name,
+            "--move-to",
+            name,
+            "--create-folder",
+            "--no-stop",
+        )
+
+        assert added.code == 0, added.err
+
+        applied = account.run(
+            "filter", "apply", *options, "--move-to", name, "--dry-run",
+            "--json",
+        )  # fmt: skip
+
+        assert applied.code == 0, applied.err
+
+        if json.loads(applied.out)["plan"]["mail"]["count"] != 1:
+            missed.append(f"apply by {header}")
+
+    account.deliver(LIKE_MAIL, GITHUB)
+
+    missed += [
+        f"filter by {header}"
+        for header in (*derivable, "subject")
+        if len(mail_in(account, f"by-{header}")) != 1
+    ]
+
+    assert missed == []
+
+
 # ----------------------------------------------------------------------------
 def test_remove_rule_takes_out_one_rule_and_leaves_the_rest(account):
     """Red if the wrong rule goes, if the other rule is rewritten on the
