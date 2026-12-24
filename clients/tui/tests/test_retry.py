@@ -17,6 +17,7 @@ from conftest import digest, find, reach, settle
 from mailctl_tui import retry
 from mailctl_tui.app import PasswordScreen, StoppedScreen
 from mailctl_tui.checks import CheckScreen, ConnectionCheck
+from mailctl_tui.client import ApiError, Call
 from mailctl_tui.frame import CommandScreen, KeyMapScreen, MenuScreen
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.remove import MoveScopeScreen
@@ -1530,3 +1531,28 @@ async def test_a_move_of_the_list_whose_login_was_sent(scene):
         await quiet(pilot, app)
 
         assert sent(scene, "mail.search") == read
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("refused", ["filter.list", "folder.list"])
+async def test_a_refusal_counts_against_both_servers(refused):
+    """The two share one password, so a server that answered before the
+    other refused it is not read from by itself either, until it answers
+    again. Break: count it against the server that refused alone."""
+    retries = retry.Retries(lambda call: None)
+    future = asyncio.get_running_loop().create_future()
+
+    def answered(method: str, answer: object) -> None:
+        retries.answered(Call(1, method, future, ""), answer)
+
+    answered("folder.list", {})
+    answered("filter.list", {})
+    answered(refused, ApiError(1, "no", {"error": REFUSED}))
+
+    assert not retries.may_send(retry.MAIL)
+    assert not retries.may_send(retry.FILTER)
+
+    answered("mail.search", {})
+
+    assert retries.may_send(retry.MAIL)
+    assert not retries.may_send(retry.FILTER)

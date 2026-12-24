@@ -180,7 +180,8 @@ class Retries:
         # How many times a login was not accepted: a read sent before the
         # last of them is not tried again.
         self.refusals = 0
-        # The servers that have answered since they last failed.
+        # The servers that have answered since a login was last not
+        # accepted, by either, and since their own connection last failed.
         self.accepted: set[str] = set()
         # A popup has said the connection failed, and nothing has been
         # read since.
@@ -189,8 +190,8 @@ class Retries:
     # ------------------------------------------------------------------------
     def may_send(self, server: str) -> bool:
         """Whether the TUI may ask ``server`` for something the user did
-        not: not once a login was not accepted, unless this server has
-        answered since."""
+        not: not once a login was not accepted by either, unless this
+        server has answered since."""
         return not self.refusals or server in self.accepted
 
     # ------------------------------------------------------------------------
@@ -281,7 +282,8 @@ class Retries:
 
         if any(login_unaccepted(exc) for exc in found):
             self.refusals += 1
-            self.accepted -= servers
+            # Both: they share the password.
+            self.accepted.clear()
             self.halt(call)
 
         elif found:
