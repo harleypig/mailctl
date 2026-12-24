@@ -50,6 +50,27 @@ docstring. Read the file before adding to it.
 - **A silent mail server** (`test_imap_timeouts.py`) — a real loopback
   socket that stops answering: a read recovered on a fresh connection, a
   second silence coded, a write never resent, the idle probe's short wait.
+- **Connecting, on a real loopback socket** — what a double cannot show,
+  since the library runs for real and a wait has to end. Each file replaces
+  the suite's `no_network` guard with its own fixture, and a server that
+  speaks TLS uses a context with no certificate on either side.
+  - `test_managesieve_connect.py` — the filter server: the wait for each
+    address, for the login, and for any other answer; a refused STARTTLS
+    and a failed handshake coded `tls_failed`, never `auth_failed`; and
+    text sent before TLS refused, with no settings advice from the CLI,
+    `--json`, or the API ([#693 - text before filter TLS][i693]). mailctl
+    sends STARTTLS itself, so a fix in sievelib's own method would not
+    reach it: in CI only, a hash of that method goes red when a release
+    changes it. Compare it with `_start_tls` before updating the hash.
+  - `test_imap_starttls.py` — the mail server on port 143: text behind the
+    OK to STARTTLS refused with no login sent, and a folder or capability
+    named before the OK not believed ([#694 - text before mail TLS][i694]).
+    imaplib runs for real because what it keeps across the handshake
+    differs between Python versions. Look for the advice by its words,
+    never by `993`: the message holds a random port that may contain it.
+  - `test_login_sent.py` — `fields.login_sent` on either half, for a server
+    that hangs up or goes silent at each step: `false` only where no login
+    went out ([#599 - login_sent][i599]).
 - `config` — the settings ladder, `Secret` rendering `<redacted>`, and
   `MAILCTL_BACKUP_ROOT` taken from the environment only. The utilities'
   half of the backup root is `test_utilities_backup.py`.
@@ -61,9 +82,12 @@ docstring. Read the file before adding to it.
   before upload, merge never overwrite, the `--max-messages` ceiling, the
   UIDVALIDITY check, a stale plan refused, a backup never replacing a
   file, the checkpoint stopping work between exchanges, and every refusal
-  carrying its code. `utilities/server_test.py` has no file of its own;
-  *The API* covers it. The fakes they share are
-  `tests/utilities_support.py`.
+  carrying its code. A login that failed is not sent again: the folder
+  rename's tests count the logins after a dropped connection
+  ([#704 - refused login repeated][i704]). `test_utilities_server_test.py`
+  holds only what needs a session in hand, a missing setting and a stop
+  between the two servers; *The API* covers the rest. The fakes they share
+  are `tests/utilities_support.py`.
 - **The session** (`test_engine.py`) — only what is about the connection:
   lazy open per half, a read sent once more and a write never, the lock,
   sessions sharing nothing, the idle probe, the checkpoint, and every
@@ -182,3 +206,7 @@ nothing. A new guard needs one too.
 [adr7]: ../../adr/0007-interfaces-utilities-session-provider-layering.md
 [adr6]: ../../adr/0006-two-layer-component-and-provider-architecture.md
 [i641]: https://github.com/harleypig/mailctl/issues/641
+[i599]: https://github.com/harleypig/mailctl/issues/599
+[i693]: https://github.com/harleypig/mailctl/issues/693
+[i694]: https://github.com/harleypig/mailctl/issues/694
+[i704]: https://github.com/harleypig/mailctl/issues/704

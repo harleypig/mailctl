@@ -77,7 +77,10 @@ classification** (`engine.Session`):
   LOGOUT. A read that times out is sent once more; a write that times out
   raises an error saying it may have reached the server. A write gets
   longer because a server may be silent through a whole batch, and a write
-  is never resent.
+  is never resent. `SieveSession` bounds its waits by `CONNECT_TIMEOUT` for
+  each address, `DEFAULT_TIMEOUT` for a read, and `LOGIN_TIMEOUT`, the
+  longest, for the answer to the login, since Dovecot delays its answer after
+  refused logins ([#690 - filter server connect][i690]).
 - **One call at a time per half**, under a lock, since IMAP and
   ManageSieve are both one command after another; and each mail call names
   its folder rather than trusting the one a previous call left selected.
@@ -410,3 +413,4 @@ refreshing the baseline is an explicit command that shows the diff and asks.
 [i19]: https://github.com/harleypig/mailctl/issues/19
 [i584]: https://github.com/harleypig/mailctl/issues/584
 [i609]: https://github.com/harleypig/mailctl/issues/609
+[i690]: https://github.com/harleypig/mailctl/issues/690
