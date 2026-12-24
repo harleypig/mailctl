@@ -563,6 +563,9 @@ BUG FIXES:
   `mailctl-tui stopped on an unexpected error (ScreenStackError).` So did
   mailctl's answer to the TUI's start, where it came that late. Both came
   up in the TUI's own tests; quitting with a key did not reproduce them.
+* **The TUI leaves its full screen when an error stops it while closing**
+  ([#696]). The one line that says so could be printed on the TUI's own
+  screen, and the terminal left there.
 
 NOTES:
 

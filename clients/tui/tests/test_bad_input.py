@@ -59,6 +59,31 @@ app.PasswordScreen.on_input_submitted = failing
 sys.exit(app.main(["--api", {STUB_API!r}]))
 """
 
+# A terminal slow to take the sequence that leaves the TUI's own screen, so
+# that an exit that does not wait for it always loses it.
+SLOW_TO_LEAVE = """
+import time
+from textual.drivers import _writer_thread
+
+class Slow:
+    def __init__(self, file):
+        self.file = file
+
+    def write(self, text):
+        if "1049l" in text:
+            time.sleep(0.5)
+
+        return self.file.write(text)
+
+    def __getattr__(self, name):
+        return getattr(self.file, name)
+
+plain = _writer_thread.WriterThread.__init__
+_writer_thread.WriterThread.__init__ = lambda self, file: plain(
+    self, Slow(file)
+)
+"""
+
 # Escape sequences: what the terminal is told, not what it shows.
 CONTROL = re.compile(rb"\x1b(\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])")
 
@@ -573,6 +598,29 @@ def test_a_fatal_error_shows_nothing_typed_and_exits_1(
     closed = run.shown.rfind(b"\x1b[?1049l")
     assert run.shown.rfind(b"\x1b[?1049h") < closed
     assert closed < run.shown.rfind(STOPPED.encode())
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "then",
+    ["self.app.exit()", "raise RuntimeError(typed)"],
+    ids=["quitting", "after-an-error"],
+)
+def test_an_error_while_closing_still_leaves_the_screen(terminal, then):
+    """The terminal is back on the user's own screen before the sentence is
+    printed (#696). Break: print it without waiting for the TUI's output and
+    this goes red."""
+    failing = FAILING.replace(
+        "{raising}", f"closing_fails(OSError(typed)); {then}"
+    )
+    run = terminal([sys.executable, "-c", SLOW_TO_LEAVE + failing])
+    run.type(SECRET.encode() + b"\r")
+
+    assert run.ended() == 1
+    assert leaked(run) == []
+
+    closed = run.shown.rfind(b"\x1b[?1049l")
+    assert 0 < closed < run.shown.rfind(STOPPED.encode())
 
 
 # ----------------------------------------------------------------------------

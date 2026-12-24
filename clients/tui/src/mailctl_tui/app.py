@@ -413,6 +413,15 @@ class MailctlApp(App[None]):
         self.panic()
 
     # ------------------------------------------------------------------------
+    def finish_output(self) -> None:
+        """Wait for what was sent to the terminal to be written. Textual
+        writes it on a thread it waits for last of all, so an error while
+        closing skips that, and the terminal could be left on the TUI's
+        own screen (#696)."""
+        if self._driver is not None:
+            self._driver.close()
+
+    # ------------------------------------------------------------------------
     def new_client(self) -> ApiClient:
         return ApiClient(
             self.command,
@@ -1433,7 +1442,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         tui = MailctlApp([*api, *passed])
         drop_bad_input(tui.driver_class, tui.dropped)
-        tui.run()
+
+        try:
+            tui.run()
+
+        except BaseException:
+            tui.finish_output()
+
+            raise
 
     except BaseException as exc:
         # Python's own traceback has the error's words, which may hold what
