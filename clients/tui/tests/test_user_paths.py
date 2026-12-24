@@ -324,7 +324,12 @@ def test_the_first_look_leaves_the_terminal_as_it_was(scene, monkeypatch):
     """The same look on a real terminal, which Pilot is not: it takes the
     terminal, follows it wider, and ``q`` gives it back: the same modes,
     the shell's own screen, and its cursor."""
-    monkeypatch.delenv("TEXTUAL_DRIVER", raising=False)
+    # Some builds of readline put the width and height in the environment
+    # the test workers are started with, and there they outrank the
+    # terminal's own, so no resize is ever seen.
+    for name in ("TEXTUAL_DRIVER", "COLUMNS", "LINES"):
+        monkeypatch.delenv(name, raising=False)
+
     mailbox(scene)
     untouched = os.openpty()
     before = termios.tcgetattr(untouched[0])
