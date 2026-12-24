@@ -106,8 +106,8 @@ class _Hint:
         code: str | None,
         fields: Mapping[str, object] = MappingProxyType({}),
     ) -> MailctlError:
-        """The connection failure ``reason``, coded ``code``, with this
-        advice, the other value of a setting to try, beside its ``fields``."""
+        """The connection failure ``reason``, coded ``code``. Its fields are
+        ``fields`` and this advice: the other value of a setting to try."""
         return MailctlError(
             f"{reason} {self.text()}",
             code=code,

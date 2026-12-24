@@ -33,7 +33,10 @@ connection fails as a refused socket does, before any login, or, where it
 is ``"tls"``, fails its TLS handshake. ``only``, ``"mail"`` or
 ``"rules"``, keeps that to one of them. ``refuses`` names the halves whose
 server refuses every login. A mail connection already open is reset at its
-next NOOP once that server is unreachable.
+next NOOP once that server is unreachable. ``mail_connections`` says how
+each of the next mail connections goes: ``drops`` logs in and is reset at
+its first FETCH, ``refuses`` refuses the login, ``silent`` never answers
+it, and ``unreachable`` is refused before any login.
 
 The items each IMAP FETCH asks for are appended to the file's
 ``imap_fetches``, so a test can see what was never read.
@@ -95,6 +98,9 @@ STATE = Path(os.environ["MAILCTL_TEST_STATE"])
 # The API's channel, once main has made it.
 CHANNELS: list[api.Channel] = []
 
+# The IMAP double's own methods, by name, while ``scripted`` replaces them.
+OWN: dict[str, object] = {}
+
 
 # ----------------------------------------------------------------------------
 def load() -> dict:
@@ -114,6 +120,38 @@ def unreachable(half: str) -> object:
     return (
         state.get("unreachable") if state.get("only", half) == half else None
     )
+
+
+# ----------------------------------------------------------------------------
+def scripted(client: FakeIMAPClient) -> None:
+    """Have ``client``'s next connection go as ``mail_connections`` says."""
+    state = load()
+    how = (state.get("mail_connections") or [None]).pop(0)
+    save(state)
+
+    if how == "unreachable":
+        raise ConnectionRefusedError("connection refused")
+
+    def login(_user, password):
+        accepted(password, "mail")
+
+        if how == "silent":
+            raise TimeoutError("timed out")
+
+        raise LoginError("[AUTHENTICATIONFAILED] Authentication failed.")
+
+    def fetch(*_args):
+        raise ConnectionResetError("connection reset by peer")
+
+    # What an earlier connection replaced is the double's own again.
+    for name in ("login", "fetch"):
+        setattr(client, name, OWN.setdefault(name, getattr(client, name)))
+
+    if how == "drops":
+        client.fetch = fetch
+
+    elif how is not None:
+        client.login = login
 
 
 # ----------------------------------------------------------------------------
@@ -489,6 +527,8 @@ if __name__ == "__main__":
 
         if unreachable("mail"):
             raise ConnectionRefusedError("connection refused")
+
+        scripted(double)
 
         # The real constructor connects, so a connection counts from here.
         count("imap_opened")

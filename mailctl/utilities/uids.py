@@ -16,6 +16,7 @@ from typing import TypeVar
 
 from .. import MailctlError
 from ..engine import Session
+from ..providers.base import MAIL
 from .rules import require_capability
 
 # UIDVALIDITY is a non-zero unsigned 32-bit number (RFC 9051 section 9,
@@ -118,12 +119,16 @@ def read_pinned(
     UIDVALIDITY, so checking after it costs no round trip; the caller
     checks a read that succeeded. A failed or empty one is checked here,
     so a UID lost in a renumbering is refused as stale, not as missing.
+
+    A failure that left no connection is raised as it is. Checking would
+    make another, whose own failure would hide this one, and would send
+    again a password the server had just refused.
     """
     try:
         found = read()
 
     except MailctlError:
-        if uidvalidity is not None:
+        if uidvalidity is not None and MAIL in session.opened:
             check_uidvalidity(session, folder, uidvalidity)
 
         raise

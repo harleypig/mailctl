@@ -73,8 +73,8 @@ def imap_session(
     full-address username MXroute expects, where the user setting is not
     one (:func:`login_refused`), the port-to-TLS rule, or the settings that
     name the server. A ``connection_failed`` also says in ``fields`` whether
-    the login was sent: only where it was not may the caller try again
-    without sending a password the server has judged.
+    the login was sent. If it was not, the caller can try again without
+    repeating a password the server may have refused.
     """
     session = new_imap_session(config, progress)
     login_sent = False

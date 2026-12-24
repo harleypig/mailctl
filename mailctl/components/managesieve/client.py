@@ -173,7 +173,8 @@ class SieveClient(Client):
         # The WARNINGS the last status response carried, if any.
         self.warning: ServerWarning | None = None
 
-        # Whether the login was sent, or may have been: set just before.
+        # Whether the login was sent, or may have been. Set just before
+        # it is sent.
         self.login_sent = False
 
     # ------------------------------------------------------------------------
@@ -633,9 +634,9 @@ class SieveSession:
         Raises :class:`SieveConnectionError` when the server cannot be
         reached or the transport fails, and
         :class:`SieveAuthenticationError` when it refuses the login. A
-        ``connection_failed`` says in ``fields`` whether the login was sent:
-        only where it was not may the caller try again without sending a
-        password the server has judged.
+        ``connection_failed`` says in ``fields`` whether the login was sent.
+        If it was not, the caller can try again without repeating a password
+        the server may have refused.
         """
         where = f"{self.host}:{self.port}"
 

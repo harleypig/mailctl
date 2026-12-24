@@ -39,7 +39,7 @@ LOOPBACK = "127.0.0.1"
 PASSWORD = "made-up-Pa55word-599"
 SIEVE_GREETING = b'"SASL" "PLAIN"\r\n"STARTTLS"\r\nOK\r\n'
 
-# What a server does, once it has read a login or before one: it closes the
+# What a server does, before or after it reads a login: it closes the
 # connection, resets it, says nothing more, or sends a line.
 CLOSE, RESET, SILENCE = "close", "reset", "silence"
 
@@ -309,11 +309,11 @@ def test_an_address_that_never_answers_was_sent_no_login(unanswered, half):
         ("filter", "starttls"),
     ],
 )
-def test_a_server_that_goes_before_the_login_was_sent_none(
+def test_a_hang_up_or_silence_before_the_login_says_none_was_sent(
     serve, half, step, how
 ):
-    """Red if the mail server's hang-up, which is not the error its refused
-    connection is, comes without the field."""
+    """Red if the error for a mail server that hangs up lacks the field. It
+    is a different error from the one for a refused connection."""
     port, logins = serve(SERVERS[half], step, how)
     error = failure(
         half, port, sieve_tls="starttls" if step == "starttls" else "none"
@@ -325,7 +325,7 @@ def test_a_server_that_goes_before_the_login_was_sent_none(
 
 
 # ----------------------------------------------------------------------------
-def test_an_unreadable_refusal_before_the_login_was_sent_none(serve):
+def test_an_unreadable_refusal_before_the_login_says_none_was_sent(serve):
     port, _ = serve(filter_server, "greeting", b'NO "\xff\xfe"\r\n')
     error = failure("filter", port)
 
@@ -341,11 +341,12 @@ def test_an_unreadable_refusal_before_the_login_was_sent_none(serve):
 # ----------------------------------------------------------------------------
 @pytest.mark.parametrize("how", [CLOSE, RESET, SILENCE])
 @both_halves
-def test_a_server_that_goes_after_the_login_never_reads_as_sent_none(
+def test_a_hang_up_or_silence_after_the_login_never_says_none_was_sent(
     serve, half, how
 ):
-    """Red if a login the server may have judged could be sent again by a
-    timer. The mail server's hang-up is a refused login today (#621)."""
+    """Red if a client that retries automatically could resend a login the
+    server may have judged. Today a hang-up by the mail server is reported
+    as a refused login (#621)."""
     port, logins = serve(SERVERS[half], "login", how)
     error = failure(half, port)
 
@@ -387,7 +388,7 @@ def test_a_refused_password_is_still_a_refused_login(serve, half):
 def test_the_json_error_says_a_login_was_sent(
     serve, monkeypatch, tmp_path, capsys
 ):
-    """And the command line's words do not change with it."""
+    """The field is in the JSON, and the message's words do not mention it."""
     port, _ = serve(filter_server, "login", CLOSE)
 
     for name, value in {
