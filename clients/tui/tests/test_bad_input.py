@@ -13,6 +13,7 @@ import pty
 import re
 import select
 import shlex
+import signal
 import struct
 import subprocess
 import sys
@@ -116,7 +117,10 @@ class Terminal:
 
     # ------------------------------------------------------------------------
     def close(self) -> None:
-        self.process.kill()
+        # The TUI and the stub it started, which outlives a TUI killed.
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(self.process.pid, signal.SIGKILL)
+
         self.process.wait()
         os.close(self.fd)
 
