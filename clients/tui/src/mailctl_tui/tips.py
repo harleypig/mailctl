@@ -235,6 +235,10 @@ LISTS: dict[str, tuple[Tip, ...]] = {
             ((MAIL, "delete_listed"),),
         ),
         Tip(
+            "Tip: In Find, the header list has this message's values.",
+            about=((MAIL, "find"),),
+        ),
+        Tip(
             "Tip: In the list, {} goes down and {} goes up.",
             ((MAIL, "cursor_down"), (MAIL, "cursor_up")),
         ),
