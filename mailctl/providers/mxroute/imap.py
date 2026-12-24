@@ -27,6 +27,7 @@ from ...components.imap.client import (
     ImapAuthenticationError,
     ImapConnectionError,
     ImapSession,
+    ImapTextBeforeTLSError,
     ImapTLSError,
 )
 from ...config import Config, Secret
@@ -72,9 +73,10 @@ def imap_session(
     A failure to connect or log in gains the advice that fits it: the
     full-address username MXroute expects, where the user setting is not
     one (:func:`login_refused`), the port-to-TLS rule, or the settings that
-    name the server. A ``connection_failed`` also says in ``fields`` whether
-    the login was sent. If it was not, the caller can try again without
-    repeating a password the server may have refused.
+    name the server. One that says somebody may be altering the connection
+    gains none, since no setting mends it. A ``connection_failed`` also says
+    in ``fields`` whether the login was sent. If it was not, the caller can
+    try again without repeating a password the server may have refused.
     """
     session = new_imap_session(config, progress)
     login_sent = False
@@ -96,6 +98,9 @@ def imap_session(
 
     except ImapAuthenticationError as exc:
         raise login_refused(config, "mail", exc.reason) from exc
+
+    except ImapTextBeforeTLSError:
+        raise
 
     except ImapTLSError as exc:
         raise MailctlError(
