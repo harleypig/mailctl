@@ -589,6 +589,17 @@ BUG FIXES:
   highlighted** ([#683]), so Enter alone moves nothing. Type part of a
   folder's name, or go to one with the arrow keys or the mouse. Letters
   typed while the list is still opening are kept.
+* **Two errors that could stop the TUI while it closes are fixed**
+  ([#696]). A tip whose turn came after the last screen had closed ended
+  the TUI with `mailctl-tui stopped on an unexpected error
+  (ScreenStackError).` The same happened when the TUI was closed while still
+  starting, if mailctl's first reply came after that screen had closed. Both
+  were seen in the TUI's own tests; quitting with a key did not reproduce
+  them.
+* **The TUI leaves its full screen when an error stops it while closing**
+  ([#696]). Before, the line naming the error could be printed on the TUI's
+  full screen, and the terminal could stay in full-screen mode after the TUI
+  had ended.
 
 NOTES:
 
@@ -2824,6 +2835,7 @@ NOTES:
 [#679]: https://github.com/harleypig/mailctl/issues/679
 [#666]: https://github.com/harleypig/mailctl/issues/666
 [#690]: https://github.com/harleypig/mailctl/issues/690
+[#696]: https://github.com/harleypig/mailctl/issues/696
 [#681]: https://github.com/harleypig/mailctl/issues/681
 [#683]: https://github.com/harleypig/mailctl/issues/683
 [#647]: https://github.com/harleypig/mailctl/issues/647
