@@ -758,26 +758,26 @@ async def test_a_parent_shows_its_own_count_never_its_folders(scene):
 
 # ----------------------------------------------------------------------------
 async def test_too_narrow_for_the_count_the_status_line_has_it(scene):
-    """At 8 columns, names only, and the status line says how many the
-    open folder holds, since the line's start counts only the 3 listed.
-    Break: drop the status line's count and this goes red."""
-    scene.flow(folders=counted_folders())
+    """At 6 columns, no count beside Lists, and the status line says how
+    many the open folder holds, since the line's start counts only the 2
+    listed. Break: drop the status line's count and this goes red."""
+    scene.flow(folders=counted_folders(), listing={**LISTING, "more": True})
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
         await shown_small(pilot, app)
-        await at_width(pilot, app, 8)
+        await at_width(pilot, app, 6)
 
-        assert tree_rows(app) == [" INBOX", " Archive", " Junk", "+Lists"]
+        assert tree_rows(app) == [" INBOX", " Arch…", " Junk", "+Lists"]
         # The width's note stands until the next key.
-        assert app.screen.steady_words == "40 messages in the folder."
-        await pilot.press("j")
+        assert app.screen.steady_words.startswith("40 messages in the folder.")
+        await pilot.press("escape")
         await settle(pilot, lambda: "40 messages" in status(app))
-        assert status(app) == "40 messages in the folder."
+        assert status(app).startswith("40 messages in the folder.")
 
         await at_width(pilot, app, 20)
         await pilot.press("k")
-        await settle(pilot, lambda: "messages" not in status(app))
+        await settle(pilot, lambda: "in the folder" not in status(app))
 
 
 # ----------------------------------------------------------------------------
@@ -785,20 +785,20 @@ async def test_with_the_tree_hidden_the_status_line_has_it(scene):
     """The column collapsed: the open folder's count on the status line,
     gone again once the tree is back. Break: say the count only for a
     narrow column, never a hidden one, and this goes red."""
-    scene.flow(folders=counted_folders())
+    scene.flow(folders=counted_folders(), listing={**LISTING, "more": True})
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
         await shown_small(pilot, app)
         await pilot.press("t")
-        await pilot.press("j")
+        await pilot.press("escape")
         await settle(pilot, lambda: "40 messages" in status(app))
 
-        assert status(app) == "40 messages in the folder."
+        assert status(app).startswith("40 messages in the folder.")
 
         await pilot.press("t")
         await pilot.press("escape")
-        await settle(pilot, lambda: "messages" not in status(app))
+        await settle(pilot, lambda: "in the folder" not in status(app))
 
 
 # ----------------------------------------------------------------------------

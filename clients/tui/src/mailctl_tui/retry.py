@@ -127,6 +127,13 @@ def never_connected(exc: BaseException) -> bool:
 
 
 # ----------------------------------------------------------------------------
+def tls_unsafe(exc: BaseException) -> bool:
+    """Whether ``exc`` is TLS failing before a login was sent, which
+    mailctl says not to try again by itself."""
+    return _code(exc) == "tls_failed" and _login_unsent(exc)
+
+
+# ----------------------------------------------------------------------------
 def may_be_silent(exc: BaseException) -> bool:
     """Whether ``exc`` can mean a server is not answering, so that the
     check of the connection would say more; not where the check would send
@@ -279,6 +286,18 @@ def _servers(method: str) -> frozenset[str]:
     return frozenset()
 
 
+# ----------------------------------------------------------------------------
+def mail_answered(call: Call, answer: object) -> bool:
+    """Whether the mail server did what ``call`` asked of it."""
+    if call.method == "config.test":
+        test = answer.get("test") if isinstance(answer, dict) else None
+        half = test.get("mail") if isinstance(test, dict) else None
+
+        return isinstance(half, dict) and half.get("connected") is True
+
+    return MAIL in _servers(call.method) and not isinstance(answer, ApiError)
+
+
 class Retries:
     """The reads being waited for, and what decides whether one may be
     sent again; ``cancel`` asks mailctl to stop a request."""
@@ -295,6 +314,11 @@ class Retries:
         # The servers that have answered since a login was last not
         # accepted, by either, and since their own connection last failed.
         self.accepted: set[str] = set()
+        # The servers the last of them logged in to, and whether all of
+        # those have answered since: the login works again, and a
+        # connection lost later does not change that (#600).
+        self.refused_by: frozenset[str] = frozenset()
+        self.works_again = False
         # A popup has said the connection failed, and nothing has been
         # read since.
         self.told = False
@@ -305,6 +329,13 @@ class Retries:
         not: not once a login was not accepted by either, unless this
         server has answered since."""
         return not self.refusals or server in self.accepted
+
+    # ------------------------------------------------------------------------
+    def may_repeat(self, server: str) -> bool:
+        """Whether a read the TUI makes over and over may go to ``server``:
+        :meth:`may_send`, and also once a login has worked again, however
+        its connection has fared since (#600)."""
+        return self.works_again or self.may_send(server)
 
     # ------------------------------------------------------------------------
     async def run(
@@ -407,6 +438,8 @@ class Retries:
             self.why = _halted_by(found)
             # Both: they share the password.
             self.accepted.clear()
+            self.refused_by = servers
+            self.works_again = False
             self.halt(call)
 
         elif found:
@@ -415,6 +448,9 @@ class Retries:
 
         elif servers:
             self.accepted |= servers
+
+            if self.refused_by and self.refused_by <= self.accepted:
+                self.works_again = True
 
             if call.method != "config.test":
                 self.told = False

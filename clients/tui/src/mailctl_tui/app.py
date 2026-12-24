@@ -36,7 +36,7 @@ from . import about, configtest, prefs, retry, tips
 from .account import AccountScreen
 from .badinput import drop_bad_input
 from .checks import CheckScreen, ConnectionCheck, ServersTest
-from .client import NO_METHOD, ApiClient, ApiError, ApiGone, Declined
+from .client import NO_METHOD, ApiClient, ApiError, ApiGone, Call, Declined
 from .frame import (
     ClosesOnce,
     CommandScreen,
@@ -50,6 +50,7 @@ from .frame import (
 )
 from .offer import ANYWHERE, COMMANDS, STOPPED, bindings, offered
 from .popup import ErrorScreen, error_words, short_words
+from .refresh import Refresher
 from .render import (
     alert_line,
     error_code,
@@ -436,6 +437,8 @@ class MailctlApp(App[None]):
         self.pastes = 0
         self.said_dropped = False
         self.event_loop: asyncio.AbstractEventLoop | None = None
+        # The folder tree read again by itself (#600).
+        self.refresher = Refresher(self, self.prefs.refresh_folders_every)
         self.client = self.new_client()
 
     # ------------------------------------------------------------------------
@@ -468,14 +471,23 @@ class MailctlApp(App[None]):
 
     # ------------------------------------------------------------------------
     def new_client(self) -> ApiClient:
+        # Its requests are numbered from the start again.
+        self.refresher.call = None
+
         return ApiClient(
             self.command,
             on_notification=self.on_api_notification,
             on_request=self.on_api_request,
             on_gone=self.on_api_gone,
-            on_answer=self.retries.answered,
+            on_answer=self.api_answered,
+            on_send=self.refresher.sending,
             env=self.env,
         )
+
+    # ------------------------------------------------------------------------
+    def api_answered(self, call: Call, answer: object) -> None:
+        self.retries.answered(call, answer)
+        self.refresher.answered(call, answer)
 
     # ------------------------------------------------------------------------
     async def on_mount(self) -> None:
@@ -1019,6 +1031,8 @@ class MailctlApp(App[None]):
         ):
             self.screen.user_acted()
 
+        self.note_input(event)
+
         # A paste comes here first, then again if no widget takes it.
         pasted = isinstance(event, events.Paste) and not event.is_forwarded
         await super().on_event(event)
@@ -1028,6 +1042,21 @@ class MailctlApp(App[None]):
 
             if self.pastes in self.altered_pastes:
                 self.input_dropped(self.drops)
+
+    # ------------------------------------------------------------------------
+    def note_input(self, event: events.Event) -> None:
+        """The folders are refreshed only once the user is still, and the
+        pointer moving alone is not the user at work (#600)."""
+        if event.is_forwarded or not isinstance(
+            event, events.InputEvent | events.Paste
+        ):
+            return
+
+        if isinstance(event, events.MouseDown | events.MouseUp):
+            self.refresher.acted(held=isinstance(event, events.MouseDown))
+
+        elif not isinstance(event, events.MouseMove):
+            self.refresher.acted()
 
     # ------------------------------------------------------------------------
     def show_filters(self, document: dict) -> None:
@@ -1531,6 +1560,7 @@ class MailctlApp(App[None]):
     # ------------------------------------------------------------------------
     def stop_timers(self) -> None:
         self.quitting = True
+        self.refresher.stop()
 
         for timer in (self.row_timer, self.message_timer):
             if timer is not None:
@@ -1737,6 +1767,10 @@ class MailctlApp(App[None]):
         else: not logged, not printed, not kept on this object.
         """
         if method != "credentials.prompt":
+            raise Declined
+
+        # Nobody asked for the refresh, so nobody is asked for it (#600).
+        if self.refresher.asked_for(params.get("request")):
             raise Declined
 
         answer: asyncio.Future[str | None] = (

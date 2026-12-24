@@ -144,6 +144,10 @@ LIKE_PARAMETERS = ("like", "build_filter")
 # TODO: #601 - follow_after (advanced): seconds of rest
 FOLLOW_AFTER = 0.2
 
+# After a click on the line beside the folders, or a drag along it, which
+# set no width: whoever did it wanted to scroll (#600).
+WHEEL_HINT = "The wheel scrolls the folders; drag sideways for width."
+
 # How long each second of the countdown before a message is marked read
 # lasts (#519). Tests patch it, for the same reason.
 COUNT_EVERY = 1.0
@@ -176,11 +180,6 @@ FOLDERS_REFUSED = "The folders could not be read: login refused."
 AFTER_LOADING = (
     "This message opens once the list has loaded; Esc stops the loading."
 )
-
-# The refusals of ``folder.list``'s counts that leave the folders to read
-# without them: a provider that cannot count, or a server that cannot
-# count every folder in one request.
-COUNTS_REFUSED = ("unsupported", "server_capability_missing")
 
 # The commands on the folder the tree's cursor is on, and the API's methods
 # they are carried out by (#526).
@@ -517,6 +516,12 @@ class MailScreen(Framed):
         self.find_picks: tuple[object, tuple[int, ...]] = (None, ())
         self.finding: FindScreen | None = None
         self.listed: dict = {}
+        # How many messages the open folder held when it was listed; None
+        # until that is known (#600).
+        self.total_then: int | None = None
+        # Whether the folders have been read since: an older count says
+        # nothing of the list (#600).
+        self.counted = False
         # Whether what was last asked for is new, its results not shown
         # yet: asked again, it starts at the top (#646).
         self.unshown = True
@@ -643,11 +648,13 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
+        tree = FolderTree("Folders", id="tree")
+
         with Horizontal(id="mail"):
             with Vertical(id="folder-pane"):
-                yield FolderTree("Folders", id="tree")
+                yield tree
 
-            yield Divider(id="divider")
+            yield Divider(tree, id="divider")
             # Not "+", which marks a closed folder.
             yield TreeStrip("›", id="tree-strip", markup=False)  # noqa: RUF001
 
@@ -770,6 +777,10 @@ class MailScreen(Framed):
         self.show_status(f"Folder column: back to {usual}.")
 
     # ------------------------------------------------------------------------
+    def tree_scrolls(self) -> bool:
+        return self.query_one("#tree", FolderTree).more_than_fits()
+
+    # ------------------------------------------------------------------------
     def on_divider_drag(self, event: Divider.Drag) -> None:
         """The divider dragged: the width follows the pointer, within its
         limits; let go, it is kept."""
@@ -782,7 +793,12 @@ class MailScreen(Framed):
         if event.x is None:
             self.drag_from = None
             self.refresh_bindings()
-            self.keep_width()
+
+            if not event.sideways and self.tree_scrolls():
+                self.show_status(WHEEL_HINT)
+
+            else:
+                self.keep_width()
 
             return
 
@@ -1468,6 +1484,7 @@ class MailScreen(Framed):
                 not again
                 or isinstance(exc, ApiGone)
                 or retry.never_connected(exc)
+                or retry.tls_unsafe(exc)
                 or retry.login_unaccepted(exc)
             ):
                 self.follow_on()
@@ -1521,27 +1538,24 @@ class MailScreen(Framed):
         """``folder.list`` with how many messages each folder holds, for
         the tree; without, where the provider or the server cannot count
         them in one request, so the folders still show (#584)."""
-        try:
-            return await self.ask(
-                "folder.list",
-                {"counts": True},
-                doing="Reading the folders",
-                if_stopped=if_stopped,
-                since=since,
-                redo=redo,
-            )
+        refresher = self.mailctl.refresher
 
-        except ApiError as exc:
-            if render.error_code(exc) not in COUNTS_REFUSED:
-                raise
+        while True:
+            try:
+                return await self.ask(
+                    "folder.list",
+                    refresher.params(),
+                    doing="Reading the folders",
+                    if_stopped=if_stopped,
+                    since=since,
+                    redo=redo,
+                )
 
-        return await self.ask(
-            "folder.list",
-            doing="Reading the folders",
-            if_stopped=if_stopped,
-            since=since,
-            redo=redo,
-        )
+            except ApiError as exc:
+                if not refresher.no_counts(exc):
+                    refresher.unread(exc)
+
+                    raise
 
     # ------------------------------------------------------------------------
     def show_folders(self, document: dict) -> None:
@@ -1564,8 +1578,65 @@ class MailScreen(Framed):
             self.mailctl.keep_state()
 
         self.folders_read = True
+        self.note_total()
+        self.mailctl.refresher.was_read()
         self.refresh_bindings()
         self.call_after_refresh(self.restate)
+
+    # ------------------------------------------------------------------------
+    def show_refreshed(self, document: dict) -> None:
+        """The folders read by themselves: their counts and rows change,
+        and nothing else of the screen's (#600)."""
+        # The user's own rename, whose read of the folders failed.
+        if self.renamed is not None:
+            self.show_folders(document)
+
+            return
+
+        tree = self.query_one("#tree", FolderTree)
+        opened = str(self.listing.get("folder") or "")
+        was_there = opened in tree.folders
+        self.mailctl.folders = document
+        tree.reload(document, self.mailctl.open_folders)
+        self.note_total()
+        self.refresh_bindings()
+        self.restate()
+
+        if was_there and opened not in tree.folders:
+            self.show_status(
+                "The open folder is gone; choose another in the tree."
+            )
+
+    # ------------------------------------------------------------------------
+    def total_now(self) -> int | None:
+        """How many messages the open folder holds, as last read; None
+        where that is not known."""
+        tree = self.query_one("#tree", FolderTree)
+        folder = tree.folders.get(str(self.listing.get("folder") or ""))
+
+        return folder.messages if folder is not None else None
+
+    # ------------------------------------------------------------------------
+    def note_total(self) -> None:
+        """The folders have been read: the first count after the list is
+        the one the list goes with, where the list has not everything."""
+        self.counted = True
+
+        if self.total_then is None and self.listing:
+            self.total_then = self.total_now()
+
+    # ------------------------------------------------------------------------
+    def list_behind(self) -> bool:
+        """Whether the open folder holds another number of messages than
+        when it was listed, a search aside (#600)."""
+        total = self.total_now()
+
+        return (
+            self.counted
+            and not self.in_search
+            and None not in (total, self.total_then)
+            and total != self.total_then
+        )
 
     # ------------------------------------------------------------------------
     def on_tree_node_highlighted(self, event: Tree.NodeHighlighted) -> None:
@@ -1862,6 +1933,16 @@ class MailScreen(Framed):
         elif listing.get("more") and not self.own_number:
             self.own_number = len(listing.get("messages", []))
 
+        # ``mail.search`` gives no total, so a list with more to it takes
+        # the next count read (#600).
+        self.total_then = (
+            None if listing.get("more") else len(listing.get("messages", []))
+        )
+        self.counted = False
+
+        if self.unshown and not self.in_search:
+            self.mailctl.refresher.due_now()
+
         self.unshown = False
         self.loaded_at = time.monotonic() if loaded else float("-inf")
 
@@ -1987,13 +2068,17 @@ class MailScreen(Framed):
         does not. On the last message, the key that looks for more, first
         so that it is never the part cut off (#623). That it is a search's
         results, and what leaves them; how many messages the open folder
-        holds, where the tree is hidden or too narrow to show it and the
-        listing has fewer; and that there may be more than are listed. The
+        holds, where the tree does not show it whole and the listing has
+        fewer; and that there may be more than are listed. Before those two,
+        that the folders are out of date, which is also said beside another
+        folder's name, and that the list is behind its folder (#600). The
         folder and the count listed are at the line's start, and an empty
-        listing is said in the list pane (#584, #636). None of it beside
-        another folder's name (#529)."""
+        listing is said in the list pane (#584, #636). The rest is not said
+        beside another folder's name (#529)."""
+        stale = self.mailctl.refresher.words()
+
         if other := self.other_folder():
-            return other
+            return f"{other} {stale}".rstrip()
 
         words = []
         table = self.query_one("#messages", DataTable)
@@ -2012,6 +2097,12 @@ class MailScreen(Framed):
         if self.in_search and self.listing.get("messages"):
             words.append(f"Search; {key_words('escape')} leaves it.")
 
+        if stale:
+            words.append(stale)
+
+        if self.list_behind():
+            words.append("Folder changed; Ctrl+R lists it.")
+
         if counts := self.folder_counts():
             words.append(counts)
 
@@ -2026,12 +2117,12 @@ class MailScreen(Framed):
         last read, where the tree does not show it and the line's start,
         which counts those listed, says fewer; empty otherwise."""
         tree = self.query_one("#tree", FolderTree)
+        opened = str(self.listing.get("folder") or "")
 
-        if self.tree_shown and tree.counts_shown():
+        if self.tree_shown and tree.shows_whole(opened):
             return ""
 
-        folder = tree.folders.get(str(self.listing.get("folder") or ""))
-        total = folder.messages if folder is not None else None
+        total = self.total_now()
         listed = len(self.listing.get("messages", []) or [])
 
         if not total or total == listed:
@@ -2251,11 +2342,17 @@ class MailScreen(Framed):
         super().action_stop()
 
     # ------------------------------------------------------------------------
+    def on_screen_suspend(self) -> None:
+        """Something is over Mail, or another section is up."""
+        self.mailctl.refresher.give_way()
+
+    # ------------------------------------------------------------------------
     def on_screen_resume(self) -> None:
         # A menu closed on the way to another section.
         if self.app.screen is not self:
             return
 
+        self.mailctl.refresher.arm()
         self.follow()
 
         # Back from another section, not from a popup.
@@ -3693,6 +3790,12 @@ class MailScreen(Framed):
 
         uids = result.get("uids") or [result.get("uid")]
         folder = str(result.get("folder") or "")
+
+        if self.total_then is not None:
+            opened = self.listing.get("folder")
+            gone = len(uids) if folder == opened else 0
+            came = len(uids) if result.get("destination") == opened else 0
+            self.total_then = max(0, self.total_then + came - gone)
 
         if isinstance(self.mailctl.folders, dict):
             self.mailctl.folders = recounted(

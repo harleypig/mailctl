@@ -14,6 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from mailctl_tui import refresh
 from mailctl_tui.app import MailctlApp
 from textual import events
 
@@ -367,6 +368,14 @@ def own_config(tmp_path, monkeypatch) -> Path:
     monkeypatch.delenv("NO_COLOR", raising=False)
 
     return config
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture(autouse=True)
+def no_refresh(monkeypatch) -> None:
+    """The folders are not read again by themselves (#600), so a test that
+    counts requests has only those it makes; its own tests let them."""
+    monkeypatch.setattr(refresh, "QUIET", 3600.0)
 
 
 # ----------------------------------------------------------------------------

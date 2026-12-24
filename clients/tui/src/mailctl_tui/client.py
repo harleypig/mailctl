@@ -60,6 +60,7 @@ Notification = Callable[[str, dict], None]
 ServerRequest = Callable[[str, dict], Awaitable[dict]]
 Gone = Callable[[str], None]
 Answered = Callable[["Call", object], None]
+Sending = Callable[["Call"], None]
 
 
 class ApiError(Exception):
@@ -144,6 +145,7 @@ class ApiClient:
         on_request: ServerRequest,
         on_gone: Gone | None = None,
         on_answer: Answered | None = None,
+        on_send: Sending | None = None,
         env: dict[str, str] | None = None,
     ):
         self.command = command
@@ -153,6 +155,7 @@ class ApiClient:
         self._on_request = on_request
         self._on_gone = on_gone
         self._on_answer = on_answer
+        self._on_send = on_send
         self._closing = False
         self._calls: dict[int, Call] = {}
         self._process: asyncio.subprocess.Process | None = None
@@ -204,6 +207,10 @@ class ApiClient:
         self._calls[ident] = call
         self.outstanding[ident] = call
         future.add_done_callback(lambda done: self._settled(ident, done))
+
+        # Told first, so that a cancel it asks for goes ahead of this one.
+        if self._on_send is not None:
+            self._on_send(call)
 
         message: dict = {"jsonrpc": "2.0", "id": ident, "method": method}
 

@@ -164,7 +164,7 @@ Add a new file to its row.
 | Menus, keys, and the bottom rows | `menus`, `keys_menus`, `band`, `tips`, `errors`, `waits`, `about` |
 | Drawing, themes, and what is kept between runs | `legibility`, `settings` |
 | Keys faster than the screen is drawn | `quick_scroll`, `quick_places`, `double_dismiss`, `typed_over` |
-| The folder tree, and choosing or changing a folder | `tree`, `folder_actions`, `folder_alias`, `folder_choice`, `subfolder`, `no_match` |
+| The folder tree, and choosing or changing a folder | `tree`, `refresh_folders`, `folder_actions`, `folder_alias`, `folder_choice`, `subfolder`, `no_match` |
 | Finding, listing, and reading mail | `find`, `find_message`, `leave_search`, `load_more`, `reload`, `follow`, `every_header`, `double_click` |
 | A read whose connection failed tried again by itself, and every retry stopped once a login is not accepted | `retry` |
 | Changing mail | `mark_read`, `flag`, `delete`, `delete_all`, `move_all` |
@@ -182,6 +182,11 @@ Add a new file to its row.
   `test_retry.py`'s `pauses` holds each pause before a retry until the test
   ends it, and what was sent is counted from the stub's own record
   ([#599 - retries][i599]).
+- **Only `test_refresh_folders.py` lets the TUI refresh the folders by
+  itself.** Everywhere else `conftest.py`'s `no_refresh` stops the refresh,
+  so a test that counts requests has only its own. `test_refresh_folders.py`
+  turns the refresh back on, and makes one due with `again`
+  ([#600 - folder refresh][i600]).
 - **Post quick keys together.** Pilot's `press` lets the app settle after
   each key, so it never shows a press lost between two redraws
   ([#652 - quick key presses][i652]). `conftest.grab_twice` does the same
@@ -217,6 +222,7 @@ Add a new file to its row.
 [i674]: https://github.com/harleypig/mailctl/issues/674
 [i597]: https://github.com/harleypig/mailctl/issues/597
 [i599]: https://github.com/harleypig/mailctl/issues/599
+[i600]: https://github.com/harleypig/mailctl/issues/600
 [i652]: https://github.com/harleypig/mailctl/issues/652
 [i666]: https://github.com/harleypig/mailctl/issues/666
 [i670]: https://github.com/harleypig/mailctl/issues/670

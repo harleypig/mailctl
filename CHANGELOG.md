@@ -345,6 +345,22 @@ FEATURES:
 
 ENHANCEMENTS:
 
+* **The TUI keeps the numbers beside your folders up to date** ([#600]).
+  Every minute while you are on Mail, it reads the folders again, so new mail
+  shows without a key. It waits until you have been still for three seconds
+  and stops for anything you do. When the open folder has changed, the
+  status line says "Folder changed; Ctrl+R lists it."; when the folders
+  cannot be read, it says how old the numbers are, and no popup opens. After
+  a login that was refused, or may have been, the TUI does not read the
+  folders again by itself until a login works; after a secure connection
+  fails, not until the mail server answers. `refresh_folders_every` in
+  `tui.toml` sets how often, in seconds from 30 to 3600, or `"never"`.
+* **One large folder no longer hides the other folders' numbers in the TUI**
+  ([#600]). Each row now shows its own number where it fits, shortened from
+  1000 up where it must be: `1k`, `12k`, `2m`.
+* **The TUI's folder tree no longer has a scroll bar, which cut the names
+  short** ([#600]). With more folders than fit, the line beside the tree
+  shows which are in view, and the wheel over it scrolls them.
 * **The API's `config.test` can show the settings when a server fails**
   ([#608]). With the new `partial: true` it goes on to the second server
   where the first one fails, and answers with the settings in use, where
@@ -3122,6 +3138,7 @@ NOTES:
 [CVE-2026-115559]: https://www.cve.org/CVERecord?id=CVE-2026-115559
 [GHSA-m36c-mjgf-j579]: https://github.com/tonioo/sievelib/security/advisories/GHSA-m36c-mjgf-j579
 [#599]: https://github.com/harleypig/mailctl/issues/599
+[#600]: https://github.com/harleypig/mailctl/issues/600
 [#704]: https://github.com/harleypig/mailctl/issues/704
 [#711]: https://github.com/harleypig/mailctl/issues/711
 [#591]: https://github.com/harleypig/mailctl/issues/591
