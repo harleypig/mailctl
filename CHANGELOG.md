@@ -453,6 +453,21 @@ ENHANCEMENTS:
   `folder list --json` and `folder.list` gains `parent_only`, `true` for
   such a folder and `false` for every other. Without `--json`, the line of
   such a folder ends with `(only a parent of other folders)`.
+* **The TUI shows which folders only hold other folders, and offers to
+  create one when you move mail to it** ([#711]). Moving a message to such a
+  folder used to end in the mail server's error.
+  * The folder tree shows a `/` after its name. Enter, or a click on the
+    name, opens or closes it.
+  * `m` and `M` list it with `only folders` beside it, and choosing it asks
+    whether to create it. `y` creates it, and after `m` moves the message
+    too; after `M` the usual question follows. Close moves nothing.
+  * The filter form lists it the same way, and choosing it ticks "Create the
+    folder if it is missing". What a filter would change says that the
+    folder holds only folders, and whether it will take mail.
+  * Find leaves it out, since it has no mail to find.
+  * `N` takes its name, where before it said the folder was already there.
+  * When applying a filter is refused because of such a folder, the error
+    says how to create it.
 
 BUG FIXES:
 

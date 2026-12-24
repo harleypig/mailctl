@@ -39,9 +39,11 @@ __all__ = [
     "FolderNameScreen",
     "created_words",
     "creation",
+    "creation_for_mail",
     "failed_checks",
     "folder_name",
     "heading",
+    "not_in_webmail",
     "renamed_words",
     "renaming",
     "webmail_words",
@@ -186,6 +188,10 @@ class FolderNameScreen(SubfolderScreen):
         if whole == self.renaming:
             return f"{shown} is its name now.", self.NAME
 
+        # Creating it is what lets it take mail (#711).
+        if whole in self.only_folders and not self.renaming:
+            return None
+
         if whole in self.listed:
             return (
                 f"{shown} is already there. Choose another name.",
@@ -236,7 +242,8 @@ class FolderChangeScreen(Popup):
     paragraph each, then the last line and the buttons, which stay in sight
     however long the paragraphs are; Up, Down, PgUp, PgDn, Home and End
     scroll those. Close, the button the focus starts on, changes nothing;
-    ``y`` or the button, ``label``, carries it out. Dismissed with
+    ``y`` or the button, ``label``, carries it out. The last line says that
+    ``y`` is to ``do_it`` and Close to ``leave`` it. Dismissed with
     ``carry_out`` or None."""
 
     SCREEN = FOLDER_CHANGE
@@ -252,14 +259,21 @@ class FolderChangeScreen(Popup):
     """
 
     # ------------------------------------------------------------------------
-    def __init__(self, heading: str, what: list[str], label: str, do_it: str):
+    def __init__(
+        self,
+        heading: str,
+        what: list[str],
+        label: str,
+        do_it: str,
+        leave: str = "change the name",
+    ):
         key = key_words(str(command(FOLDER_CHANGE, "carry_out").key))
         super().__init__(
             heading,
             [(f"folder-{index}", words) for index, words in enumerate(what)],
             (("carry_out", f"{label}  {key}"),),
         )
-        self.last = f"Press {key} to {do_it}, or Close to change the name."
+        self.last = f"Press {key} to {do_it}, or Close to {leave}."
 
     # ------------------------------------------------------------------------
     def compose_lines(self) -> ComposeResult:
@@ -337,32 +351,63 @@ def listed(names: list[str]) -> str:
 
 
 # ----------------------------------------------------------------------------
+def also_made(plan: dict) -> list[str]:
+    """The other folders a ``folder.create.plan`` makes, as a paragraph;
+    empty for none."""
+    missing = [folder_name(each) for each in plan.get("missing_parents") or []]
+
+    if not missing:
+        return []
+
+    are = (
+        "is not a folder of its own yet."
+        if len(missing) == 1
+        else "are not folders of their own yet."
+    )
+
+    return [f"This also makes {listed(missing)}, which {are}"]
+
+
+# ----------------------------------------------------------------------------
 def creation(plan: dict, asked: str, webmail: bool) -> FolderChangeScreen:
     """The question for a ``folder.create.plan`` of the folder the popup
     showed as ``asked``, empty where it could not; ``webmail``, whether the
     provider hides folders from it."""
     name = str((plan.get("folder") or {}).get("folder") or "")
     alias = alias_paragraph(name, plan.get("alias"))
-    missing = [folder_name(each) for each in plan.get("missing_parents") or []]
     shows = " It will show in webmail too." if webmail else ""
     what = [f"Create {folder_name(name)}?{shows}"]
     what += moved_by_server(name, asked)
 
-    if missing:
-        what.append(
-            f"This also makes {listed(missing)}, which "
-            + (
-                "is not a folder of its own yet."
-                if len(missing) == 1
-                else "are not folders of their own yet."
-            )
-        )
-
     return FolderChangeScreen(
         heading("new_folder"),
-        [*what, *alias],
+        [*what, *also_made(plan), *alias],
         "Create it anyway" if alias else "Create it",
         "create it",
+    )
+
+
+# ----------------------------------------------------------------------------
+def creation_for_mail(
+    plan: dict, heading: str, moves: bool
+) -> FolderChangeScreen:
+    """The question for a ``folder.create.plan`` of a folder that mail was
+    to be moved to but that holds only folders, under the move's own
+    ``heading``; ``moves``, whether a yes moves the mail as well (#711)."""
+    name = str((plan.get("folder") or {}).get("folder") or "")
+    label = "Create it and move" if moves else "Create it"
+
+    return FolderChangeScreen(
+        heading,
+        [
+            f"{folder_name(name)} holds only folders, so mail can't go there."
+            "\nCreate it? The folders inside it stay as they are.",
+            *also_made(plan),
+            *alias_paragraph(name, plan.get("alias")),
+        ],
+        label,
+        label.lower(),
+        "move nothing",
     )
 
 
@@ -459,6 +504,14 @@ def renamed_words(plan: dict) -> str:
     filters = "1 filter" if count == 1 else f"{count} filters"
 
     return f"Renamed; {filters} changed. A backup was kept."
+
+
+# ----------------------------------------------------------------------------
+def not_in_webmail(many: bool) -> str:
+    """What follows the words of a move to a folder just created that
+    webmail could not be made to show; shorter after ``many`` messages, to
+    fit the tip row with their number (#711)."""
+    return f"Webmail doesn't show {'it' if many else 'the folder'}."
 
 
 # ----------------------------------------------------------------------------

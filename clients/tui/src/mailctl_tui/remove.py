@@ -8,10 +8,11 @@ What a delete does is mailctl's to say, never worked out here:
 :class:`DeleteScopeScreen` the two it chooses between.
 """
 
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Collection
+from dataclasses import dataclass, replace
 from typing import ClassVar
 
+from rich.cells import cell_len
 from rich.text import Text
 from textual import events
 from textual.app import ComposeResult
@@ -52,6 +53,7 @@ from .text import one_line
 __all__ = [
     "DELETING",
     "MOVING",
+    "MOVING_TO_NEW",
     "DeleteLimitScreen",
     "DeleteScopeScreen",
     "DeleteScreen",
@@ -536,9 +538,14 @@ class MoveFolder(ListSelect):
     popup with it."""
 
     PROMPT = "choose a folder"
-    # The whole row, beside a scroll bar: nothing follows a name. Both its
-    # ends show, since choosing one with ``m`` moves the message at once.
+    # The whole row, beside a scroll bar, but for what a note after the name
+    # takes. Both its ends show, since choosing one with ``m`` moves the
+    # message at once.
     NAME_WIDTH = TEXT_WIDTH - 3
+
+    # ------------------------------------------------------------------------
+    def width_beside(self, beside: str) -> int:
+        return self.NAME_WIDTH - (cell_len(beside) + 1 if beside else 0)
 
     # ------------------------------------------------------------------------
     def fitted(self, words: str, width: int) -> str:
@@ -562,7 +569,9 @@ class MoveFolder(ListSelect):
 class ToFolderScreen(Popup):
     """The folder to move mail in ``folder`` to, asked as ``label`` under
     ``lines``: chosen from the account's ``folders``, its own left out; or
-    typed, where they are not known. Dismissed with the folder, or None."""
+    typed, where they are not known. ``only`` are those that hold only
+    folders, which the list says beside them (#711). Dismissed with the
+    folder, or None."""
 
     FIELD: ClassVar[type[Input]]
 
@@ -576,6 +585,7 @@ class ToFolderScreen(Popup):
         label: str,
         folder: str,
         folders: FolderGroups | None,
+        only: Collection[str] = (),
     ):
         super().__init__(heading, lines)
         self.label = label
@@ -587,7 +597,8 @@ class ToFolderScreen(Popup):
             (
                 [name for name in server if name != folder],
                 [name for name in user if name != folder],
-            )
+            ),
+            only=only,
         )
 
     # ------------------------------------------------------------------------
@@ -659,7 +670,11 @@ class MoveScreen(ToFolderScreen):
 
     # ------------------------------------------------------------------------
     def __init__(
-        self, message: dict, folder: str, folders: FolderGroups | None
+        self,
+        message: dict,
+        folder: str,
+        folders: FolderGroups | None,
+        only: Collection[str] = (),
     ):
         super().__init__(
             heading("move_message"),
@@ -680,6 +695,7 @@ class MoveScreen(ToFolderScreen):
             "Move it to",
             folder,
             folders,
+            only,
         )
 
 
@@ -703,7 +719,13 @@ class MoveListedToScreen(ToFolderScreen):
     """
 
     # ------------------------------------------------------------------------
-    def __init__(self, count: int, folder: str, folders: FolderGroups | None):
+    def __init__(
+        self,
+        count: int,
+        folder: str,
+        folders: FolderGroups | None,
+        only: Collection[str] = (),
+    ):
         are = "is" if count == 1 else "are"
         choose = (
             "Choose a folder."
@@ -723,6 +745,7 @@ class MoveListedToScreen(ToFolderScreen):
             "Move it to" if count == 1 else "Move them to",
             folder,
             folders,
+            only,
         )
 
 
@@ -843,4 +866,11 @@ MOVING = Removal(
     MoveScopeScreen,
     MoveLimitScreen,
     if_stopped="Nothing was moved.",
+)
+
+# The same once the folder has been created for it (#711).
+MOVING_TO_NEW = replace(
+    MOVING,
+    nothing="The folder was created. Nothing was moved.",
+    if_stopped="The folder was created. Nothing was moved.",
 )

@@ -48,6 +48,8 @@ __all__ = [
     "folder_groups",
     "folders_of",
     "kept_inside",
+    "mail_folders",
+    "only_folders",
     "recounted",
     "widest",
 ]
@@ -79,11 +81,12 @@ def widest(columns: int) -> int:
 class Folder:
     """A row the tree can show: the folder's full name, which is what is
     opened; the name shown; its level; its parent and its folders; and
-    whether the server lists it. One it does not, but whose folders it
-    lists, holds folders, not mail. How many messages it holds itself,
-    where the server said; the ``role`` the server or a setting gives it,
-    empty for none; and whether webmail hides it, which it never does the
-    inbox or a folder the server does not list (#526)."""
+    whether the server lists it as one that takes mail. One it does not
+    holds folders, not mail: only folders inside it are listed, or it is
+    ``parent_only`` (#711). How many messages it holds itself, where the
+    server said; the ``role`` the server or a setting gives it, empty for
+    none; and whether webmail hides it, which it never does the inbox or a
+    folder that holds only folders (#526)."""
 
     name: str
     part: str
@@ -136,6 +139,19 @@ def kept_inside(document: dict) -> bool:
 
 
 # ----------------------------------------------------------------------------
+def only_folders(document: dict | None) -> frozenset[str]:
+    """The folders ``folder.list``'s ``document`` lists that hold only
+    other folders, so no mail can go there until they are created (#711)."""
+    return frozenset(
+        str(item["name"])
+        for item in (document or {}).get("folders", [])
+        if isinstance(item, dict)
+        and item.get("name")
+        and item.get("parent_only") is True
+    )
+
+
+# ----------------------------------------------------------------------------
 def folders_of(document: dict) -> tuple[dict[str, Folder], list[str]]:
     """``folder.list``'s folders as the tree's rows, by full name, and the
     top level's names in order."""
@@ -149,6 +165,7 @@ def folders_of(document: dict) -> tuple[dict[str, Folder], list[str]]:
         if isinstance(item, dict) and item.get("name")
     }
     names = list(items)
+    marked = only_folders(document)
     found: dict[str, Folder] = {}
 
     for name in names:
@@ -159,7 +176,7 @@ def folders_of(document: dict) -> tuple[dict[str, Folder], list[str]]:
 
         for depth, part in enumerate(parts):
             full = start + delimiter.join(parts[: depth + 1])
-            listed = full == name
+            listed = full == name and name not in marked
 
             if full in found:
                 found[full].listed = found[full].listed or listed
@@ -176,7 +193,9 @@ def folders_of(document: dict) -> tuple[dict[str, Folder], list[str]]:
         folder.messages = count(items[name].get("messages"))
         folder.role = str(items[name].get("role") or "")
         folder.hidden = (
-            items[name].get("subscribed") is False and not folder.inbox
+            items[name].get("subscribed") is False
+            and folder.listed
+            and not folder.inbox
         )
 
     for folder in found.values():
@@ -225,6 +244,19 @@ def folder_groups(document: dict) -> tuple[list[str], list[str]]:
         return parts[0] != "inbox", parts, name
 
     return sorted(server, key=server_place), sorted(user, key=place)
+
+
+# ----------------------------------------------------------------------------
+def mail_folders(document: dict) -> tuple[list[str], list[str]]:
+    """:func:`folder_groups`, without the folders that hold only folders,
+    which have no mail to find (#711)."""
+    only = only_folders(document)
+    server, user = folder_groups(document)
+
+    return (
+        [name for name in server if name not in only],
+        [name for name in user if name not in only],
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -456,7 +488,8 @@ class FolderTree(Tree[str]):
         self, node: TreeNode[str], base_style: Style, style: Style
     ) -> Text:
         """The row: its mark in the column left of its name, the name cut
-        to the room the tree has now."""
+        to the room the tree has now; ``/`` ends the name of a folder that
+        holds only folders, cut or not (#711)."""
         folder = self.folders.get(node.data or "")
 
         if folder is None:
@@ -471,7 +504,8 @@ class FolderTree(Tree[str]):
         counts = self.count_cell(folder) if self.counts_shown() else ""
         room = max(1, self.room() - len(indent) - 1 - len(counts))
         hidden = "~" if folder.hidden and self.marks_hidden else ""
-        name = cut(hidden + one_line(folder.part), room)
+        ending = "" if folder.listed else "/"
+        name = cut(hidden + one_line(folder.part), room - len(ending)) + ending
         label = Text(indent + mark + name)
 
         if counts:

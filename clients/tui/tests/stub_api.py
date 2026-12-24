@@ -35,7 +35,8 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   document for each UID it names, as text, ``message`` serving the rest;
 - ``folders``: the ``folder.list`` document; absent, the method is
   refused as one the stub does not have. A folder is sent with its
-  ``role``, null where the scene gives none; its ``messages``,
+  ``role``, null where the scene gives none, and ``parent_only``, false
+  where it gives none and left out where it gives null; its ``messages``,
   ``unseen`` and ``size`` are sent only to a request asking ``counts``,
   as the API sends them;
 - ``config_test``: the ``config.test`` document; given a list, each request
@@ -265,14 +266,21 @@ def noted(called: list[str], message: dict) -> None:
 # ----------------------------------------------------------------------------
 def counted(document: dict, counts: bool) -> dict:
     """``folder.list``'s document as sent: each folder's role, null where
-    the scene gives none, and its counts only where they were asked for."""
+    the scene gives none; ``parent_only``, left out where the scene has it
+    null, as an older API does; and its counts only where they were asked
+    for."""
     return {
         **document,
         "folders": [
             {
                 key: value
-                for key, value in {"role": None, **folder}.items()
-                if counts or key not in ("messages", "unseen", "size")
+                for key, value in {
+                    "role": None,
+                    "parent_only": False,
+                    **folder,
+                }.items()
+                if (counts or key not in ("messages", "unseen", "size"))
+                and (key, value) != ("parent_only", None)
             }
             for folder in document.get("folders", [])
         ],
@@ -502,6 +510,16 @@ def mark_plan(
 
 
 # ----------------------------------------------------------------------------
+def holds_only_folders(known: list[dict], name: str) -> bool:
+    """Whether the folder ``name`` cannot take mail; null in the scene is
+    one that cannot, and that ``folder.list`` does not say so of."""
+    return any(
+        each["name"] == name and each.get("parent_only", False) is not False
+        for each in known
+    )
+
+
+# ----------------------------------------------------------------------------
 def removal_plan(scene: dict, method: str, params: dict) -> dict:
     """The document ``mail.delete.plan`` or ``mail.move.plan`` returns, or
     its refusal, as mailctl/utilities/move_delete.py decides them."""
@@ -573,6 +591,18 @@ def removal_plan(scene: dict, method: str, params: dict) -> dict:
                 f"the messages are already in {folder!r}",
                 "move_same_folder",
                 {},
+            )
+
+        if holds_only_folders(known, params["destination"]):
+            raise Refused(
+                f"{params['destination']!r} exists only as a parent of other "
+                "folders, so no mail can go there; nothing was moved.",
+                "folder_parent_only",
+                {
+                    "folder": params["destination"],
+                    "operation": "folder create",
+                    "arguments": [params["destination"]],
+                },
             )
 
         if several:
@@ -789,7 +819,10 @@ def folder_change(scene: dict, held: dict, method: str, params: dict) -> dict:
     plan: dict = {"command": command, "changes": True}
 
     if command == "folder create":
-        if alike:
+        parent_only = holds_only_folders(folders["folders"], name)
+        there = name in known and not parent_only
+
+        if alike and not parent_only:
             raise Refused(
                 f"no folder {name!r}, but {alike[0]!r} is there",
                 "folder_case_variant",
@@ -797,11 +830,12 @@ def folder_change(scene: dict, held: dict, method: str, params: dict) -> dict:
             )
 
         plan |= {
-            "changes": name not in known,
+            "changes": not there,
             "folder": {
                 "requested": params["folder"],
                 "folder": name,
-                "status": "exists" if name in known else "create",
+                "status": "exists" if there else "create",
+                "parent_only": parent_only,
                 "subscribe": True,
             },
             "missing_parents": [],
@@ -869,7 +903,9 @@ def folder_changed(scene: dict, held: dict, plan: dict) -> tuple[dict, dict]:
         name = plan["folder"]["folder"]
         result |= {"folder": name, "subscribed": True, "subscribe_error": None}
         result |= scene.get("folder_result", {})
-        items.append({"name": name, "subscribed": result["subscribed"]})
+        made = {"name": name, "subscribed": result["subscribed"]}
+        # One that held only folders is in the list already.
+        items[:] = [each for each in items if each["name"] != name] + [made]
 
         return result, held
 

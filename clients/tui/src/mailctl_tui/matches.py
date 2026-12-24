@@ -10,7 +10,7 @@ turns the cell into a field to type a name in. The folder a filter moves
 mail to is chosen from a drop-down of the same kind (#523).
 """
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from typing import Any, ClassVar
 
 from rich.text import Text
@@ -106,6 +106,7 @@ OTHER_FOLDER_WORDS = "Other folder..."
 # Beside them: short enough for one row beside a scroll bar.
 TYPE_IT = "you type it"
 IN_A_FOLDER = "in a folder"
+ONLY_FOLDERS = "only folders"
 
 # The overlay's width, and the column its values start in, inside its
 # border and padding.
@@ -171,13 +172,20 @@ def choices(headers: Iterable[dict] | None) -> list[Choice]:
 
 # ----------------------------------------------------------------------------
 def grouped(
-    folders: FolderGroups, after_server: tuple[Choice, ...] = ()
+    folders: FolderGroups,
+    after_server: tuple[Choice, ...] = (),
+    only: Collection[str] = (),
 ) -> list[Choice]:
     """Every folder by its full name: the server's own, with
     ``after_server`` below them, a divider, then the user's; no divider
-    with nothing on either side of it (#584)."""
+    with nothing on either side of it (#584). Beside each of ``only``, that
+    it holds only folders (#711)."""
     server, user = (
-        [(name, one_line(name), "") for name in group] for group in folders
+        [
+            (name, one_line(name), ONLY_FOLDERS if name in only else "")
+            for name in group
+        ]
+        for group in folders
     )
     server += after_server
 
@@ -186,18 +194,24 @@ def grouped(
 
 # ----------------------------------------------------------------------------
 def folder_choices(
-    folders: FolderGroups, subfolders: bool = False
+    folders: FolderGroups,
+    subfolders: bool = False,
+    only: Collection[str] = (),
 ) -> list[Choice]:
     """The folder drop-down's entries: no folder, every folder, and a
     folder that does not exist yet, typed (#523), which comes before the
     user's, so it is reached without passing them all (#584); after it,
-    with ``subfolders``, one inside another folder (#634)."""
+    with ``subfolders``, one inside another folder (#634). ``only`` is
+    :func:`grouped`'s."""
     new: list[Choice] = [(NEW_FOLDER, NEW_FOLDER_WORDS, TYPE_IT)]
 
     if subfolders:
         new.append((NEW_SUBFOLDER, NEW_SUBFOLDER_WORDS, IN_A_FOLDER))
 
-    return [(NO_FOLDER, NO_FOLDER_WORDS, ""), *grouped(folders, tuple(new))]
+    return [
+        (NO_FOLDER, NO_FOLDER_WORDS, ""),
+        *grouped(folders, tuple(new), only),
+    ]
 
 
 # ----------------------------------------------------------------------------
@@ -221,10 +235,11 @@ def valid_name(name: str) -> bool:
 
 class FindingOverlay(SelectOverlay):
     """The open list of a :class:`ListSelect`; ``names`` are its entries in
-    full. While the letters last typed are found in no entry, Enter chooses
-    nothing and the list's bottom edge says ``unfound``. The words go there
-    because an open list covers the lines where its form or popup shows
-    messages (#683)."""
+    full, and ``noted`` the places of those with a note beside them that
+    typing does not search (#711). While the letters last typed are found in
+    no entry, Enter chooses nothing and the list's bottom edge says
+    ``unfound``. The words go there because an open list covers the lines
+    where its form or popup shows messages (#683)."""
 
     DEFAULT_CSS = """
     FindingOverlay {
@@ -243,9 +258,12 @@ class FindingOverlay(SelectOverlay):
     missed: var[bool] = var(False)
 
     # ------------------------------------------------------------------------
-    def __init__(self, names: list[str], unfound: str):
+    def __init__(
+        self, names: list[str], unfound: str, noted: Collection[int] = ()
+    ):
         super().__init__()
         self.names = names
+        self.noted = noted
         self.unfound = unfound
         self.waiting = ""
         # The letters last typed, kept when Textual forgets them, for
@@ -261,6 +279,15 @@ class FindingOverlay(SelectOverlay):
             self.before = self.highlighted
 
         found = super()._find_search_match(query)
+
+        # A note comes after every name, so one is found only where no name
+        # as listed is.
+        if (
+            found is not None
+            and found in self.noted
+            and query.lower() not in self.names[found].lower()
+        ):
+            found = None
 
         if found is None:
             # A long name is listed with part of it cut out, so search the
@@ -396,7 +423,13 @@ class ListSelect(Select[str]):
     def compose(self) -> ComposeResult:
         yield SelectCurrent(self.prompt)
         yield FindingOverlay(
-            [words for _, words, _ in self.entries], self.UNFOUND
+            [words for _, words, _ in self.entries],
+            self.UNFOUND,
+            [
+                index
+                for index, (_, _, beside) in enumerate(self.entries)
+                if beside == ONLY_FOLDERS
+            ],
         ).data_bind(compact=Select.compact)
 
     # ------------------------------------------------------------------------
@@ -409,6 +442,11 @@ class ListSelect(Select[str]):
         }
 
     # ------------------------------------------------------------------------
+    def width_beside(self, beside: str) -> int:
+        """The width of an entry's own words with ``beside`` after them."""
+        return self.NAME_WIDTH
+
+    # ------------------------------------------------------------------------
     def fitted(self, words: str, width: int) -> str:
         """An entry's own words, in ``width`` columns of the list."""
         return cut(words, width)
@@ -416,9 +454,9 @@ class ListSelect(Select[str]):
     # ------------------------------------------------------------------------
     def _setup_options_renderables(self) -> None:
         listed: list[Option] = []
-        width = self.NAME_WIDTH
 
         for key, words, beside in self.entries:
+            width = self.width_beside(beside)
             prompt = (
                 Text(words, style="dim")
                 if key == DIVIDER
@@ -426,7 +464,7 @@ class ListSelect(Select[str]):
             )
 
             if beside:
-                prompt.append(" " * (width - len(prompt)))
+                prompt.append(" " * (width - prompt.cell_len))
                 prompt.append(cut(beside, TEXT_WIDTH - width), style="dim")
 
             listed.append(Option(prompt, disabled=key == DIVIDER))

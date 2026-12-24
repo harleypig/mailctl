@@ -24,7 +24,7 @@ from .matches import (
 from .offer import SUBFOLDER, bindings, enter_binding, key_words
 from .popup import Popup
 from .text import one_line
-from .tree import folder_groups, folders_of
+from .tree import folder_groups, folders_of, only_folders
 
 __all__ = [
     "ParentFolder",
@@ -34,6 +34,8 @@ __all__ = [
     "parents",
 ]
 
+CREATED_ON_SAVE = '"{}": created when the filter is saved.'
+
 
 # ----------------------------------------------------------------------------
 def parents(document: dict) -> FolderGroups:
@@ -41,9 +43,9 @@ def parents(document: dict) -> FolderGroups:
     under, grouped as the form's list is: every one listed, and every one
     that is only part of a longer name."""
     found, _top = folders_of(document)
-    implied = [
-        {"name": name} for name, folder in found.items() if not folder.listed
-    ]
+    server, user = folder_groups(document)
+    listed = {*server, *user}
+    implied = [{"name": name} for name in found if name not in listed]
 
     return folder_groups(
         {**document, "folders": [*document.get("folders", []), *implied]}
@@ -143,6 +145,8 @@ class SubfolderScreen(Popup):
         self.listed = [
             name for group in folder_groups(document) for name in group
         ]
+        # Of those, the ones that creating makes able to take mail (#711).
+        self.only_folders = only_folders(document)
         self.delimiter = str(document.get("delimiter") or "")
         self.parent_folder = parent
         self.own_name = name
@@ -247,6 +251,9 @@ class SubfolderScreen(Popup):
             words = refusal[0]
             warning = refused or self.holds_separator()
 
+        elif whole in self.only_folders:
+            words = CREATED_ON_SAVE.format(one_line(whole))
+
         elif whole in alike:
             words = (
                 f'"{one_line(whole)}" is already there. The filter will '
@@ -261,7 +268,7 @@ class SubfolderScreen(Popup):
             warning = True
 
         else:
-            words = f'"{one_line(whole)}": created when the filter is saved.'
+            words = CREATED_ON_SAVE.format(one_line(whole))
 
         return words, warning
 

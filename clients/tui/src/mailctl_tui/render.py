@@ -619,6 +619,42 @@ def actions(document: dict) -> str:
     return ", then ".join(words) or "(nothing)"
 
 
+# What a plan says of a folder that holds only folders, by its status.
+HOLDS_ONLY_FOLDERS = {
+    "missing": "holds only folders, so mail can't go there.",
+    "create": "holds only folders. It will take mail too.",
+    "create-and-on-delivery": "holds only folders. It will take mail too.",
+    "created-on-delivery": "holds only folders until mail is moved there.",
+    "uncreatable": "holds only folders and can't be created here.",
+}
+
+
+# ----------------------------------------------------------------------------
+def only_folders_lines(document: dict) -> list[str]:
+    """What the plan says of a folder that holds only folders (#711)."""
+    status = document.get("status")
+    lines = []
+
+    if words := HOLDS_ONLY_FOLDERS.get(str(status)):
+        lines.append(f"{quoted(document.get('folder', ''))} {words}")
+
+    if document.get("subscribe") and status in (
+        "create",
+        "create-and-on-delivery",
+    ):
+        lines.append("It will show in webmail.")
+
+    variants = [quoted(name) for name in document.get("case_variants", [])]
+
+    if variants:
+        others = (
+            "is another folder" if len(variants) == 1 else "are other folders"
+        )
+        lines.append(f"{', '.join(variants)} {others}: capitals count.")
+
+    return lines
+
+
 # ----------------------------------------------------------------------------
 def folder_lines(document: dict | None) -> list[str]:
     """What the plan says of the folder mail is moved to."""
@@ -638,6 +674,9 @@ def folder_lines(document: dict | None) -> list[str]:
         lines.append(
             f"{quoted(document.get('requested', ''))} is the folder {folder}."
         )
+
+    if document.get("parent_only"):
+        return lines + only_folders_lines(document)
 
     status = document.get("status")
     shown = " and shown in webmail" if document.get("subscribe") else ""
@@ -838,6 +877,9 @@ def plan_warnings(plan: dict) -> list[str]:
 
 # A folder the filter names that is not there, and will not be made.
 CAREFUL_FOLDERS = ("missing", "uncreatable")
+
+# The code of a refusal to put mail in a folder that holds only folders.
+PARENT_ONLY = "folder_parent_only"
 
 
 # ----------------------------------------------------------------------------
