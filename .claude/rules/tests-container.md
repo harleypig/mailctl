@@ -27,9 +27,11 @@ called directly, `MAILCTL_CONTAINER=1 .venv/bin/pytest -v
 tests/container/test_image.py` ([#387][i387]).
 
 - **What it proves.** `filter add` merging beside a Roundcube-written rule
-  (ADR 0002), `filter remove`, `filter move`, `filter disable` then `filter
-  enable` (a replaced disabled rule staying disabled), a fresh account's new
-  active script, `filterset backup` then `filterset restore` byte for byte,
+  (ADR 0002), `filter remove`, `filter move`, `filter extend` in
+  `test_extend_rule.py` (the message the match came from is filed when
+  delivered again, for each comparison), `filter disable` then `filter enable`
+  (a replaced disabled rule staying disabled), a fresh account's new active
+  script, `filterset backup` then `filterset restore` byte for byte,
   `--create-folder` with and without `--no-subscribe` and the `folder
   subscribe` / `folder unsubscribe` toggles, `filter apply` moving, flagging
   and discarding existing mail, `filter apply --keep` copying it as the saved

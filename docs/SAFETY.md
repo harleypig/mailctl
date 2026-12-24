@@ -1,25 +1,25 @@
 # Safety
 
 * `--dry-run` changes nothing, on every mutating command. It prints whatever
-  that command would have changed: the diff for `filter add`,
+  that command would have changed: the diff for `filter add`, `filter extend`,
   `filter remove`, `filter move`, `filter disable`, `filter enable`, and
   `filter rename`; the list of matching messages for `filter apply`; each
   message's flags and what would change for `mail mark`; the messages and
-  where they would go for `mail move` and `mail delete`; the file that
-  would have been written for `filterset backup`; the folders that would
-  move, and the diff, for `folder rename`; each proposed change, and the
-  diff, for `filter optimize`.
+  where they would go for `mail move` and `mail delete`; the file that would
+  have been written for `filterset backup`; the folders that would move, and
+  the diff, for `folder rename`; each proposed change, and the diff, for
+  `filter optimize`.
 * `filter add` **never touches mail already delivered**; `filter apply` is the
   only command that does. After saving a filter, `filter add` says so and
   points at `filter apply`.
-* `--like`, on `mail search`, `filter add`, and `filter apply`, **shows you
-  the message first** — Date, From, To, Subject, and List-Id when it has one —
-  before anything is derived from it, and so before a filter is written or
-  mail is moved. The UID is something you read out of webmail by hand, and the
-  derived criteria look equally plausible whichever message produced them, so
-  the headers are the only thing that catches a mistyped digit before mail
-  starts moving. `--uidvalidity` catches a UID that has gone stale (see [*Mark
-  messages*][mark]).
+* `--like`, on `mail search`, `filter add`, `filter extend`, and `filter
+  apply`, **shows you the message first** — Date, From, To, Subject, and
+  List-Id when it has one — before anything is derived from it, and so before
+  a filter is written or mail is moved. The UID is something you read out of
+  webmail by hand, and the derived criteria look equally plausible whichever
+  message produced them, so the headers are the only thing that catches a
+  mistyped digit before mail starts moving. `--uidvalidity` catches a UID that
+  has gone stale (see [*Mark messages*][mark]).
 * `folder rename` **has the server check the rewritten filter set before it
   touches the folder**, then renames, fixes the subscriptions, and stores the
   filter set straight after, so a filter points at a missing folder for as

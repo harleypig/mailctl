@@ -270,7 +270,7 @@ better."* The groups, in the order the top-level help lists them:
 ```text
 mailctl mail      search · view · mark · move · delete · senders
 mailctl folder    list · create · rename · subscribe · unsubscribe
-mailctl filter    list · add · apply · remove · move · rename · enable · disable · optimize
+mailctl filter    list · add · apply · remove · move · extend · rename · enable · disable · optimize
 mailctl filterset list · show · backup · backups · restore · activate · deactivate
 mailctl server    test · probe · baseline save|show|check
 mailctl config    test · migrate

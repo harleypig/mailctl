@@ -1,0 +1,49 @@
+$ mailctl filter extend code-hosts --like 7 --derive subject,cc --dry-run
+exit: 0
+--- stdout
+Message uid 7 in 'INBOX':
+  Date:    Tue, 3 Feb 2026 04:05:06 +0000
+  From:    Someone <noreply@github.com>
+  To:      user@example.com
+  Subject: New issue
+  List-Id: Some list <repo.github.com>
+
+Filter 'code-hosts' in filter set 'managesieve':
+  added:  Subject contains 'New issue'
+  when:   List-Id contains 'cli.github.com' OR From contains 'notifications@gitlab.com' OR Subject contains 'New issue'
+  then:   files the message into 'INBOX.Lists'; stops
+  effect: takes more mail than before: any one match is enough
+
+Note: the filter set on the server is not in mailctl's formatting, so uploading re-indents the whole file. The diff below shows only the filter change; no filter body is altered.
+
+--- diff ---
+--- managesieve (current)
++++ managesieve (proposed)
+@@ -1,7 +1,7 @@
+ require ["fileinto"];
+ 
+ # rule:[code-hosts]
+-if anyof (header :contains "List-Id" "cli.github.com", header :contains "From" "notifications@gitlab.com") {
++if anyof (header :contains "List-Id" "cli.github.com", header :contains "From" "notifications@gitlab.com", header :contains "Subject" "New issue") {
+     fileinto "INBOX.Lists";
+     stop;
+ }
+
+--- end diff ---
+
+[dry-run] the filter set was NOT uploaded.
+
+--- stderr
+warning: message has no 'cc' header; skipping it
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (7,))
+('logout',)

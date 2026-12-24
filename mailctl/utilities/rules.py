@@ -275,13 +275,27 @@ def filter_documents(
 
     for rule in report.rules:
         try:
-            documents.append(_filter_document(session, report, rule))
+            documents.append(filter_document(session, report, rule))
 
         except MailctlError as exc:
-            why = exc.fields.get("why", str(exc))
-            documents.append(_not_modelled(rule.name, str(why)))
+            documents.append(exc)
 
     return documents
+
+
+# ----------------------------------------------------------------------------
+def filter_document(
+    session: Session, report: RulesReport, rule: Rule
+) -> FilterDocument:
+    """One read filter's document, as :func:`filter_documents` gives it;
+    refused, coded ``filter_not_modelled``, where it has none."""
+    try:
+        return _filter_document(session, report, rule)
+
+    except MailctlError as exc:
+        why = exc.fields.get("why", str(exc))
+
+        raise _not_modelled(rule.name, str(why)) from exc
 
 
 # ----------------------------------------------------------------------------
@@ -303,7 +317,7 @@ def _filter_document(
         rule.name,
         criteria,
         dialect.translate_actions(
-            spec, spec.fileinto or "", _creates_folder(session, rule)
+            spec, spec.fileinto or "", creates_folder(session, rule)
         ),
         replace=True,
         placement=None,
@@ -659,7 +673,7 @@ def placement_analysis(
 
 
 # ----------------------------------------------------------------------------
-def _creates_folder(session: Session, rule: Rule) -> bool:
+def creates_folder(session: Session, rule: Rule) -> bool:
     """Whether ``rule``, as read from the server, creates the folder it
     files into as mail arrives."""
     return any(step.creates for step in describe_rule(session, rule))
@@ -702,7 +716,7 @@ def keep_delivery_create(
         None,
     )
 
-    if replaced is None or not _creates_folder(session, replaced):
+    if replaced is None or not creates_folder(session, replaced):
         return folder
 
     delivery = session.dialect.delivery_create(

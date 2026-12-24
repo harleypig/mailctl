@@ -1,0 +1,14 @@
+$ mailctl filter extend exact --body word
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: every match of filter 'exact' compares by 'is', and a body match is always a substring test, so the filter cannot take one
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls

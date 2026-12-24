@@ -63,6 +63,7 @@ MUTATING = [
     "filter apply",
     "filter disable",
     "filter enable",
+    "filter extend",
     "filter move",
     "filter optimize",
     "filter remove",
