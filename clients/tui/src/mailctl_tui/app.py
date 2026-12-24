@@ -17,7 +17,7 @@ import sys
 import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 from rich.console import RenderableType
 from rich.text import Text
@@ -116,8 +116,11 @@ class PasswordScreen(ModalScreen[str | None], ClosesOnce):
         width: 100%;
         margin-bottom: 1;
     }
-    PasswordScreen #refused {
+    PasswordScreen #refused, PasswordScreen #altered {
         color: $error;
+    }
+    PasswordScreen #altered {
+        display: none;
     }
     """
 
@@ -126,6 +129,8 @@ class PasswordScreen(ModalScreen[str | None], ClosesOnce):
         super().__init__()
         self.prompt = prompt
         self.refused = refused
+        # The app's count of drops when the field was last empty.
+        self.drops = 0
 
     # ------------------------------------------------------------------------
     def compose(self) -> ComposeResult:
@@ -139,14 +144,43 @@ class PasswordScreen(ModalScreen[str | None], ClosesOnce):
                     id="refused",
                 )
 
+            yield Label(
+                Text(
+                    "Some of that was not valid text. Type the password again."
+                ),
+                id="altered",
+            )
             yield Label(Text(one_line(self.prompt) or "Password:"))
             yield Input(password=True, id="password")
             yield Label(Text("Enter to send it, Escape to cancel."))
 
     # ------------------------------------------------------------------------
+    def on_mount(self) -> None:
+        self.drops = cast("MailctlApp", self.app).drops
+
+    # ------------------------------------------------------------------------
+    def altered(self, drops: int) -> None:
+        """Input was dropped, the ``drops``th time this run: the field may
+        hold a password with a part missing, so start it again."""
+        self.drops = drops
+        self.query_one(Input).value = ""
+        self.query_one("#altered").display = True
+
+    # ------------------------------------------------------------------------
     def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()
         value = event.value
+        drops = cast("MailctlApp", self.app).drops
+
+        if drops != self.drops:
+            self.altered(drops)
+
+            return
+
+        if not value and self.query_one("#altered").display:
+            # Enter meant for what was just cleared.
+            return
+
         event.input.value = ""
         self.dismiss(value)
 
@@ -344,10 +378,17 @@ class MailctlApp(App[None]):
         # the general ones; and which screen's they are.
         self.own_tips: list[tips.Tip] = []
         self.own_for: tuple[tips.Tip, ...] = ()
-        # A fatal error has ended the app; Textual sets its own return code
-        # for one its handlers raise, but not for a ``panic``.
+        # Whether a fatal error has ended the app. Textual sets a return
+        # code for an error raised in a handler, but not for a ``panic``.
         self.died = False
+        # Input dropped as not UTF-8 (#666): how many times, set on the
+        # driver's input thread ahead of the keys that follow; the pastes it
+        # was in, and the pastes seen, each counted from 1.
+        self.drops = 0
+        self.altered_pastes: set[int] = set()
+        self.pastes = 0
         self.said_dropped = False
+        self.event_loop: asyncio.AbstractEventLoop | None = None
         self.client = self.new_client()
 
     # ------------------------------------------------------------------------
@@ -359,18 +400,14 @@ class MailctlApp(App[None]):
             return
 
         self.died = True
-        error = sys.exception()
-        kind = f" ({type(error).__name__})" if error else ""
-        super().panic(
-            Text(f"mailctl-tui stopped on an unexpected error{kind}.")
-        )
+        super().panic(Text(stopped_on(sys.exception())))
 
     # ------------------------------------------------------------------------
     def _fatal_error(self) -> None:
-        # Textual's own, private, prints a traceback with every local
-        # variable, a password among them. Read against Textual 8.2.8,
-        # where ``_handle_exception`` calls it; test_bad_input.py fails
-        # if that stops being so.
+        # Overrides a private Textual method, which prints a traceback with
+        # every local variable, a password among them. In Textual 8.2.8
+        # ``_handle_exception`` calls it; test_bad_input.py fails if that
+        # stops being so.
         self.panic()
 
     # ------------------------------------------------------------------------
@@ -385,6 +422,7 @@ class MailctlApp(App[None]):
 
     # ------------------------------------------------------------------------
     async def on_mount(self) -> None:
+        self.event_loop = asyncio.get_running_loop()
         # Mail opens first (D18). Switched to here, not named Textual's
         # DEFAULT_MODE: a first mode's screen mounts before it is on the
         # stack, and an Input mounting then asks for a screen there is
@@ -700,7 +738,15 @@ class MailctlApp(App[None]):
         ):
             self.screen.user_acted()
 
+        # A paste comes here first, then again if no widget takes it.
+        pasted = isinstance(event, events.Paste) and not event.is_forwarded
         await super().on_event(event)
+
+        if pasted:
+            self.pastes += 1
+
+            if self.pastes in self.altered_pastes:
+                self.input_dropped(self.drops)
 
     # ------------------------------------------------------------------------
     def show_filters(self, document: dict) -> None:
@@ -1007,9 +1053,37 @@ class MailctlApp(App[None]):
         self.restart_row()
 
     # ------------------------------------------------------------------------
-    def input_dropped(self) -> None:
-        """Say, once a run, that a byte that was not UTF-8 was dropped."""
-        if not self.said_dropped:
+    def dropped(self, paste: int) -> None:
+        """Called on the driver's input thread as it drops input that was
+        not UTF-8, in the ``paste``th paste, or in none for 0."""
+        self.drops += 1
+
+        if paste:
+            # Said once the paste has reached the field, in ``on_event``.
+            self.altered_pastes.add(paste)
+
+        elif self.event_loop is not None:
+            # As the driver sends a key, so it keeps its place among them.
+            asyncio.run_coroutine_threadsafe(
+                self.tell_dropped(self.drops), self.event_loop
+            )
+
+    # ------------------------------------------------------------------------
+    async def tell_dropped(self, drops: int) -> None:
+        self.call_later(self.input_dropped, drops)
+
+    # ------------------------------------------------------------------------
+    def input_dropped(self, drops: int) -> None:
+        """Say that input was dropped: at the password prompt each time,
+        the field cleared; anywhere else once a run, on the tip row."""
+        screen = self.screen
+
+        if isinstance(screen, PasswordScreen):
+            if screen.is_mounted and drops > screen.drops:
+                # Through the field's own queue, after what was typed.
+                screen.query_one(Input).call_later(screen.altered, drops)
+
+        elif not self.said_dropped:
             self.said_dropped = True
             self.notification("Dropped input that was not valid text.")
 
@@ -1301,6 +1375,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 # ----------------------------------------------------------------------------
+def stopped_on(error: BaseException | None) -> str:
+    """What a fatal error says: its type, never its own words."""
+    kind = f" ({type(error).__name__})" if error else ""
+
+    return f"mailctl-tui stopped on an unexpected error{kind}."
+
+
+# ----------------------------------------------------------------------------
 def main(argv: list[str] | None = None) -> int:
     args, passed = build_parser().parse_known_args(argv)
     api = shlex.split(args.api)
@@ -1314,9 +1396,27 @@ def main(argv: list[str] | None = None) -> int:
     if asked is not None:
         return about.run([*api, *asked])
 
-    tui = MailctlApp([*api, *passed])
-    drop_bad_input(tui.driver_class, lambda: tui.call_later(tui.input_dropped))
-    tui.run()
+    if not hasattr(App, "_fatal_error"):
+        # MailctlApp overrides it to keep what was typed off the screen.
+        print(
+            "mailctl-tui: this version of Textual is not supported; "
+            "reinstall mailctl-tui.",
+            file=sys.stderr,
+        )
+
+        return 1
+
+    try:
+        tui = MailctlApp([*api, *passed])
+        drop_bad_input(tui.driver_class, tui.dropped)
+        tui.run()
+
+    except BaseException as exc:
+        # Python's own traceback has the error's words, which may hold what
+        # was typed.
+        print(stopped_on(exc), file=sys.stderr)
+
+        return 1
 
     return 1 if tui.died else tui.return_code or 0
 

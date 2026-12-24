@@ -1,6 +1,6 @@
 """Input that is not valid UTF-8, dropped before Textual decodes it (#666).
 
-Textual's Linux driver decodes what the terminal sends strictly, so one bad
+Textual's Linux driver strictly decodes what the terminal sends, so one bad
 byte raises in its input thread and ends the app. Upstream this is
 Textualize/textual#6456. Remove this module once a Textual release carries
 the fix; ``test_bad_input.py`` fails if it stops taking effect before then.
@@ -9,57 +9,120 @@ the fix; ``test_bad_input.py`` fails if it stops taking effect before then.
 import codecs
 import re
 import sys
+import time
 from collections.abc import Callable
 from functools import partial
 
+from textual import constants
 from textual.driver import Driver
 
 __all__ = ["Decoder", "drop_bad_input"]
 
 LINUX_DRIVER = "textual.drivers.linux_driver"
 
-# A mouse report in the old form, a position being one raw byte each way. A
-# terminal goes back to it when it is rebuilt under a running app, as when
-# tmux is attached again (Textualize/textual#6668). Without its bad byte the
-# rest would be read as keys, so it goes whole.
+PASTE_BEGINS = b"\x1b[200~"
+PASTE_MARKS = re.compile(rb"(\x1b\[20[01]~)")
+
+# A mouse report in the old form, which gives the column and the row as one
+# raw byte each. A terminal goes back to it when it is rebuilt under a
+# running app, as when tmux is attached again (Textualize/textual#6668).
 OLD_MOUSE = re.compile(rb"\x1b\[M[\x20-\xff]{3}")
-OLD_MOUSE_BEGUN = re.compile(rb"\x1b\[M[\x20-\xff]{0,2}\Z")
+# The same, or as much of one as a read ends with.
+OLD_MOUSE_SO_FAR = re.compile(
+    rb"(?<=\x1b\[M)(?:[\x20-\xff]{3}|[\x20-\xff]{1,2}\Z)"
+)
+
+# The start of a paste's mark or of a mouse report, its bytes made safe,
+# that a read ends with.
+BEGUN = re.compile(rb"\x1b(?:\[(?:M!{0,2}|2(?:0[01]?)?)?)?\Z")
 
 # How ``surrogateescape`` marks a byte that is not UTF-8.
 BAD = re.compile("[\udc80-\udcff]")
 
 
 class Decoder:
-    """Decodes as UTF-8 and leaves out what is not, calling ``dropped``
-    when it does, with nothing about what or how much."""
+    """Decodes as UTF-8 and leaves out what is not. It then calls
+    ``dropped``, without saying what was left out or how much: only which
+    paste, counted from 1, it was in, or 0 for none.
+
+    In a paste only the bad bytes go. Outside one the whole read does,
+    since a bad byte may be part of a character in another encoding or of
+    a control code, whose other bytes would be read as keys."""
 
     # ------------------------------------------------------------------------
-    def __init__(self, dropped: Callable[[], object]):
+    def __init__(self, dropped: Callable[[int], object]):
         self.dropped = dropped
-        self.begun = b""
         self.utf8 = codecs.getincrementaldecoder("utf-8")("surrogateescape")
+        self.pasting = False
+        self.pastes = 0
+        # The sequence the last read ended partway through, already given
+        # to Textual, and when; Textual waits ESCAPE_DELAY for the rest.
+        self.begun = b""
+        self.read_at = 0.0
 
     # ------------------------------------------------------------------------
     def decode(self, data: bytes, final: bool = False) -> str:
-        data = OLD_MOUSE.sub(b"", self.begun + data)
-        begun = None if final else OLD_MOUSE_BEGUN.search(data)
-        self.begun = begun[0] if begun else b""
-        text = self.utf8.decode(data.removesuffix(self.begun), final)
-        kept = BAD.sub("", text)
+        now = time.monotonic()
+        late = now - self.read_at > constants.ESCAPE_DELAY
+        begun = b"" if late else self.begun
+        self.read_at = now
+        self.begun = b""
+        parts = PASTE_MARKS.split(begun + data)
+        kept = []
 
-        if kept != text:
-            self.dropped()
+        for index, part in enumerate(parts):
+            if PASTE_MARKS.fullmatch(part):
+                starts = part == PASTE_BEGINS
+                self.pastes += starts and not self.pasting
+                self.pasting = starts
+                kept.append(part.decode())
 
-        return kept
+                continue
+
+            ends = final or index < len(parts) - 1
+            given = begun if index == 0 and part.startswith(begun) else b""
+            kept.append(self.keep(part, given, ends))
+
+        return "".join(kept)[len(begun) :]
+
+    # ------------------------------------------------------------------------
+    def keep(self, part: bytes, given: bytes, ends: bool) -> str:
+        """What is kept of ``part``, all in a paste or all outside one,
+        which starts with what was ``given`` to Textual already."""
+        if self.pasting:
+            whole = part
+            part = given + OLD_MOUSE.sub(b"", part[len(given) :])
+            text = self.utf8.decode(part, ends)
+            good = BAD.sub("", text)
+
+            if good != text or part != whole:
+                self.dropped(self.pastes)
+
+        else:
+            # Textual reads a report whole and ignores it, once its bytes
+            # are ones it can decode.
+            part = OLD_MOUSE_SO_FAR.sub(lambda m: b"!" * len(m[0]), part)
+            good = self.utf8.decode(part, ends)
+
+            if BAD.search(good):
+                self.utf8.reset()
+                self.dropped(0)
+
+                return given.decode()
+
+        if found := BEGUN.search(part):
+            self.begun = found[0]
+
+        return good
 
 
 # ----------------------------------------------------------------------------
 def drop_bad_input(
-    driver_class: type[Driver], dropped: Callable[[], object]
+    driver_class: type[Driver], dropped: Callable[[int], object]
 ) -> None:
     """Give Textual's Linux driver a :class:`Decoder` in place of its own;
     any other driver is left alone. ``dropped`` is called on the driver's
-    input thread."""
+    input thread, before Textual is given the rest of the read."""
     if driver_class.__module__ == LINUX_DRIVER:
         # Read against Textual 8.2.8: ``run_input_thread`` calls
         # ``getincrementaldecoder("utf-8")().decode``.

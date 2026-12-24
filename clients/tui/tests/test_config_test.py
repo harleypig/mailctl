@@ -661,6 +661,7 @@ def test_any_other_words_open_the_interface(monkeypatch, words):
 
     class Opened:
         driver_class = HeadlessDriver
+        dropped = None
         died = False
         return_code = 0
 

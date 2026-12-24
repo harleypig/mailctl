@@ -45,7 +45,9 @@ line easy to cross by accident, so a test holds it (*The bar*, below).
 
 ### Framework
 
-**Textual**, pinned `textual>=8.2,<9`. 8.2.8 is the newest release, of
+**Textual**, pinned `textual>=8.2.5,<8.3`: the TUI does not start on 8.2.4
+or earlier, and it relies on two private names read in 8.2.8 (narrowed from
+`>=8.2,<9` on 2026-12-23, #666 - bad input). 8.2.8 is the newest release, of
 2026-06-30, and declares Python 3.9 to 3.14, which covers mailctl's 3.11
 floor. It gives this client four things it needs, each checked against
 its documentation on 2026-10-30 (*Sources*):
