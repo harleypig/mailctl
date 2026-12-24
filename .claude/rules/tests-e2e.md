@@ -72,11 +72,13 @@ only under `MAILCTL_E2E_PULL=1`, because a release is not the checkout.
   `wait_for` what the screen shows, `wait_for_exit`. It works out the screen
   from the output rather than searching the output, since Textual redraws
   only the cells that change: a password typed into an unmasked field is
-  never one run of bytes. `never` names the secrets, looked for on the
-  screen and in the output after every read. A control sequence it does not
-  know fails the test, so a Textual that sends a new one is a change to
-  `terminal.py`. Wait for something on the screen, never for it to settle:
-  the TUI refreshes by itself.
+  never one run of bytes. `never` names the secrets, looked for on the screen
+  and in the output after every read. One that shows sets `leaked` and fails
+  nothing by itself, so the test asserts that `leaked` is false, last of all
+  after `wait_for_exit`. A control sequence it does not know fails the test,
+  so a Textual that sends a new one is a change to `terminal.py`. Wait for
+  something on the screen, never for it to settle: the TUI refreshes by
+  itself.
 - **The test server and a config.** `dovecot` is the container tier's
   Dovecot and Pigeonhole, started only when a test asks for it.
   `mail_config(variant)` writes a config in a temporary `XDG_CONFIG_HOME`
@@ -101,17 +103,17 @@ only under `MAILCTL_E2E_PULL=1`, because a release is not the checkout.
 ### Adding a use case
 
 A use case is a new `tests/e2e/test_<name>.py` and nothing else. Mark it
-`pytestmark = pytest.mark.e2e`, take `installed`, and it runs once per
-route. Run commands only through `installed.run`, never by path or
-through `cli.main`, so each route is tested as installed. Take
-`mail_config` where it needs the server, and a broken variant where it
-tests a refusal. Read the server back with an oracle that is not mailctl,
-as the container tier does. Name in the docstring the break that turns it
-red, and see it red once on each route. The password is held to the
-container tier's bar: never printed, formatted into an assertion, or put
-on a command line. A new kind of variant, or a new route, is framework
-code and goes in the conftest. A use case of the TUI's runs it through
-`installed.on_terminal`. No use case here uses a real account.
+`pytestmark = pytest.mark.e2e`, take `installed`, and it runs once per route.
+Run commands only through `installed.run`, or through `installed.on_terminal`
+for one that needs a terminal, as the TUI does; never by path or through
+`cli.main`, so each route is tested as installed. Take `mail_config` where it
+needs the server, and a broken variant where it tests a refusal. Read the
+server back with an oracle that is not mailctl, as the container tier does.
+Name in the docstring the break that turns it red, and see it red once on each
+route. The password is held to the container tier's bar: never printed,
+formatted into an assertion, or put on a command line. A new kind of variant,
+or a new route, is framework code and goes in the conftest. No use case here
+uses a real account.
 
 ### In CI, and not a required check
 
