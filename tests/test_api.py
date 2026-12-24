@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 from api_support import TIMEOUT, Client
 from cli_support import command_parsers
+from utilities_support import DEFAULT_UIDVALIDITY
 
 from mailctl import cli, engine, json_output
 from mailctl.api import server
@@ -534,9 +535,55 @@ def test_a_connection_failure_reaches_the_client_with_a_code(start):
     assert "cannot reach" in mail["message"]
     assert rules["fields"]["advice"] == "try_setting"
     assert mail["fields"]["advice"] == "check_settings"
+    assert rules["fields"]["login_sent"] is False
+    assert mail["fields"]["login_sent"] is False
     assert rules_tls["code"] == mail_tls["code"] == "tls_failed"
     assert "TLS failure" in rules_tls["message"]
     assert "TLS failure" in mail_tls["message"]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("method", ["mail.view", "mail.search"])
+@pytest.mark.parametrize(
+    ("after", "code", "login_sent"),
+    [
+        (["refuses", "unreachable"], "auth_failed", None),
+        (["silent", "unreachable"], "connection_failed", True),
+        (["refuses", "refuses"], "auth_failed", None),
+        (["unreachable", "refuses"], "connection_failed", False),
+    ],
+    ids=lambda value: "-".join(value) if isinstance(value, list) else None,
+)
+def test_a_failed_reconnection_is_the_error_and_the_last_connection(
+    start, method, after, code, login_sent
+):
+    """#599: the connection drops as a message whose UID is pinned is read,
+    and the next one fails. Red if the UID is then checked on one more
+    connection: its failure hides a refused login, a refused password is
+    sent again, and one typed at the prompt is kept."""
+    client = initialized(start, password=SENTINEL, configured=False)
+    client.answer = {"result": {"password": SENTINEL}}
+    pin = {"uid": 1, "uidvalidity": DEFAULT_UIDVALIDITY}
+    params = pin if method == "mail.view" else {"like": pin}
+
+    client.write_state(
+        {**client.read_state(), "mail_connections": ["drops", *after]}
+    )
+    error = refusal(client.request(method, params))
+    state = client.read_state()
+
+    assert error["code"] == code
+    assert error["fields"].get("login_sent") is login_sent
+    assert state["mail_connections"] == after[1:]
+    assert state["logins"] == (1 if after[0] == "unreachable" else 2)
+
+    client.write_state({**state, "mail_connections": []})
+
+    assert "result" in client.request(method, params)
+    assert client.prompted == (2 if code == "auth_failed" else 1)
+
+    client.request("shutdown")
+    nowhere(client, client.close()[1], SENTINEL)
 
 
 # ----------------------------------------------------------------------------

@@ -390,6 +390,13 @@ ENHANCEMENTS:
   a client that does not send it. The API's guide now says what `more`
   means: the limit cut the listing short, which does not always mean that
   more match.
+* **A failed connection says whether the login had been sent** ([#599]).
+  Every `connection_failed` error, in the API and under `--json`, now has
+  `fields.login_sent`. With `false`, the connection failed before its login
+  was sent, and any earlier login to the same server in the same request had
+  been accepted, so a client can try again automatically. With `true`, the
+  login was sent or may have been, so a client should ask the user before
+  trying again. No code or message changed, nor what mailctl itself retries.
 
 BUG FIXES:
 
@@ -600,6 +607,13 @@ BUG FIXES:
   ([#696]). Before, the line naming the error could be printed on the TUI's
   full screen, and the terminal could stay in full-screen mode after the TUI
   had ended.
+* **A login the mail server refuses while it reads one message is reported as
+  refused, and is sent once** ([#599]). This was wrong only where the
+  message's `uidvalidity` was given and the connection was lost as the
+  message was read. mailctl logged in again, and where that failed it
+  connected once more to check the `uidvalidity`. That sent a refused
+  password again, and the last failure hid the first, so a refused login
+  could be reported as a server that cannot be reached.
 
 NOTES:
 
@@ -2841,3 +2855,4 @@ NOTES:
 [#647]: https://github.com/harleypig/mailctl/issues/647
 [#693]: https://github.com/harleypig/mailctl/issues/693
 [GHSA-m36c-mjgf-j579]: https://github.com/tonioo/sievelib/security/advisories/GHSA-m36c-mjgf-j579
+[#599]: https://github.com/harleypig/mailctl/issues/599

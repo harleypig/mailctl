@@ -173,6 +173,10 @@ class SieveClient(Client):
         # The WARNINGS the last status response carried, if any.
         self.warning: ServerWarning | None = None
 
+        # Whether the login was sent, or may have been. Set just before
+        # it is sent.
+        self.login_sent = False
+
     # ------------------------------------------------------------------------
     def _private(self, name: str) -> Any:
         """Return one of sievelib's name-mangled ``Client`` privates."""
@@ -327,6 +331,7 @@ class SieveClient(Client):
             self._start_tls()
 
         self.sock.settimeout(self.login_timeout)
+        self.login_sent = True
         authenticated = bool(
             self._private("authenticate")(login, password, authz_id, authmech)
         )
@@ -628,7 +633,10 @@ class SieveSession:
 
         Raises :class:`SieveConnectionError` when the server cannot be
         reached or the transport fails, and
-        :class:`SieveAuthenticationError` when it refuses the login.
+        :class:`SieveAuthenticationError` when it refuses the login. A
+        ``connection_failed`` says in ``fields`` whether the login was sent.
+        If it was not, the caller can try again without repeating a password
+        the server may have refused.
         """
         where = f"{self.host}:{self.port}"
 
@@ -641,6 +649,13 @@ class SieveSession:
             connect_timeout=self.connect_timeout,
             login_timeout=self.login_timeout,
         )
+
+        def connection_failed(message: str) -> SieveConnectionError:
+            return SieveConnectionError(
+                message,
+                code="connection_failed",
+                fields={"login_sent": client.login_sent},
+            )
 
         # Once connect has opened the socket, a failure or a refusal before
         # the login completes leaves it with nothing holding it: sievelib
@@ -679,10 +694,9 @@ class SieveSession:
                 # sievelib decodes the text of a status line. The error
                 # holds that text, which may repeat what the server was
                 # sent, so it is neither quoted nor chained.
-                raise SieveConnectionError(
+                raise connection_failed(
                     f"ManageSieve error talking to {where} -- the server's "
-                    f"answer is not valid UTF-8.",
-                    code="connection_failed",
+                    f"answer is not valid UTF-8."
                 ) from None
 
             except _StartTLSNotOffered as exc:
@@ -706,15 +720,13 @@ class SieveSession:
                 ) from exc
 
             except SieveProtocolError as exc:
-                raise SieveConnectionError(
-                    f"ManageSieve error talking to {where} -- {exc}.",
-                    code="connection_failed",
+                raise connection_failed(
+                    f"ManageSieve error talking to {where} -- {exc}."
                 ) from exc
 
             except OSError as exc:
-                raise SieveConnectionError(
-                    f"cannot reach {where} -- {exc}.",
-                    code="connection_failed",
+                raise connection_failed(
+                    f"cannot reach {where} -- {exc}."
                 ) from exc
 
             if not authenticated:
