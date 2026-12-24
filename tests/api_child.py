@@ -334,6 +334,13 @@ def imap_double() -> FakeIMAPClient:
     def listing():
         hold_mail(client)
 
+        # The folders the file names now, so a test can change them as
+        # another mail client would.
+        folders = load().get("folders")
+
+        if folders is not None:
+            client.listing = [((), b".", name.encode()) for name in folders]
+
         return listed()
 
     client.list_folders = listing
@@ -341,8 +348,8 @@ def imap_double() -> FakeIMAPClient:
 
     alert = state.get("alert")
 
-    # Sent during every SEARCH, so a second search meets it again: the
-    # folder list is read once, at login, and would show it only once.
+    # Sent during every SEARCH, so a second search meets it again: a
+    # search reads no folder list after the one at login.
     if alert:
         search = client.search
 

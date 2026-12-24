@@ -859,7 +859,15 @@ class Transport(ABC):
     @classified(Operation(READ, MAIL))
     def list_folders(self) -> FolderListing:
         """The folders in the host's order, the delimiter, the subscribed
-        ones, and where a new folder goes."""
+        ones, and where a new folder goes. A transport may answer from what
+        it last read, so this is for finding a folder by name;
+        :meth:`read_folders` is for showing which there are."""
+
+    @abstractmethod
+    @classified(Operation(READ, MAIL))
+    def read_folders(self) -> FolderListing:
+        """What :meth:`list_folders` gives, read from the host now, so a
+        change another client made is in it."""
 
     @abstractmethod
     @classified(Operation(WRITE, MAIL))
