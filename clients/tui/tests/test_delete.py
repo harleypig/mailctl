@@ -125,6 +125,16 @@ async def idle(pilot, app) -> None:
 
 
 # ----------------------------------------------------------------------------
+async def at_rest(pilot, app) -> None:
+    """``idle``, and the pane has read the message it follows too. While
+    that is on its way Escape stops it, and another wait's words are not on
+    the status line, so a key or a look that is about something else comes
+    after it (#705). Not for a scene that holds that read."""
+    await idle(pilot, app)
+    await settle(pilot, lambda: not app.mail_screen().reading)
+
+
+# ----------------------------------------------------------------------------
 async def small_y_does_nothing(pilot, app, scene) -> None:
     """Over a delete for good: ``y`` leaves the popup up with nothing
     sent, and the popup names the key it takes. No button stands for that

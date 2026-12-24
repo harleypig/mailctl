@@ -20,6 +20,7 @@ from test_app import PasswordScreen
 from test_delete import (
     FOLDERS,
     SMALL,
+    at_rest,
     idle,
     popup_text,
     scenery,
@@ -31,6 +32,7 @@ from test_follow import listing, message
 from test_legibility import text
 from test_real_api import GITHUB_MAIL, PASSWORD_KEYS, real_api
 from textual.widgets import Button, DataTable, Input
+from whole_file import write_whole
 
 NARROW = (60, 20)
 LONG = "INBOX." + "Customers.Northern-Region." * 4 + "Correspondence"
@@ -76,16 +78,18 @@ async def ready(pilot, app, scene, page: int = 20, search=True) -> None:
         lambda: (
             isinstance(app.screen, MailScreen)
             and app.screen.is_mounted
+            # An empty list looks the same before it is read.
+            and bool(app.screen.listing)
             and len(uids(app)) == page
         ),
     )
-    await idle(pilot, app)
+    await at_rest(pilot, app)
 
     if search:
         form = await find(pilot, app, sender="github")
         mail = app.mail_screen()
         await settle(pilot, lambda: mail.listed is form.asked)
-        await idle(pilot, app)
+        await at_rest(pilot, app)
 
     app.screen.query_one(DataTable).focus()
 
@@ -990,7 +994,7 @@ async def test_the_real_count_reads_no_message_text(tmp_path):
     given = json.loads(state.read_text(encoding="utf-8"))
     given["messages"] = {str(uid): GITHUB_MAIL for uid in range(1, 61)}
     given["marked"] = {"INBOX.Trash": "\\Trash"}
-    state.write_text(json.dumps(given), encoding="utf-8")
+    write_whole(state, given)
 
     def fetched() -> list[list[str]]:
         return json.loads(state.read_text(encoding="utf-8")).get(

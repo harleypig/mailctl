@@ -40,6 +40,7 @@ from mailctl_tui.sections import FiltersScreen
 from test_app import _holds, cells, to_filters
 from test_filter_view import pane
 from test_flow import rows, search, shown, steps
+from whole_file import write_whole
 
 PASSWORD_KEYS = list("real-api-Pa55-41d0")
 
@@ -78,16 +79,14 @@ def real_api(tmp_path, **settings: str) -> MailctlApp:
     """The TUI over a fresh account with no password configured, so the
     API must ask for it, unless ``settings``, variables, give one."""
     state = tmp_path / "state.json"
-    state.write_text(
-        json.dumps(
-            {
-                "password_sha256": digest("".join(PASSWORD_KEYS)),
-                "scripts": {"managesieve": ROUNDCUBE},
-                "active": "managesieve",
-                "messages": {"1": GITHUB_MAIL},
-            }
-        ),
-        encoding="utf-8",
+    write_whole(
+        state,
+        {
+            "password_sha256": digest("".join(PASSWORD_KEYS)),
+            "scripts": {"managesieve": ROUNDCUBE},
+            "active": "managesieve",
+            "messages": {"1": GITHUB_MAIL},
+        },
     )
 
     # Nothing of the developer's own mailctl settings may reach the child.
@@ -292,7 +291,7 @@ async def test_a_filter_changed_through_the_real_api(tmp_path, action):
     state_file = tmp_path / "state.json"
     state = json.loads(state_file.read_text(encoding="utf-8"))
     state["scripts"]["managesieve"] = TWO
-    state_file.write_text(json.dumps(state), encoding="utf-8")
+    write_whole(state_file, state)
 
     def stored() -> str:
         state = json.loads(state_file.read_text(encoding="utf-8"))
@@ -401,7 +400,7 @@ async def test_a_folder_changed_through_the_real_api(tmp_path, action):
     state = json.loads(state_file.read_text(encoding="utf-8"))
     state["marked"] = {"INBOX.Boss": "\\HasNoChildren"}
     state["imap_caps"] = ["NAMESPACE"]
-    state_file.write_text(json.dumps(state), encoding="utf-8")
+    write_whole(state_file, state)
 
     def held() -> dict:
         return json.loads(state_file.read_text(encoding="utf-8"))

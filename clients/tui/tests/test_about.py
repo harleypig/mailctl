@@ -6,7 +6,6 @@ barred from opening, and once against the real API; the commit reader runs
 over git directories laid out here by hand, one of each shape.
 """
 
-import json
 import os
 import re
 import shlex
@@ -24,6 +23,7 @@ from mailctl_tui.app import StoppedScreen
 from mailctl_tui.frame import MenuBar, MenuList, MenuScreen
 from textual.containers import VerticalScroll
 from textual.widgets import Button, Static
+from whole_file import write_whole
 
 SMALL = (80, 24)
 STUB_API = shlex.join([sys.executable, str(STUB)])
@@ -194,10 +194,7 @@ def test_the_real_api_answers(printed, monkeypatch, tmp_path):
             monkeypatch.delenv(key)
 
     state = tmp_path / "state.json"
-    state.write_text(
-        json.dumps({"scripts": {}, "active": "", "messages": {}}),
-        encoding="utf-8",
-    )
+    write_whole(state, {"scripts": {}, "active": "", "messages": {}})
     monkeypatch.setenv("MAILCTL_TEST_STATE", str(state))
     status, out, _err = printed("version", "--no-such-option", api=CHILD_API)
 

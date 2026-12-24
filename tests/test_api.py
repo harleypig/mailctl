@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 from api_support import TIMEOUT, Client
 from cli_support import command_parsers
+from shared.whole_file import write_whole
 from utilities_support import DEFAULT_UIDVALIDITY
 
 from mailctl import cli, engine, json_output
@@ -122,7 +123,7 @@ class ChildClient(Client):
 
     # ------------------------------------------------------------------------
     def write_state(self, state: dict) -> None:
-        self.state.write_text(json.dumps(state), encoding="utf-8")
+        write_whole(self.state, state)
 
 
 # ----------------------------------------------------------------------------
@@ -144,21 +145,19 @@ def start(tmp_path):
         active: str | None = "managesieve",
         **state,
     ) -> ChildClient:
-        (tmp_path / "state.json").write_text(
-            json.dumps(
-                {
-                    "password_sha256": hashlib.sha256(
-                        password.encode()
-                    ).hexdigest(),
-                    "scripts": {"managesieve": ROUNDCUBE}
-                    if scripts is None
-                    else scripts,
-                    "active": active,
-                    "messages": {"1": GITHUB_MAIL, "2": BOSS_MAIL},
-                    **state,
-                }
-            ),
-            encoding="utf-8",
+        write_whole(
+            tmp_path / "state.json",
+            {
+                "password_sha256": hashlib.sha256(
+                    password.encode()
+                ).hexdigest(),
+                "scripts": {"managesieve": ROUNDCUBE}
+                if scripts is None
+                else scripts,
+                "active": active,
+                "messages": {"1": GITHUB_MAIL, "2": BOSS_MAIL},
+                **state,
+            },
         )
 
         env = {

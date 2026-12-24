@@ -15,11 +15,17 @@ from pathlib import Path
 
 import pytest
 from mailctl_tui.app import MailctlApp
+from textual import events
 
 HERE = Path(__file__).parent
 STUB = HERE / "stub_api.py"
 REPO_TESTS = HERE.parents[2] / "tests"
 API_CHILD = REPO_TESTS / "api_child.py"
+
+# What both trees' tests use.
+sys.path.append(str(REPO_TESTS / "shared"))
+
+from whole_file import write_whole  # noqa: E402
 
 # A terminal tall and wide enough that no row or footer key is cut off.
 SIZE = (120, 40)
@@ -268,13 +274,10 @@ class Scene:
 
     # ------------------------------------------------------------------------
     def write(self, **scene) -> None:
-        """Write the scene whole, as the stub does: the stub reads it while
-        the test writes it, and a file rewritten in place is empty, then
-        partial, while it is written. A read of that kills the stub, and
-        the request it was holding is never answered."""
-        staged = self.path.with_name(f"{self.path.name}.{os.getpid()}")
-        staged.write_text(json.dumps(scene), encoding="utf-8")
-        os.replace(staged, self.path)
+        """Write the scene whole, as the stub does: it reads the scene while
+        the test writes it, and a read of half a file kills it, so the
+        request it was holding is never answered."""
+        write_whole(self.path, scene)
 
     # ------------------------------------------------------------------------
     def flow(self, **changes) -> None:
@@ -418,11 +421,17 @@ async def settle(pilot, until: Callable[[], bool], tries: int = 200) -> None:
     so its answers arrive when they arrive. Fails rather than hangs, and
     fails at once, saying why, once the API has ended (#497): ``GRACE``
     tries are left for the app to show what an ended API leaves, as a test
-    of that waits to see."""
+    of that waits to see.
+
+    The screen is then drawn as it stands: what ``until`` saw may have come
+    ahead of the layout it asked for, where a widget has no place yet, so a
+    click misses it and Tab passes it by (#701, #705)."""
     grace = GRACE
 
     for _ in range(tries):
         if until():
+            await pilot.pause(0)
+
             return
 
         if api_ended(pilot.app):
@@ -543,6 +552,30 @@ async def find(pilot, app, folder: str = "", sender: str = ""):
     await settle(pilot, lambda: not form.is_attached)
 
     return form
+
+
+# ----------------------------------------------------------------------------
+def grab_twice(app, x: int, y: int) -> None:
+    """Press, let go and press again at ``x``, ``y``, all three queued
+    before the app takes the first, as from a quick hand: ``Pilot`` waits
+    between events, so with it the second press never overtakes what the
+    letting go sets off."""
+    for kind in (events.MouseDown, events.MouseUp, events.MouseDown):
+        app.screen._forward_event(
+            kind(
+                widget=None,
+                x=x,
+                y=y,
+                delta_x=0,
+                delta_y=0,
+                button=1,
+                shift=False,
+                meta=False,
+                ctrl=False,
+                screen_x=x,
+                screen_y=y,
+            )
+        )
 
 
 # ----------------------------------------------------------------------------

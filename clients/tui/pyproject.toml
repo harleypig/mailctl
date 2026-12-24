@@ -47,6 +47,8 @@ typeCheckingMode = "standard"
 # The repository's one development environment, at the root.
 venvPath = "../.."
 venv = ".venv"
+# conftest.py puts it on the path: what both trees' tests use.
+extraPaths = ["../../tests/shared"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

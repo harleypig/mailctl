@@ -21,6 +21,7 @@ from test_flow import rows, search, shown
 from test_menus import FOLDERS, SOURCE, listed
 from test_real_api import GITHUB_MAIL, PASSWORD_KEYS, real_api
 from textual.widgets import DataTable, Tree
+from whole_file import write_whole
 
 # The messages listed, newest first.
 UIDS = (41, 40, 39, 38)
@@ -469,7 +470,7 @@ async def test_following_leaves_every_message_unread_on_the_real_api(
     state["messages"]["2"] = GITHUB_MAIL.replace(
         "Build passed", "Build failed"
     )
-    state_file.write_text(json.dumps(state), encoding="utf-8")
+    write_whole(state_file, state)
 
     async with app.run_test(size=SIZE) as pilot:
         from mailctl_tui.app import PasswordScreen

@@ -75,12 +75,14 @@ class Wait:
 
 
 # ----------------------------------------------------------------------------
-def wait_line(wait: Wait, tick: int) -> str:
+def wait_line(wait: Wait, tick: int, dragging: bool = False) -> str:
     """The status line while ``wait`` goes on, e.g. ``⠋ Opening the message
-    in 'INBOX' ... 4 s  Esc stops it``."""
+    in 'INBOX' ... 4 s  Esc stops it``; ``dragging``, Escape calls off the
+    drag instead (#705)."""
     frame = INDICATOR[tick % len(INDICATOR)]
+    escape = "Esc undoes the drag" if dragging else "Esc stops it"
 
-    return f"{frame} {wait.doing} ... {int(wait.elapsed())} s  Esc stops it"
+    return f"{frame} {wait.doing} ... {int(wait.elapsed())} s  {escape}"
 
 
 # ----------------------------------------------------------------------------

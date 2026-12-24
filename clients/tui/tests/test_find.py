@@ -424,8 +424,10 @@ async def test_a_search_asked_while_the_folders_are_read(scene):
         await pilot.press(*"boss", "enter")
         await reach(pilot, app, MailScreen)
         scene.release()
-        await settle(pilot, lambda: bool(rows(app)) and mail.folders_read)
-        await pilot.pause(0.2)
+        await settle(
+            pilot,
+            lambda: bool(rows(app)) and mail.folders_read and not mail.busy,
+        )
 
         # The folders' wait no longer ticks under the search's.
         assert ticker._task is None
