@@ -1,7 +1,7 @@
 $ mailctl filter add --subject newsletter --move-to INBOX.Lists --name made --replace --disable-extension mailbox --dry-run
 exit: 0
 --- stdout
-  The filter in place creates its folder as mail arrives, and the new one will not: folder creation on delivery is disabled by mailctl (flag --disable-extension).
+The filter being replaced creates its folder as mail arrives, but the new one will not: folder creation on delivery is disabled by mailctl (flag --disable-extension).
 
 Filter 'made' in filter set 'managesieve':
   when:  Subject contains 'newsletter'

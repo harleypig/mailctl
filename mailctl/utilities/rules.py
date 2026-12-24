@@ -660,8 +660,8 @@ def placement_analysis(
 
 # ----------------------------------------------------------------------------
 def _creates_folder(session: Session, rule: Rule) -> bool:
-    """Whether a read rule creates the folder it files into as mail
-    arrives."""
+    """Whether ``rule``, as read from the server, creates the folder it
+    files into as mail arrives."""
     return any(step.creates for step in describe_rule(session, rule))
 
 

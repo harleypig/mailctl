@@ -218,12 +218,14 @@ what this server usually does after a filter doing the same, since the usual
 differs: a filter that moves, copies or deletes mail usually stops, and one
 that only marks or flags it usually does not. A filter's name is
 derived from its criteria unless `--name` gives one, and `--replace`
-overwrites a filter of the same name. A filter that creates its folder as
-mail arrives goes on doing so when it is replaced, whichever folder
-`--move-to` names, and the plan's `then:` line says it does; only
-`--disable-extension mailbox`, or removing the filter and adding it again,
-drops that. `--first`, `--last` (the default),
+overwrites a filter of the same name. `--first`, `--last` (the default),
 `--before RULE`, and `--after RULE` place it in the filter set.
+
+A filter that creates its folder as mail arrives goes on doing so when it is
+replaced, whichever folder `--move-to` names. The plan's `then:` line says
+so. To stop it, pass `--disable-extension mailbox`, or remove the filter and
+add it again. It also stops if the server no longer offers the `mailbox`
+extension; the `then:` line then leaves it out.
 
 `apply` alone takes `--max-messages` (default 500; see [*Safety*][safety]) and
 `--move-threshold` (default 25), above which the confirmation treats a move

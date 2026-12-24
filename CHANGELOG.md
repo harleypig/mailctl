@@ -364,12 +364,13 @@ BUG FIXES:
 
 * **Editing a filter that creates its folder no longer stops it doing so**
   ([#679]). `filter add --replace`, the API's `filter.add` with `replace`,
-  and the TUI's edit rewrote a `fileinto :create` as a plain `fileinto`
-  without saying so, and mail for a folder not there yet was then not filed
-  into it. The filter now goes on creating its folder, the one it is
-  pointed at where the edit changes it, and the plan says so. Where
-  `disabled_extensions` holds `mailbox` it cannot, and `filter add` says
-  that instead.
+  and the TUI's edit dropped the part that creates the folder
+  (`fileinto :create`) without saying so, so mail for a folder that did not
+  exist yet was not filed. The filter now goes on creating its folder, and
+  the plan says so. If the edit names a different folder, the filter creates
+  that one. Where `disabled_extensions` holds `mailbox`, the filter cannot
+  create its folder: `filter add` says so if the folder exists, and warns
+  that the folder is missing if it does not.
 * **An empty or unreadable password, or one given in the wrong place, is
   handled safely** ([#663]). Of the faults below, two could show a whole
   password: one given as the name of a password file, an env file or a
