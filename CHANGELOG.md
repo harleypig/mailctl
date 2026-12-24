@@ -390,6 +390,12 @@ ENHANCEMENTS:
   a client that does not send it. The API's guide now says what `more`
   means: the limit cut the listing short, which does not always mean that
   more match.
+* **A failed connection says whether the login had been sent** ([#599]).
+  Every `connection_failed` error, in the API and under `--json`, now has
+  `fields.login_sent`. With `false`, no login was sent, so a client can try
+  again without sending a password twice. With `true`, the login was sent or
+  may have been. Nothing else changed: not the codes, the messages, or what
+  mailctl itself retries.
 
 BUG FIXES:
 
@@ -2829,3 +2835,4 @@ NOTES:
 [#647]: https://github.com/harleypig/mailctl/issues/647
 [#693]: https://github.com/harleypig/mailctl/issues/693
 [GHSA-m36c-mjgf-j579]: https://github.com/tonioo/sievelib/security/advisories/GHSA-m36c-mjgf-j579
+[#599]: https://github.com/harleypig/mailctl/issues/599

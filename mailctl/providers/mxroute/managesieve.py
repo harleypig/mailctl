@@ -8,9 +8,10 @@ It is the transport's side of the provider: nothing here parses, builds,
 or checks a script.
 """
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
+from types import MappingProxyType
 
 from ... import MailctlError
 from ...components.managesieve.client import (
@@ -58,7 +59,7 @@ def sieve_session(
         raise
 
     except SieveConnectionError as exc:
-        raise _advice(config).error(str(exc), exc.code) from exc
+        raise _advice(config).error(str(exc), exc.code, exc.fields) from exc
 
     except SieveAuthenticationError as exc:
         raise login_refused(config, "filter") from exc
@@ -99,13 +100,19 @@ class _Hint:
         )
 
     # ------------------------------------------------------------------------
-    def error(self, reason: str, code: str | None) -> MailctlError:
+    def error(
+        self,
+        reason: str,
+        code: str | None,
+        fields: Mapping[str, object] = MappingProxyType({}),
+    ) -> MailctlError:
         """The connection failure ``reason``, coded ``code``, with this
-        advice: the other value of a setting to try."""
+        advice, the other value of a setting to try, beside its ``fields``."""
         return MailctlError(
             f"{reason} {self.text()}",
             code=code,
             fields={
+                **fields,
                 "advice": "try_setting",
                 "before": f"{reason} {self.before}",
                 "setting": "sieve_tls",

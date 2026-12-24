@@ -171,6 +171,7 @@ class FileSieveClient:
     """``SieveClient`` over the state file: scripts, and which is active."""
 
     warning = None
+    login_sent = False
 
     # ------------------------------------------------------------------------
     def __init__(self, *_args, **_kwargs):
@@ -188,6 +189,7 @@ class FileSieveClient:
 
         state["sieve_connects"] = state.get("sieve_connects", 0) + 1
         save(state)
+        self.login_sent = True
 
         return accepted(password, "rules")
 

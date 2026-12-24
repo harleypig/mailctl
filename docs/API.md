@@ -594,7 +594,9 @@ API's own are `not_initialized`, `already_initialized`, `plan_unknown`, and
 command line's `--json` carries the same ones. [docs/ERROR-CODES.md][codes]
 lists every code, what it means, and the `fields` that come with it. A
 connection failure can carry the provider's advice in `fields.advice`:
-`check_settings` or `try_setting`.
+`check_settings` or `try_setting`. A `connection_failed` also carries
+`fields.login_sent`: a client that retries by itself does so only where it is
+`false`.
 
 ## An exchange
 

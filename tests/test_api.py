@@ -534,6 +534,8 @@ def test_a_connection_failure_reaches_the_client_with_a_code(start):
     assert "cannot reach" in mail["message"]
     assert rules["fields"]["advice"] == "try_setting"
     assert mail["fields"]["advice"] == "check_settings"
+    assert rules["fields"]["login_sent"] is False
+    assert mail["fields"]["login_sent"] is False
     assert rules_tls["code"] == mail_tls["code"] == "tls_failed"
     assert "TLS failure" in rules_tls["message"]
     assert "TLS failure" in mail_tls["message"]
