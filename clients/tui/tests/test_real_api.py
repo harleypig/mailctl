@@ -20,6 +20,7 @@ from conftest import (
     digest,
     name_it,
     opened,
+    pick,
     put_folder,
     reach,
     settle,
@@ -277,6 +278,57 @@ async def test_the_first_scope_against_the_real_api(tmp_path):
     assert "# rule:[keep-boss]" in stored
     assert '"noreply@github.com"' in stored
     assert state["logins"] == 2
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("compare", "value"),
+    [
+        ("is", "GitHub <noreply@github.com>"),
+        ("matches", "*noreply@github.com*"),
+    ],
+)
+async def test_a_changed_comparison_still_finds_its_message(
+    tmp_path, compare, value
+):
+    """#689's check 10: the filter saved after the comparison changed
+    matches the message it came from, as the real API's search says.
+    Break: leave the value as the form opened."""
+    app = real_api(tmp_path)
+
+    async with app.run_test(size=SIZE) as pilot:
+        await reach(pilot, app, PasswordScreen)
+        await pilot.press(*PASSWORD_KEYS)
+        await pilot.press("enter")
+        await search(pilot, app, folder="INBOX")
+        await pilot.press("enter")
+        await opened(pilot, app)
+        await pilot.press("a")
+        await reach(pilot, app, AddScreen)
+        await name_it(pilot, app)
+        pick(app.screen, "#compare", compare)
+        form = app.screen
+        assert isinstance(form, AddScreen)
+        row = form.query_one(MatchRow)
+        await settle(pilot, lambda: row.text() == value)
+
+        found = await app.client.request(
+            "mail.search",
+            {
+                "folder": "INBOX",
+                "filter": form.params()["filter"],
+            },
+        )
+
+        assert [each["subject"] for each in found["messages"]] == [
+            "Build passed"
+        ]
+
+        await put_folder(pilot, app, "Lists")
+        await pilot.press("ctrl+s")
+        await reach(pilot, app, PlanScreen)
+
+        assert f'header :{compare} "From" "{value}"' in shown(app, "#diff")
 
 
 # ----------------------------------------------------------------------------

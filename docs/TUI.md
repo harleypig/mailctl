@@ -109,7 +109,10 @@ its settings when it starts, so start the TUI again after changing one.
   for good, type their count first.
 * **Add a filter like it** (`a`). mailctl fills the criteria in from the
   message, its List-Id, else its From, as `mail search --like` does, and
-  you choose what the filter does. The form offers only what your
+  you choose what the filter does. When you change how the values are
+  compared, mailctl reads the message again and changes them to fit; a value
+  you typed is left alone. If it cannot read them, the comparison goes back
+  to what it was. The form offers only what your
   provider declares: where the filter goes, letting later filters see the
   mail, showing a new folder in webmail, and each action. In the list of
   folders, "New subfolder..." lets you name a new one inside a folder you
