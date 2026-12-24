@@ -158,8 +158,8 @@ async def all_dropped(pilot, scene) -> None:
 
 
 # ----------------------------------------------------------------------------
-@pytest.mark.parametrize("pane", ["list-pane", "reader-pane", "folder-pane"])
-async def test_m_opens_it_from_every_pane_and_escape_goes_back(scene, pane):
+@pytest.mark.parametrize("pane", ["list-pane", "reader-pane"])
+async def test_m_opens_it_from_either_pane_and_escape_goes_back(scene, pane):
     """Checks 1 and 6: one Escape leaves the same message highlighted and
     the focus where it was, with nothing counted, planned or said. Break:
     take ``M`` from the list alone, or count first."""
@@ -172,9 +172,6 @@ async def test_m_opens_it_from_every_pane_and_escape_goes_back(scene, pane):
 
         if pane == "reader-pane":
             await in_reader(pilot, app)
-
-        elif pane == "folder-pane":
-            app.screen.query_one("#tree").focus()
 
         await at_rest(pilot, app)
         focused, note = app.focused, app.screen.note_words
@@ -587,7 +584,7 @@ async def test_a_capital_y_does_nothing_with_every_match_listed(scene):
 
 # ----------------------------------------------------------------------------
 @pytest.mark.parametrize("how", ["escape", "n", "#close"])
-@pytest.mark.parametrize("pane", ["messages", "reader", "tree"])
+@pytest.mark.parametrize("pane", ["messages", "reader"])
 @pytest.mark.parametrize("total", [45, 20], ids=["C", "B"])
 async def test_closing_moves_nothing_and_drops_every_plan(
     scene, how, pane, total
@@ -1199,7 +1196,7 @@ async def test_a_late_failure_leaves_the_folder_opened_since(scene):
 
 
 # ----------------------------------------------------------------------------
-async def test_m_from_the_tree_names_the_folder_listed(scene):
+async def test_m_after_the_tree_names_the_folder_listed(scene):
     """The tree's cursor is on another folder than the one listed. Break:
     name the folder the tree's cursor is on."""
     scene_of(scene)
@@ -1211,6 +1208,7 @@ async def test_m_from_the_tree_names_the_folder_listed(scene):
         tree.focus()
         await pilot.press("home")
         await settle(pilot, lambda: tree.cursor_node.data == "INBOX")
+        await pilot.press("tab")
         await which_folder(pilot, app)
 
         assert "listed from 'INBOX.Lists'" in words(app)

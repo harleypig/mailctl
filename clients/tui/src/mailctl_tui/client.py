@@ -71,8 +71,11 @@ class ApiError(Exception):
     What the TUI's retries add (:mod:`.retry`): ``tries``, how many times
     the request was sent; ``read``, that it was a read a screen waited for,
     so that it changed nothing; ``halted``, why it was not sent again,
-    where that is a login not accepted meanwhile; and ``redo``, which starts
-    the read again as the user first asked for it, where that can be done.
+    where that is a login not accepted meanwhile; ``redo``, which starts
+    the read again as the user first asked for it, where that can be done;
+    and ``asks``, None where the TUI was not asked for the password in this
+    run, else the key that asks for it again on the screen that sent the
+    request, empty where only the key that sent it does (#529).
     """
 
     # ------------------------------------------------------------------------
@@ -85,6 +88,7 @@ class ApiError(Exception):
         self.read = False
         self.halted = ""
         self.redo: Callable[[], object] | None = None
+        self.asks: str | None = None
 
 
 class ApiGone(Exception):

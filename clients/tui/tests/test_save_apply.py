@@ -5,24 +5,27 @@ Each test drives the real app with Pilot over the stub, and reads the
 screen as drawn, or what the stub was sent.
 """
 
+import copy
 import re
 from datetime import datetime
 
 import pytest
-from conftest import SIZE, reach, settle
+from conftest import PLAN, SIZE, reach, settle
 from mailctl_tui import render
 from mailctl_tui.apply import ApplyScreen, FiltersApplyScreen
 from mailctl_tui.frame import GatedCommands, MenuScreen, key_map
 from mailctl_tui.popup import CeilingScreen, ErrorScreen, SetChangedScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from mailctl_tui.sections import FiltersScreen
+from test_filter_view import made
 from test_flow import error_popup, open_form, open_plan, ready, shown
+from test_form import RENAME_PLAN, RENAME_RESULT, open_edit
 from test_menus import entries, open_menu, screen_text
 from test_waits import cancel_ids, request_id
 from test_wording import provider_words, words_on
 from textual.command import CommandPalette
 from textual.containers import VerticalScroll
-from textual.widgets import Button, Input, Static
+from textual.widgets import Button, Checkbox, Input, Static
 
 SMALL = (80, 24)
 
@@ -1204,3 +1207,260 @@ async def test_another_refused_save_opens_the_error_popup(scene):
         assert not any(
             isinstance(each, SetChangedScreen) for each in app.screen_stack
         )
+
+
+# ############################################################################
+# A filter that deletes says for good, and saving it takes a capital Y (#529)
+# ############################################################################
+
+GONE_FOR_GOOD = (
+    "! Each new message that matches is deleted for good.\n"
+    "  It doesn't go to Trash and can't be brought back."
+)
+TAKES_Y = "it deletes mail for good; press capital Y."
+
+
+# ----------------------------------------------------------------------------
+def deleting(keep: bool = False, name: str = "github") -> dict:
+    """A ``filter.add.plan`` document for a filter that deletes, with
+    nothing else to check."""
+    plan = copy.deepcopy(PLAN)
+    plan["plan"] |= {
+        "filter": name,
+        "actions": {
+            "fileinto": None,
+            "discard": True,
+            "flags": [],
+            "keep": keep,
+            "stop": True,
+        },
+        "folder": {"status": "none"},
+        "placement": {"dead_on_arrival": [], "starves": []},
+    }
+
+    return plan
+
+
+# ----------------------------------------------------------------------------
+async def review(pilot, app, *ticks: str) -> None:
+    """The review of a filter with ``ticks`` ticked on its form."""
+    await open_form(pilot, app)
+
+    for tick in ticks:
+        app.screen.query_one(tick, Checkbox).value = True
+
+    await pilot.press("ctrl+s")
+    await reach(pilot, app, PlanScreen)
+
+
+# ----------------------------------------------------------------------------
+def tip_row(app) -> str:
+    return screen_text(app).splitlines()[-2].strip()
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("size", [(60, 20), SMALL])
+async def test_529_1_1_saving_one_that_deletes_takes_a_capital_y(scene, size):
+    """Ruling 1, check 1. Break: let Enter or a lower-case y save it, or
+    hide Enter so that it gives no reason."""
+    scene.flow(plan=deleting())
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await open_form(pilot, app)
+        tick = app.screen.query_one("#discard", Checkbox)
+
+        assert str(tick.label) == "Delete it for good"
+
+        tick.value = True
+        await pilot.press("ctrl+s")
+        await reach(pilot, app, PlanScreen)
+
+        assert scene.params("filter.add.plan")[0]["actions"]["discard"]
+        assert "Then    delete it for good, then stop there" in shown(
+            app, "#summary"
+        )
+        assert shown(app, "#warnings") == GONE_FOR_GOOD
+        assert shown(app, "#plan-status") == (
+            "Check the ! lines first. Capital Y saves, v shows the change, "
+            "Esc goes back and saves nothing."
+        )
+
+        for key, name in (("enter", "Enter"), ("y", "y")):
+            await pilot.press(key)
+            await settle(pilot, lambda n=name: tip_row(app).startswith(n))
+
+            assert tip_row(app).endswith(TAKES_Y)
+            assert len(f"{name}: {TAKES_Y}") <= 58
+
+            if size[0] == 60:
+                assert tip_row(app) == f"{name}: {TAKES_Y}"
+
+        assert app.screen.state == PlanScreen.WAITING
+        assert scene.params("filter.add.execute") == []
+
+        await pilot.press("Y")
+        await settle(pilot, lambda: app.screen.state == PlanScreen.SAVED)
+
+        assert "delete it for good, then stop there" in shown(app, "#summary")
+
+    assert scene.params("filter.add.execute") == [{"plan_id": "p-1"}]
+
+
+# ----------------------------------------------------------------------------
+async def test_529_1_1_the_capital_y_is_in_no_menu(scene):
+    """Ruling 1. Break: list it where Enter or a click would do it, or let
+    a menu's entry save."""
+    scene.flow(plan=deleting())
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await review(pilot, app, "#discard")
+        await open_menu(pilot, app, "alt+f", "Filter")
+
+        assert not any("deletes mail" in entry for entry in entries(app))
+
+        await pilot.press("escape")
+        await reach(pilot, app, PlanScreen)
+
+        for action in ("save", "save_now"):
+            assert app.screen.check_action(action, ()) is None
+
+        assert not any(
+            item.action == "save_for_good"
+            for item, _ in GatedCommands(app.screen).entries()
+        )
+
+
+# ----------------------------------------------------------------------------
+def filters_that_delete() -> dict:
+    """The filter set with one filter that deletes, and one that keeps the
+    mail as well."""
+    return {
+        "version": 2,
+        "filterset": "managesieve",
+        "filters": [
+            made(1, "spam", [("Subject", "spam")], [("discard", None)]),
+            made(
+                2,
+                "both",
+                [("Subject", "both")],
+                [("keep", None), ("discard", None)],
+            ),
+        ],
+        "findings": [],
+    }
+
+
+# ----------------------------------------------------------------------------
+async def test_529_1_2_the_list_and_the_view_say_for_good(scene):
+    """Ruling 1, check 2. Break: say Delete alone in either, or say it of
+    a filter that also keeps the mail."""
+    scene.flow(filters=filters_that_delete())
+    app = scene.app()
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(pilot, lambda: app.filters is not None)
+        await pilot.press("2")
+        await reach(pilot, app, FiltersScreen)
+        await settle(pilot, lambda: len(app.screen.names) == 2)
+
+        assert [row[4] for row in app.screen.rows] == [
+            "Delete for good",
+            "Keep in inbox",
+        ]
+
+        await settle(
+            pilot, lambda: "Delete it for good" in shown(app, "#filter-text")
+        )
+        words = screen_text(app)
+
+        assert words.lower().count("delete") == len(
+            re.findall("delete (?:it )?for good", words.lower())
+        )
+
+        await pilot.press("down")
+        await settle(
+            pilot,
+            lambda: "Keep it in the inbox too" in shown(app, "#filter-text"),
+        )
+
+        assert "elete" not in shown(app, "#filter-text")
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("edit", ["name", "match"])
+async def test_529_1_3_a_change_to_one_that_deletes_takes_it_too(scene, edit):
+    """Ruling 1, check 3. Break: ask it of a new filter alone."""
+    scene.flow(
+        filters=filters_that_delete(),
+        plan=deleting(name="spam"),
+        rename_plan=RENAME_PLAN,
+        rename_result=RENAME_RESULT,
+    )
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await open_edit(pilot, app)
+        await reach(pilot, app, AddScreen)
+
+        if edit == "name":
+            app.screen.query_one("#name", Input).value = "b"
+
+        else:
+            app.screen.query(".value").first(Input).value = "other"
+
+        await pilot.pause()
+        await pilot.press("ctrl+s")
+        await reach(pilot, app, PlanScreen)
+        await pilot.press("enter", "y")
+        await settle(pilot, lambda: tip_row(app).endswith(TAKES_Y))
+
+        assert not any(
+            method.endswith(".execute") for method in scene.seen()["methods"]
+        )
+
+        await pilot.press("Y")
+        await settle(pilot, lambda: app.screen.state == PlanScreen.SAVED)
+
+    assert len(scene.params("filter.add.execute")) == 1
+
+
+# ----------------------------------------------------------------------------
+async def test_529_1_3_one_that_does_not_delete_still_saves_on_enter(scene):
+    """Ruling 1, check 3. Break: ask every filter for a capital Y."""
+    plan = copy.deepcopy(PLAN)
+    plan["plan"]["placement"] = {"dead_on_arrival": [], "starves": []}
+    scene.flow(plan=plan)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await open_plan(pilot, app)
+        await pilot.press("Y")
+        await settle(pilot, lambda: "y saves it." in tip_row(app))
+
+        assert scene.params("filter.add.execute") == []
+
+        await pilot.press("enter")
+        await settle(pilot, lambda: app.screen.state == PlanScreen.SAVED)
+
+
+# ----------------------------------------------------------------------------
+async def test_529_1_4_one_that_also_keeps_the_mail_saves_on_enter(scene):
+    """Ruling 1, check 4: no mail is lost. Break: go by the delete alone."""
+    scene.flow(plan=deleting(keep=True))
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await review(pilot, app, "#discard", "#keep")
+
+        assert "for good" not in screen_text(app)
+        assert "Then    keep it in the inbox too, then stop there" in shown(
+            app, "#summary"
+        )
+        assert shown(app, "#warnings") == ""
+
+        await pilot.press("enter")
+        await settle(pilot, lambda: app.screen.state == PlanScreen.SAVED)
+
+    assert scene.params("filter.add.execute") == [{"plan_id": "p-1"}]

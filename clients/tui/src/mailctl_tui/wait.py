@@ -31,10 +31,12 @@ __all__ = [
     "INDICATOR",
     "NOTHING_CHANGED",
     "PART_WAY",
+    "RESTART",
     "SHOW_AFTER",
     "Stopped",
     "Wait",
     "halted_words",
+    "login_words",
     "stopped_words",
     "wait_line",
 ]
@@ -61,6 +63,11 @@ PART_WAY = "Some mail may have been changed; the list is read again."
 # What a change comes to that was stopped, but had failed by then, where
 # nothing says how far it went (#591).
 FAILED_FIRST = "It failed before it stopped; something may have changed."
+
+# How to go on after a refused login where no key asks for the password
+# again (#529).
+RESTART = "Correct the password, then restart the TUI."
+RESTART_SHORT = "Correct it, then restart the TUI."
 
 # The fewest columns a name on the status line is cut to.
 NAME_LEAST = 5
@@ -205,10 +212,31 @@ def stopped_words(wait: Wait, answer: object) -> str:
 
 
 # ----------------------------------------------------------------------------
-def halted_words(short: str, why: str, again: str) -> str:
+def login_words(why: str, again: str, asked: bool) -> str:
+    """What the tip row says after a refused login, ``why`` as
+    :func:`.retry.refusal` has it: ``again``, the key that asks for the
+    password again, where the TUI ``asked`` for it in this run; else no
+    key, since each would send the same one (#529)."""
+    refused = why == retry.REFUSED
+    start = "Login refused." if refused else "Password can't be sent."
+
+    if not asked:
+        return f"{start} {RESTART if refused else RESTART_SHORT}"
+
+    what = "the password" if refused else "it"
+
+    return f"{start} {again} asks for {what} again."
+
+
+# ----------------------------------------------------------------------------
+def halted_words(short: str, why: str, again: str, asked: bool) -> str:
     """What the status line says of a read not sent again, ``short``,
-    because of a login not accepted; ``why``, as :mod:`.retry` words it."""
+    because of a login not accepted; ``why``, as :mod:`.retry` words it,
+    and ``asked`` as :func:`login_words` has it."""
     if why == retry.DECLINED:
         return no_password(again)
+
+    if why in (retry.REFUSED, retry.UNSENDABLE) and (again or not asked):
+        return login_words(why, again, asked)
 
     return f"{short}: {why}." + (f" {again} retries." if again else "")

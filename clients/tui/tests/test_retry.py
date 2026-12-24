@@ -13,7 +13,14 @@ from typing import Any
 
 import pytest
 from check_documents import CHECKED
-from conftest import digest, find, keep_settings, reach, settle
+from conftest import (
+    CAPABILITIES,
+    digest,
+    find,
+    keep_settings,
+    reach,
+    settle,
+)
 from mailctl_tui import retry, screens
 from mailctl_tui.app import PasswordScreen, StoppedScreen
 from mailctl_tui.apply import ApplyScreen
@@ -24,6 +31,7 @@ from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.remove import MoveScopeScreen
 from mailctl_tui.screens import AddScreen, MailScreen
 from mailctl_tui.sections import FiltersScreen
+from mailctl_tui.wait import halted_words
 from test_delete import idle, scenery, uids
 from test_filter_change import five
 from test_flow import error_popup, open_form, open_plan, search, shown
@@ -62,7 +70,9 @@ FILTER_WORDS = (
 
 STOPPED = "Stopped; nothing was changed."
 FOLDERS_UNREAD = "The folders could not be read. Ctrl+R tries again."
-MESSAGE_UNREAD = "This message was not read. Enter reads it."
+FOLDERS_REFUSED = "The folders could not be read: login refused."
+MESSAGE_REFUSED = "This message was not read: login refused."
+RESTART_TIP = "Login refused. Correct the password, then restart the TUI."
 
 
 # ----------------------------------------------------------------------------
@@ -1087,10 +1097,14 @@ def halted(answer: str, short: str) -> str:
         return "No password given. Ctrl+R asks again."
 
     # The last two answers may not have been refusals.
-    unsure = answer in ("login sent", "not said")
-    why = "no connection" if unsure else "login refused"
+    if answer in ("login sent", "not said"):
+        return f"{short}: no connection. Ctrl+R retries."
 
-    return f"{short}: {why}. Ctrl+R retries."
+    # mailctl read the password itself: no key asks for another (#529).
+    if answer == "auth_failed":
+        return "Login refused. Correct the password, then restart the TUI."
+
+    return "Password can't be sent. Correct it, then restart the TUI."
 
 
 # ----------------------------------------------------------------------------
@@ -1146,7 +1160,11 @@ async def test_a_login_not_accepted_stops_every_retry(
             await quiet(pilot, app)
 
             assert "Couldn't" not in tip(app)
-            assert FOLDERS_UNREAD in " ".join(shown(app, "#body").split())
+
+            refused = answer in ("auth_failed", "not ASCII", "not UTF-8")
+            words = FOLDERS_REFUSED if refused else FOLDERS_UNREAD
+
+            assert words in " ".join(shown(app, "#body").split())
 
         await on_filters(pilot, app)
         await quiet(pilot, app)
@@ -1206,7 +1224,7 @@ async def test_a_refusal_inside_the_check_stops_them_too(scene, pauses):
 
         assert popups(app) == []
         assert tip(app) == (
-            "Couldn't read the folders: login refused. Ctrl+R retries."
+            "Login refused. Correct the password, then restart the TUI."
         )
         assert scene.seen()["methods"] == asked
 
@@ -1764,10 +1782,10 @@ async def test_coming_back_to_mail_after_a_refusal(scene, pauses, size, read):
         await quiet(pilot, app)
 
         assert scene.seen()["methods"] == asked
-        assert tip(app) == "Not read: login refused. Ctrl+R retries."
+        assert tip(app) == RESTART_TIP
 
         if read == "folder.list":
-            assert FOLDERS_UNREAD in " ".join(shown(app, "#body").split())
+            assert FOLDERS_REFUSED in " ".join(shown(app, "#body").split())
 
         await pilot.press("ctrl+r")
         await settle(pilot, lambda: bool(uids(app)))
@@ -1801,7 +1819,7 @@ async def test_coming_back_to_filters_after_a_refusal(scene, pauses):
         await quiet(pilot, app)
 
         assert scene.seen()["methods"] == asked
-        assert tip(app) == "Not read: login refused. Ctrl+R retries."
+        assert tip(app) == RESTART_TIP
 
         await pilot.press("ctrl+r")
         await settle(pilot, lambda: sent(scene, "filter.list") == 3)
@@ -1831,7 +1849,7 @@ async def test_the_pane_is_not_read_on_coming_back(scene, pauses, monkeypatch):
         await quiet(pilot, app)
 
         assert sent(scene, "mail.view") == 2
-        assert MESSAGE_UNREAD in shown(app, "#body")
+        assert MESSAGE_REFUSED in shown(app, "#body")
 
         await pilot.press("enter")
         await settle(pilot, lambda: bool(app.screen.message))
@@ -1866,7 +1884,7 @@ async def test_moves_after_a_refusal_read_nothing(
             await quiet(pilot, app)
 
             assert sent(scene, "mail.view") == 2
-            assert MESSAGE_UNREAD in shown(app, "#body")
+            assert MESSAGE_REFUSED in shown(app, "#body")
 
         await pilot.press("enter")
         await settle(pilot, lambda: bool(app.screen.message))
@@ -2055,7 +2073,13 @@ async def test_closing_an_apply_that_was_refused(scene, code, fields, reads):
         await quiet(pilot, app)
 
         assert scene.seen()["methods"] == asked
-        assert tip(app).endswith("Ctrl+R retries.")
+        refused = "auth_failed" in (code, fields and fields.get("cause"))
+
+        if refused:
+            assert tip(app) == RESTART_TIP
+
+        else:
+            assert tip(app).endswith("no connection. Ctrl+R retries.")
 
 
 # ----------------------------------------------------------------------------
@@ -2126,4 +2150,285 @@ async def test_a_refusal_while_the_highlight_rests(scene, monkeypatch):
         await quiet(pilot, app)
 
         assert sent(scene, "mail.view") == 1
-        assert MESSAGE_UNREAD in shown(app, "#body")
+        assert MESSAGE_REFUSED in shown(app, "#body")
+
+
+# ############################################################################
+# After a refused login, no key that sends the same password (#529)
+# ############################################################################
+
+RESTART = (
+    "mailctl reads the password once, when it starts. Close this, correct "
+    "the password, then quit with q and start the TUI again."
+)
+ASKS_AGAIN = "Close this, then Ctrl+R asks for the password again."
+ASKS_TIP = "Login refused. Ctrl+R asks for the password again."
+FILTERS_REFUSED = "The filters could not be read: login refused."
+UNSENT = {
+    "code": "credentials_not_ascii",
+    "message": "the password holds a character outside ASCII",
+    "fields": {"which": "password"},
+}
+
+
+# ----------------------------------------------------------------------------
+def refused_always(scene, **how) -> None:
+    """Every login refused, for a password mailctl did not ask for."""
+    scenery(
+        scene,
+        failures={
+            method: [fails(**(how or REFUSED))]
+            for method in ("folder.list", "filter.list", "mail.search")
+        },
+    )
+
+
+# ----------------------------------------------------------------------------
+def recommends(app) -> list[str]:
+    """What on the screen up now names a key that asks again."""
+    return re.findall(
+        r"tries again|retries|reads it|Ctrl\+R", screen_text(app)
+    )
+
+
+# ----------------------------------------------------------------------------
+def test_529_2_the_tip_rows_fit():
+    """58 columns. Break: word one longer."""
+    for why in (retry.REFUSED, retry.UNSENDABLE):
+        for asked in (False, True):
+            assert len(halted_words("", why, "Ctrl+R", asked)) <= 58
+
+
+# ----------------------------------------------------------------------------
+def test_529_2_a_user_name_is_not_the_password():
+    """A name that cannot be sent has the code a password has. Break: tell
+    the user to correct the password."""
+
+    def unsent(which: str) -> ApiError:
+        error = {"code": "credentials_not_ascii", "fields": {"which": which}}
+
+        return ApiError(1, "no", {"error": error})
+
+    assert retry.refusal(unsent("password")) == retry.UNSENDABLE
+    assert retry.refusal(unsent("username")) == ""
+
+
+# ----------------------------------------------------------------------------
+@SIZES
+async def test_529_2_1_a_password_not_asked_for_names_no_key(scene, size):
+    """Ruling 2, checks 1 and 2. Break: name Ctrl+R, or offer c, anywhere
+    after the refusal, send anything without a key, or say otherwise the
+    second time."""
+    refused_always(scene)
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        for logins in (1, 2):
+            _, words = await error_popup(pilot, app)
+            await quiet(pilot, app)
+
+            assert words == [f"mailctl refused: {REFUSED['message']}", RESTART]
+            assert not app.screen.query("#check")
+            assert sent(scene, "folder.list") == logins
+
+            asked = list(scene.seen()["methods"])
+            await pilot.press("c")
+            await quiet(pilot, app)
+
+            assert isinstance(app.screen, ErrorScreen)
+
+            await pilot.press("escape")
+            await reach(pilot, app, MailScreen)
+            await quiet(pilot, app)
+
+            assert tip(app) == RESTART_TIP
+            assert FOLDERS_REFUSED in " ".join(shown(app, "#body").split())
+            assert recommends(app) == []
+            assert scene.seen()["methods"] == asked
+
+            if logins == 1:
+                await pilot.press("ctrl+r")
+
+        await on_filters(pilot, app)
+        await quiet(pilot, app)
+
+        assert shown(app, "#filters-heading") == FILTERS_REFUSED
+        assert FILTERS_REFUSED[12:] in " ".join(
+            shown(app, "#filter-text").split()
+        )
+        assert recommends(app) == []
+        assert scene.seen()["methods"] == asked
+
+
+# ----------------------------------------------------------------------------
+async def test_529_2_2_starting_again_with_it_corrected_gets_in(scene):
+    """Ruling 2, check 2, and one refusal of the filters alone."""
+    refused_always(scene)
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await error_popup(pilot, app)
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
+        await pilot.press("q")
+
+    scenery(scene)
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await on_mail(pilot, app)
+
+        assert popups(app) == []
+
+
+# ----------------------------------------------------------------------------
+async def test_529_2_1_a_password_that_cannot_be_sent(scene):
+    """Ruling 2. Break: say that the login was refused."""
+    refused_always(scene, **UNSENT)
+    app = scene.app()
+
+    async with app.run_test(size=(60, 20)) as pilot:
+        _, words = await error_popup(pilot, app)
+        await quiet(pilot, app)
+
+        assert words == [f"mailctl refused: {UNSENT['message']}", RESTART]
+
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
+        await quiet(pilot, app)
+
+        assert tip(app) == (
+            "Password can't be sent. Correct it, then restart the TUI."
+        )
+        assert recommends(app) == []
+
+
+# ----------------------------------------------------------------------------
+async def test_529_2_1_a_message_and_a_change_name_no_key_either(scene):
+    """Ruling 2: every place, whichever key it named. Break: leave Enter in
+    the pane, or f on the tip row."""
+    scenery(
+        scene,
+        capabilities={**CAPABILITIES, "mark": True},
+        failures={
+            "mail.view": [fails(2, **REFUSED)],
+            "mail.mark.plan": [fails(**REFUSED)],
+        },
+    )
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await on_mail(pilot, app)
+        await pilot.press("down")
+        await settle(pilot, lambda: "refused" in shown(app, "#body"))
+        await quiet(pilot, app)
+
+        assert "Correct the password, then restart the TUI." in " ".join(
+            shown(app, "#body").split()
+        )
+        assert recommends(app) == []
+
+        await pilot.press("f")
+        _, words = await error_popup(pilot, app)
+
+        assert words[1] == RESTART
+
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
+
+        assert tip(app) == RESTART_TIP
+
+        await pilot.press("down")
+        await settle(
+            pilot,
+            lambda: " ".join(shown(app, "#body").split()) == MESSAGE_REFUSED,
+        )
+
+
+# ----------------------------------------------------------------------------
+async def test_529_2_1_a_change_that_may_have_been_made(scene):
+    """Ruling 2. Break: say that Ctrl+R reads the filters again."""
+    scenery(
+        scene,
+        filters=five(),
+        failures={"filter.disable.execute": [fails(**REFUSED)]},
+    )
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await on_mail(pilot, app)
+        await on_filters(pilot, app)
+        await pilot.press("t")
+        await settle(pilot, lambda: not isinstance(app.screen, FiltersScreen))
+        await quiet(pilot, app)
+        await pilot.press("y")
+        _, words = await error_popup(pilot, app)
+
+        assert words[1] == f"The change may have been made. {RESTART}"
+
+
+# ----------------------------------------------------------------------------
+async def test_529_2_3_a_password_typed_is_asked_for_again(scene):
+    """Ruling 2, check 3: a wrong one brings the prompt back; one that
+    worked and is refused later names Ctrl+R, which asks before any login
+    is sent. Break: tell the two cases apart by the refusal alone."""
+    scenery(
+        scene,
+        failures={"mail.view": [fails(2, 2, **REFUSED)]},
+        password_sha256=digest("".join(PASSWORD_KEYS)),
+        password_on=["folder.list", "mail.view"],
+        source={"text": "Subject: x", "truncated": False, "omitted": 0},
+        capabilities={**CAPABILITIES, "mark": True},
+    )
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await reach(pilot, app, PasswordScreen)
+        await pilot.press(*"wrong", "enter")
+        await settle(
+            pilot,
+            lambda: (
+                isinstance(app.screen, PasswordScreen)
+                and bool(app.screen.refused)
+            ),
+        )
+
+        assert popups(app) == []
+
+        await pilot.press(*PASSWORD_KEYS, "enter")
+        await on_mail(pilot, app)
+        await pilot.press("u")
+        _, words = await error_popup(pilot, app)
+        await quiet(pilot, app)
+
+        assert words == [f"mailctl refused: {REFUSED['message']}", ASKS_AGAIN]
+        assert app.screen.query("#check")
+
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
+
+        assert tip(app) == ASKS_TIP
+
+        await pilot.press("ctrl+r")
+        await reach(pilot, app, PasswordScreen)
+        await pilot.press(*PASSWORD_KEYS, "enter")
+        await on_mail(pilot, app)
+
+
+# ----------------------------------------------------------------------------
+async def test_529_2_4_a_lost_connection_still_names_ctrl_r(scene):
+    """Ruling 2, check 4. Break: take any failure for a refused login."""
+    refused_always(scene, code="noop_failed", fields={})
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        _, words = await error_popup(pilot, app)
+
+        assert words[1].endswith("Close this, then Ctrl+R tries again.")
+        assert app.screen.query("#check")
+
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
+
+        assert tip(app).endswith("no connection. Ctrl+R retries.")
+        assert FOLDERS_UNREAD in " ".join(shown(app, "#body").split())

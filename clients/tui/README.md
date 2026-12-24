@@ -128,6 +128,9 @@ does not support is not offered.
 | `e` | Renames the folder, or moves it under another; asks first |
 | `w` | Hides the folder in webmail, or shows it there again |
 
+The keys that act on messages, `m`, `M`, `Delete`, `D`, `X`, `U` and `f`, do
+nothing here; `Tab` goes to the list, where they work.
+
 ### Mail, in the message list
 
 | Key | Does |
@@ -198,8 +201,9 @@ stays; a second leaves the search.
 
 | Key | Does |
 |-----|------|
-| `y` | Saves the filter |
-| `Enter` | Saves it too, but only with nothing to check first; once saved, goes on to mail already here; after a save that was refused, goes back to the form |
+| `y` | Saves the filter, unless it deletes mail for good |
+| `Y` | Saves a filter that deletes mail for good |
+| `Enter` | Saves it as `y` does, but only with nothing to check first; once saved, goes on to mail already here; after a save that was refused, goes back to the form |
 | `v` | Shows or hides the change line by line |
 | `Escape` | Stops a wait; goes back to the form, saving nothing; once saved, finishes |
 

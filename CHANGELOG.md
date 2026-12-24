@@ -825,6 +825,20 @@ BUG FIXES:
     the middle of a word.
   * The note at the start about a setting that is not used says which one
     and why before the file's path, which can be too long for the line.
+* **The TUI says when a filter deletes mail for good, and no longer gives
+  advice that cannot work** ([#529]).
+  * A filter with "Delete it" ticked destroys each new message it matches,
+    with no copy in Trash, and nothing said so. The form, the review, the
+    list and the filter itself now say "for good", and saving one takes a
+    capital `Y`. One that also keeps the mail in the inbox loses none, so
+    Enter still saves it.
+  * After a refused login, the TUI said `Ctrl+R` tries again, which sent the
+    same password. Where the password comes from a file, a command or a
+    setting, it now says to correct it and start the TUI again.
+  * In the folder tree, the bottom line spoke of the open folder's list
+    beside the name of the folder highlighted. It is now about the
+    highlighted folder, and `X`, `M`, `D` and `m` do nothing from the tree,
+    as `Delete`, `U` and `f` already did.
 
 NOTES:
 
@@ -3092,5 +3106,6 @@ NOTES:
 [#704]: https://github.com/harleypig/mailctl/issues/704
 [#711]: https://github.com/harleypig/mailctl/issues/711
 [#591]: https://github.com/harleypig/mailctl/issues/591
+[#529]: https://github.com/harleypig/mailctl/issues/529
 [#689]: https://github.com/harleypig/mailctl/issues/689
 [#725]: https://github.com/harleypig/mailctl/issues/725

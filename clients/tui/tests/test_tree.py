@@ -7,7 +7,7 @@ The tree is read as it is drawn: the screen's characters, row by row.
 """
 
 import pytest
-from conftest import grab_twice, reach, settle
+from conftest import CAPABILITIES, LISTING, grab_twice, reach, settle
 from mailctl_tui.frame import KeyMapScreen
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.tree import FOLDER_WIDTH, Divider, FolderTree
@@ -869,4 +869,152 @@ async def test_a_dimmed_key_in_a_drag_says_what_escape_does_then(scene):
         await settle(
             pilot,
             lambda: note(app) == "Delete: waiting for mailctl; Esc stops it.",
+        )
+
+
+# ############################################################################
+# With the focus in the tree, the line is about the highlighted folder (#529)
+# ############################################################################
+
+NEWEST = "The newest messages only; there may be more."
+
+
+# ----------------------------------------------------------------------------
+def two_folders(scene, **changes) -> None:
+    """INBOX.Lists open, with more than is listed, beside Trash and a
+    folder that holds only folders."""
+    document = folders("INBOX", "INBOX.Lists", "Trash", "Work.Old")
+    document["folders"][2]["role"] = "trash"
+    scene.flow(
+        folders=document,
+        listing={**LISTING, "more": True},
+        capabilities={**CAPABILITIES, "mark": True},
+        **changes,
+    )
+
+
+# ----------------------------------------------------------------------------
+def bottom(app) -> str:
+    """The status line, as drawn."""
+    return drawn(app)[-1].strip()
+
+
+# ----------------------------------------------------------------------------
+async def on_open_folder(pilot, app) -> MailScreen:
+    """Mail at rest, the tree shown whatever the size."""
+    mail = await ready(pilot, app)
+    await settle(pilot, lambda: bool(mail.message) and not mail.busy)
+
+    if not mail.tree_shown:
+        await pilot.press("t")
+        await settle(pilot, lambda: mail.tree_shown)
+
+    return mail
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("size", [(60, 20), SMALL])
+async def test_529_3_1_the_line_is_about_the_highlighted_folder(scene, size):
+    """Ruling 3, check 1. Break: leave the list's words beside another
+    folder's name, or change them only as the focus moves."""
+    two_folders(scene)
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        mail = await on_open_folder(pilot, app)
+
+        await on_tree(pilot, app, "Trash")
+        await settle(pilot, lambda: bottom(app) == "Trash  Enter opens it.")
+
+        await on_tree(pilot, app, "Work")
+        await settle(pilot, lambda: bottom(app) == "Work  Holds only folders.")
+
+        mail.query_one(FolderTree).reveal("INBOX.Lists")
+        await settle(pilot, lambda: NEWEST[:20] in bottom(app))
+
+        assert bottom(app).startswith("INBOX.Lists  (open)")
+
+        await on_tree(pilot, app, "Trash")
+        await settle(pilot, lambda: bottom(app) == "Trash  Enter opens it.")
+        await pilot.press("tab")
+        await settle(pilot, lambda: mail.pane_with_focus() == "list-pane")
+        await settle(pilot, lambda: NEWEST[:20] in bottom(app))
+
+        assert bottom(app).startswith("INBOX.Lists  1 of 2")
+
+
+# ----------------------------------------------------------------------------
+async def test_529_3_1_a_note_is_left_standing(scene):
+    """Ruling 3. Break: let the highlight's words take the tip row."""
+    two_folders(scene)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        mail = await on_open_folder(pilot, app)
+        await on_tree(pilot, app, "Trash")
+        mail.show_status("Something happened.")
+        mail.query_one(FolderTree).point_at("Work")
+        await settle(pilot, lambda: "Holds only folders." in bottom(app))
+
+        assert note(app) == "Something happened."
+
+
+ON_A_MESSAGE = "it acts on a message; Tab goes to the list."
+ON_THE_LIST = "it acts on the list; Tab goes there."
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("size", [(60, 20), SMALL])
+@pytest.mark.parametrize("folder", ["Trash", "INBOX.Lists"])
+async def test_529_3_2_the_message_keys_wait_for_the_list(scene, folder, size):
+    """Ruling 3, check 2. Break: let one of them act on the list from the
+    tree, on the open folder or on another."""
+    two_folders(scene)
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        mail = await on_open_folder(pilot, app)
+        mail.query_one(FolderTree).reveal(folder)
+        await on_tree(pilot, app, folder)
+        asked = list(scene.seen()["methods"])
+
+        for key, name, reason in (
+            ("X", "X", ON_THE_LIST),
+            ("M", "M", ON_THE_LIST),
+            ("D", "D", ON_A_MESSAGE),
+            ("m", "m", ON_A_MESSAGE),
+            ("delete", "Delete", ON_A_MESSAGE),
+            ("U", "U", ON_A_MESSAGE),
+            ("f", "f", ON_A_MESSAGE),
+        ):
+            await pilot.press(key)
+            await settle(
+                pilot,
+                lambda n=name, r=reason: (
+                    note(app).startswith(n) and note(app).endswith(r)
+                ),
+            )
+
+            assert app.screen is mail
+            assert len(note(app)) <= size[0] - 2
+            assert len(f"{name}: {reason}") <= 58
+
+        assert scene.seen()["methods"] == asked
+
+
+# ----------------------------------------------------------------------------
+async def test_529_3_3_from_the_list_the_question_names_the_open_folder(scene):
+    """Ruling 3, check 3. Break: hold the keys back from the list too."""
+    two_folders(scene)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        mail = await on_open_folder(pilot, app)
+        await on_tree(pilot, app, "Trash")
+        await pilot.press("tab")
+        await settle(pilot, lambda: mail.pane_with_focus() == "list-pane")
+        await pilot.press("X")
+        await settle(pilot, lambda: app.screen is not mail)
+        await settle(
+            pilot, lambda: "INBOX.Lists" in " ".join(drawn(app)[4:-2])
         )

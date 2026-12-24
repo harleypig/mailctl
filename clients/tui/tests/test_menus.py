@@ -779,6 +779,8 @@ def test_every_keyed_command_of_a_view_is_in_a_menu():
         and (item.key is not None or item.menu_key is not None)
         and item.menu is None
         and not item.retired
+        # Kept out of every menu on purpose (#529).
+        and not item.key_only
     ]
 
     assert missing == []

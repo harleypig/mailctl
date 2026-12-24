@@ -668,6 +668,36 @@ class MailctlApp(App[None]):
             self.first_read = None
 
     # ------------------------------------------------------------------------
+    @property
+    def asked_password(self) -> bool:
+        """Whether the TUI was asked for the password in this run; if not,
+        mailctl read it as it started, and asking again sends the same."""
+        return self.prompts_answered > 0
+
+    # ------------------------------------------------------------------------
+    def login_refused_for(self, server: str) -> bool:
+        """Whether what the screens show of ``server`` was not read because
+        the password was refused, and no key asks for another (#529)."""
+        return (
+            not self.asked_password
+            and not self.retries.may_send(server)
+            and self.retries.why in (retry.REFUSED, retry.UNSENDABLE)
+        )
+
+    # ------------------------------------------------------------------------
+    def asks(self, screen: Gated | None) -> str | None:
+        """``ApiError.asks``, for a request of ``screen``'s."""
+        if not self.asked_password:
+            return None
+
+        reloads = screen is None or any(
+            item.screen == screen.SCREEN and item.action == "reload"
+            for item in COMMANDS
+        )
+
+        return "Ctrl+R" if reloads else ""
+
+    # ------------------------------------------------------------------------
     async def carry(
         self, wait: Wait, params: dict | None, trying: Callable[[], None]
     ) -> Any:
@@ -686,6 +716,8 @@ class MailctlApp(App[None]):
             )
 
         except ApiError as exc:
+            exc.asks = self.asks(screen)
+
             # Read again once a login succeeds, as one refused itself is.
             if exc.halted and screen is not None and screen not in self.unread:
                 self.unread.append(screen)
@@ -853,6 +885,9 @@ class MailctlApp(App[None]):
         the one whose request failed. Something else open, a menu say, is
         left alone, and the popup opens once it closes: it may come long
         after the key that asked (#599)."""
+        if retry.same_password(exc):
+            then = ""
+
         why, next_step = error_words(exc, "" if then else again, first)
         then = " ".join(words for words in (next_step, then, also) if words)
         up = [

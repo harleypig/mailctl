@@ -696,6 +696,9 @@ class FiltersScreen(Framed):
                 "The change may have been made, so the filters are read again."
             )
 
+        elif agreed and retry.refusal(exc):
+            first = "The change may have been made."
+
         elif agreed:
             first = (
                 "The change may have been made; "
@@ -752,6 +755,10 @@ class FiltersScreen(Framed):
         ):
             self.mailctl.filters_stale = False
             self.read_again()
+
+        # A login may have been refused in another section since (#529).
+        elif self.mailctl.filters is None and self.mailctl.filters_failed:
+            self.unread()
 
     # ------------------------------------------------------------------------
     def action_open(self) -> None:
@@ -984,9 +991,17 @@ class FiltersScreen(Framed):
     # ------------------------------------------------------------------------
     def unread(self) -> None:
         """The filters could not be read and none were before."""
-        self.heading = "The filters could not be read. Ctrl+R tries again."
+        self.heading = f"The filters could not be read{self.why_unread()}"
         self.query_one("#filters-heading", Static).update(Text(self.heading))
         self.draw()
+
+    # ------------------------------------------------------------------------
+    def why_unread(self) -> str:
+        """The end of what says that the filters were not read."""
+        if self.mailctl.login_refused_for(retry.FILTER):
+            return ": login refused."
+
+        return ". Ctrl+R tries again."
 
     # ------------------------------------------------------------------------
     def pane_width(self) -> int:
@@ -1026,9 +1041,13 @@ class FiltersScreen(Framed):
         """Why the pane shows no filter, and what to do."""
         if self.mailctl.filters is None:
             if self.mailctl.filters_failed:
+                refused = self.mailctl.login_refused_for(retry.FILTER)
+
                 return (
-                    "No filter to show: the filters could not be read. "
-                    "Ctrl+R tries again."
+                    "The filters could not be read: login refused."
+                    if refused
+                    else "No filter to show: the filters could not be read"
+                    f"{self.why_unread()}"
                 )
 
             return "The filters are being read."

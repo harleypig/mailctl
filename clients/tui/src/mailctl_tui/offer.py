@@ -660,15 +660,25 @@ COMMANDS: tuple[Command, ...] = (
     Command(
         ADD, None, "keep", "Keep it in the inbox too", needs_action="keep"
     ),
-    Command(ADD, None, "discard", "Delete it", needs_action="discard"),
+    Command(
+        ADD, None, "discard", "Delete it for good", needs_action="discard"
+    ),
     Command(
         ADD, None, "no_stop", "Let later filters see it too", requires="stop"
     ),
     Command(ADD, None, "placement", "Where it goes", requires="ordering"),
     # Enter saves too, but only a plan with nothing to check first; once
     # saved, Enter applies the filter to mail already here and Escape is
-    # Done; after a refused save Enter goes back (#584).
+    # Done; after a refused save Enter goes back (#584). A filter that
+    # deletes mail for good takes a capital Y instead, in no menu (#529).
     Command(PLAN, "y", "save", "Save on the server", menu="Filter"),
+    Command(
+        PLAN,
+        "Y",
+        "save_for_good",
+        "Save a filter that deletes mail for good",
+        key_only=True,
+    ),
     Command(PLAN, "enter", "save_now", "Save on the server", menu="Filter"),
     Command(
         PLAN,
