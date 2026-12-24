@@ -284,6 +284,7 @@ def test_a_prompt_answered_in_another_encoding_is_refused_unquoted():
         ("credentials_not_ascii", "username", False),
         ("credentials_not_utf8", "username", False),
         ("connection_failed", None, False),
+        ("tls_failed", None, False),
     ],
 )
 def test_which_failures_say_the_password_cannot_log_in(code, which, refused):

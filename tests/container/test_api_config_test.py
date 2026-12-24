@@ -68,9 +68,8 @@ def test_each_server_answers_for_itself(tmp_path):
 def test_both_servers_refuse_a_mistyped_password_without_repeating_it(
     tmp_path,
 ):
-    """Red if the mail server is asked first: Dovecot holds back the login
-    after a refused one for longer than the filter server is waited for, so
-    its refusal would read ``connection_failed``."""
+    """The second refusal is one Dovecot holds back. Red if either reads as
+    anything but a refused login, or repeats the password."""
     report = checked(tmp_path, typed=MISTYPED)
 
     assert report["mail"]["error"]["code"] == "auth_failed"

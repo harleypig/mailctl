@@ -362,22 +362,23 @@ ENHANCEMENTS:
 
 BUG FIXES:
 
-* **In the TUI, a folder name that matches nothing no longer chooses a
-  folder** ([#683]). In "Move to folder", typing a name no folder has and
-  pressing Enter moved the message to the highlighted folder, usually the
-  inbox. When the letters typed match no folder in the list, Enter now does
-  nothing: the list stays open and says "No folder here has that name."
-  until you type letters that match one, or go to one with the arrow keys
-  or the mouse. The same holds for "Move all listed", for the folder lists
-  in the filter form, "Find mail" and the popups that make or rename a
-  folder, and for the header lists in the filter form and "Find mail".
-  Backspace takes off the last letter typed and searches again with the
-  rest. Letters from the middle of a long folder name, which the list
-  shortens, now find it.
-* **In the TUI, "Move to folder" and "Move all listed" open with no folder
-  highlighted** ([#683]), so Enter alone moves nothing. Type part of a
-  folder's name, or go to one with the arrow keys or the mouse. Letters
-  typed while the list is still opening are kept.
+* **Connecting to the filter server no longer waits for minutes, blames the
+  password for a TLS failure, or gives up on a slow login** ([#690]).
+  * mailctl gives up on a filter server address that does not answer after 15
+    seconds, as it does for the mail server. It used to wait as long as the
+    operating system did, over two minutes on Linux, and the API answered
+    nothing else meanwhile.
+  * A server that refuses STARTTLS is reported as `tls_failed`, and a
+    password typed at the prompt is kept. It was reported as `auth_failed`,
+    though no login had been sent, and the password was asked for again. A
+    failed TLS handshake with the filter server is now `tls_failed` too, as
+    documented; it was `connection_failed`.
+  * The filter server now has 30 seconds to answer the login. It had 5, and
+    after a wrong password a server may hold back its next answer for longer
+    than 5 seconds, so a refused login, and even a correct one, was reported
+    as `connection_failed`.
+  * A refusal whose text is not UTF-8 is reported as `connection_failed`,
+    without the text. It was an unexpected `UnicodeDecodeError`.
 * **A folder made, renamed or removed in another mail client shows the next
   time the folders are listed** ([#681]). The API's `folder.list` read the
   folder names once, as it connected, and repeated them until the process
@@ -508,6 +509,22 @@ BUG FIXES:
 * **PgUp, PgDn, Home and End scroll two more of the TUI's popups**
   ([#655]): Help's About, and the question asked before a folder is made
   or renamed. Before, only Up and Down scrolled them.
+* **In the TUI, a folder name that matches nothing no longer chooses a
+  folder** ([#683]). In "Move to folder", typing a name no folder has and
+  pressing Enter moved the message to the highlighted folder, usually the
+  inbox. When the letters typed match no folder in the list, Enter now does
+  nothing: the list stays open and says "No folder here has that name."
+  until you type letters that match one, or go to one with the arrow keys
+  or the mouse. The same holds for "Move all listed", for the folder lists
+  in the filter form, "Find mail" and the popups that make or rename a
+  folder, and for the header lists in the filter form and "Find mail".
+  Backspace takes off the last letter typed and searches again with the
+  rest. Letters from the middle of a long folder name, which the list
+  shortens, now find it.
+* **In the TUI, "Move to folder" and "Move all listed" open with no folder
+  highlighted** ([#683]), so Enter alone moves nothing. Type part of a
+  folder's name, or go to one with the arrow keys or the mouse. Letters
+  typed while the list is still opening are kept.
 
 NOTES:
 
@@ -2735,6 +2752,7 @@ NOTES:
 [#652]: https://github.com/harleypig/mailctl/issues/652
 [#655]: https://github.com/harleypig/mailctl/issues/655
 [#663]: https://github.com/harleypig/mailctl/issues/663
+[#690]: https://github.com/harleypig/mailctl/issues/690
 [#681]: https://github.com/harleypig/mailctl/issues/681
-[#647]: https://github.com/harleypig/mailctl/issues/647
 [#683]: https://github.com/harleypig/mailctl/issues/683
+[#647]: https://github.com/harleypig/mailctl/issues/647
