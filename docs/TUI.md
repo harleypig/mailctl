@@ -150,10 +150,10 @@ each screen are in [clients/tui/README.md][tui].
 **Tips fill the upper of the two lines at the bottom** while nothing there
 needs your attention. Each names one thing you can do from where you are:
 in the folders, the list, the message, Filters, Account or the filter form.
-Every third tip is a general one. A tip stays 15 seconds and waits while a
-menu or a popup is open, and the first time you go somewhere new the next
-one comes sooner. "Show a tip" in the Help menu shows the next at once. The
-TUI remembers where it got to, so the next run carries on from there.
+Every third tip is a general one. A tip stays 15 seconds, and waits while a
+menu or a popup is open. The first time you go somewhere new, the next tip
+comes sooner. "Show a tip" in the Help menu shows the next at once. The
+TUI remembers which tips come next, so the next run carries on from there.
 
 **Waiting never takes your keys.** Once a request has taken a moment, the
 status line shows what it is doing, a moving indicator and the seconds so

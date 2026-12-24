@@ -164,8 +164,8 @@ async def test_a_newer_notification_starts_the_clock_again(scene, monkeypatch):
 
 # ----------------------------------------------------------------------------
 async def test_a_row_too_narrow_for_a_tip_shows_one_that_fits(scene):
-    """A tip is shown whole or not at all, on a terminal narrower than any
-    the tips are written for, too. Break: leave the tip to be cut by the
+    """A tip is shown whole or not at all, even on a terminal narrower than
+    the tips are written for. Break: leave the tip to be cut by the
     narrower row, or show the next whatever its width."""
     scene.flow(folders=FOLDERS)
     app = scene.app()

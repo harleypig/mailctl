@@ -922,8 +922,14 @@ class Framed(Gated):
 
     # ------------------------------------------------------------------------
     def tip_states(self) -> frozenset[str]:
-        """What holds of the screen that a tip depends on (``tips``)."""
+        """The states this screen is in that a tip depends on (``tips``)."""
         return frozenset()
+
+    # ------------------------------------------------------------------------
+    def takes_text(self) -> bool:
+        """Whether a plain key, such as ``c`` or ``1``, is typed into a
+        field rather than run as a command."""
+        return isinstance(self.focused, Input)
 
     # ------------------------------------------------------------------------
     def failed(

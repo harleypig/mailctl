@@ -392,12 +392,12 @@ ENHANCEMENTS:
   more match.
 * **The TUI's tips fit where you are** ([#597]). The tips on the upper of
   the two bottom lines are now about the screen and the pane you are in,
-  with a general one every third turn. What is highlighted can bring one
-  forward: on a filter that is off, the tip about turning it on. The first
+  with a general one every third turn. What is highlighted can choose the
+  tip: on a filter that is off, it is the one about turning it on. The first
   time in a run that you go to another pane or screen, the tip changes to
-  one about it. Every tip now fits a terminal 60 columns wide, where about
-  half never showed before. A tip waits while a menu or a popup is open,
-  and the next run carries on where each list of tips stopped.
+  one about it. Every tip now fits a terminal 60 columns wide, where before
+  about half never showed. A tip waits while a menu or a popup is open, and
+  the next run carries on where each list of tips stopped.
 
 BUG FIXES:
 

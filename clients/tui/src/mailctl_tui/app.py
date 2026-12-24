@@ -73,7 +73,8 @@ DEFAULT_API = "mailctl-api"
 # goes to the status line alone, so a burst raises one toast (R18).
 TOAST_SECONDS = 5.0
 
-# How near its end the time of the tip row counts as up, in seconds.
+# The row's time counts as up when no more than this many seconds of it
+# are left.
 SLACK = 0.01
 
 # The global commands the "mailctl stopped" screen leaves on: only the way
@@ -383,8 +384,9 @@ class MailctlApp(App[None]):
         self.row_timer: Timer | None = None
         self.message_timer: Timer | None = None
         self.reminders: list[str] = []
-        # How long the row has shown what it shows, up to ``row_since``;
-        # and since when its time has run, None while it does not.
+        # ``row_age`` is how long the row had shown its words when its time
+        # last started or stopped. ``row_since`` is when its time last
+        # started, or None while it is stopped.
         self.row_age = 0.0
         self.row_since: float | None = None
         # The screen and pane the focus is in, and since when; and those
@@ -1218,7 +1220,9 @@ class MailctlApp(App[None]):
             if place != self.place:
                 self.place, self.place_since = place, now
 
-        if self.tip is not None and not tips.stays(self.tip, framed.SCREEN):
+        if self.tip is not None and not tips.stays(
+            self.tip, framed.SCREEN, framed.takes_text()
+        ):
             self.show_tip(reminders=False)
 
             return
@@ -1226,7 +1230,8 @@ class MailctlApp(App[None]):
         if self.row_runs() == (self.row_since is None):
             self.row_age = self.row_shown()
             self.row_since = now if self.row_since is None else None
-            # The rest that an arrival takes is a rest at the row too.
+            # Whatever covered the row restarts the wait on arriving, so the
+            # focus must rest again from now.
             self.place_since = now
 
         self.time_row()
@@ -1364,6 +1369,7 @@ class MailctlApp(App[None]):
             framed.tip_states(),
             self.capabilities,
             self.size.width,
+            framed.takes_text(),
         )
         tip = self.turns.take(here, self.last_tip)
 

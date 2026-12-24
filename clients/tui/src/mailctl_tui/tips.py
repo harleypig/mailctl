@@ -64,7 +64,7 @@ TIP_SECONDS = 15.0
 REST_SECONDS = 2.0
 LEAST_SECONDS = 5.0
 
-# What may hold of a screen, as its ``tip_states`` says.
+# The states a screen may be in, as its ``tip_states`` reports.
 TREE_SHOWN = "tree shown"
 EMPTY = "folder empty"
 SEARCH = "search results"
@@ -103,7 +103,9 @@ class Tip:
     @property
     def typed(self) -> bool:
         """Whether it names a key that a text field takes as text."""
-        return any(len(name) == 1 for name in self.key_names())
+        return any(
+            len(name) == 1 or name == "Space" for name in self.key_names()
+        )
 
 
 GENERAL = "general"
@@ -143,7 +145,7 @@ FOLD = Tip(
     only=TREE_SHOWN,
 )
 WEBMAIL = Tip(
-    "Tip: In the tree, ~ is hidden in webmail; {} shows it.",
+    "Tip: In the tree, ~ marks one webmail hides; {} shows it.",
     ((MAIL, "toggle_webmail"),),
     only=TREE_SHOWN,
 )
@@ -359,14 +361,15 @@ STATES: tuple[State, ...] = (
 @dataclass(frozen=True)
 class Here:
     """Where the user is: the framed screen shown, the pane with the
-    focus, the states that hold there, what the provider offers, and the
-    terminal's width."""
+    focus, the states that hold there, what the provider offers, the
+    terminal's width, and whether plain keys are ``typing`` there."""
 
     screen: str = ""
     pane: str = ""
     states: frozenset[str] = frozenset()
     capabilities: dict = field(default_factory=dict)
     columns: int = 80
+    typing: bool = False
 
     # ------------------------------------------------------------------------
     def lists(self) -> tuple[str | None, str | None, str]:
@@ -381,13 +384,10 @@ class Here:
         )
 
     # ------------------------------------------------------------------------
-    def allows(self, tip: Tip, named: str) -> bool:
-        """Whether ``tip``, of the list ``named``, may show here."""
-        if named == GENERAL and self.screen == ADD and tip.typed:
-            return False
-
+    def allows(self, tip: Tip) -> bool:
         return (
-            fits(tip.text(), self.columns)
+            not (self.typing and tip.typed)
+            and fits(tip.text(), self.columns)
             and (not tip.only or tip.only in self.states)
             and all(
                 offered(command(*each), self.capabilities)
@@ -452,7 +452,7 @@ class Turns:
                 or here.pane not in state.panes
                 or state.name not in here.states
                 or state.tip == last
-                or not here.allows(state.tip, state.named)
+                or not here.allows(state.tip)
             ):
                 continue
 
@@ -489,7 +489,7 @@ class Turns:
             if (
                 index not in ahead
                 and tips[index] != last
-                and here.allows(tips[index], named)
+                and here.allows(tips[index])
             ):
                 self.put(named, index + 1, ahead)
 
@@ -515,11 +515,15 @@ class Turns:
 
 
 # ----------------------------------------------------------------------------
-def stays(tip: Tip, screen: str) -> bool:
-    """Whether ``tip`` may stay on the row once ``screen`` is shown: one of
-    that screen's lists, or a general one that is true there."""
+def stays(tip: Tip, screen: str, typing: bool) -> bool:
+    """Whether ``tip`` may stay on the row once ``screen`` is shown, or
+    plain keys are ``typing``: a general one, or one of that screen's
+    lists, that names no key now taken as text."""
+    if typing and tip.typed:
+        return False
+
     if tip in TIPS:
-        return not (screen == ADD and tip.typed)
+        return True
 
     names = {SCREENS.get(screen), *PANES.get(screen, {}).values()}
 

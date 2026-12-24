@@ -4086,6 +4086,11 @@ class AddScreen(Framed):
     NOT_SAVED = "Not saved yet."
 
     # ------------------------------------------------------------------------
+    def takes_text(self) -> bool:
+        """The whole form is fields to type in, whichever has the focus."""
+        return True
+
+    # ------------------------------------------------------------------------
     def __init__(
         self,
         document: dict | None = None,

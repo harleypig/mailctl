@@ -43,7 +43,7 @@ from mailctl_tui.tree import FolderTree
 from test_filter_view import five
 from test_flow import open_form
 from textual.keys import _character_to_key
-from textual.widgets import DataTable
+from textual.widgets import DataTable, RadioSet
 
 SMALL = (80, 24)
 NARROW = (60, 20)
@@ -273,7 +273,7 @@ async def _message(pilot, app):
 
 async def _filters(pilot, app):
     await section(pilot, app, "2", FiltersScreen)
-    # Off goes the note of the filters read.
+    # Take off the note that says the filters were read.
     await pilot.press(NO_KEY)
     await pilot.pause()
 
@@ -661,7 +661,7 @@ async def test_another_section_takes_mails_tip_off_at_once(mail, clock):
 
         assert app.notice in {*FILTERS_, *GENERAL}
 
-        # Off goes the note of the filters read.
+        # Take off the note that says the filters were read.
         await pilot.press(NO_KEY)
         await pilot.pause()
 
@@ -677,7 +677,7 @@ async def test_a_general_tip_stays_until_the_focus_has_rested(mail, clock):
         await ready(pilot, app)
         await clock.passes(pilot, 6)
         await section(pilot, app, "2", FiltersScreen)
-        # Off goes the note of the filters read, which holds the row.
+        # Take off the note that says the filters were read.
         await pilot.press(NO_KEY)
         await clock.passes(pilot, 1.9)
 
@@ -708,6 +708,67 @@ async def test_the_form_takes_off_a_tip_its_fields_would_make_untrue(
         await open_form(pilot, app)
 
         assert app.notice in words("form")
+
+        # So for the form's choices, too, which are no text field.
+        choices = app.screen.query(RadioSet).first()
+        choices.focus()
+        await settle(pilot, lambda: app.screen.focused is choices)
+
+        for _ in range(30):
+            app.action_show_tip()
+
+            assert app.notice not in GENERAL[2:4]
+
+
+# ----------------------------------------------------------------------------
+@SIZES
+async def test_a_text_field_has_no_tip_of_a_key_it_takes_as_text(
+    mail, clock, size
+):
+    """In Account's seconds field ``1`` is typed, not Mail's key. Break:
+    pass such tips over on the form alone, by its name, or leave one that
+    was on the row as the field took the focus."""
+    keep_settings(mark_read_after=3)
+    app = mail.app()
+    typed = {
+        *words("account")[:2],
+        *(each for each in GENERAL if each[5:7] in ("? ", "1,")),
+    }
+
+    assert len(typed) == 4
+
+    async with app.run_test(size=size) as pilot:
+        await ready(pilot, app)
+        await _account(pilot, app)
+        checks = app.screen.focused
+        field = app.screen.query_one("#mark-delay")
+        seen = set()
+
+        for gone in sorted(typed):
+            for _ in range(30):
+                if app.notice != gone:
+                    app.action_show_tip()
+
+            assert app.notice == gone
+
+            field.focus()
+            await settle(pilot, lambda: app.screen.focused is field)
+            await pilot.pause()
+
+            assert app.notice not in typed
+            assert row(app) == app.notice
+
+            for _ in range(12):
+                app.action_show_tip()
+                seen.add(app.notice)
+
+            checks.focus()
+            await settle(pilot, lambda: app.screen.focused is checks)
+
+        assert seen == {
+            words("account")[2],
+            *(each for each in GENERAL if each not in typed),
+        }
 
 
 # ----------------------------------------------------------------------------
@@ -1372,8 +1433,8 @@ async def test_applying_a_filter_leaves_the_row_to_its_prompt(mail, clock):
 
 # ----------------------------------------------------------------------------
 async def test_no_timer_starts_again_once_the_app_is_quitting(mail, clock):
-    """What takes a note off as the app closes times the row again (#696).
-    Break: time it all the same."""
+    """Taking a note off the row restarts the row's timer. It must not do
+    so while the app is closing (#696). Break: time it all the same."""
     app = mail.app()
 
     async with app.run_test(size=SMALL) as pilot:
