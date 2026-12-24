@@ -1,6 +1,7 @@
-"""Input that is not valid UTF-8, and a fatal error, on a real terminal
-(#666): the TUI as a process of its own on a pseudo-terminal, since Pilot
-never runs Textual's input thread or prints what a crash prints.
+"""Input that is not valid UTF-8, a fatal error (#666), and Textual's own
+logs of what is typed (#725), on a real terminal: the TUI as a process of
+its own on a pseudo-terminal, since Pilot never runs Textual's input thread
+or prints what a crash prints.
 
 A failure here never prints what the terminal showed, only its length: it
 may hold what was typed.
@@ -19,6 +20,7 @@ import subprocess
 import sys
 import termios
 import time
+from pathlib import Path
 
 import pytest
 from conftest import SIZE, STUB, digest, reach, settle
@@ -92,7 +94,7 @@ class Terminal:
     """``command`` running on a pseudo-terminal of a given size."""
 
     # ------------------------------------------------------------------------
-    def __init__(self, command: list[str], env: dict, size=(80, 24)):
+    def __init__(self, command: list[str], env: dict, size=(80, 24), cwd=None):
         self.shown = b""
         self.fd, side = pty.openpty()
         fcntl.ioctl(
@@ -103,6 +105,7 @@ class Terminal:
         self.process = subprocess.Popen(
             command,
             env={**os.environ, **env},
+            cwd=cwd,
             stdin=side,
             stdout=side,
             stderr=side,
@@ -650,3 +653,76 @@ def test_a_textual_without_the_method_overridden_is_refused(
         "mailctl-tui: the installed version of the Textual library is "
         "not supported; reinstall mailctl-tui.\n"
     )
+
+
+# ############################################################################
+# Textual's own logs of what is typed
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "command",
+    [
+        START,
+        [
+            str(Path(sys.executable).with_name("mailctl-tui")),
+            "--api",
+            STUB_API,
+        ],
+    ],
+    ids=["module", "installed-command"],
+)
+@pytest.mark.parametrize("paste", [False, True], ids=["typed", "pasted"])
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("TEXTUAL_DEBUG", "1"), ("TEXTUAL_LOG", "events.log")],
+)
+def test_no_file_gets_what_is_typed(
+    terminal, scene, tmp_path, monkeypatch, name, value, paste, command
+):
+    """#725: Textual logs each key and paste to a file where the
+    environment asks it to. No file at all may be made, whatever its name:
+    a log splits the password over its lines, so a search for the word
+    would miss it, and a later Textual may write another file."""
+    work = tmp_path / "work"
+    work.mkdir()
+
+    for place in ("HOME", "TMPDIR"):
+        monkeypatch.setenv(place, str(work))
+
+    monkeypatch.setenv(name, value)
+    run = terminal(command, cwd=work)
+    typed = SECRET.encode()
+    run.type(b"\x1b[200~" + typed + b"\x1b[201~" if paste else typed)
+    run.pause(0.2)
+    run.type(b"\r")
+
+    assert sent(run, scene) == "matched"
+    run.type(b"\x11")
+    assert run.ended() == 0
+    assert [str(p.relative_to(work)) for p in work.rglob("*")] == []
+
+
+# ----------------------------------------------------------------------------
+def test_the_package_turns_the_logs_off_before_textual_is_imported():
+    """Textual reads two of the three as it is imported, so the package has
+    to remove them first. Break: remove them in ``app.main``."""
+    script = """
+import os, sys
+import mailctl_tui
+print("textual" in sys.modules, sorted(set(os.environ) & set(sys.argv[1:])))
+from mailctl_tui import app
+from textual import constants
+print(constants.DEBUG, constants.LOG_FILE, sorted(app.MailctlApp([]).features))
+"""
+    logs = {"TEXTUAL": "devtools", "TEXTUAL_DEBUG": "1", "TEXTUAL_LOG": "log"}
+    run = subprocess.run(
+        [sys.executable, "-c", script, *logs],
+        env={**os.environ, **logs},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert run.stdout.splitlines() == ["False []", "False None []"]
