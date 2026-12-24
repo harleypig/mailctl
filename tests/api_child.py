@@ -69,6 +69,7 @@ import sys
 import time
 from pathlib import Path
 from ssl import SSLError
+from typing import Any
 
 from api_support import TIMEOUT
 from conftest import FakeIMAPClient
@@ -99,7 +100,7 @@ STATE = Path(os.environ["MAILCTL_TEST_STATE"])
 CHANNELS: list[api.Channel] = []
 
 # The IMAP double's own methods, by name, while ``scripted`` replaces them.
-OWN: dict[str, object] = {}
+OWN: dict[str, Any] = {}
 
 
 # ----------------------------------------------------------------------------
@@ -123,7 +124,7 @@ def unreachable(half: str) -> object:
 
 
 # ----------------------------------------------------------------------------
-def scripted(client: FakeIMAPClient) -> None:
+def scripted(client: Any) -> None:
     """Have ``client``'s next connection go as ``mail_connections`` says."""
     state = load()
     how = (state.get("mail_connections") or [None]).pop(0)
