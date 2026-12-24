@@ -413,6 +413,15 @@ class MailctlApp(App[None]):
         self.panic()
 
     # ------------------------------------------------------------------------
+    def finish_output(self) -> None:
+        """Wait until everything sent to the terminal has been written.
+        Textual writes on a separate thread, and waits for that thread as
+        its last step in closing. An error while closing skips the wait,
+        which could leave the terminal on the TUI's own screen (#696)."""
+        if self._driver is not None:
+            self._driver.close()
+
+    # ------------------------------------------------------------------------
     def new_client(self) -> ApiClient:
         return ApiClient(
             self.command,
@@ -474,10 +483,18 @@ class MailctlApp(App[None]):
     @work(group="start")
     async def start(self) -> None:
         try:
-            await self.client.start()
-            reply = await self.client.request(
-                "initialize", doing="Starting mailctl"
-            )
+            try:
+                await self.client.start()
+                reply = await self.client.request(
+                    "initialize", doing="Starting mailctl"
+                )
+
+            finally:
+                # The app is closing and its screens may be gone (#696), so
+                # whatever the answer, end this worker as cancelled, as
+                # quitting does.
+                if not self.is_running:
+                    raise asyncio.CancelledError
 
         except ApiGone as exc:
             # One that could not start at all: the API's ending, once it
@@ -1117,10 +1134,22 @@ class MailctlApp(App[None]):
         self.row_timer = self.set_timer(tips.TIP_SECONDS, self.row_turn)
 
     # ------------------------------------------------------------------------
+    def stop_timers(self) -> None:
+        for timer in (self.row_timer, self.message_timer):
+            if timer is not None:
+                timer.stop()
+
+        self.row_timer = self.message_timer = None
+
+    # ------------------------------------------------------------------------
     def row_turn(self) -> None:
         """The row's time is up: a notification clears, and the row stays
         blank for a turn before the tips come back, the reminders first;
         after that, the next tip."""
+        # The app is closing and its screens may be gone (#696).
+        if not self.is_running:
+            return
+
         if self.row_state == "notification":
             self.notice_is_tip = True
             self.notice = ""
@@ -1236,6 +1265,8 @@ class MailctlApp(App[None]):
 
     # ------------------------------------------------------------------------
     async def action_quit(self) -> None:
+        self.stop_timers()
+
         # A request still waiting is cancelled first, so its answer opens
         # no screen while the app ends, and the API is asked to stop it.
         self.workers.cancel_all()
@@ -1412,7 +1443,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         tui = MailctlApp([*api, *passed])
         drop_bad_input(tui.driver_class, tui.dropped)
-        tui.run()
+
+        try:
+            tui.run()
+
+        except BaseException:
+            tui.finish_output()
+
+            raise
 
     except BaseException as exc:
         # Python's own traceback has the error's words, which may hold what
