@@ -8,10 +8,13 @@ Textual has no clock a test can move, so the tests shorten
 real value.
 """
 
+import asyncio
+
 import pytest
 from conftest import CAPABILITIES, name_it, reach, settle
 from mailctl_tui import tips
 from mailctl_tui.account import AccountScreen
+from mailctl_tui.client import ApiError
 from mailctl_tui.frame import KeyMapScreen, MenuScreen
 from mailctl_tui.offer import MAIL
 from mailctl_tui.screens import AddScreen, MailScreen
@@ -464,3 +467,106 @@ async def test_each_kind_of_message_is_on_its_row(scene):
 
         assert rows(app)[1].endswith("Connecting again, try 2 of 3 ...")
         assert rows(app)[0] == tip
+
+
+# ############################################################################
+# Closing
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+async def test_a_turn_once_the_screens_are_gone_does_nothing(scene):
+    """A turn that comes due while the app closes finds no screen (#696).
+    The test calls ``row_turn`` itself once the screens are gone, rather
+    than timing a turn to land then.
+    Break: let ``row_turn`` show a tip then, and this goes red."""
+    scene.flow(folders=FOLDERS)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await listed(pilot, app)
+
+    assert app.screen_stack == []
+
+    shown, timer = app.notice, app.row_timer
+    app.row_state = "tip"
+    app.row_turn()
+
+    assert app.notice == shown
+    assert app.row_timer is timer, "the row was given another turn"
+
+
+# ----------------------------------------------------------------------------
+async def test_quitting_stops_the_timers_first(scene, monkeypatch):
+    """The row's timer and the status line's are stopped before the wait
+    for the API to end (#696). Break: leave either running and this goes
+    red."""
+    scene.flow(folders=FOLDERS)
+    app = scene.app()
+    left = []
+
+    async with app.run_test(size=SMALL) as pilot:
+        await listed(pilot, app)
+        app.show_message("Connected.")
+
+        assert app.row_timer is not None and app.message_timer is not None
+
+        close = app.client.close
+
+        async def closing() -> None:
+            left.append((app.row_timer, app.message_timer))
+            await close()
+
+        monkeypatch.setattr(app.client, "close", closing)
+        await pilot.press("ctrl+q")
+
+    assert left[0] == (None, None)
+    assert app.return_code == 0
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("refused", [False, True], ids=["answered", "refused"])
+async def test_the_start_answered_once_the_screens_are_gone(
+    scene, monkeypatch, refused
+):
+    """mailctl answers the start after the last screen has gone, and the
+    app still ends without an error (#696). The test holds the
+    answer until Textual has closed the screens, rather than relying on
+    timing. Break: let the start go on with the answer and this goes red."""
+    scene.flow(folders=FOLDERS)
+    app = scene.app()
+    request, close_all = app.client.request, app._close_all
+    asked, screens_gone = asyncio.Event(), asyncio.Event()
+
+    async def late(method, *args, **kwargs):
+        if method != "initialize":
+            return await request(method, *args, **kwargs)
+
+        asked.set()
+        await screens_gone.wait()
+
+        if refused:
+            raise ApiError(1, "Not now.")
+
+        return {"capabilities": CAPABILITIES}
+
+    async def closing() -> None:
+        starting = [w for w in app.workers if w.group == "start"]
+        await close_all()
+
+        assert starting and app.screen_stack == []
+
+        screens_gone.set()
+
+        async with asyncio.timeout(10):
+            while not all(worker.is_finished for worker in starting):
+                await asyncio.sleep(0.01)
+
+    monkeypatch.setattr(app.client, "request", late)
+    monkeypatch.setattr(app, "_close_all", closing)
+
+    async with app.run_test(size=SMALL) as pilot:
+        await reach(pilot, app, MailScreen)
+        await settle(pilot, asked.is_set)
+
+    assert not app.died
