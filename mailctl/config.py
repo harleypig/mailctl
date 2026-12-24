@@ -17,6 +17,7 @@ own ladder (``Config.password``) -- and never lands in a plain string that
 could be printed by accident -- see the ``Secret`` class below.
 """
 
+import contextlib
 import os
 import re
 import shlex
@@ -461,12 +462,13 @@ class Config:
         """Return every file this run could read a password from: each
         configured password file, whichever rung would win, and the env
         file, which may hold ``MAILCTL_PASSWORD`` itself. Paths only;
-        nothing is opened."""
-        files = [
-            expand_path(value)
-            for kind, value, _origin in self.password_sources()
-            if kind == "file" and isinstance(value, str)
-        ]
+        nothing is opened, and a value that cannot be a path is no file."""
+        files = []
+
+        for kind, value, _origin in self.password_sources():
+            if kind == "file" and isinstance(value, str):
+                with contextlib.suppress(NotAPath):
+                    files.append(expand_path(value))
 
         if self.env_file is not None:
             files.append(self.env_file.path)
@@ -598,7 +600,16 @@ class Config:
             return value
 
         if kind == "file":
-            return read_password_file(expand_path(value))
+            try:
+                path = expand_path(value)
+
+            except NotAPath as exc:
+                raise MailctlError(
+                    f"the password file cannot be read -- {exc}",
+                    code="password_file_unreadable",
+                ) from None
+
+            return read_password_file(path)
 
         if kind == "command":
             return run_password_command(value)
@@ -904,14 +915,56 @@ def check_password_file_mode(path: Path) -> None:
 
 
 # ----------------------------------------------------------------------------
+class NotAPath(ValueError):
+    """Text no file can be named by. It says why and never quotes the text,
+    which may be a password given in the wrong place."""
+
+
+# ----------------------------------------------------------------------------
+def plain_path(value: str) -> Path:
+    """``value`` as a path, nothing expanded; :class:`NotAPath` if it holds
+    a NUL, which every use of the path would fail on."""
+    if "\0" in value:
+        raise NotAPath("it holds a NUL character, which no path can")
+
+    return Path(value)
+
+
+# ----------------------------------------------------------------------------
 def expand_path(value: str) -> Path:
     """Expand ``$VAR`` / ``${VAR}`` and a leading ``~`` in a path.
 
     Both are ordinary things to write in a config file, and neither is
     expanded by anything else there (nor by the shell in
     ``--password-file=~/pw``). An unset variable is left as written.
+    Raises :class:`NotAPath` where the result cannot be a path.
     """
-    return Path(os.path.expandvars(value)).expanduser()
+    path = plain_path(os.path.expandvars(value))
+
+    try:
+        return path.expanduser()
+
+    except RuntimeError:
+        raise NotAPath(
+            "its ~ stands for no home directory: no such user, or one "
+            "without a home"
+        ) from None
+
+
+# ----------------------------------------------------------------------------
+def _setting_path(value: str, setting: str, origin: Source) -> Path:
+    """A path setting's value, expanded, or the refusal naming the setting
+    and where it was set."""
+    try:
+        return expand_path(value)
+
+    except NotAPath as exc:
+        raise MailctlError(
+            f"{setting}: this cannot be a path -- {exc} "
+            f"(from {origin.describe()})",
+            code="setting_invalid",
+            fields={"setting": setting},
+        ) from None
 
 
 # ----------------------------------------------------------------------------
@@ -982,6 +1035,12 @@ def run_password_command(command: str) -> Secret:
     named only once it has run: until then the command may be a password
     given in the wrong place.
     """
+    if "\0" in command:
+        raise MailctlError(
+            "the password command holds a NUL character, which no command can",
+            code="password_command_invalid",
+        )
+
     try:
         argv = shlex.split(command)
 
@@ -1166,9 +1225,17 @@ def load_config(args, environ: Mapping[str, str] | None = None) -> Config:
     environ = os.environ if environ is None else environ
 
     env_file_arg = getattr(args, "env_file", None)
-    env_file = (
-        read_env_file(expand_path(env_file_arg)) if env_file_arg else None
-    )
+
+    try:
+        env_file = (
+            read_env_file(expand_path(env_file_arg)) if env_file_arg else None
+        )
+
+    except NotAPath as exc:
+        raise MailctlError(
+            f"the env file cannot be read -- {exc}",
+            code="env_file_unreadable",
+        ) from None
 
     toml = config_path()
     file_values = read_config_file(toml)
@@ -1361,10 +1428,14 @@ def load_config(args, environ: Mapping[str, str] | None = None) -> Config:
         password_cmd=_pick(getattr(args, "password_cmd", None), default=""),
         toml_password_file=_pick(file_values.get("password_file"), default=""),
         toml_password_cmd=_pick(file_values.get("password_cmd"), default=""),
-        backup_dir=expand_path(backup_dir)
+        backup_dir=_setting_path(
+            backup_dir, "backup_dir", sources["backup_dir"]
+        )
         if backup_dir
         else default_backup_dir(),
-        backup_root=expand_path(root) if root else None,
+        backup_root=_setting_path(root, "backup_root", sources["backup_root"])
+        if root
+        else None,
         sources=sources,
         consulted=consulted,
         env_file=env_file,

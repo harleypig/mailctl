@@ -15,6 +15,7 @@ from .. import MailctlError
 from ..config import (
     Config,
     LegacySetting,
+    NotAPath,
     config_dir,
     expand_path,
     legacy_config_dir,
@@ -327,7 +328,13 @@ def _config_references(old: Path, new: Path) -> tuple[ConfigReference, ...]:
         if not isinstance(written, str) or not written:
             continue
 
-        if not expand_path(written).is_relative_to(old):
+        try:
+            inside = expand_path(written).is_relative_to(old)
+
+        except NotAPath:
+            inside = False
+
+        if not inside:
             continue
 
         replacement = _respelled(written, old, new)

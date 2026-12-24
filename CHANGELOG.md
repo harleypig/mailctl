@@ -771,6 +771,17 @@ BUG FIXES:
 * **`folder rename` renames a folder that only holds other folders**
   ([#591]). It failed with the mail server's error, because mailctl asked
   for the folder's message count and such a folder has none.
+* **A path that cannot be one is refused with a code** ([#591]). A path that
+  names the home directory of a user who does not exist, such as
+  `~nobody-here/pw`, or that holds a NUL character, ended as `unexpected
+  RuntimeError` or `unexpected ValueError` with no code, and stopped
+  `mailctl config test` from reporting anything. The message now says what is
+  wrong with it.
+  * **For scripts**, the code is the one the same setting already had:
+    `password_file_unreadable`, `env_file_unreadable`, `backup_unreadable`,
+    `file_unwritable`, or, for `backup_dir` and `MAILCTL_BACKUP_ROOT`,
+    `setting_invalid`. A password command that holds a NUL character is
+    `password_command_invalid`. The exit status is still 1.
 
 NOTES:
 

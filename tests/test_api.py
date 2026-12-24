@@ -4568,6 +4568,16 @@ def test_a_partial_check_reports_a_password_file_it_cannot_read(
 
 
 # ----------------------------------------------------------------------------
+def test_a_partial_check_reports_a_password_file_of_an_unknown_user(start):
+    """#591. Red if the whole check is refused, with no code."""
+    client = initialized(start, "--password-file", f"~{SENTINEL}/pw")
+    report = partial(client)
+
+    assert report["password"]["error"]["code"] == "password_file_unreadable"
+    assert SENTINEL not in json.dumps(report)
+
+
+# ----------------------------------------------------------------------------
 def test_server_test_reports_a_baseline_it_cannot_compare_and_goes_on(
     start,
 ):
