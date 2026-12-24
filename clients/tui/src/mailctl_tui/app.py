@@ -474,10 +474,17 @@ class MailctlApp(App[None]):
     @work(group="start")
     async def start(self) -> None:
         try:
-            await self.client.start()
-            reply = await self.client.request(
-                "initialize", doing="Starting mailctl"
-            )
+            try:
+                await self.client.start()
+                reply = await self.client.request(
+                    "initialize", doing="Starting mailctl"
+                )
+
+            finally:
+                # The app is closing, its screens perhaps gone (#696): the
+                # worker ends as quitting ends it, whatever the answer.
+                if not self.is_running:
+                    raise asyncio.CancelledError
 
         except ApiGone as exc:
             # One that could not start at all: the API's ending, once it
@@ -1117,10 +1124,22 @@ class MailctlApp(App[None]):
         self.row_timer = self.set_timer(tips.TIP_SECONDS, self.row_turn)
 
     # ------------------------------------------------------------------------
+    def stop_timers(self) -> None:
+        for timer in (self.row_timer, self.message_timer):
+            if timer is not None:
+                timer.stop()
+
+        self.row_timer = self.message_timer = None
+
+    # ------------------------------------------------------------------------
     def row_turn(self) -> None:
         """The row's time is up: a notification clears, and the row stays
         blank for a turn before the tips come back, the reminders first;
         after that, the next tip."""
+        # The app is closing, its screens perhaps gone (#696).
+        if not self.is_running:
+            return
+
         if self.row_state == "notification":
             self.notice_is_tip = True
             self.notice = ""
@@ -1236,6 +1255,8 @@ class MailctlApp(App[None]):
 
     # ------------------------------------------------------------------------
     async def action_quit(self) -> None:
+        self.stop_timers()
+
         # A request still waiting is cancelled first, so its answer opens
         # no screen while the app ends, and the API is asked to stop it.
         self.workers.cancel_all()

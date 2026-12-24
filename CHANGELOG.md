@@ -531,6 +531,11 @@ BUG FIXES:
 * **PgUp, PgDn, Home and End scroll two more of the TUI's popups**
   ([#655]): Help's About, and the question asked before a folder is made
   or renamed. Before, only Up and Down scrolled them.
+* **The TUI no longer changes the tip row while it closes** ([#696]). A tip
+  whose turn came after the last screen had closed ended the TUI with
+  `mailctl-tui stopped on an unexpected error (ScreenStackError).` So did
+  mailctl's answer to the TUI's start, where it came that late. Both came
+  up in the TUI's own tests; quitting with a key did not reproduce them.
 
 NOTES:
 
@@ -2761,5 +2766,6 @@ NOTES:
 [#679]: https://github.com/harleypig/mailctl/issues/679
 [#666]: https://github.com/harleypig/mailctl/issues/666
 [#690]: https://github.com/harleypig/mailctl/issues/690
+[#696]: https://github.com/harleypig/mailctl/issues/696
 [#681]: https://github.com/harleypig/mailctl/issues/681
 [#647]: https://github.com/harleypig/mailctl/issues/647
