@@ -166,10 +166,10 @@ layer may call.
   - `managesieve/client.py` — `SieveClient`, sievelib's client with ADR
     0006's gaps S1/S4/S5/S8 closed (byte-exact GETSCRIPT, the whole
     CAPABILITY response, a configurable read timeout, debug output
-    impossible), an OK's text read whole, a script sent unchanged and every
-    name quoted and escaped alike under sievelib 1.5 and 1.6, and
-    `SieveSession` on it, taking plain connection parameters. It owns the
-    socket's whole life, since sievelib's LOGOUT leaves it open, and
+    impossible), an OK's text read whole, a script sent unchanged, every name
+    quoted and escaped alike, and text arriving before TLS starts refused;
+    and `SieveSession` on it, taking plain connection parameters. It owns
+    the socket's whole life, since sievelib's LOGOUT leaves it open, and
     raises every failure, a socket error included, as a coded error.
   - `managesieve/capabilities.py` — the CAPABILITY response as data.
   - `managesieve/responses.py` — `ServerWarning`, and the `WARNINGS` a

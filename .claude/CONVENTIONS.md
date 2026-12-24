@@ -154,7 +154,7 @@ Asking was the error.
 
 Built on two libraries, both of which the code wraps rather than exposes:
 
-- **`sievelib` (≥ 1.5.0, < 2)** — the ManageSieve client
+- **`sievelib` (≥ 1.7.0, < 2)** — the ManageSieve client
   (`sievelib.managesieve`), the Sieve parser, and the `factory.FiltersSet`
   script builder.
 - **`IMAPClient` (≥ 4.1, < 5)** — the IMAP half.
