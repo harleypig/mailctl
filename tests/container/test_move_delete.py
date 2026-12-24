@@ -213,6 +213,144 @@ def test_delete_from_trash_is_for_good(account, three):
 
 
 # ----------------------------------------------------------------------------
+@pytest.fixture
+def parent(account):
+    """``Money``, never created: only ``Money.Shop`` is, with one message
+    in it. That Dovecot lists the parent, as one that cannot be opened, is
+    asserted, not assumed. The Message-ID of the message under it."""
+    with account.imap() as client:
+        client.create_folder("Money.Shop")
+        marks = {
+            name: flags for flags, _delimiter, name in client.list_folders()
+        }
+
+    raw, ident = message("under it")
+    account.append("Money.Shop", raw)
+
+    assert b"\\Noselect" in marks["Money"]
+
+    return ident
+
+
+# ----------------------------------------------------------------------------
+def test_a_folder_that_only_holds_folders_is_refused_until_created(
+    account, parent
+):
+    """#711. Red if the move reaches the server, if 'folder create' takes
+    the parent as already there, if the folder under it loses its mail, or
+    if the move is still refused once the folder is made."""
+    raw, ident = message("one")
+    uid = str(account.append("INBOX", raw))
+
+    refused = account.run("--verbose", "mail", "move", uid, "Money", "--yes")
+
+    assert refused.code == 1
+    assert "only as a parent of other folders" in refused.err
+    assert "'mailctl folder create Money'" in refused.err
+    assert "TRYCREATE" not in refused.err
+    assert held(account, "INBOX") == {ident}
+
+    created = account.run("folder", "create", "Money", "--yes")
+
+    assert created.code == 0
+    assert "Created folder 'Money' and subscribed to it" in created.out
+
+    with account.imap() as client:
+        assert "Money" in {name for *_, name in client.list_sub_folders()}
+
+    assert held(account, "Money") == set()
+
+    moved = account.run("mail", "move", uid, "Money", "--yes")
+
+    assert moved.code == 0
+    assert held(account, "INBOX") == set()
+    assert held(account, "Money") == {ident}
+    assert held(account, "Money.Shop") == {parent}
+
+
+# ----------------------------------------------------------------------------
+def test_apply_makes_such_a_folder_only_when_told_to(account, parent):
+    """#711. Red if 'filter apply' sends the move for the server to refuse,
+    or --create-folder leaves the parent as it is."""
+    raw, ident = message("one")
+    account.append("INBOX", raw)
+    command = ("filter", "apply", "--subject", "one", "--move-to", "Money")
+
+    refused = account.run(*command, "--yes")
+
+    assert refused.code == 1
+    assert "only as a parent of other folders" in refused.err
+    assert held(account, "INBOX") == {ident}
+
+    # --keep copies, so the plan looks for copies already in the folder,
+    # which cannot be opened yet.
+    moved = account.run(*command, "--keep", "--create-folder", "--yes")
+
+    assert moved.code == 0
+    assert held(account, "Money") == {ident}
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("mail", [True, False])
+def test_a_filter_makes_such_a_folder(account, mail):
+    """#711. Red if --create-folder leaves the folder unable to hold mail,
+    so new mail filed there stays in INBOX. With ``--no-mail`` the making
+    is left to the filter's own ``:create``."""
+    with account.imap() as client:
+        client.create_folder("INBOX.Money.Shop")
+
+    added = account.run(
+        "filter",
+        "add",
+        "--subject",
+        "one",
+        "--move-to",
+        "INBOX.Money",
+        "--create-folder",
+        *([] if mail else ["--no-mail"]),
+    )
+
+    assert added.code == 0
+
+    raw, ident = message("one")
+    account.deliver(raw, "someone@example.org")
+
+    assert held(account, "INBOX.Money") == {ident}
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("mail", "search", "--folder", "Money", "--subject", "one"),
+        ("mail", "view", "1", "--folder", "Money"),
+        ("mail", "mark", "1", "--read", "--folder", "Money"),
+        ("mail", "move", "1", "INBOX", "--folder", "Money", "--yes"),
+        ("mail", "delete", "1", "--discard", "--folder", "Money", "--yes"),
+        ("mail", "senders", "--folder", "Money"),
+        (
+            "filter",
+            "apply",
+            "--subject",
+            "x",
+            "--folder",
+            "Money",
+            "--mark-read",
+        ),
+    ],
+    ids=lambda command: " ".join(command[:2]),
+)
+def test_reading_such_a_folder_says_what_it_is(account, parent, command):
+    """#711. Red if the server's "Mailbox doesn't exist" is passed on for a
+    folder the folder list shows."""
+    result = account.run(*command)
+
+    assert result.code == 1
+    assert "only as a parent of other folders" in result.err
+    assert "doesn't exist" not in result.err
+
+
+# ----------------------------------------------------------------------------
 def test_delete_with_no_trash_folder_deletes_and_creates_nothing(account):
     """Red if a folder is made for it, or the message expunged instead."""
     raw, ident = message("kept")

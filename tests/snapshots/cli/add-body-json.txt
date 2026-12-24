@@ -38,6 +38,7 @@ exit: 0
       "delimiter": ".",
       "delimiter_assumed": false,
       "status": "exists",
+      "parent_only": false,
       "subscribe": true,
       "case_variants": [],
       "mailbox_disabled_by": null

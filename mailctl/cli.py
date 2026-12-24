@@ -822,8 +822,14 @@ def settle_folder(sessions, plan: utilities.folders.FolderPlan, args) -> None:
     utilities.folders.check_folder(sessions, plan)
 
     if plan.status == utilities.folders.FOLDER_MISSING:
+        why = (
+            "exists only as a parent of other folders, so no mail can go there"
+            if plan.parent_only
+            else "does not exist"
+        )
+
         warn(
-            f"target folder {plan.folder!r} does not exist. Mail filed there "
+            f"target folder {plan.folder!r} {why}. Mail filed there "
             f"may be lost; pass --create-folder to create it."
         )
 
@@ -914,8 +920,13 @@ def announce_folder_creation(
         then = subscription_words(
             plan, " and subscribed to", ", not subscribed (--no-subscribe),"
         )
+        now = (
+            "exists only as a parent of other folders"
+            if plan.parent_only
+            else "does not exist"
+        )
         print(
-            f"Folder {plan.folder!r} does not exist; it will be created"
+            f"Folder {plan.folder!r} {now}; it will be created"
             f"{then} when the change is applied"
         )
 
@@ -2155,6 +2166,13 @@ def cmd_create_folder(args) -> int:
                     if target.subscribe
                     else "."
                 )
+            )
+
+        if target.parent_only:
+            print(
+                f"{target.folder!r} exists only as a parent of other folders, "
+                f"so no mail can go there; creating it makes it able to hold "
+                f"mail, and keeps the folders under it."
             )
 
         then = subscription_words(
@@ -6741,6 +6759,11 @@ ERROR_TEXT = {
     "no_such_folder": lambda message, fields: (
         f"{message} '{command_for(fields['operation'])}' lists what exists."
     ),
+    "folder_parent_only": lambda message, fields: (
+        f"{message} '{command_for(fields['operation'], fields['arguments'])}'"
+        f" makes it a folder that can hold mail, and keeps the folders "
+        f"under it."
+    ),
     "no_trash_folder": lambda message, fields: (
         f"{message} '{command_for(fields['operation'])}' lists the folders, "
         f"and --discard deletes for good instead."
@@ -6749,9 +6772,12 @@ ERROR_TEXT = {
         f"{message} '{command_for(fields['operation'])}' lists what the "
         f"account has."
     ),
+    # The name is right where the folder only holds others.
     "folder_unopenable": lambda message, fields: (
-        f"{message} Run '{command_for(fields['operation'])}' to see the exact "
-        f"names this server uses."
+        message
+        if fields.get("parent_only")
+        else f"{message} Run '{command_for(fields['operation'])}' to see the "
+        f"exact names this server uses."
     ),
     "state_in_rule": lambda _, fields: (
         f"{fields['before']}: use them with "

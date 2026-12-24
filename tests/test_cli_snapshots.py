@@ -305,6 +305,14 @@ IN_TRASH = {
     "folder_mail": {"Bin": {5: message("noreply@github.com", "Old news")}},
 }
 
+# #711: INBOX.Money is listed only because a folder is under it.
+PARENT_ONLY = {
+    "folders": [
+        ("INBOX.Money", False, b"\\Noselect"),
+        ("INBOX.Money.Shop", True),
+    ],
+}
+
 # Thirty matching messages in each of two folders.
 THIRTY_EACH = {
     "folder_mail": {
@@ -1168,6 +1176,10 @@ JSON_SCENARIOS = {
         ["folder", "create", "Lists/GitHub/New", "--dry-run", "--json"],
         {},
     ),
+    "create-folder-parent-only-json": (
+        ["folder", "create", "Money", "--dry-run", "--json"],
+        PARENT_ONLY,
+    ),
     "create-folder-exists-json": (
         ["folder", "create", "Lists", "--dry-run", "--json"],
         {},
@@ -1560,6 +1572,10 @@ SCENARIOS = {
     "mail-move-no-destination": (
         ["mail", "move", "2", "Archive", "--yes"],
         {},
+    ),
+    "mail-move-parent-only": (
+        ["mail", "move", "2", "Money", "--yes"],
+        PARENT_ONLY,
     ),
     "mail-move-same-folder": (["mail", "move", "2", "INBOX", "--yes"], {}),
     "mail-move-missing": (["mail", "move", "99", "Lists", "--yes"], {}),
@@ -2008,6 +2024,15 @@ SCENARIOS = {
         {},
     ),
     "create-folder-exists": (["folder", "create", "Lists"], {}),
+    "create-folder-parent-only-dry": (
+        ["folder", "create", "Money", "--dry-run"],
+        PARENT_ONLY,
+    ),
+    "create-folder-parent-only-yes": (
+        ["folder", "create", "Money", "--yes"],
+        PARENT_ONLY,
+    ),
+    "subscribe-parent-only": (["folder", "subscribe", "Money"], PARENT_ONLY),
     "create-folder-exists-nosub": (
         ["folder", "create", "Lists", "--no-subscribe"],
         {},
@@ -2785,6 +2810,26 @@ SCENARIOS = {
             "--yes",
         ],
         {},
+    ),
+    "apply-parent-only": (
+        ["filter", "apply", *GITHUB, "--move-to", "Money", "--yes"],
+        PARENT_ONLY,
+    ),
+    "apply-parent-only-create": (
+        [
+            "filter",
+            "apply",
+            *GITHUB,
+            "--move-to",
+            "Money",
+            "--create-folder",
+            "--yes",
+        ],
+        PARENT_ONLY,
+    ),
+    "add-parent-only": (
+        ["filter", "add", *GITHUB, "--move-to", "Money", "--dry-run"],
+        PARENT_ONLY,
     ),
     "apply-create-dry": (
         [

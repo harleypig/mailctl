@@ -71,7 +71,9 @@ exit status. `server probe --json` prints its own versioned document (see
   (`{"filter", "old", "new"}`). A plan's folder `status` is `none`, `exists`, `missing`,
   `create` (mailctl creates it), `created-on-delivery` (the filter creates
   it as mail arrives), `create-and-on-delivery` (both), or
-  `uncreatable`. `diff.label` names the language the diff's text is in
+  `uncreatable`. Its `parent_only` is `true` where the folder is listed only
+  as the parent of others, so it cannot hold mail; its `status` is then the
+  one a folder that does not exist would have. `diff.label` names the language the diff's text is in
   (`sieve` on MXroute).
 * A `mail move` plan holds `folder`, `uidvalidity`, `destination`, and
   `message`, the one message, as in `search`; with several UIDs, `count`

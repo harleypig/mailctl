@@ -1,0 +1,13 @@
+$ mailctl folder create Money --dry-run
+exit: 0
+--- stdout
+Folder 'Money' resolves to 'INBOX.Money' (delimiter '.')
+'INBOX.Money' exists only as a parent of other folders, so no mail can go there; creating it makes it able to hold mail, and keeps the folders under it.
+[dry-run] would create folder 'INBOX.Money' and subscribe to it
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('logout',)

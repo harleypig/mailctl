@@ -1,0 +1,27 @@
+$ mailctl filter apply --from noreply@github.com --move-to Money --create-folder --yes
+exit: 0
+--- stdout
+Folder 'Money' resolves to 'INBOX.Money' (delimiter '.')
+Folder 'INBOX.Money' exists only as a parent of other folders; it will be created and subscribed to when the change is applied
+Criteria: From contains 'noreply@github.com'
+
+Searching 'INBOX' for existing matches...
+2 message(s) match:
+  uid 1        2026-02-03 04:05:06  Someone <noreply@github.com>   PR opened
+  uid 2        2026-02-03 04:05:06  Someone <noreply@github.com>   Issue closed
+Created folder 'INBOX.Money' and subscribed to it
+Moved 2 message(s) from 'INBOX' to 'INBOX.Money'
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('search', [['FROM', 'noreply@github.com']])
+('fetch', (1, 2, 3))
+('create_folder', 'INBOX.Money')
+('subscribe_folder', 'INBOX.Money')
+('select_folder', 'INBOX', False)
+('move', (1, 2), 'INBOX.Money')
+('logout',)

@@ -36,7 +36,13 @@ from ..providers.base import (
     same_folder,
 )
 from .events import EventSink
-from .folders import FOLDER_MISSING, FolderPlan, folder_alias, realize_folder
+from .folders import (
+    FOLDER_MISSING,
+    FolderPlan,
+    folder_alias,
+    parent_only_refusal,
+    realize_folder,
+)
 from .uids import (
     check_uid,
     check_uidvalidity,
@@ -77,14 +83,19 @@ def require_mail_action(folder: FolderPlan, spec: ActionSpec) -> None:
 
 # ----------------------------------------------------------------------------
 def require_target_folder(folder: FolderPlan) -> None:
-    """Refuse an existing-mail pass into a folder that does not exist and
-    was not planned to be created."""
-    if folder.status == FOLDER_MISSING:
-        raise MailctlError(
-            f"target folder {folder.folder!r} does not exist",
-            code="folder_missing",
-            fields={"folder": folder.folder},
-        )
+    """Refuse an existing-mail pass into a folder that does not exist, or
+    only holds other folders, and was not planned to be created."""
+    if folder.status != FOLDER_MISSING:
+        return
+
+    if folder.parent_only:
+        raise parent_only_refusal(folder.folder, "nothing was changed")
+
+    raise MailctlError(
+        f"target folder {folder.folder!r} does not exist",
+        code="folder_missing",
+        fields={"folder": folder.folder},
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -185,7 +196,7 @@ def already_held(
     """
     transport = session.transport
 
-    if not transport.list_folders().exists(destination):
+    if not transport.list_folders().holds_mail(destination):
         return (), ()
 
     ids = {

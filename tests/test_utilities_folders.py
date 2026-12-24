@@ -711,6 +711,97 @@ def test_a_folder_the_filter_creates_carries_the_alias(
 
 
 # ----------------------------------------------------------------------------
+@pytest.fixture(params=[b"\\Noselect", b"\\NonExistent"])
+def parent_only(request, fake_imap):
+    """INBOX.Money is listed only as the parent of INBOX.Money.Shop, by
+    either mark a server may give it. The session reads LIST as it opens,
+    so ``sessions`` must come after it."""
+    fake_imap.listing += [
+        ((request.param, b"\\HasChildren"), b".", b"INBOX.Money"),
+        ((), b".", b"INBOX.Money.Shop"),
+    ]
+
+    return fake_imap
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("beside", [None, b"INBOX.money"])
+def test_a_folder_that_only_holds_folders_is_created(
+    parent_only, sessions, beside
+):
+    """#711: red if it is taken as already there, which leaves the user no
+    way to make it hold mail; or, where another folder differs from it in
+    case, if it is refused as a second name, since it is listed already."""
+    if beside:
+        parent_only.listing.append(((), b".", beside))
+        sessions.transport.read_folders()
+
+    plan = utilities.folders.plan_folder_creation(sessions, "Money")
+
+    assert plan.changes
+    assert plan.target.parent_only
+    assert plan.missing_parents == ()
+
+    utilities.folders.execute_folder_creation(sessions, plan)
+
+    assert ("create_folder", "INBOX.Money") in parent_only.calls
+    assert ("subscribe_folder", "INBOX.Money") in parent_only.calls
+
+
+# ----------------------------------------------------------------------------
+def test_a_target_that_only_holds_folders_is_planned_as_not_there(
+    parent_only, sessions, imap_config
+):
+    """#711: red if a filter's target is reported as a folder mail can go
+    to."""
+    plan = utilities.folders.plan_folder(sessions, imap_config, "Money")
+
+    assert plan.status == utilities.folders.FOLDER_MISSING
+    assert plan.parent_only
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("route", [True, False])
+def test_a_target_that_only_holds_folders_is_created_once(
+    parent_only, sessions, imap_config, route
+):
+    """#711, for 'filter add' and, with no delivery route, 'filter apply':
+    red if --create-folder leaves the folder as it is, or makes it twice."""
+    plan = utilities.folders.plan_folder(
+        sessions, imap_config, "Money", create=True, delivery_route=route
+    )
+
+    assert plan.imap_creates
+    assert utilities.folders.realize_folder(sessions, plan) is not None
+    assert utilities.folders.realize_folder(sessions, plan) is None
+    assert parent_only.names().count("create_folder") == 1
+
+
+# ----------------------------------------------------------------------------
+def test_subscribing_to_a_folder_that_only_holds_folders_is_refused(
+    parent_only, sessions
+):
+    """#711: red if SUBSCRIBE is sent for the server to refuse."""
+    with pytest.raises(MailctlError) as caught:
+        utilities.folders.plan_subscription(sessions, "Money", True)
+
+    assert caught.value.code == "folder_parent_only"
+    assert "nothing was subscribed" in str(caught.value)
+
+
+# ----------------------------------------------------------------------------
+def test_a_stale_subscription_to_such_a_folder_can_be_removed(
+    parent_only, sessions
+):
+    parent_only.subscriptions.append(((), b".", b"INBOX.Money"))
+    sessions.transport.read_folders()
+
+    plan = utilities.folders.plan_subscription(sessions, "Money", False)
+
+    assert plan.changes
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("name", "subscribed"), [("Lists", True), ("INBOX.spam", False)]
 )

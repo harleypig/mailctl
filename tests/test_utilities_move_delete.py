@@ -129,6 +129,45 @@ def test_moving_into_the_folder_it_is_in_is_refused(
     assert caught.value.fields == {"folder": "INBOX", "uid": 2}
 
 
+# ----------------------------------------------------------------------------
+@pytest.fixture(params=[b"\\Noselect", b"\\NonExistent"])
+def parent_only(request, mailbox):
+    """INBOX.Money is listed only as the parent of INBOX.Money.Shop, by
+    either mark a server may give it."""
+    mailbox.listing += [
+        ((request.param, b"\\HasChildren"), b".", b"INBOX.Money"),
+        ((), b".", b"INBOX.Money.Shop"),
+    ]
+
+    return mailbox
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("several", [False, True])
+def test_a_destination_that_only_holds_folders_is_refused_sending_nothing(
+    parent_only, sessions, several
+):
+    """#711: red if the move is planned, and so sent for the server to
+    refuse, or if the refusal does not name the operation that helps."""
+    with pytest.raises(MailctlError) as caught:
+        if several:
+            group(sessions, [1, 2], "Money")
+
+        else:
+            move_delete.plan_move(sessions, "INBOX", 2, "Money")
+
+    assert caught.value.code == "folder_parent_only"
+    assert caught.value.fields == {
+        "folder": "INBOX.Money",
+        "operation": "folder create",
+        "arguments": ("INBOX.Money",),
+    }
+    assert "only as a parent of other folders" in str(caught.value)
+    assert "nothing was moved" in str(caught.value)
+    assert "fetch" not in parent_only.names()
+    assert writes(parent_only) == set()
+
+
 # ############################################################################
 # Moving a group (#647)
 # ############################################################################

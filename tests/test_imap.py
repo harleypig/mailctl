@@ -1039,6 +1039,30 @@ def test_selecting_a_missing_folder_points_at_the_folders_command(
     )
 
 
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("mark", [b"\\Noselect", b"\\NonExistent"])
+def test_opening_a_folder_that_only_holds_folders_says_so(
+    imap_session, fake_imap, mark
+):
+    """#711: red if the server's "doesn't exist" is passed on for a folder
+    the folder list shows."""
+    fake_imap.listing.append(((mark,), b".", b"INBOX.Money"))
+    imap_session.read_folders()
+    fake_imap.failures["select_folder"] = IMAPClientError("no such mailbox")
+
+    criteria = Criteria()
+    criteria.add("from", "a@example.com")
+
+    with pytest.raises(MailctlError) as caught:
+        matching(imap_session, criteria, "INBOX.Money")
+
+    assert caught.value.code == "folder_unopenable"
+    assert error_text(caught.value) == (
+        "cannot open folder 'INBOX.Money': it exists only as a parent of "
+        "other folders, so it holds no mail."
+    )
+
+
 # ############################################################################
 # Plan / execute
 # ############################################################################

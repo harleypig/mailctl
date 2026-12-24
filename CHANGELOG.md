@@ -678,6 +678,25 @@ BUG FIXES:
   saved baseline** ([#704]). It used to go on to the filter server with the
   same password. It now exits 1, where before it exited 0 if the filter
   server took the password.
+* **A folder that exists only as the parent of others is no longer treated
+  as one mail can go to** ([#711]). Creating `Finances/Shops` alone leaves
+  `Finances` in the folder list, but no mail can be put in it.
+  * `mail move` and `filter apply` into such a folder are refused before
+    anything is sent, with the new code `folder_parent_only`, and name the
+    command that fixes it. Before, the server refused the move with
+    `[TRYCREATE] Mailbox doesn't exist`.
+  * `folder create Finances` now makes it a folder that can hold mail, and
+    keeps the folders under it. Before, it said the folder already existed
+    and changed nothing. `--create-folder` does the same for `filter add` and
+    `filter apply`.
+  * `filter add` without `--create-folder` warns that mail filed there may be
+    lost, as it does for a folder that does not exist.
+  * `folder subscribe` refuses such a folder with the same code. A command
+    asked to read one says it only holds other folders, where before it
+    passed on the server's error.
+  * A plan's `folder` in `--json` and in the API has a new `parent_only`,
+    `true` for such a folder. Its `status` is what it would be if the folder
+    did not exist, where before it was `exists`.
 
 NOTES:
 
@@ -2925,3 +2944,4 @@ NOTES:
 [GHSA-m36c-mjgf-j579]: https://github.com/tonioo/sievelib/security/advisories/GHSA-m36c-mjgf-j579
 [#599]: https://github.com/harleypig/mailctl/issues/599
 [#704]: https://github.com/harleypig/mailctl/issues/704
+[#711]: https://github.com/harleypig/mailctl/issues/711

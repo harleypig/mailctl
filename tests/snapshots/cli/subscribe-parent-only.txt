@@ -1,0 +1,11 @@
+$ mailctl folder subscribe Money
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: 'INBOX.Money' exists only as a parent of other folders, so no mail can go there; nothing was subscribed. 'mailctl folder create INBOX.Money' makes it a folder that can hold mail, and keeps the folders under it.
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('logout',)
