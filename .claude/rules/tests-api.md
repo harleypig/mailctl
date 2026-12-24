@@ -198,8 +198,8 @@ Two entries of the unit tier's list ([tests-unit.md](tests-unit.md)).
   script sent by PUTSCRIPT and CHECKSCRIPT unchanged, a name escaped
   alike by GETSCRIPT and every other command, a name holding CR, LF, or
   NUL refused unsent, and sievelib still having the formatters the
-  client replaces — all of it under sievelib 1.5 and 1.6, which CI runs
-  both of (`Test on the oldest sievelib allowed`, [#232][i232]). A
+  client replaces — all of it under the oldest and newest sievelib
+  allowed, which CI runs both of (`Test (3.x, sievelib V)`, [#232][i232]). A
   refused login or STARTTLS, a greeting cut short, and a server
   offering no SASL each close the socket once, send no LOGOUT, and
   raise their own code; a connection that cannot be made closes

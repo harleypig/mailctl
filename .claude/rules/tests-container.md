@@ -98,7 +98,7 @@ tests/container/test_image.py` ([#387][i387]).
   script file on the container's disk, so a write that mailctl both gets
   wrong and reads back wrong still fails. Scripts are seeded through
   `live_write.SievelibClient`, sievelib's `Client` with only its literal
-  framing replaced, because under sievelib 1.6 the plain `Client` turns
+  framing replaced, because the plain `Client` turns
   every LF into CRLF on PUTSCRIPT and the tier would stop testing an LF
   script at all ([#232][i232]); the live tier's script guard restores
   through it for the same reason. Every test's docstring names the
