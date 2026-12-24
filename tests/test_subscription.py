@@ -31,10 +31,15 @@ from mailctl.cli import (
     render_event,
     report_folder_creation,
 )
+from mailctl.criteria import Criteria
 from mailctl.providers.base import FolderCreation
 from mailctl.providers.mxroute.imap import new_imap_session
+from mailctl.utilities.rules import ActionSpec, RuleRequest
 
 NEW_FOLDER = "INBOX.Lists.GitHub"
+
+# A rule that replaces none, so its folder is only what the flags make it.
+NEW_RULE = RuleRequest(Criteria(), ActionSpec(fileinto=NEW_FOLDER))
 
 
 # ############################################################################
@@ -381,7 +386,7 @@ def test_ensure_folder_subscribes_and_reports_it(
 ):
     """The default path, from the flags a user actually types."""
     live = mxroute(sieve_without_mailbox(), imap_session)
-    plan = prepare_folder(live, imap_config, add_args())
+    plan = prepare_folder(live, imap_config, add_args(), NEW_RULE)
 
     utilities.folders.realize_folder(live, plan, render_event)
 
@@ -396,7 +401,9 @@ def test_ensure_folder_honours_no_subscribe_and_says_what_it_cost(
     imap_session, imap_config, fake_imap, capsys
 ):
     live = mxroute(sieve_without_mailbox(), imap_session)
-    plan = prepare_folder(live, imap_config, add_args("--no-subscribe"))
+    plan = prepare_folder(
+        live, imap_config, add_args("--no-subscribe"), NEW_RULE
+    )
 
     utilities.folders.realize_folder(live, plan, render_event)
 
@@ -413,6 +420,7 @@ def test_ensure_folder_creates_nothing_on_a_dry_run(
         mxroute(sieve_without_mailbox(), imap_session),
         imap_config,
         add_args("--dry-run"),
+        NEW_RULE,
     )
 
     assert "create_folder" not in fake_imap.names()
@@ -431,7 +439,7 @@ def test_planning_a_real_run_creates_nothing_before_the_decision(
     """
     live = mxroute(sieve_without_mailbox(), imap_session)
 
-    prepare_folder(live, imap_config, add_args())
+    prepare_folder(live, imap_config, add_args(), NEW_RULE)
 
     assert "create_folder" not in fake_imap.names()
     assert "will be created and subscribed to" in capsys.readouterr().out

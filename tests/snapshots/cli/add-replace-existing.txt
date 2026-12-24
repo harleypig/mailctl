@@ -41,6 +41,9 @@ Note: the filter set on the server is not in mailctl's formatting, so uploading 
 ('listscripts',)
 ('listscripts',)
 ('getscript', 'managesieve')
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
 ('logout',)
 --- imap calls
 ('login', 'user@example.com')

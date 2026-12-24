@@ -1,0 +1,44 @@
+$ mailctl filter add --subject newsletter --move-to INBOX.Lists --name made --replace --disable-extension mailbox --dry-run
+exit: 0
+--- stdout
+The filter being replaced creates its folder as mail arrives, but the new one will not: folder creation on delivery is disabled by mailctl (flag --disable-extension).
+
+Filter 'made' in filter set 'managesieve':
+  when:  Subject contains 'newsletter'
+  then:  files the message into 'INBOX.Lists'; stops
+  later: filters after it do not see the message -- usual for this server after a move
+
+Note: the filter set on the server is not in mailctl's formatting, so uploading re-indents the whole file. The diff below shows only the filter change; no filter body is altered.
+
+--- diff ---
+--- managesieve (current)
++++ managesieve (proposed)
+@@ -1,7 +1,7 @@
+ require ["fileinto", "mailbox"];
+ 
+ # rule:[made]
+-if anyof (header :contains "Subject" "news") {
+-    fileinto :create "INBOX.Lists";
++if anyof (header :contains "Subject" "newsletter") {
++    fileinto "INBOX.Lists";
+     stop;
+ }
+
+--- end diff ---
+
+[dry-run] the filter set was NOT uploaded.
+
+--- stderr
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls
+('login', 'user@example.com')
+('logout',)
