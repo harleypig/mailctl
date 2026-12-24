@@ -244,7 +244,15 @@ def _settings(test: dict) -> list[Row]:
 def _advice(codes: set[str]) -> Row:
     """What to do about the failures ``codes`` name."""
     after = "start the TUI again: mailctl reads them once, when it starts."
-    mended = f"Once that is put right, {CheckScreen.again_key()} checks again."
+    again = f"{CheckScreen.again_key()} checks again."
+    mended = f"Once that is put right, {again}"
+
+    if "tls_failed" in codes:
+        # Often the network itself, as a hotel's sign-in page (#591).
+        return Row(
+            f"Try a network you trust first; {again} If it fails there too, "
+            f"check the settings. After changing one, {after}"
+        )
 
     if codes & MENDED:
         return Row(mended)

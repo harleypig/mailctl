@@ -53,6 +53,7 @@ __all__ = [
     "missing_extensions",
     "needs_care",
     "needs_settings",
+    "no_password",
     "old_name_line",
     "part_way",
     "placement",
@@ -1329,7 +1330,7 @@ def failure(exc: ApiError | ApiGone, again: str = "Ctrl+R") -> str:
     asked, and mailctl's words say what was done (#625, #647)."""
     if isinstance(exc, ApiError):
         if error_code(exc) == "password_declined":
-            return f"No password given. {again} asks again."
+            return no_password(again)
 
         if error_code(exc) == APPLY_STOPPED:
             return (
@@ -1346,6 +1347,11 @@ def failure(exc: ApiError | ApiGone, again: str = "Ctrl+R") -> str:
         return f"mailctl refused: {error_message(exc)}"
 
     return one_line(str(exc))
+
+
+# ----------------------------------------------------------------------------
+def no_password(again: str) -> str:
+    return f"No password given. {again} asks again."
 
 
 # ----------------------------------------------------------------------------

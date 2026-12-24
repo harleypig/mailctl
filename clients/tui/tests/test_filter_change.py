@@ -744,6 +744,7 @@ async def test_a_connection_lost_while_changing(scene, size, action):
         refuse=f"{METHODS[action]}.execute",
         refusal_code="connection_failed",
         refusal_message="cannot reach mail.example.com:4190",
+        refusal_fields={"login_sent": False},
     )
     app = scene.app()
     couldnt, key = {
@@ -770,8 +771,7 @@ async def test_a_connection_lost_while_changing(scene, size, action):
         await says(
             pilot,
             app,
-            f"{couldnt}: couldn't connect to the mail server. {key} tries "
-            "again.",
+            f"{couldnt}: no connection. {key} retries.",
         )
         assert sent(scene).count(f"{METHODS[action]}.execute") == 1
 

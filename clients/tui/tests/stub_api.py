@@ -12,9 +12,10 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   answers, or before the method ``alerts_on`` names, as the real API
   sends one that arrives during a request;
 - ``password_sha256``: where present, ``filter.list``, or each method
-  ``password_on`` lists, first asks for the password with
-  ``credentials.prompt`` and refuses unless the answer's SHA-256 is this
-  one; once one matches, none asks again;
+  ``password_on`` lists, from its ``password_from``th request where that is
+  given, first asks for the password with ``credentials.prompt`` and
+  refuses unless the answer's SHA-256 is this one; once one matches, none
+  asks again;
 - ``listing``: the ``mail.search`` document, and ``like``: what
   ``mail.search`` returns for ``like`` with ``build_filter``; null or
   absent refuses those parameters, as an API without them does, and
@@ -72,6 +73,11 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   where absent) with ``refusal_fields``; from its ``refuse_from``th
   request on, where that is given, and every one otherwise; up to its
   ``refuse_until``th, where that is given, and answered after it;
+- ``failures``: more than one method to refuse, or one in more than one
+  way: for each method, refusals with ``code``, ``message`` and
+  ``fields``, each from the method's ``from``th request (the first, where
+  absent) up to its ``until``th (every one after, where absent). It is
+  read again for each request, so a test can mend a server as it goes;
 - ``filter.enable``, ``filter.disable``, ``filter.remove`` and
   ``filter.move``, each a ``.plan`` and an ``.execute``, are worked out
   from the filters as they stand and kept under ``f-1``, ``f-2``, and on;
@@ -987,6 +993,7 @@ def main() -> int:
             digest
             and not logged_in
             and method in scene.get("password_on", ["filter.list"])
+            and len(GIVEN[method]) >= scene.get("password_from", 1)
         ):
             refused = ask_password(ident, digest)
 
@@ -1010,6 +1017,25 @@ def main() -> int:
                     scene["refusal_message"],
                     scene.get("refusal_code", "refused"),
                     scene.get("refusal_fields"),
+                )
+            )
+
+            continue
+
+        now = json.loads(SCENE.read_text(encoding="utf-8"))
+        failing = [
+            each
+            for each in now.get("failures", {}).get(method, [])
+            if each.get("from", 1) <= asked <= each.get("until", asked)
+        ]
+
+        if failing:
+            send(
+                refusal(
+                    ident,
+                    failing[0]["message"],
+                    failing[0]["code"],
+                    failing[0].get("fields"),
                 )
             )
 

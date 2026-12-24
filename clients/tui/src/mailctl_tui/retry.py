@@ -1,33 +1,52 @@
-"""A request whose connection to the mail server failed, and sending it
-again (#584).
+"""A read whose connection to a server failed, and sending it again by
+itself (#584, #599).
 
 The rule is the operator's: where the TUI can make another attempt by
 itself, the status line says so and nothing pops up; where only the user
-can go on, a popup says so. A connection failure is told by its code,
-never by its words (ADR 0008 *Errors keep their codes*). Only a read is
-sent again: a change sent twice could be made twice.
+can go on, a popup says so. A failure is told by its code, never by its
+words (ADR 0008 *Errors keep their codes*).
+
+**Nothing here may send a password again that a server has not accepted.**
+So only a ``connection_failed`` whose login was not sent is tried again;
+and once any login has been sent and not accepted, to either server, every
+retry stops, since the two share one password. Only a read is sent again:
+a change sent twice could be made twice.
 """
 
+import asyncio
+import time
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from .client import ApiError
+from .client import ApiError, Call
+from .configtest import failures
+from .render import APPLY_STOPPED
+
+if TYPE_CHECKING:
+    from .wait import Wait
 
 __all__ = [
     "CONNECTION_CODES",
-    "RETRIES",
+    "DECLINED",
+    "FILTER",
+    "LIMIT",
+    "MAIL",
+    "PAUSES",
+    "REFUSED",
     "SILENT_CODES",
+    "Retries",
     "connection_failed",
-    "doing_words",
+    "login_unaccepted",
     "may_be_silent",
-    "retrying",
+    "never_connected",
     "retrying_words",
 ]
 
-# How many times a read whose connection failed is sent again before the
-# user is told. None yet: how often, and how long to wait between, is
-# still to come (#584).
-RETRIES = 0
+# The seconds waited before each retry, so also how many there are; and
+# the seconds after a read was first sent past which a try that fails is
+# the last (#599).
+PAUSES: tuple[float, ...] = (2.0, 4.0, 8.0)
+LIMIT = 60.0
 
 # The codes mailctl gives a server it cannot reach, or a connection lost
 # while it was being used (docs/ERROR-CODES.md *Talking to the servers*).
@@ -56,12 +75,42 @@ SILENT_CODES = CONNECTION_CODES | {
     "filterset_read_failed",
 }
 
+# A password refused, not given, or that cannot be sent.
+PASSWORD_CODES = frozenset(
+    {
+        "auth_failed",
+        "password_declined",
+        "credentials_not_ascii",
+        "credentials_not_utf8",
+    }
+)
+
+# Why a read was not sent again, in the words the status line has for it:
+# what is known of the login that was not accepted, or that may not have
+# been. A password declined has a sentence of its own.
+REFUSED = "login refused"
+DECLINED = "no password given"
+UNSURE = "no connection"
+
+# The two servers, as :meth:`Retries.may_send` names them.
+MAIL = "mail"
+FILTER = "filter"
+
+# How a pause is waited out; a test puts its own here.
+sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
+
 
 # ----------------------------------------------------------------------------
 def connection_failed(exc: BaseException) -> bool:
     """Whether ``exc`` is mailctl saying the connection failed, rather
     than refusing what was asked."""
     return _code(exc) in CONNECTION_CODES
+
+
+# ----------------------------------------------------------------------------
+def never_connected(exc: BaseException) -> bool:
+    """Whether ``exc`` is a connection that could not be made."""
+    return _code(exc) == "connection_failed"
 
 
 # ----------------------------------------------------------------------------
@@ -72,45 +121,262 @@ def may_be_silent(exc: BaseException) -> bool:
 
 
 # ----------------------------------------------------------------------------
-def _code(exc: BaseException) -> object:
+def login_unaccepted(exc: BaseException) -> bool:
+    """Whether ``exc`` means that a login was, or may have been, sent and
+    not accepted, or that there was no password to send. Where mailctl
+    does not say whether the login was sent, it may have been; an apply
+    that stopped part way never says."""
+    if _code(exc) == APPLY_STOPPED:
+        return _cause(exc) in PASSWORD_CODES | {"connection_failed"}
+
+    return _code(exc) in PASSWORD_CODES or (
+        never_connected(exc) and not _login_unsent(exc)
+    )
+
+
+# ----------------------------------------------------------------------------
+def _halted_by(found: list[ApiError]) -> str:
+    """Why nothing more is sent, from the errors of one answer."""
+    codes = {_cause(exc) for exc in found} & PASSWORD_CODES
+
+    if codes - {"password_declined"}:
+        return REFUSED
+
+    return DECLINED if codes else UNSURE
+
+
+# ----------------------------------------------------------------------------
+def _rename_unsure(call: Call, answer: object) -> bool:
+    """Whether a folder's rename may have had a login refused part way.
+    It goes on past one, so its answer is a result that lists the
+    subscriptions left, or an error of its own that does not say why. Any
+    of its own errors counts, though some have another cause: better one
+    read too few than a refused password sent again."""
+    if call.method != "folder.rename.execute":
+        return False
+
+    if isinstance(answer, ApiError):
+        return str(_code(answer)).startswith("rename_")
+
+    return isinstance(answer, dict) and bool(
+        answer.get("result", answer).get("subscriptions_not_attempted")
+    )
+
+
+# ----------------------------------------------------------------------------
+def _error(exc: BaseException) -> dict:
     error = exc.data.get("error") if isinstance(exc, ApiError) else None
 
-    return error.get("code") if isinstance(error, dict) else None
+    return error if isinstance(error, dict) else {}
 
 
 # ----------------------------------------------------------------------------
-def retrying_words(doing: str, attempt: int) -> str:
-    """The status line as ``doing`` is sent again, the ``attempt``th time:
-    ``Reading the folders: the connection failed, retrying (1 of 3)``."""
-    return f"{doing}: the connection failed, retrying ({attempt} of {RETRIES})"
+def _code(exc: BaseException) -> object:
+    return _error(exc).get("code")
 
 
 # ----------------------------------------------------------------------------
-def doing_words(doing: str, attempt: int) -> str:
-    """What the wait says it is doing, on the ``attempt``th time it is
-    sent again; as it was, the first time."""
-    return retrying_words(doing, attempt) if attempt else doing
+def _cause(exc: BaseException) -> object:
+    """The code of what went wrong: an apply that stopped part way has a
+    code of its own, and gives the folder's in its fields."""
+    if _code(exc) != APPLY_STOPPED:
+        return _code(exc)
+
+    fields = _error(exc).get("fields")
+
+    return fields.get("cause") if isinstance(fields, dict) else None
 
 
 # ----------------------------------------------------------------------------
-async def retrying(
-    send: Callable[[int], Awaitable[Any]],
-    doing: str,
-    say: Callable[[str], None],
-    write: bool = False,
-) -> Any:
-    """``send`` the request, by its attempt, 0 the first time; a read
-    whose connection failed is sent again up to ``RETRIES`` times, ``say``
-    told each time. The last failure is raised, for the user to be told."""
-    attempt = 0
+def _login_unsent(exc: BaseException) -> bool:
+    fields = _error(exc).get("fields")
 
-    while True:
+    return isinstance(fields, dict) and fields.get("login_sent") is False
+
+
+# ----------------------------------------------------------------------------
+def pause_before(retry: int, since: float) -> float | None:
+    """The seconds to wait before the ``retry``th retry, the first being
+    1, of a read first sent ``since`` seconds ago; None for no more."""
+    if retry > len(PAUSES) or since > LIMIT:
+        return None
+
+    return PAUSES[retry - 1]
+
+
+# ----------------------------------------------------------------------------
+def retrying_words(retry: int) -> str:
+    return f"Connection failed, retry {retry} of {len(PAUSES)}"
+
+
+# ----------------------------------------------------------------------------
+def _servers(method: str) -> frozenset[str]:
+    """The servers a request logs in to."""
+    if method.startswith("filter.apply."):
+        return frozenset({MAIL, FILTER})
+
+    if method.startswith(("filter.", "filterset.")):
+        return frozenset({FILTER})
+
+    if method.startswith(("mail.", "folder.")):
+        return frozenset({MAIL})
+
+    return frozenset()
+
+
+class Retries:
+    """The reads being waited for, and what decides whether one may be
+    sent again; ``cancel`` asks mailctl to stop a request."""
+
+    # ------------------------------------------------------------------------
+    def __init__(self, cancel: Callable[[Call], None]):
+        self.cancel = cancel
+        self.waits: list[Wait] = []
+        # How many times a login was not accepted: a read sent before the
+        # last of them is not tried again.
+        self.refusals = 0
+        # Why the last of them stopped everything else.
+        self.why = ""
+        # The servers that have answered since a login was last not
+        # accepted, by either, and since their own connection last failed.
+        self.accepted: set[str] = set()
+        # A popup has said the connection failed, and nothing has been
+        # read since.
+        self.told = False
+
+    # ------------------------------------------------------------------------
+    def may_send(self, server: str) -> bool:
+        """Whether the TUI may ask ``server`` for something the user did
+        not: not once a login was not accepted by either, unless this
+        server has answered since."""
+        return not self.refusals or server in self.accepted
+
+    # ------------------------------------------------------------------------
+    async def run(
+        self,
+        wait: "Wait",
+        send: Callable[[], Awaitable[Any]],
+        began: Callable[[], None],
+    ) -> Any:
+        """Do what ``wait`` is for by calling ``send``, and call it again
+        after a pause each time the connection fails and another try is
+        allowed. ``began`` is called as each pause begins. The last failure
+        is raised, for the user to be told."""
+        self.waits.append(wait)
+
         try:
-            return await send(attempt)
+            while True:
+                try:
+                    return await send()
 
-        except ApiError as exc:
-            if write or not connection_failed(exc) or attempt >= RETRIES:
-                raise
+                except ApiError as exc:
+                    wait.failure = exc
+                    exc.tries = wait.retry + 1
+                    exc.read = not wait.write
+                    exc.redo = wait.redo
+                    again = never_connected(exc) and not login_unaccepted(exc)
 
-            attempt += 1
-            say(retrying_words(doing, attempt))
+                    if exc.halted or wait.write or not again:
+                        raise
+
+                    if wait.refusals != self.refusals:
+                        exc.halted = self.why
+
+                        raise
+
+                    seconds = pause_before(
+                        wait.retry + 1, time.monotonic() - wait.sent
+                    )
+
+                    if seconds is None:
+                        raise
+
+                wait.retry += 1
+                wait.pausing = True
+                began()
+                await self.pause(wait, seconds)
+
+        finally:
+            self.waits.remove(wait)
+
+    # ------------------------------------------------------------------------
+    async def pause(self, wait: "Wait", seconds: float) -> None:
+        """Wait ``seconds``, or raise what ended ``wait`` meanwhile."""
+        timer = asyncio.ensure_future(sleep(seconds))
+
+        try:
+            await asyncio.wait(
+                {timer, wait.over}, return_when=asyncio.FIRST_COMPLETED
+            )
+
+        finally:
+            timer.cancel()
+
+        wait.check()
+
+    # ------------------------------------------------------------------------
+    def end(self, wait: "Wait", how: Exception) -> None:
+        """End ``wait`` now, its worker raising ``how``; a request still
+        on its way is cancelled."""
+        if wait.over.done():
+            return
+
+        wait.over.set_result(how)
+
+        if wait.call is not None and not wait.call.future.done():
+            self.cancel(wait.call)
+
+    # ------------------------------------------------------------------------
+    def answered(self, call: Call, answer: object) -> None:
+        """``call`` has been answered, with an ``ApiError`` or a result,
+        whether or not anyone still waits for it. Called before whoever
+        waits can act on the answer. One that cannot be read may hold a
+        login refused, so it counts as one."""
+        servers = _servers(call.method)
+        found = [answer] if isinstance(answer, ApiError) else []
+
+        try:
+            if call.method == "config.test" and isinstance(answer, dict):
+                found = failures(answer)
+                servers = frozenset({MAIL, FILTER})
+
+            unaccepted = _rename_unsure(call, answer) or any(
+                login_unaccepted(exc) for exc in found
+            )
+
+        except Exception:
+            unaccepted = True
+
+        if unaccepted:
+            self.refusals += 1
+            self.why = _halted_by(found)
+            # Both: they share the password.
+            self.accepted.clear()
+            self.halt(call)
+
+        elif found:
+            if any(connection_failed(exc) for exc in found):
+                self.accepted -= servers
+
+        elif servers:
+            self.accepted |= servers
+
+            if call.method != "config.test":
+                self.told = False
+
+    # ------------------------------------------------------------------------
+    def halt(self, refused: Call) -> None:
+        """Stop every retry, in its pause or sent, but the one whose own
+        answer, ``refused``, this is. A first try is left alone, and is
+        not tried again (:meth:`run`)."""
+        for wait in list(self.waits):
+            call = wait.call
+
+            if not wait.retry or wait.failure is None or call is refused:
+                continue
+
+            if not wait.pausing and call is not None and call.succeeded:
+                continue
+
+            wait.failure.halted = self.why
+            self.end(wait, wait.failure)

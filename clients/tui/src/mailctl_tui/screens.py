@@ -152,6 +152,12 @@ ESCAPE_GRACE = 1.0
 LOAD_REQUESTS = 3
 MUCH_NEW_MAIL = "A lot of new mail came in; the highlight has moved."
 
+# What the pane says of a message whose read was stopped, or not begun.
+NOT_READ = "This message was not read. Enter reads it."
+
+# What it says while the tree is empty because its read failed (#599).
+FOLDERS_UNREAD = "The folders could not be read. Ctrl+R tries again."
+
 # What the pane says of a message not read yet while more are listed (#623).
 AFTER_LOADING = (
     "This message opens once the list has loaded; Esc stops the loading."
@@ -290,10 +296,17 @@ class Reader(TextPane):
         """The user scrolled or clicked in the message, whether or not
         its text is long enough to move (#519)."""
 
+    class Entered(Message):
+        """Enter, which the pane's words offer where the message in it was
+        not read (#599)."""
+
     # ------------------------------------------------------------------------
     def on_key(self, event: events.Key) -> None:
         if event.key in self.SCROLL_KEYS:
             self.post_message(self.Touched())
+
+        elif event.key == "enter":
+            self.post_message(self.Entered())
 
     # ------------------------------------------------------------------------
     def on_click(self) -> None:
@@ -339,6 +352,7 @@ class MailScreen(Framed):
 
     SCREEN = MAIL
     SECTION = "mail"
+    SERVER = retry.MAIL
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(MAIL)]
 
     # The list's columns: the state, a letter or two with no heading, and
@@ -507,6 +521,9 @@ class MailScreen(Framed):
         self.side = False
         self.tree_shown = True
         self.folders_read = False
+        # Whether reading them was tried and got nowhere, for want of
+        # anything but the settings a first run asks for.
+        self.folders_unread = False
         # A delete or a move under way, or a folder being created, renamed,
         # shown or hidden, from its key to its answer, the question it may
         # ask between the two included.
@@ -545,7 +562,7 @@ class MailScreen(Framed):
     @property
     def opening(self) -> bool:
         """Whether the message the pane follows is on its way."""
-        return self.wait is not None and self.wait.call.method == "mail.view"
+        return self.wait is not None and self.wait.method == "mail.view"
 
     # ------------------------------------------------------------------------
     @property
@@ -1358,11 +1375,16 @@ class MailScreen(Framed):
         one's messages; ``again``, the listing shown read again, and
         ``say`` so."""
         self.stop_reading()
+        self.folders_unread = False
         self.listing_doing = "Reading the folders"
         self.note_pane()
+        # A reload is one wait, the list's read included (#599).
+        since = time.monotonic() if again else None
 
         try:
-            listing = await self.read_folder_list()
+            listing = await self.read_folder_list(
+                since=since, redo=lambda: self.read_folders(again, say)
+            )
 
         except Stopped:
             self.follow_on()
@@ -1372,6 +1394,7 @@ class MailScreen(Framed):
         except (ApiError, ApiGone) as exc:
             # A first run says what settings are missing; that stays.
             if not self.mailctl.needs_settings:
+                self.folders_unread = not self.folders_read
                 self.failed(
                     exc,
                     "Read the folders",
@@ -1379,9 +1402,19 @@ class MailScreen(Framed):
                     "Ctrl+R",
                 )
 
-            # Reload still reads the listing again: the folders failing
-            # is no reason to keep a stale list (#584).
-            if not again or isinstance(exc, ApiGone):
+            # A reload whose folders failed still reads the listing again,
+            # since that is no reason to keep a stale list (#584). It does
+            # not where the list would fail in the same way, or where
+            # reading it would send again a password that was not accepted
+            # (#599).
+            if (
+                not again
+                or isinstance(exc, ApiGone)
+                or retry.never_connected(exc)
+                or retry.login_unaccepted(exc)
+            ):
+                self.follow_on()
+
                 return
 
             # What failed stays on the tip row.
@@ -1395,16 +1428,22 @@ class MailScreen(Framed):
             self.note_pane()
 
         if again:
-            self.list_again(say=say)
+            self.list_again(say=say, since=since)
 
         elif self.searched is None:
             self.search({})
 
     # ------------------------------------------------------------------------
-    def list_again(self, asked: dict | None = None, say: bool = False) -> None:
+    def list_again(
+        self,
+        asked: dict | None = None,
+        say: bool = False,
+        since: float | None = None,
+    ) -> None:
         """Read the listing shown again, keeping the user's place: what it
         is ``asked`` by, or the last search as it was asked, the folder
-        the API named only where it was asked without one."""
+        the API named only where it was asked without one; ``since``, when
+        the reload it is part of began."""
         if asked is not None:
             self.unshown = False
 
@@ -1413,10 +1452,15 @@ class MailScreen(Framed):
         if "folder" not in params and (folder := self.listing.get("folder")):
             params["folder"] = folder
 
-        self.search(params, keep=True, say=say)
+        self.search(params, keep=True, say=say, since=since)
 
     # ------------------------------------------------------------------------
-    async def read_folder_list(self, if_stopped: str = "") -> object:
+    async def read_folder_list(
+        self,
+        if_stopped: str = "",
+        since: float | None = None,
+        redo: Callable[[], object] | None = None,
+    ) -> object:
         """``folder.list`` with how many messages each folder holds, for
         the tree; without, where the provider or the server cannot count
         them in one request, so the folders still show (#584)."""
@@ -1426,6 +1470,8 @@ class MailScreen(Framed):
                 {"counts": True},
                 doing="Reading the folders",
                 if_stopped=if_stopped,
+                since=since,
+                redo=redo,
             )
 
         except ApiError as exc:
@@ -1433,7 +1479,11 @@ class MailScreen(Framed):
                 raise
 
         return await self.ask(
-            "folder.list", doing="Reading the folders", if_stopped=if_stopped
+            "folder.list",
+            doing="Reading the folders",
+            if_stopped=if_stopped,
+            since=since,
+            redo=redo,
         )
 
     # ------------------------------------------------------------------------
@@ -1510,6 +1560,7 @@ class MailScreen(Framed):
         leaving: bool = False,
         keep: bool = False,
         say: bool = False,
+        since: float | None = None,
     ) -> None:
         """List what ``params`` ask for; ``leaving`` a search, which stays
         in force until the folder is read (#636). ``keep``, the listing
@@ -1535,6 +1586,8 @@ class MailScreen(Framed):
                 "mail.search",
                 params if self.unshown else self.as_many(params),
                 doing=doing,
+                since=since,
+                redo=lambda: self.search(params, leaving, keep, say),
             )
 
         except Stopped:
@@ -1556,6 +1609,7 @@ class MailScreen(Framed):
                     "Couldn't leave the search",
                     again,
                     f"Close this, then {again} tries again.",
+                    retry_key=again,
                 )
 
             else:
@@ -1658,6 +1712,7 @@ class MailScreen(Framed):
                 then="The messages already listed are still here. To try "
                 f"again, press {key_words('down')} on the last one, or choose "
                 f'"{named.description}" in the {named.menu} menu.',
+                retry_key=key_words("down"),
             )
 
             return
@@ -1900,13 +1955,25 @@ class MailScreen(Framed):
         if self.shown is None or self.busy:
             return
 
+        self.read_unread(self.shown)
+        self.query_one("#reader", Reader).focus()
+        self.touched()
+
+    # ------------------------------------------------------------------------
+    def on_reader_entered(self, event: Reader.Entered) -> None:
+        event.stop()
+
+        if self.shown is not None and not self.busy:
+            self.read_unread(self.shown)
+
+    # ------------------------------------------------------------------------
+    def read_unread(self, key: tuple) -> None:
+        """Read the message ``key`` names, where the pane has not got it
+        and it is not on its way."""
         if not self.message and not self.reading:
             self.pane_words = "Opening the message ..."
             self.show_message()
-            self.read_worker = self.view(self.shown)
-
-        self.query_one("#reader", Reader).focus()
-        self.touched()
+            self.read_worker = self.view(key)
 
     # ------------------------------------------------------------------------
     def highlighted_key(self) -> tuple | None:
@@ -1929,7 +1996,9 @@ class MailScreen(Framed):
         """The pane to the message highlighted: what it shows goes at once,
         and the message is read once the highlight has rested on it for
         ``FOLLOW_AFTER``, so a run of quick moves reads only the last
-        (#584)."""
+        (#584). Nothing is read once a login was not accepted, since each
+        move would send it again; Enter reads the message (#599)."""
+        may_read = self.mailctl.retries.may_send(retry.MAIL)
         key = self.highlighted_key()
 
         # One that comes into the pane by itself is not open (#519).
@@ -1940,7 +2009,7 @@ class MailScreen(Framed):
             self.kept_unread = None
 
         if key == self.shown:
-            if self.source_owed and self.raw and not self.busy:
+            if self.source_owed and self.raw and not self.busy and may_read:
                 self.read_source()
 
             return
@@ -1952,7 +2021,10 @@ class MailScreen(Framed):
         self.source_owed = False
         self.pane_words = "Opening the message ..." if key else ""
 
-        if key is not None:
+        if key is not None and not may_read:
+            self.pane_words = NOT_READ
+
+        elif key is not None:
             self.follow_timer = self.set_timer(FOLLOW_AFTER, self.read_shown)
 
         self.show_message()
@@ -1965,6 +2037,17 @@ class MailScreen(Framed):
         section, that waits until Mail is back (:meth:`on_screen_resume`)."""
         if self.is_current and self.app.is_running:
             self.follow()
+
+    # ------------------------------------------------------------------------
+    def read_afresh(self) -> None:
+        """Back from another section: read what the pane could not."""
+        if not self.message:
+            self.shown = None
+
+        elif self.raw and self.source is None:
+            self.source_owed = True
+
+        self.follow()
 
     # ------------------------------------------------------------------------
     def read_shown(self) -> None:
@@ -1980,7 +2063,14 @@ class MailScreen(Framed):
 
             return
 
-        self.read_worker = self.view(self.shown)
+        # A login may have been refused since the wait began (#599).
+        if self.mailctl.retries.may_send(retry.MAIL):
+            self.read_worker = self.view(self.shown)
+
+        else:
+            self.pane_words = NOT_READ
+            self.show_message()
+
         self.refresh_bindings()
 
     # ------------------------------------------------------------------------
@@ -2002,12 +2092,9 @@ class MailScreen(Framed):
         if wait is not None and self.opening:
             # As Escape stops it, without the words: the worker ends on
             # Stopped, and an answer that still comes is no one's.
-            self.mailctl.client.cancel(wait.call)
+            self.mailctl.retries.end(wait, Stopped())
             self.wait = None
             self.waited(wait)
-
-            if not wait.stopped.done():
-                wait.stopped.set_result(None)
 
         else:
             # A read not yet waiting has nothing to cancel yet.
@@ -2021,6 +2108,13 @@ class MailScreen(Framed):
             self.source_owed = True
 
     # ------------------------------------------------------------------------
+    def not_read_again(self) -> None:
+        # The folders' read was the one stopped, if they never showed.
+        self.folders_unread = not self.folders_read
+        self.note_pane()
+        super().not_read_again()
+
+    # ------------------------------------------------------------------------
     def leave(self) -> None:
         """Going to another section: the message the pane follows is not
         read meanwhile, and is read on coming back; nor is it open."""
@@ -2028,15 +2122,11 @@ class MailScreen(Framed):
         self.away = True
         self.more_owed = False
 
-        if self.loading_more:
-            super().leave()
-
         if self.opening or self.follow_timer is not None:
             self.stop_reading()
             self.refresh_bindings()
 
-        else:
-            super().leave()
+        super().leave()
 
     # ------------------------------------------------------------------------
     def action_stop(self) -> None:
@@ -2046,6 +2136,10 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def on_screen_resume(self) -> None:
+        # A menu closed on the way to another section.
+        if self.app.screen is not self:
+            return
+
         self.follow()
 
         # Back from another section, not from a popup.
@@ -2084,13 +2178,12 @@ class MailScreen(Framed):
                 "mail.view",
                 params,
                 doing=f"Opening the message in {render.quoted(folder)}",
+                redo=self.read_afresh,
             )
 
         except Stopped:
             if key == self.shown and not self.message:
-                self.pane_words = (
-                    "Stopped before the message was read. Enter reads it."
-                )
+                self.pane_words = NOT_READ
                 self.show_message()
 
             return
@@ -2118,15 +2211,15 @@ class MailScreen(Framed):
                         "Open the message",
                         "Couldn't open the message",
                         "Enter",
-                        in_place=True,
+                        once=True,
                     )
 
-                # The list would fail as this did, or ask for the password
-                # just declined.
+                # The list would fail as this did, send again the password
+                # just refused, or ask for the one just declined.
                 if (
                     isinstance(exc, ApiGone)
                     or retry.connection_failed(exc)
-                    or render.error_code(exc) == "password_declined"
+                    or retry.login_unaccepted(exc)
                 ):
                     self.more_owed = False
 
@@ -2178,6 +2271,7 @@ class MailScreen(Framed):
                 "mail.view",
                 params,
                 doing="Reading the message's raw source",
+                redo=self.read_afresh,
             )
 
         except Stopped:
@@ -2244,6 +2338,9 @@ class MailScreen(Framed):
 
         if self.listing and not self.listing.get("messages"):
             return ""
+
+        if self.folders_unread:
+            return FOLDERS_UNREAD
 
         return "Choose a folder; the message highlighted in it shows here."
 
@@ -2438,7 +2535,8 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def marks_itself(self, key: tuple) -> bool:
-        """Whether opening the message ``key`` names marks it read."""
+        """Whether opening the message ``key`` names marks it read; not
+        where that would send again a login not accepted (#599)."""
         item = self.listed_item(key)
 
         return (
@@ -2446,6 +2544,7 @@ class MailScreen(Framed):
             and render.read_mark(item) == "u"
             and key != self.kept_unread
             and key[0] != self.marks_refused
+            and self.mailctl.retries.may_send(retry.MAIL)
         )
 
     # ------------------------------------------------------------------------
@@ -3190,7 +3289,10 @@ class MailScreen(Framed):
         code = render.error_code(exc)
         part_way = render.part_way(exc)
         stale = code in LIST_STALE
-        then = ""
+        reload = key_words(command(MAIL, "reload").key or "")
+        # Reading by itself would send again a login not accepted (#599).
+        may_read = stale or self.mailctl.retries.may_send(retry.MAIL)
+        then = first = ""
 
         if code == "no_trash_folder":
             then = (
@@ -3206,20 +3308,17 @@ class MailScreen(Framed):
             )
 
         elif action == "move_listed" and code == "no_such_folder":
-            reload = key_words(command(MAIL, "reload").key or "")
             then = f"{reload} reads the folders again."
 
-        elif changing and action == "move_listed":
-            then = (
-                "Some of the messages may already have moved, so the list is "
-                "read again."
-            )
+        elif changing and action in ("move_listed", "delete_listed"):
+            happened = "have moved" if action == "move_listed" else "be gone"
+            words = f"Some of the messages may already {happened}"
 
-        elif changing and action == "delete_listed":
-            then = (
-                "Some of the messages may already be gone, so the list is "
-                "read again."
-            )
+            if may_read:
+                then = f"{words}, so the list is read again."
+
+            else:
+                first = f"{words}; {reload} reads the list again."
 
         if action == "move_message":
             short = "Couldn't move the message"
@@ -3239,7 +3338,11 @@ class MailScreen(Framed):
             short,
             key_words(command(MAIL, action).key or ""),
             then,
+            first=first,
         )
+
+        if not may_read:
+            return
 
         if part_way:
             self.read_what_is_left()
@@ -3252,12 +3355,17 @@ class MailScreen(Framed):
     async def read_what_is_left(self) -> None:
         """Read the folders again, for their counts, and then the list, some
         of whose messages may have gone; the list alone is left as it is
-        where the user has asked for another meanwhile."""
+        where the user has asked for another meanwhile, or where the
+        folders' login was not accepted (#599)."""
         reading = self.wait is not None and not self.opening
         searched = self.searched
         await self.folders_again(lambda: "")
 
-        if self.searched is searched and not reading:
+        if (
+            self.searched is searched
+            and not reading
+            and self.mailctl.retries.may_send(retry.MAIL)
+        ):
             self.list_again(self.listed)
 
     # ------------------------------------------------------------------------
@@ -3331,13 +3439,13 @@ class MailScreen(Framed):
     def ran_anyway(self, wait: Wait, result: object) -> None:
         """A change stopped too late has still been made; a plan made after
         its stop is wanted by nobody."""
-        if wait.write and wait.call.method.startswith("folder."):
+        if wait.write and wait.method.startswith("folder."):
             self.read_folders_quietly()
 
-        elif wait.call.method in ("mail.delete.execute", "mail.move.execute"):
+        elif wait.method in ("mail.delete.execute", "mail.move.execute"):
             self.removed(result, say=False)
 
-        elif wait.call.method in (
+        elif wait.method in (
             "mail.delete.plan",
             "mail.move.plan",
             *(f"{method}.plan" for method in FOLDER_METHODS),
@@ -3350,16 +3458,19 @@ class MailScreen(Framed):
         of them, so the list is read again, unless it is being read now;
         one of a group that failed part way says so in full, as one nobody
         stopped does. A folder's change may have been made, so the folders
-        are read."""
-        if wait.write and wait.call.method.startswith("folder."):
-            self.read_folders_quietly()
+        are read. Nothing is read where a login was not accepted (#599)."""
+        may_read = self.mailctl.retries.may_send(retry.MAIL)
+
+        if wait.write and wait.method.startswith("folder."):
+            if may_read:
+                self.read_folders_quietly()
 
         elif render.part_way(exc):
             words = self.note_words
             self.remove_failed(exc, self.carrying_out, True)
             self.show_status(words, attention=True)
 
-        elif wait.write and not self.busy:
+        elif wait.write and may_read and not self.busy:
             self.list_again(self.listed)
 
     # ------------------------------------------------------------------------
@@ -3619,6 +3730,9 @@ class MailScreen(Framed):
         """Read the folders again after a change that failed, what the tip
         row says now kept on it; or, where the folder is called ``new``
         all the same, that it is."""
+        if not self.mailctl.retries.may_send(retry.MAIL):
+            return
+
         words = self.note_words
         tree = self.query_one("#tree", FolderTree)
         had = new in tree.folders
@@ -3707,6 +3821,13 @@ class MailScreen(Framed):
             else ""
         )
         listed = self.listing.get("folder")
+
+        # It would send again a login not accepted (#599).
+        if not self.mailctl.retries.may_send(retry.MAIL):
+            if stale:
+                self.show_status(stale, attention=True)
+
+            return
 
         try:
             document = await self.read_folder_list(if_stopped=stale)
@@ -3815,7 +3936,7 @@ class MailScreen(Framed):
             self.failed(
                 exc,
                 command(MAIL, "add_like").description.rstrip("."),
-                "Couldn't fill a filter in from this message",
+                "Couldn't fill in a filter",
                 "a",
             )
 
@@ -4194,7 +4315,11 @@ class AddScreen(Framed):
         self.check()
         self.call_after_refresh(self.keep_opened_state)
 
-        if self.offers("move_to") and self.folders() is None:
+        if (
+            self.offers("move_to")
+            and self.folders() is None
+            and self.mailctl.retries.may_send(retry.MAIL)
+        ):
             self.read_folders()
 
     # ------------------------------------------------------------------------
@@ -5243,7 +5368,10 @@ class PlanScreen(Framed):
                     f"changes were not saved: {reason}."
                 )
                 edit.form.say(words)
-                self.mailctl.reload()
+
+                if self.mailctl.retries.may_send(retry.FILTER):
+                    self.mailctl.reload()
+
                 self.set_state(
                     self.FAILED, f"{words}  Enter goes back to the form."
                 )

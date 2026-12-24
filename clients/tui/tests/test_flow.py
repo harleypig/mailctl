@@ -265,10 +265,10 @@ async def test_keys_while_the_message_is_read_still_work(scene):
         assert len(scene.params("mail.view")) == 1
 
         await pilot.press("escape")
-        await settle(pilot, lambda: "Stopped" in shown(app, "#body"))
+        await settle(pilot, lambda: "not read" in shown(app, "#body"))
 
         assert shown(app, "#body") == (
-            "Stopped before the message was read. Enter reads it."
+            "This message was not read. Enter reads it."
         )
 
         await pilot.press("escape")
@@ -650,8 +650,7 @@ async def test_any_other_invalid_parameter_is_shown_as_the_api_said(scene):
         await reach(pilot, app, MailScreen)
 
         assert shown(app, "Notice") == (
-            "Couldn't fill a filter in from this message: mailctl refused. "
-            "a tries again."
+            "Couldn't fill in a filter: mailctl refused. a tries again."
         )
         assert not any(
             isinstance(each, AddScreen) for each in app.screen_stack

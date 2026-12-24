@@ -35,13 +35,19 @@ from mailctl_tui.screens import (
 )
 from mailctl_tui.sections import FiltersScreen
 from test_app import _holds
-from test_menus import FOLDERS, closed, listed, open_menu
+from test_menus import FOLDERS, closed, listed, open_menu, screen_text
 from test_real_api import PASSWORD_KEYS, real_api
 from textual import events
 from textual.containers import VerticalScroll
 from textual.widgets import Button, Input
 
 SMALL = [(80, 24), (60, 20)]
+
+TLS_ADVICE = (
+    "Try a network you trust first; Ctrl+R checks again. If it fails there "
+    "too, check the settings. After changing one, start the TUI again: "
+    "mailctl reads them once, when it starts."
+)
 
 
 # ----------------------------------------------------------------------------
@@ -676,6 +682,58 @@ def test_the_first_line_is_true_of_both_servers(mail, rules, said):
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("size", SMALL, ids=["80x24", "60x20"])
+@pytest.mark.parametrize(
+    ("mail", "rules"),
+    [
+        (None, "tls_failed"),
+        ("tls_failed", None),
+        ("connection_failed", "tls_failed"),
+        ("tls_failed", "connection_failed"),
+        ("auth_failed", "tls_failed"),
+        ("tls_failed", "starttls_not_offered"),
+    ],
+)
+async def test_a_tls_failure_names_the_network_first(scene, size, mail, rules):
+    """The one advice wherever either server failed with ``tls_failed``,
+    whatever the other said (#591), and there to be read by scrolling.
+    Break: word it by the other server's code first, and this goes red."""
+    failed = {
+        name: {**LOST, "code": code}
+        for name, code in (("mail", mail), ("rules", rules))
+        if code is not None
+    }
+    play(scene, config_test=document(**failed))
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await on_account(pilot, app)
+        await pilot.press("c")
+        await says(pilot, app, TLS_ADVICE)
+
+        assert "After changing a setting" not in words(app)
+
+        report = app.screen.query_one("#check-words", checks.Report)
+        pane = app.screen.query_one(VerticalScroll)
+        seen = ""
+
+        while True:
+            await pilot.pause()
+            top = pane.scroll_y
+            seen += " " + screen_text(app)
+            await pilot.press("pagedown")
+            await pilot.wait_for_scheduled_animations()
+
+            if pane.scroll_y == top:
+                break
+
+        assert report.region.width <= pane.region.width
+        assert "Try a network you trust first;" in " ".join(
+            seen.replace("│", " ").split()
+        )
+
+
+# ----------------------------------------------------------------------------
 async def test_a_failure_with_no_words_of_its_own_quotes_its_heading(scene):
     """Break: put "failed" straight after the heading and this goes red."""
     play(scene)
@@ -758,7 +816,7 @@ async def test_one_error_for_the_check_says_what_it_leaves_out(scene, size):
             "The check stops at the first problem, so one server may not "
             "have been tried."
         ) in said
-        assert "couldn't connect to the mail server" not in said
+        assert "The connection failed:" not in said
 
 
 # ----------------------------------------------------------------------------

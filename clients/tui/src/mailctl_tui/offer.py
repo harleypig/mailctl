@@ -764,6 +764,7 @@ COMMANDS: tuple[Command, ...] = (
     Command(ERROR, "escape", "back", "Close"),
     # Where the failure can mean a server is not answering (#527).
     Command(ERROR, "c", "check", "Check the connection"),
+    *scroll_keys(ERROR),
     # Mail's search form, on the filter form's keys where they do the same;
     # clearing lists the folder whole (#584).
     Command(FIND, "escape", "back", "Close"),

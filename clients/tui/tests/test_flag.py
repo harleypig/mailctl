@@ -37,7 +37,7 @@ FLAGGED = "Flagged. f undoes."
 UNFLAGGED = "Unflagged. f undoes."
 REFUSED = "Couldn't flag it: mailctl refused. f tries again."
 STALE = "Couldn't flag it: list out of date. Ctrl+R reloads."
-LOST = "Couldn't flag it: couldn't connect to the mail server. f tries again."
+LOST = "Couldn't flag it: no connection. f retries."
 
 REFUSE_MARKS: dict[str, Any] = {
     "refuse": "mail.mark.execute",
@@ -530,7 +530,7 @@ async def test_a_message_gone_says_the_list_is_out_of_date(scene, size):
 
 # ----------------------------------------------------------------------------
 async def test_a_lost_connection_says_so(scene, size):
-    """The words for it, their reason begun where 60 columns cut them.
+    """The words for it, whole at 60 columns.
     Break: name ``U`` as the key that tries again."""
     mail_of(
         scene,
@@ -551,9 +551,7 @@ async def test_a_lost_connection_says_so(scene, size):
         await reach(pilot, app, MailScreen)
 
         assert mail.note_words == LOST
-        assert (
-            LOST if size[0] == 80 else "Couldn't flag it: couldn't connect"
-        ) in screen_text(app)
+        assert LOST in screen_text(app)
 
 
 # ############################################################################

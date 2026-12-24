@@ -165,6 +165,14 @@ started writing, that it finished, with what it did. Going to another
 section stops what the screen was reading; a save is left to finish.
 Quitting never waits long for a request that does not answer.
 
+**A connection that fails is tried again**, up to three times, after 2, 4
+and 8 seconds, as long as mailctl had not yet sent your login. The status
+line says `Connection failed, retry 1 of 3` meanwhile, and Escape stops it.
+When the tries run out, a popup says why the connection failed. If a server
+refuses your login, or may have refused it, the TUI sends nothing more to
+either server until you ask, so a wrong password is not sent over and
+over. A change, such as a save or a move, is never sent twice.
+
 **It fits an 80x24 terminal, and reads without colour.** A list never
 scrolls sideways: each column gets a share of the width, a cell too long
 for its column ends in `…`, and on Filters the filter under the cursor is

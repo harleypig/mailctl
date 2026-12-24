@@ -323,10 +323,10 @@ async def test_each_kind_of_message_is_on_its_row(scene):
             f"{place}  Alert from the mail server: Quota at 90%",
         )
 
-        mail.show_retrying("Connecting again, try 2 of 3 ...")
+        mail.show_stopping("Stopping: Reading the folders ...")
         await pilot.pause()
 
-        assert rows(app)[1].endswith("Connecting again, try 2 of 3 ...")
+        assert rows(app)[1].endswith("Stopping: Reading the folders ...")
         assert rows(app)[0] == tip
 
 

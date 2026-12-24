@@ -12,7 +12,7 @@ from textual.containers import Vertical
 from textual.message import Message
 from textual.widgets import DataTable, RichLog, Rule, Static
 
-from . import tips
+from . import retry, tips
 from .apply import FiltersApplyScreen
 from .change import (
     GONE,
@@ -249,6 +249,7 @@ class FiltersScreen(Framed):
 
     SCREEN = FILTERS
     SECTION = "filters"
+    SERVER = retry.FILTER
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(FILTERS)]
 
     # The list's columns: what the filter is and does share the width, and
@@ -682,15 +683,27 @@ class FiltersScreen(Framed):
 
             return
 
+        first = also = ""
+
+        if agreed and self.mailctl.retries.may_send(retry.FILTER):
+            also = (
+                "The change may have been made, so the filters are read again."
+            )
+
+        elif agreed:
+            first = (
+                "The change may have been made; "
+                f"{key_words(str(command(FILTERS, 'reload').key))} reads the "
+                "filters again."
+            )
+
         self.failed(
             exc,
             change.heading,
             change.couldnt,
             change.key,
-            also="The change may have been made, so the filters are read "
-            "again."
-            if agreed
-            else "",
+            also=also,
+            first=first,
         )
 
         if agreed and isinstance(exc, ApiError):
@@ -698,7 +711,12 @@ class FiltersScreen(Framed):
 
     # ------------------------------------------------------------------------
     def read_again_saying_so(self) -> None:
-        """Read the filters again, what the tip row says now kept on it."""
+        """Read the filters again, what the tip row says now kept on it;
+        not where a login was not accepted, since this would send it again
+        (#599)."""
+        if not self.mailctl.retries.may_send(retry.FILTER):
+            return
+
         words, attention = self.note_words, self.attention
         self.read_again(lambda: words, attention=attention)
 
@@ -709,7 +727,7 @@ class FiltersScreen(Framed):
         if wait.write:
             self.read_again_saying_so()
 
-        elif wait.call.method.endswith(".plan") and isinstance(result, dict):
+        elif wait.method.endswith(".plan") and isinstance(result, dict):
             self.discarding(str(result.get("plan_id", "")))
 
     # ------------------------------------------------------------------------
@@ -722,7 +740,10 @@ class FiltersScreen(Framed):
     # ------------------------------------------------------------------------
     def on_screen_resume(self) -> None:
         # A folder renamed in Mail changed the filters that name it (#526).
-        if self.mailctl.filters_stale:
+        # Not where that would send again a login not accepted (#599).
+        if self.mailctl.filters_stale and self.mailctl.retries.may_send(
+            retry.FILTER
+        ):
             self.mailctl.filters_stale = False
             self.read_again()
 
@@ -1194,9 +1215,15 @@ class FiltersScreen(Framed):
             else ""
         )
 
+        # This one takes the place of the first read, if it goes on.
+        self.mailctl.end_first_read()
+
         try:
             document = await self.ask(
-                "filter.list", doing="Reading the filters", if_stopped=stale
+                "filter.list",
+                doing="Reading the filters",
+                if_stopped=stale,
+                redo=lambda: self.read_again(say, attention, done),
             )
 
         except Stopped:

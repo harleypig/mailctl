@@ -9,12 +9,15 @@ since a request that had already written ran to its end (section 3.10).
 
 import asyncio
 import time
+from collections.abc import Callable
 
+from . import retry
 from .client import CANCELLED, ApiError, Call
 from .render import (
     APPLY_STOPPED,
     error_code,
     failure,
+    no_password,
     part_way,
 )
 from .text import one_line
@@ -26,6 +29,7 @@ __all__ = [
     "SHOW_AFTER",
     "Stopped",
     "Wait",
+    "halted_words",
     "stopped_words",
     "wait_line",
 ]
@@ -52,22 +56,54 @@ class Stopped(Exception):
 
 
 class Wait:
-    """One request a screen waits on: what it is doing, in the user's
-    words, since when, and whether it changes anything; ``if_stopped``,
-    what stopping it comes to, where the usual words would mislead."""
+    """One request a screen waits on, its retries and the pauses before
+    them included: what it is doing, in the user's words, and whether it
+    changes anything. ``if_stopped`` says what stopping it comes to, where
+    the usual words would mislead. ``since`` is when the wait began, where
+    it carries on from an earlier one. ``redo`` starts the read again, and
+    is given where coming back to the section should do that."""
 
     # ------------------------------------------------------------------------
     def __init__(
-        self, call: Call, doing: str, write: bool, if_stopped: str = ""
+        self,
+        method: str,
+        doing: str,
+        write: bool = False,
+        if_stopped: str = "",
+        since: float | None = None,
+        redo: Callable[[], object] | None = None,
     ):
-        self.call = call
+        self.method = method
         self.doing = doing
         self.write = write
         self.if_stopped = if_stopped
-        self.started = time.monotonic()
-        self.stopped: asyncio.Future[None] = (
+        self.redo = redo
+        self.sent = time.monotonic()
+        self.started = self.sent if since is None else since
+        # The screen that waits, if one does.
+        self.screen: object = None
+        # The request last sent, and the failure last answered.
+        self.call: Call | None = None
+        self.failure: ApiError | None = None
+        # Which retry it is on, 0 for the first try, and whether that one
+        # is still to be sent.
+        self.retry = 0
+        self.pausing = False
+        # The logins not accepted when it was last sent (``Retries``).
+        self.refusals = 0
+        # Whether the user has left its section, so what stopping it came
+        # to is not said.
+        self.quiet = False
+        # What ended it before its answer, for its worker to raise.
+        self.over: asyncio.Future[Exception] = (
             asyncio.get_running_loop().create_future()
         )
+
+    # ------------------------------------------------------------------------
+    def check(self) -> None:
+        """Raise what ended the wait, if anything has."""
+        if self.over.done():
+            raise self.over.result()
 
     # ------------------------------------------------------------------------
     def elapsed(self) -> float:
@@ -77,18 +113,20 @@ class Wait:
 # ----------------------------------------------------------------------------
 def wait_line(wait: Wait, tick: int, dragging: bool = False) -> str:
     """The status line while ``wait`` goes on, e.g. ``⠋ Opening the message
-    in 'INBOX' ... 4 s  Esc stops it``; ``dragging``, Escape calls off the
-    drag instead (#705)."""
+    in 'INBOX' ... 4 s  Esc stops it``, or which retry it is on;
+    ``dragging``, Escape calls off the drag instead (#705)."""
     frame = INDICATOR[tick % len(INDICATOR)]
     escape = "Esc undoes the drag" if dragging else "Esc stops it"
+    doing = retry.retrying_words(wait.retry) if wait.retry else wait.doing
 
-    return f"{frame} {wait.doing} ... {int(wait.elapsed())} s  {escape}"
+    return f"{frame} {doing} ... {int(wait.elapsed())} s  {escape}"
 
 
 # ----------------------------------------------------------------------------
 def stopped_words(wait: Wait, answer: object) -> str:
     """What a stopped request did, from the API's answer to it: refused as
-    cancelled, nothing changed; or a result, so it ran. A request that ran
+    cancelled, nothing changed; or a result, so it ran. A read that never
+    connected is not called finished (#599). A request that ran
     is never called stopped, and an apply, or a move or a delete of a
     group, that failed part way is never called finished (#625, #647)."""
     if wait.if_stopped:
@@ -110,7 +148,24 @@ def stopped_words(wait: Wait, answer: object) -> str:
     if isinstance(answer, ApiError) and part_way(answer):
         return PART_WAY
 
+    if (
+        not wait.write
+        and isinstance(answer, ApiError)
+        and retry.connection_failed(answer)
+    ):
+        return NOTHING_CHANGED
+
     if wait.write:
         return "It had already started writing, so it finished."
 
     return "It had already finished; nothing was changed."
+
+
+# ----------------------------------------------------------------------------
+def halted_words(short: str, why: str, again: str) -> str:
+    """What the status line says of a read not sent again, ``short``,
+    because of a login not accepted; ``why``, as :mod:`.retry` words it."""
+    if why == retry.DECLINED:
+        return no_password(again)
+
+    return f"{short}: {why}." + (f" {again} retries." if again else "")

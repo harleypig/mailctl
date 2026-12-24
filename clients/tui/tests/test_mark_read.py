@@ -47,10 +47,7 @@ MARKED_UNREAD = "Marked unread. U undoes."
 LEFT = "Left unread. U marks it read."
 REFUSED = "Couldn't mark it read: mailctl refused. U tries again."
 STALE = "Couldn't mark it read: list out of date. Ctrl+R reloads."
-LOST = (
-    "Couldn't mark it read: couldn't connect to the mail server. "
-    "U tries again."
-)
+LOST = "Couldn't mark it read: no connection. U retries."
 
 REFUSE_MARKS: dict[str, Any] = {
     "refuse": "mail.mark.execute",
@@ -862,6 +859,7 @@ async def test_a_lost_connection_leaves_the_message_readable(scene, size):
         refuse="mail.mark.plan",
         refusal_code="connection_failed",
         refusal_message="timed out",
+        refusal_fields={"login_sent": False},
         refuse_until=1,
     )
     app = scene.app()
@@ -872,7 +870,7 @@ async def test_a_lost_connection_leaves_the_message_readable(scene, size):
         await settle(pilot, lambda: mail.note_words == LOST)
 
         assert app.screen is mail
-        assert "Couldn't mark it read: couldn't connect" in screen_text(app)
+        assert LOST in screen_text(app)
         assert state(app, FIRST) == UNREAD
         assert f"Body of {FIRST}" in str(mail.query_one("#body").render())
 

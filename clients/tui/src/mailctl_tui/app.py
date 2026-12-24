@@ -16,6 +16,7 @@ import shlex
 import sys
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, ClassVar, cast
 
@@ -64,6 +65,7 @@ from .settings import SaveSettingsScreen, home_words
 from .text import block, one_line
 from .themes import CSS as THEME_CSS
 from .themes import NAMES, THEMES, theme_name
+from .wait import Stopped, Wait
 
 __all__ = ["MailctlApp", "PasswordScreen", "StoppedScreen", "main"]
 
@@ -276,6 +278,20 @@ def account_words(reply: dict) -> tuple[str, str]:
 # ############################################################################
 
 
+@dataclass(frozen=True)
+class Owed:
+    """An error popup that waits until what is open over ``screen``
+    closes. ``screen`` is the one whose request failed; the first read of
+    the filters has none. If the request was a ``read``, the popup is
+    dropped when the user leaves the section, and ``redo``, where there is
+    one, starts the read again when they come back."""
+
+    popup: ErrorScreen
+    screen: Framed | None
+    read: bool = False
+    redo: Callable[[], object] | None = None
+
+
 class MailctlApp(App[None]):
     """Three sections, each its own stack of screens (Textual's modes):
     Mail, Filters, Account. The app holds what more than one
@@ -358,6 +374,12 @@ class MailctlApp(App[None]):
         self.prompts_answered = 0
         self.login_refused = ""
         self.unread: list[Gated] = []
+        # The reads being waited for, and whether one may be tried again;
+        # the first read of the filters, which no screen waits for; and the
+        # error popups that wait for another to close (#599).
+        self.retries = retry.Retries(lambda call: self.client.cancel(call))
+        self.first_read: Wait | None = None
+        self.owed: list[Owed] = []
         self.stopped: StoppedScreen | None = None
         # Where an ``event`` notification goes: the screen carrying a plan
         # out, while it does.
@@ -448,6 +470,7 @@ class MailctlApp(App[None]):
             on_notification=self.on_api_notification,
             on_request=self.on_api_request,
             on_gone=self.on_api_gone,
+            on_answer=self.retries.answered,
             env=self.env,
         )
 
@@ -591,19 +614,22 @@ class MailctlApp(App[None]):
     async def load_filters(self) -> None:
         """Read the filters at the start, before Filters is shown: no
         screen waits on this request, so the Filters status line keeps
-        what came of it."""
-        doing = "Reading the filters"
-        self.filters_status(f"{doing} ...", waiting=True)
+        what came of it, and Ctrl+R there takes its place."""
+        self.end_first_read()
+        wait = self.first_read = Wait("filter.list", "Reading the filters")
+        self.filters_status(f"{wait.doing} ...", waiting=True)
+
+        def trying() -> None:
+            self.filters_status(
+                f"{retry.retrying_words(wait.retry)}; Ctrl+R starts again.",
+                waiting=True,
+            )
 
         try:
-            document = await retry.retrying(
-                lambda _attempt: self.logging_in(
-                    lambda: self.client.request("filter.list", doing=doing),
-                    None,
-                ),
-                doing,
-                lambda words: self.filters_status(words, waiting=True),
-            )
+            document = await self.carry(wait, None, trying)
+
+        except Stopped:
+            return
 
         except ApiError as exc:
             if error_code(exc) == "missing_settings":
@@ -620,7 +646,85 @@ class MailctlApp(App[None]):
 
             return
 
+        finally:
+            # Its line goes with it, unless Ctrl+R's own read has the row.
+            if self.first_read is wait:
+                self.first_read = None
+
+                if self.filters_screen is not None:
+                    self.filters_screen.waited(wait)
+
         self.show_filters(document)
+
+    # ------------------------------------------------------------------------
+    def end_first_read(self) -> None:
+        """Stop the first read of the filters: another takes its place."""
+        if self.first_read is not None:
+            self.retries.end(self.first_read, Stopped())
+            self.first_read = None
+
+    # ------------------------------------------------------------------------
+    async def carry(
+        self, wait: Wait, params: dict | None, trying: Callable[[], None]
+    ) -> Any:
+        """Send what ``wait`` is for and return its result, through the
+        password's turns and its retries, ``trying`` called as each retry
+        is announced; raise what ended it otherwise."""
+        screen = wait.screen if isinstance(wait.screen, Gated) else None
+
+        try:
+            return await self.retries.run(
+                wait,
+                lambda: self.logging_in(
+                    lambda: self.send_once(wait, params, screen), screen
+                ),
+                trying,
+            )
+
+        except ApiError as exc:
+            # Read again once a login succeeds, as one refused itself is.
+            if exc.halted and screen is not None and screen not in self.unread:
+                self.unread.append(screen)
+
+            raise
+
+    # ------------------------------------------------------------------------
+    async def send_once(
+        self, wait: Wait, params: dict | None, screen: Gated | None
+    ) -> Any:
+        """One try of ``wait``'s request: its result, or what ended the
+        wait before there was one."""
+        first = wait.call is None
+        wait.refusals = self.retries.refusals
+        call = await self.client.send(wait.method, params, wait.doing)
+        wait.call = call
+        wait.pausing = False
+
+        if screen is not None and first:
+            screen.take(wait)
+
+        if wait.over.done():
+            # Ended while it was being sent.
+            self.client.cancel(call)
+
+        try:
+            await asyncio.wait(
+                {call.future, wait.over}, return_when=asyncio.FIRST_COMPLETED
+            )
+
+        except asyncio.CancelledError:
+            self.client.cancel(call)
+
+            raise
+
+        # The app is ending and its widgets may be gone: the answer is no
+        # one's, and the worker ends as quitting ends it.
+        if not self.is_running:
+            raise asyncio.CancelledError
+
+        wait.check()
+
+        return call.future.result()
 
     # ------------------------------------------------------------------------
     def filters_unread(self, exc: ApiError | ApiGone) -> None:
@@ -639,12 +743,15 @@ class MailctlApp(App[None]):
             self.filters_status(
                 short_words(exc, "Couldn't read the filters", "Ctrl+R")
             )
-            self.show_error(
-                "Read the filters",
-                exc,
-                "Ctrl+R",
-                short="Couldn't read the filters",
-            )
+
+            if not (isinstance(exc, ApiError) and exc.halted):
+                self.show_error(
+                    "Read the filters",
+                    exc,
+                    "Ctrl+R",
+                    short="Couldn't read the filters",
+                    once=True,
+                )
 
         if self.filters_screen is not None:
             self.filters_screen.unread()
@@ -660,6 +767,9 @@ class MailctlApp(App[None]):
         then: str = "",
         in_place: bool = False,
         also: str = "",
+        retry_key: str = "",
+        once: bool = False,
+        first: str = "",
     ) -> None:
         """A request of ``screen``'s that failed, after any retries: in a
         popup, and short on its status line. The API ended, and its own
@@ -667,7 +777,10 @@ class MailctlApp(App[None]):
         alone says so, as the user has only just answered; and a method
         an older mailctl does not have, which trying again cannot change,
         is said on the status line alone, as a filter it cannot fill in
-        from a message is (#584)."""
+        from a message is (#584). So is a read not tried again because a
+        login was not accepted, which has a popup or a prompt of its own;
+        and one whose section the user has left starts again when they come
+        back (#599)."""
         say = screen.show_status if not in_place else (lambda *_args: None)
 
         if isinstance(exc, ApiGone) or exc.code == NO_METHOD:
@@ -680,12 +793,38 @@ class MailctlApp(App[None]):
 
             return
 
-        if not in_place:
-            screen.show_status(
-                short_words(exc, short, "" if then else again), attention=True
-            )
+        key = "" if then else again
 
-        self.show_error(heading, exc, again, then, also, short)
+        if not in_place:
+            if retry.connection_failed(exc):
+                key = retry_key or key
+
+            screen.show_status(short_words(exc, short, key), attention=True)
+
+        if exc.halted:
+            return
+
+        if (
+            exc.read
+            and retry.connection_failed(exc)
+            and screen not in self.screen_stack
+        ):
+            if exc.redo is not None:
+                screen.left += (exc.redo,)
+
+            return
+
+        self.show_error(
+            heading,
+            exc,
+            again,
+            then,
+            also,
+            short,
+            once=once,
+            screen=screen,
+            first=first,
+        )
 
     # ------------------------------------------------------------------------
     def show_error(
@@ -696,26 +835,89 @@ class MailctlApp(App[None]):
         then: str = "",
         also: str = "",
         short: str = "",
+        once: bool = False,
+        screen: Framed | None = None,
+        first: str = "",
     ) -> None:
         """The error popup, over the screen up now, ``then`` in place of
-        the key that tries ``again``, and ``also`` after either; one saying
+        the key that tries ``again``, ``also`` after either, and ``first``
+        what to do before pressing the key; one saying
         the same is not opened twice, as two reads failing on one connection
         would. While a check is up it is a line there instead, after
-        ``short``."""
-        why, next_step = error_words(exc, "" if then else again)
+        ``short``. ``once``, there is none where one has said that the
+        connection failed and nothing has been read since. ``screen`` is
+        the one whose request failed. Something else open, a menu say, is
+        left alone, and the popup opens once it closes: it may come long
+        after the key that asked (#599)."""
+        why, next_step = error_words(exc, "" if then else again, first)
         then = " ".join(words for words in (next_step, then, also) if words)
+        up = [
+            each for each in self.screen_stack if isinstance(each, ErrorScreen)
+        ]
 
-        for screen in self.screen_stack:
-            if isinstance(screen, ErrorScreen) and screen.lines[0][1] == why:
+        if any(
+            popup.lines[0][1] == why
+            for popup in (*up, *(owed.popup for owed in self.owed))
+        ):
+            return
+
+        said = error_message(exc) if isinstance(exc, ApiError) else why
+        popup = ErrorScreen(
+            heading, why, then, self.started and retry.may_be_silent(exc)
+        )
+        lost = retry.connection_failed(exc)
+
+        if any(isinstance(each, CheckScreen) for each in self.screen_stack):
+            self.retries.told = self.retries.told or lost
+            self.open_error(
+                popup,
+                " ".join(words for words in (said, first, also) if words),
+                short,
+            )
+
+            return
+
+        if lost:
+            told, self.retries.told = self.retries.told, True
+
+            if once and told:
                 return
 
-        check = self.started and retry.may_be_silent(exc)
-        said = error_message(exc) if isinstance(exc, ApiError) else why
-        self.open_error(
-            ErrorScreen(heading, why, then, check),
-            f"{said} {also}".strip(),
-            short,
-        )
+            # The popup about the screen shown takes the place of the one
+            # about the first read of the filters, which belongs to none.
+            self.owed = [owed for owed in self.owed if owed.screen]
+
+            if isinstance(self.screen, ErrorScreen) and self.screen.of_none:
+                self.screen.dismiss(None)
+
+        popup.of_none = screen is None and once
+
+        if isinstance(self.screen, Framed):
+            self.open_error(popup)
+
+        else:
+            self.owed.append(
+                Owed(popup, screen, exc.read, exc.redo)
+                if isinstance(exc, ApiError)
+                else Owed(popup, screen)
+            )
+
+    # ------------------------------------------------------------------------
+    def show_owed(self) -> None:
+        """Open the next error popup that waited for another to close, but
+        not one of a section the user has left."""
+        while self.owed and isinstance(self.screen, Framed):
+            owed = self.owed.pop(0)
+
+            if (
+                not owed.read
+                or owed.screen is None
+                or owed.screen in self.screen_stack
+            ):
+                self.open_error(owed.popup)
+
+            elif owed.redo is not None:
+                owed.screen.left += (owed.redo,)
 
     # ------------------------------------------------------------------------
     def open_error(
@@ -1072,15 +1274,22 @@ class MailctlApp(App[None]):
     async def applied(self, screen: Screen) -> None:
         """Applying a filter is closed: back where the path began, the
         form and its plan closed too where it began there, and the folder
-        open in Mail read again, so what moved is seen to have gone."""
+        open in Mail read again, so what moved is seen to have gone; not
+        where a login was not accepted (#599)."""
         if self.screen is screen:
             await self.pop_screen()
 
         if isinstance(self.screen, PlanScreen):
             await self.saved()
 
-        if (mail := self.mail_screen()) is not None:
+        if (mail := self.mail_screen()) is None:
+            return
+
+        if self.retries.may_send(retry.MAIL):
             mail.read_folders(again=True)
+
+        else:
+            mail.not_read_again()
 
     # ------------------------------------------------------------------------
     def record(self, words: str) -> None:
@@ -1410,6 +1619,12 @@ class MailctlApp(App[None]):
         if self.stopped is not None:
             return
 
+        # What waits for a retry would send it to the mailctl started next.
+        for wait in list(self.retries.waits):
+            if wait.pausing:
+                self.retries.end(wait, Stopped())
+
+        self.owed = []
         self.stopped = StoppedScreen(cause, list(self.client.stderr))
         self.push_screen(self.stopped)
         self.refresh_bindings()

@@ -3,19 +3,15 @@ user must see, and a request that failed is said in a popup where only
 the user can go on (#584, the operator's notes of 2026-12-21).
 
 The operator: *"if the code can handle another attempt, don't popup a
-message. If the code has to wait for user input, popup a message."* A
-connection that failed is sent again as many times as
-``retry.RETRIES`` says, none yet, the status line saying so; after the
-last, a popup.
+message. If the code has to wait for user input, popup a message."* What
+is tried again by itself is in ``test_retry.py``.
 """
 
 import pytest
 from conftest import SIZE, find, reach, settle
-from mailctl_tui import retry
 from mailctl_tui.account import AccountScreen
 from mailctl_tui.apply import ApplyScreen
 from mailctl_tui.frame import Framed
-from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
 from mailctl_tui.sections import FiltersScreen
 from test_flow import (
@@ -350,126 +346,8 @@ async def test_a_refusal_is_said_in_a_popup(scene, site, how):
 
 
 # ############################################################################
-# A connection that failed: sent again while it can be, then a popup
+# The start
 # ############################################################################
-
-LOST = "cannot reach mail.example.com:993 -- [Errno 111] refused"
-
-
-# ----------------------------------------------------------------------------
-def lost(scene, method: str = "mail.search", **more) -> None:
-    scene.flow(
-        refuse=method,
-        refusal_code="connection_failed",
-        refusal_message=LOST,
-        **more,
-    )
-
-
-# ----------------------------------------------------------------------------
-async def test_a_connection_that_failed_pops_up_with_no_retries(scene):
-    """With no retries, as now, the first failure is the last: a popup
-    says the connection failed, in mailctl's words, and the request was
-    sent once. Break: tell it by its words rather than its code, or retry
-    with the count at 0, and this goes red."""
-    assert retry.RETRIES == 0
-
-    lost(scene)
-    app = scene.app()
-
-    async with app.run_test(size=SMALL) as pilot:
-        await to_search(pilot, app, scene)
-
-        assert await error_popup(pilot, app) == (
-            "Find mail",
-            [
-                f"mailctl couldn't connect to the mail server: {LOST}",
-                "Check the network; Ctrl+R tries again.",
-            ],
-        )
-
-        await pilot.press("escape")
-        await reach(pilot, app, MailScreen)
-
-        assert shown(app, "Notice") == (
-            "Couldn't find the mail: couldn't connect to the mail server. "
-            "Ctrl+R tries again."
-        )
-
-    assert len(scene.params("mail.search")) == 1
-
-
-# ----------------------------------------------------------------------------
-def said_retrying(monkeypatch) -> list[str]:
-    """What each screen says as it sends a request again, in order."""
-    said: list[str] = []
-    original = Framed.show_retrying
-
-    def record(self, words: str) -> None:
-        said.append(words)
-        original(self, words)
-
-    monkeypatch.setattr(Framed, "show_retrying", record)
-
-    return said
-
-
-# ----------------------------------------------------------------------------
-async def test_a_connection_that_failed_is_tried_again_without_a_popup(
-    scene, monkeypatch
-):
-    """With a retry to make, the status line says it failed and is being
-    tried again, and no popup opens; the second answer is shown. Break:
-    pop up at the first failure whatever the count, and this goes red."""
-    monkeypatch.setattr(retry, "RETRIES", 1)
-    said = said_retrying(monkeypatch)
-    lost(scene, refuse_until=1)
-    app = scene.app()
-
-    async with app.run_test(size=SMALL) as pilot:
-        await to_search(pilot, app, scene)
-        await settle(pilot, lambda: len(scene.params("mail.search")) == 2)
-        await settle(pilot, lambda: bool(app.screen.listing))
-        await pilot.pause(0.2)
-
-        assert not any(isinstance(s, ErrorScreen) for s in app.screen_stack)
-
-    assert said == [
-        "Searching 'Lists': the connection failed, retrying (1 of 1)"
-    ]
-
-
-# ----------------------------------------------------------------------------
-async def test_after_the_last_retry_a_popup(scene, monkeypatch):
-    """Failed every time: tried again once, then the popup. Break: give
-    up without the popup, or retry for ever, and this goes red."""
-    monkeypatch.setattr(retry, "RETRIES", 1)
-    said = said_retrying(monkeypatch)
-    lost(scene)
-    app = scene.app()
-
-    async with app.run_test(size=SMALL) as pilot:
-        await to_search(pilot, app, scene)
-        await error_popup(pilot, app)
-
-    assert len(scene.params("mail.search")) == 2
-    assert len(said) == 1
-
-
-# ----------------------------------------------------------------------------
-async def test_a_change_is_never_sent_again(scene, monkeypatch):
-    """A save whose connection failed is not sent twice, retries or not:
-    a change sent again could be made again. Break: retry a write, and
-    this goes red."""
-    monkeypatch.setattr(retry, "RETRIES", 1)
-    lost(scene, method="filter.add.execute")
-    app = scene.app()
-
-    async with app.run_test(size=SMALL) as pilot:
-        await to_save(pilot, app, scene)
-        await error_popup(pilot, app)
-
-    assert len(scene.params("filter.add.execute")) == 1
 
 
 # ----------------------------------------------------------------------------
