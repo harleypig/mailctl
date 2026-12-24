@@ -558,6 +558,10 @@ class MailScreen(Framed):
         self.open_seen = False
         self.counting = 0
         self.count_timer: Timer | None = None
+        # The message the highlight is on because a list read again no
+        # longer had the one it was on; None once the user has shown that
+        # they know, or been told (#591 - a key just as a reload lands).
+        self.moved_to: tuple | None = None
         # The message U left unread, until the highlight leaves it; the
         # folder mailctl refused a mark in, until it is listed again; and
         # whether the user is in another section.
@@ -893,25 +897,36 @@ class MailScreen(Framed):
 
         if self.focused is tree and tree.cursor_node is not None:
             folder = one_line(str(tree.cursor_node.data or ""))
+            notes = self.folder_notes()
 
-            if notes := self.folder_notes():
-                said = f"  ({', '.join(notes)})"
-                room = max(1, self.place_room() - cell_len(said))
-                folder = cut_middle(folder, room) + said
-
-            return Text(folder)
+            return self.fitted_place(
+                folder, f"  ({', '.join(notes)})" if notes else ""
+            )
 
         if not listed:
             return Text("")
 
-        words = one_line(listed)
         messages = self.listing.get("messages", [])
         row = self.query_one("#messages", DataTable).cursor_row
+        said = (
+            f"  {row + 1} of {len(messages)}"
+            if messages and 0 <= row < len(messages)
+            else ""
+        )
 
-        if messages and 0 <= row < len(messages):
-            words += f"  {row + 1} of {len(messages)}"
+        return self.fitted_place(one_line(listed), said)
 
-        return Text(words)
+    # ------------------------------------------------------------------------
+    def fitted_place(self, folder: str, said: str) -> Text:
+        """``folder`` and what is ``said`` of it, which is never cut: the
+        middle of its name is, to fit (#591). Beside a wait whose words
+        leave too little for both, nothing."""
+        room = self.place_room() - cell_len(said)
+
+        if self.status_kind == self.WAITING and room < 1:
+            return Text("")
+
+        return Text(cut_middle(folder, max(1, room)) + said)
 
     # ------------------------------------------------------------------------
     def folder_notes(self) -> list[str]:
@@ -931,20 +946,10 @@ class MailScreen(Framed):
         return notes
 
     # ------------------------------------------------------------------------
-    def show_where(self) -> None:
-        super().show_where()
-
-        # What is said of a folder is never cut: its name is, to fit.
-        for widget in self.query("#place").results(Static):
-            widget.set_class(bool(self.folder_notes()), "-noted")
-
-    # ------------------------------------------------------------------------
     def show_status_line(self, *args: object) -> None:
         super().show_status_line(*args)
-
-        # A wait's words take room from the folder's name.
-        if self.query("#place.-noted"):
-            self.show_where()
+        # Its words take room from the folder's name.
+        self.show_where()
 
     # ------------------------------------------------------------------------
     def lay_out(self) -> None:
@@ -1072,18 +1077,39 @@ class MailScreen(Framed):
         return True
 
     # ------------------------------------------------------------------------
+    def nothing_listed(self) -> str:
+        """Why a key that needs a message cannot be used, with none listed:
+        a search's results have another way on than an empty folder."""
+        if self.in_search:
+            return "nothing matches this search; Esc leaves it."
+
+        return "the list is empty; choose a folder first."
+
+    # ------------------------------------------------------------------------
+    def waiting_words(self) -> str:
+        """Why a key cannot be used during a wait, and what Escape does
+        then, as the status line says it."""
+        escape = (
+            "Esc undoes the drag"
+            if self.drag_from is not None
+            else "Esc stops it"
+        )
+
+        return f"waiting for mailctl; {escape}."
+
+    # ------------------------------------------------------------------------
     def why(self, action: str) -> str | None:
         if action in ("wider", "narrower", "usual_width"):
             return "the folder tree is hidden; t shows it."
 
         if action == "every_header":
             if self.highlighted_key() is None:
-                return "the list is empty; choose a folder first."
+                return self.nothing_listed()
 
             return "the raw source is shown; u leaves it."
 
         if self.busy:
-            return "waiting for mailctl; Esc stops it."
+            return self.waiting_words()
 
         if action == "back":
             return NOWHERE_BACK
@@ -1095,7 +1121,7 @@ class MailScreen(Framed):
             return "no message is shown; choose one in the list."
 
         if action == "open":
-            return "the list is empty; choose a folder first."
+            return self.nothing_listed()
 
         if action in (
             "delete",
@@ -1107,20 +1133,15 @@ class MailScreen(Framed):
             "toggle_flag",
         ):
             if self.highlighted_key() is None:
-                return "the list is empty; choose a folder first."
+                return self.nothing_listed()
 
-            if action in ("toggle_unread", "toggle_flag"):
-                return (
-                    "it marks a message, not a folder; Tab goes to the list."
-                )
-
-            return "it deletes a message, not a folder; Tab goes to the list."
+            return "it acts on a message; Tab goes to the list."
 
         if not self.listing.get("messages") and action in (
             "previous_message",
             "next_message",
         ):
-            return "the list is empty; choose a folder first."
+            return self.nothing_listed()
 
         if action == "previous_message":
             return "this is the first message."
@@ -1539,6 +1560,11 @@ class MailScreen(Framed):
     ) -> None:
         """The pane follows the highlight."""
         event.stop()
+
+        # Not the reload's own move, which this event may be.
+        if self.highlighted_key() != self.moved_to:
+            self.moved_to = None
+
         self.follow()
         self.show_where()
         self.restate()
@@ -1796,6 +1822,8 @@ class MailScreen(Framed):
         one ``loaded`` with more messages also keeps the tree's cursor and
         a refused mark (#623)."""
         table = self.query_one("#messages", DataTable)
+        again = not self.unshown
+        was_on = self.highlighted_key()
         place = None if self.unshown else self.kept_place(listing)
         row, still_listed = place or (0, False)
         top = kept_top(table, row) if place else 0
@@ -1819,6 +1847,13 @@ class MailScreen(Framed):
 
         self.lay_out()
         table.move_cursor(row=row)
+        now_on = self.highlighted_key()
+
+        if not again:
+            self.moved_to = None
+
+        elif was_on is not None and now_on != was_on:
+            self.moved_to = now_on
 
         if place:
             # The table knows its new height, so how far it scrolls, only
@@ -1850,7 +1885,7 @@ class MailScreen(Framed):
         if place and say:
             self.show_status(
                 "Reloaded."
-                if still_listed
+                if still_listed or not listing.get("messages")
                 else "Reloaded. The message you were on is no longer listed."
             )
 
@@ -1881,10 +1916,11 @@ class MailScreen(Framed):
     # ------------------------------------------------------------------------
     def mark_folder(self, folder: str, stay: bool = False) -> None:
         """Draw the folder listed bold, its parents open, and put the
-        tree's cursor on it; or ``stay``, leave the cursor where the user
-        has it, while the tree has the focus (#646)."""
+        tree's cursor on it; or ``stay``, leave its parents as they are,
+        and the cursor where the user has it, while the tree has the focus
+        (#646)."""
         tree = self.query_one("#tree", FolderTree)
-        tree.mark(folder, stay=stay and self.focused is tree)
+        tree.mark(folder, stay=stay and self.focused is tree, again=stay)
 
     # ------------------------------------------------------------------------
     def empty_words(self) -> str:
@@ -1897,6 +1933,11 @@ class MailScreen(Framed):
 
         if self.in_search:
             return f"Nothing in {folder} matches this search."
+
+        if not self.tree_shown:
+            return (
+                f"{folder} is empty. t shows the folders, to choose another."
+            )
 
         return f"{folder} is empty. Choose another folder in the tree."
 
@@ -1973,6 +2014,7 @@ class MailScreen(Framed):
         if self.shown is None or self.busy:
             return
 
+        self.moved_to = None
         self.read_unread(self.shown)
         self.query_one("#reader", Reader).focus()
         self.touched()
@@ -1982,6 +2024,7 @@ class MailScreen(Framed):
         event.stop()
 
         if self.shown is not None and not self.busy:
+            self.moved_to = None
             self.read_unread(self.shown)
 
     # ------------------------------------------------------------------------
@@ -2208,7 +2251,11 @@ class MailScreen(Framed):
 
         except (ApiError, ApiGone) as exc:
             if key == self.shown and not self.message:
-                words = render.failure(exc, again="Enter")
+                words = (
+                    popup.error_words(exc)[0]
+                    if retry.connection_failed(exc)
+                    else render.failure(exc, again="Enter")
+                )
 
                 # A declined password already says Enter asks again.
                 if "Enter" not in words:
@@ -2579,6 +2626,10 @@ class MailScreen(Framed):
     # ------------------------------------------------------------------------
     def count(self) -> None:
         """A second of the delay has passed."""
+        # A tick already on its way when the countdown ended.
+        if not self.counting:
+            return
+
         # Another section, gone to from a screen over this one.
         if self.app.current_mode != self.SECTION:
             self.close_message()
@@ -2651,6 +2702,23 @@ class MailScreen(Framed):
         return None
 
     # ------------------------------------------------------------------------
+    def held_back(self, action: str) -> bool:
+        """Whether ``action`` is not done, and says so, once, since a list
+        read again has moved the highlight to a message the user may not
+        have looked at (#591)."""
+        if self.moved_to is None or self.moved_to != self.highlighted_key():
+            return False
+
+        self.moved_to = None
+        self.show_status(
+            "Not done: the highlight moved. Check, then press "
+            f"{self.mark_key(action)}.",
+            attention=True,
+        )
+
+        return True
+
+    # ------------------------------------------------------------------------
     def action_toggle_unread(self) -> None:
         """Mark the message highlighted read, or unread; while a countdown
         goes on, end it and leave the message unread."""
@@ -2659,7 +2727,9 @@ class MailScreen(Framed):
             self.stop_counting()
             self.show_status(f"Left unread. {self.mark_key()} marks it read.")
 
-        elif (key := self.highlighted_key()) is not None:
+        elif (
+            key := self.highlighted_key()
+        ) is not None and not self.held_back("toggle_unread"):
             self.mark(key, asked=True)
 
     # ------------------------------------------------------------------------
@@ -2712,7 +2782,9 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def action_toggle_flag(self) -> None:
-        if (key := self.highlighted_key()) is not None:
+        if (key := self.highlighted_key()) is not None and not self.held_back(
+            "toggle_flag"
+        ):
             self.flag(key)
 
     # ------------------------------------------------------------------------
@@ -2913,6 +2985,13 @@ class MailScreen(Framed):
         key = self.highlighted_key()
 
         if key is None or self.busy:
+            return
+
+        # The others act on the whole list, and ask first.
+        if action not in (
+            "delete_listed",
+            "move_listed",
+        ) and self.held_back(action):
             return
 
         folder, uidvalidity, uid = key
@@ -3649,7 +3728,7 @@ class MailScreen(Framed):
         """Why ``action`` cannot be used on the folder the tree's cursor is
         on; None where it can."""
         if self.busy:
-            return "waiting for mailctl; Esc stops it."
+            return self.waiting_words()
 
         tree = self.query_one("#tree", FolderTree)
         folder = tree.at_cursor()
@@ -4109,6 +4188,11 @@ class MailScreen(Framed):
 
             return
 
+        # Not over a menu or the key map opened meanwhile, whose next key
+        # would be typed into the form.
+        if not self.may_ask():
+            return
+
         self.show_status("")
         headers = self.message.get("headers")
         self.app.push_screen(
@@ -4155,7 +4239,7 @@ async def like_filter(screen: Gated, message: dict) -> tuple[dict | None, str]:
         document = await screen.ask(
             "mail.search",
             like_params(message),
-            doing="Reading what makes mail like this one",
+            doing="Working out what to match",
         )
 
     except ApiError as exc:
@@ -4390,6 +4474,12 @@ class AddScreen(Framed):
 
     # What the action row says while nothing is still needed.
     NOT_SAVED = "Not saved yet."
+
+    # What it says while values are on their way, whole at 60 columns.
+    READING = "Reading values."
+
+    # What a value from the message that no field can show leaves.
+    CANT_SHOW = "A value can't be shown here; type one yourself."
 
     # Why it cannot be saved while its values are on their way (#689).
     STILL_READING = "the values are still being read."
@@ -4732,12 +4822,15 @@ class AddScreen(Framed):
         self, refusal: str, gaps: list[tuple[str, Widget]] | None = None
     ) -> None:
         """The action row's state: a refusal; else what is still needed;
-        else not saved yet."""
+        else that values are being read; else not saved yet."""
         self.refusal = refusal
         gaps = self.gaps() if gaps is None else gaps
         words = self.NOT_SAVED
 
-        if gaps:
+        if self.fitting:
+            words = self.READING
+
+        elif gaps:
             more = f" (+{len(gaps) - 1} more)" if len(gaps) > 1 else ""
             words = gaps[0][0] + more
 
@@ -4867,21 +4960,18 @@ class AddScreen(Framed):
         else:
             self.fitted = compare
             self.fitting = False
-            self.show_status(
-                "The values were changed to fit; check them."
-                if self.fill_values(asked, document)
-                else ""
-            )
+            self.show_status(self.fill_values(asked, document))
             self.changed()
 
     # ------------------------------------------------------------------------
     def fill_values(
         self, asked: list[tuple[MatchRow, str]], document: object
-    ) -> bool:
+    ) -> str:
         """Put the values of ``document`` in the rows ``asked`` for that
-        are still as they were, and say whether that changed a value the
-        user had seen. A header it lacks leaves its row as it is; a value
-        no field can show leaves it empty, to be typed."""
+        are still as they were, and return what to say of it, if anything:
+        that a value the user had seen changed, or that one is missing. A
+        header it lacks leaves its row as it is; a value no field can show
+        leaves it empty, to be typed."""
         criteria = (
             document.get("criteria") if isinstance(document, dict) else None
         )
@@ -4889,7 +4979,7 @@ class AddScreen(Framed):
             str(term.get("header")).lower(): str(term.get("value"))
             for term in (criteria or {}).get("terms", [])
         }
-        replaced = False
+        replaced = unshown = False
         untouched = self.when.untouched_rows()
 
         for match, header in asked:
@@ -4902,8 +4992,14 @@ class AddScreen(Framed):
             shows = one_line(value) == " ".join(value.split())
             match.fill(value if shows else "")
             replaced = replaced or bool(old and match.text() != old)
+            unshown = unshown or not shows
 
-        return replaced
+        if unshown:
+            return self.CANT_SHOW
+
+        return (
+            "The values were changed to fit; check them." if replaced else ""
+        )
 
     # ------------------------------------------------------------------------
     def unfit(self) -> None:
@@ -4937,7 +5033,7 @@ class AddScreen(Framed):
         elif header_only:
             self.failed(
                 exc,
-                "Choose a header",
+                "Read the header's value",
                 "Couldn't read its value",
                 then="The header is chosen, and its value is empty. Type "
                 "the value yourself.",

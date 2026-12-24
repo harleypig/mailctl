@@ -30,6 +30,7 @@ from mailctl_tui.frame import (
     CommandScreen,
     KeyMapScreen,
     MenuBar,
+    MenuList,
     MenuScreen,
     menu_entries,
     menus_shown,
@@ -1202,3 +1203,21 @@ async def test_the_raw_source_wraps_at_a_space(scene):
         assert indented == [f"    {words}"[: len(indented[0])]]
         assert len(tail) == 2
         assert "".join(tail) == run
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("key", ["alt+g", "alt+m", "alt+v"])
+async def test_a_menu_at_the_right_edge_keeps_its_border(scene, key):
+    """Item 73 of #591. Break: leave the padding out of its width."""
+    scene.flow(folders=FOLDERS)
+    app = scene.app()
+
+    async with app.run_test(size=(60, 20)) as pilot:
+        await listed(pilot, app)
+        await pilot.press(key)
+        await reach(pilot, app, MenuScreen)
+        await pilot.wait_for_scheduled_animations()
+        menu = app.screen.query_one(MenuList).region
+
+        assert menu.right <= 60
+        assert menu.x >= 0

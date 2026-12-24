@@ -1065,13 +1065,7 @@ async def test_the_wait_line_does_not_name_the_folder_again(scene, size):
         )
 
         assert whole is not None
-
-        if size == SMALL:
-            assert whole[1].rstrip() == "Esc stops it"
-
-        else:
-            assert whole[1].rstrip().startswith("E")
-            assert whole[1].rstrip().endswith("…")
+        assert whole[1].rstrip() == "Esc stops it"
 
 
 # ----------------------------------------------------------------------------

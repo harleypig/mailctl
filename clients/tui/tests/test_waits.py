@@ -11,13 +11,24 @@ already written.
 import asyncio
 import time
 
-from conftest import FILTERS, LISTING, SIZE, digest, find, reach, settle
+from conftest import (
+    CAPABILITIES,
+    FILTERS,
+    LISTING,
+    SIZE,
+    digest,
+    find,
+    reach,
+    settle,
+)
 from mailctl_tui.account import AccountScreen
 from mailctl_tui.app import MailctlApp, PasswordScreen, StoppedScreen
+from mailctl_tui.client import ApiError
 from mailctl_tui.screens import AddScreen, MailScreen
 from mailctl_tui.sections import FiltersScreen
-from mailctl_tui.wait import INDICATOR
+from mailctl_tui.wait import INDICATOR, Wait, stopped_words
 from test_app import cells, to_filters
+from test_delete import FOLDERS, idle, scenery
 from test_flow import (
     error_popup,
     held_like,
@@ -28,6 +39,8 @@ from test_flow import (
     rows,
     shown,
 )
+from test_follow import shows
+from test_menus import screen_text
 from textual.containers import Vertical
 from textual.widgets import Input, RichLog
 
@@ -122,7 +135,7 @@ async def test_the_same_for_the_filter_like_a_message(scene):
     async with app.run_test(size=SIZE) as pilot:
         await held_like(pilot, app, scene)
         await settle(
-            pilot, lambda: "Reading what makes mail" in shown(app, "#status")
+            pilot, lambda: "Working out what to match" in shown(app, "#status")
         )
 
         assert shown(app, "#status")[0] in INDICATOR
@@ -558,3 +571,156 @@ async def test_a_search_matching_nothing_names_the_next_step(scene):
         )
         assert shown(app, "#body") == ""
         assert shown(app, "#status") == ""
+
+
+# ############################################################################
+# At 60 columns, and what a stopped change came to (#591)
+# ############################################################################
+
+LONG = "INBOX.Customers.Northern Region.Invoices.Paid"
+NARROW = (60, 20)
+FAILED = "It failed before it stopped; something may have changed."
+
+
+# ----------------------------------------------------------------------------
+def test_a_write_refused_is_called_failed():
+    """Item 99, any write. Break: call finished what was not cancelled."""
+    refused = ApiError(-32000, "no", {"error": {"code": "refused"}})
+
+    async def words(answer: object) -> str:
+        # A wait is made with a loop running.
+        wait = Wait("filter.add.execute", "Saving", write=True)
+
+        return stopped_words(wait, answer)
+
+    assert asyncio.run(words(refused)) == FAILED
+    assert asyncio.run(words({})).endswith("so it finished.")
+
+
+# ----------------------------------------------------------------------------
+async def test_a_delete_refused_after_its_stop_is_not_finished(scene):
+    """Item 99 on screen."""
+    method = "mail.delete.execute"
+    scenery(
+        scene,
+        hold=method,
+        cancel_answer="result",
+        refuse=method,
+        refusal_message="the folder was renumbered",
+    )
+    app = scene.app()
+
+    async with app.run_test(size=NARROW) as pilot:
+        await shows(pilot, app, 41)
+        await pilot.press("delete")
+        await settle(pilot, lambda: scene.seen().get("held") == method)
+        await pilot.press("escape")
+        await settle(pilot, lambda: shown(app, "Notice") == FAILED)
+
+        assert len(FAILED) <= 58
+
+
+# ----------------------------------------------------------------------------
+def long_folder(scene, **changes) -> None:
+    listing = {**LISTING, "folder": LONG}
+    scene.flow(folders=FOLDERS, listing=listing, **changes)
+
+
+# ----------------------------------------------------------------------------
+async def test_a_long_folder_name_leaves_its_count_and_the_stop(scene):
+    """Items 16, 109 and 110: the middle of the name is cut, never the
+    message's place in the list, nor what Escape does. Break: cut the
+    line's end."""
+    long_folder(scene, hold="mail.view")
+    app = scene.app()
+
+    async with app.run_test(size=NARROW) as pilot:
+        await settle(pilot, lambda: scene.seen().get("held") == "mail.view")
+        await settle(
+            pilot, lambda: "Opening the message" in shown(app, "#status")
+        )
+        await pilot.pause()
+
+        assert "s  Esc stops it" in screen_text(app)
+
+        await pilot.press("escape")
+        await settle(pilot, lambda: not shown(app, "#status"))
+        await pilot.pause()
+        line = screen_text(app).splitlines()[-1]
+
+        assert "1 of 2" in line
+        assert "INBOX." in line and "Paid" in line
+
+
+# ----------------------------------------------------------------------------
+async def test_the_wait_for_a_filter_like_a_message_is_whole(scene):
+    """Items 142 and 143, and a dimmed key's answer meanwhile. Break: say
+    more than fits, or the key's whole name where that loses the end."""
+    scene.flow(hold="mail.search", hold_with="like")
+    app = scene.app()
+
+    async with app.run_test(size=NARROW) as pilot:
+        await held_like(pilot, app, scene)
+        await settle(
+            pilot, lambda: "Working out what to match" in screen_text(app)
+        )
+
+        assert "s  Esc stops it" in screen_text(app)
+
+        await pilot.press("a")
+        await pilot.pause()
+
+        assert shown(app, "Notice") == "a: waiting for mailctl; Esc stops it."
+
+        await pilot.press("delete")
+        await pilot.pause()
+
+        assert shown(app, "Notice") == (
+            "Delete: waiting for mailctl; Esc stops it."
+        )
+
+
+# ----------------------------------------------------------------------------
+async def test_a_dimmed_key_keeps_its_remedy_at_60_columns(scene):
+    """Items 45 and 111, from the tree. Break: name only one of the things
+    these keys do, or run past the row."""
+    scenery(scene, capabilities={**CAPABILITIES, "mark": True})
+    app = scene.app()
+
+    async with app.run_test(size=NARROW) as pilot:
+        await shows(pilot, app, 41)
+        app.screen.query_one("#tree").focus()
+
+        for key in ("U", "f", "delete"):
+            await pilot.press(key)
+            await pilot.pause()
+            words = shown(app, "Notice")
+
+            assert words.endswith(
+                ": it acts on a message; Tab goes to the list."
+            )
+            assert words in screen_text(app)
+
+        for action in ("move_message", "move_listed", "delete_listed"):
+            assert "delete" not in app.screen.why(action)
+
+
+# ----------------------------------------------------------------------------
+async def test_an_empty_search_does_not_ask_for_a_folder(scene):
+    """Item 14. Break: give an empty folder's reason."""
+    scenery(scene, gone=[41, 40, 39, 38])
+    app = scene.app()
+
+    async with app.run_test(size=NARROW) as pilot:
+        await shows(pilot, app, 41)
+        await find(pilot, app, "Lists", "x")
+        await settle(pilot, lambda: "matches this search" in screen_text(app))
+        await idle(pilot, app)
+        await pilot.press("delete")
+        await settle(
+            pilot,
+            lambda: (
+                shown(app, "Notice")
+                == "Delete: nothing matches this search; Esc leaves it."
+            ),
+        )

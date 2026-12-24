@@ -5,8 +5,16 @@ design's, by number, each at both sizes it names."""
 import copy
 
 import pytest
-from conftest import MESSAGE, find, reach, settle
+from conftest import (
+    CAPABILITIES,
+    MESSAGE,
+    find,
+    keep_settings,
+    reach,
+    settle,
+)
 from mailctl_tui import screens
+from mailctl_tui.frame import MenuScreen
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.remove import DeleteScopeScreen
 from mailctl_tui.screens import MailScreen, Reader
@@ -19,6 +27,7 @@ from textual.screen import Screen
 from textual.widgets import DataTable
 
 RELOADED = "Reloaded."
+HIDDEN = "'INBOX.Lists' is empty. t shows the folders, to choose another."
 GONE = "Reloaded. The message you were on is no longer listed."
 
 # Newest first, more than either size shows at once.
@@ -287,7 +296,8 @@ async def test_the_message_gone_the_nearest_takes_its_place(
 
             assert f"Body of {lands}" in shown(app, "#body")
 
-        assert GONE in screen_text(app)
+        # An empty list says for itself that the message is gone (#591).
+        assert shown(app, "Notice") == (RELOADED if lands is None else GONE)
 
 
 # ----------------------------------------------------------------------------
@@ -750,3 +760,235 @@ async def test_a_reload_stopped_goes_on_with_the_message(
         await settle(pilot, lambda: mail.wait is not None)
         await pilot.press("escape")
         await on_message(pilot, app, UIDS[4])
+
+
+# ############################################################################
+# A key pressed just as a reload moves the highlight (#591, item 33)
+# ############################################################################
+
+# Each key held, its name as the tip row says it, and what it sends.
+HELD = [
+    ("delete", "Delete", "mail.delete.plan"),
+    ("D", "D", "mail.delete.plan"),
+    ("m", "m", ""),
+    ("U", "U", "mail.mark.plan"),
+    ("f", "f", "mail.mark.plan"),
+]
+
+
+# ----------------------------------------------------------------------------
+def moved(name: str) -> str:
+    return f"Not done: the highlight moved. Check, then press {name}."
+
+
+# ----------------------------------------------------------------------------
+def marking(scene, **changes) -> None:
+    folder_of(scene, capabilities={**CAPABILITIES, "mark": True}, **changes)
+
+
+# ----------------------------------------------------------------------------
+async def moved_by_reload(pilot, app, scene, lands: int = UIDS[4]):
+    """Mail, just reloaded, the highlight moved by that to ``lands``."""
+    mail = await on_fourth(pilot, app)
+    await reload(pilot, app, scene)
+    await on_message(pilot, app, lands)
+
+    return mail
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("renumbered", [False, True], ids=["gone", "renum"])
+@pytest.mark.parametrize("pane", ["list", "message"])
+@pytest.mark.parametrize(("key", "name", "method"), HELD)
+async def test_a_key_just_after_the_highlight_moved_is_held_once(
+    scene, size, key, name, method, pane, renumbered
+):
+    """Checks 1 and 2: the first press sends nothing, opens nothing, and
+    names its key; the second works. Break: act on the message the reload
+    left the highlight on."""
+    # Going into the message must send no mark of its own.
+    keep_settings(mark_read_after="never")
+    marking(
+        scene, **({"renumbered": 1800} if renumbered else {"gone": UIDS[3:4]})
+    )
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        lands = UIDS[0] if renumbered else UIDS[4]
+        mail = await on_fourth(pilot, app)
+
+        if pane == "message":
+            mail.query_one(Reader).focus()
+            await pilot.pause()
+
+        await reload(pilot, app, scene)
+        await on_message(pilot, app, lands)
+        listed = uids(app)
+        await pilot.press(key)
+        await settle(pilot, lambda: shown(app, "Notice") == moved(name))
+        # Answered after anything the key sent.
+        await app.client.request("version")
+
+        assert app.screen is mail
+        assert mail.attention
+        assert len(moved(name)) <= 58
+        assert uids(app) == listed
+        assert sent(scene, "mail.delete.plan") == 0
+        assert sent(scene, "mail.mark.plan") == 0
+
+        await pilot.press(key)
+
+        if method:
+            await settle(pilot, lambda: sent(scene, method) == 1)
+
+            assert scene.params(method)[0]["uids"] == [lands]
+
+        else:
+            await settle(pilot, lambda: app.screen is not mail)
+
+
+# ----------------------------------------------------------------------------
+async def test_the_menu_is_held_as_its_key_is(scene):
+    """Break: hold the key alone."""
+    marking(scene, gone=UIDS[3:4])
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        mail = await moved_by_reload(pilot, app, scene)
+        await pilot.press("alt+m")
+        await reach(pilot, app, MenuScreen)
+        entries = app.screen.entries()
+        row = next(
+            at for at, each in enumerate(entries) if each.keys == "Delete"
+        )
+        await pilot.press(*["down"] * row, "enter")
+        await settle(pilot, lambda: shown(app, "Notice") == moved("Delete"))
+
+        assert app.screen is mail
+        assert sent(scene, "mail.delete.plan") == 0
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("keys", [("down",), ("down", "up"), ("enter",)])
+async def test_a_move_or_enter_ends_the_hold(scene, size, keys):
+    """Check 3. Break: end it by the held key alone."""
+    marking(scene, gone=UIDS[3:4])
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await moved_by_reload(pilot, app, scene)
+
+        for key in keys:
+            await pilot.press(key)
+            await pilot.pause()
+
+        on = highlighted(app)
+        await pilot.press("delete")
+        await settle(pilot, lambda: sent(scene, "mail.delete.plan") == 1)
+
+        assert scene.params("mail.delete.plan")[0]["uids"] == [on]
+
+
+# ----------------------------------------------------------------------------
+async def test_a_reload_and_a_wait_do_not_end_the_hold(scene, size):
+    """Check 3. Break: hold for a time, or until the next reload."""
+    marking(scene, gone=UIDS[3:4])
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await moved_by_reload(pilot, app, scene)
+        await reload(pilot, app, scene)
+        await on_message(pilot, app, UIDS[4])
+        await pilot.pause(0.5)
+        await pilot.press("delete")
+        await settle(pilot, lambda: shown(app, "Notice") == moved("Delete"))
+
+        assert sent(scene, "mail.delete.plan") == 0
+
+
+# ----------------------------------------------------------------------------
+async def test_another_listing_ends_the_hold(scene, size):
+    """Break: keep the hold when a search is opened."""
+    marking(scene, gone=UIDS[3:4])
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await moved_by_reload(pilot, app, scene)
+        await find(pilot, app, "Lists", "x")
+        await answered(pilot, app, scene, 3)
+        await pilot.press("delete")
+        await settle(pilot, lambda: sent(scene, "mail.delete.plan") == 1)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("arrives", [False, True], ids=["same", "new-mail"])
+async def test_delete_works_at_once_where_the_highlight_stayed(
+    scene, size, arrives
+):
+    """Check 4, and Delete twice in a row. Break: hold after every
+    reload, or after a delete of the user's own."""
+    marking(
+        scene,
+        **({"arrives": {"from": 2, "message": item(NEW)}} if arrives else {}),
+    )
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await moved_by_reload(pilot, app, scene, lands=UIDS[3])
+
+        for number, uid in enumerate(UIDS[3:5], 1):
+            await pilot.press("delete")
+            await settle(
+                pilot,
+                lambda number=number: (
+                    sent(scene, "mail.delete.execute") == number
+                ),
+            )
+            await idle(pilot, app)
+
+            assert scene.params("mail.delete.plan")[-1]["uids"] == [uid]
+
+
+# ############################################################################
+# What a reload leaves alone, and an empty folder with no tree (#591)
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+async def test_a_reload_leaves_a_closed_parent_closed(scene, size):
+    """Item 34. Break: open the parents of the folder listed each time it
+    is read."""
+    folder_of(scene)
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        mail = await on_fourth(pilot, app)
+        tree = mail.query_one(FolderTree)
+        parent = tree.folders["INBOX.Lists"].parent
+
+        assert parent in tree.open
+
+        tree.set_open(parent, False)
+        await reload(pilot, app, scene)
+
+        assert parent not in tree.open
+        assert tree.at_cursor() is tree.folders[parent]
+
+
+# ----------------------------------------------------------------------------
+async def test_an_empty_folder_with_no_tree_says_how_to_choose(scene, size):
+    """Item 96. Break: send the user to a tree that is not there."""
+    folder_of(scene, listing={**listing(), "messages": []})
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        words = "Choose another folder in the tree."
+        await settle(pilot, lambda: words in shown(app, "#empty-words"))
+        await idle(pilot, app)
+        await pilot.press("t")
+        await settle(
+            pilot,
+            lambda: shown(app, "#empty-words") == HIDDEN,
+        )
+        await pilot.press("t")
+        await settle(pilot, lambda: words in shown(app, "#empty-words"))

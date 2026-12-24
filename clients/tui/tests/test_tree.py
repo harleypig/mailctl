@@ -839,3 +839,34 @@ async def test_counts_refused_the_folders_are_read_without(scene):
             None,
         ]
         assert tree_rows(app) == [" INBOX", " Archive", " Junk", "+Lists"]
+
+
+# ----------------------------------------------------------------------------
+async def test_a_dimmed_key_in_a_drag_says_what_escape_does_then(scene):
+    """Item 147 of #591: Delete while a reload waits, during a drag and
+    after it. Break: name Stop whatever Escape would do."""
+    scene.flow(folders=folders("INBOX"), hold="mail.search", hold_from=2)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await shown_small(pilot, app)
+        await pilot.press("ctrl+r")
+        await settle(pilot, lambda: scene.seen().get("held") == "mail.search")
+        await pilot.mouse_down(None, offset=(10, 5))
+        await pilot.hover(None, offset=(20, 5))
+        await settle(pilot, lambda: width(app) == 20)
+        await pilot.press("delete")
+        await settle(
+            pilot,
+            lambda: (
+                note(app)
+                == "Delete: waiting for mailctl; Esc undoes the drag."
+            ),
+        )
+        await pilot.press("escape")
+        await settle(pilot, lambda: width(app) == 10)
+        await pilot.press("delete")
+        await settle(
+            pilot,
+            lambda: note(app) == "Delete: waiting for mailctl; Esc stops it.",
+        )

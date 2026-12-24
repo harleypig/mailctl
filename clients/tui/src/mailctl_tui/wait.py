@@ -8,11 +8,15 @@ since a request that had already written ran to its end (section 3.10).
 """
 
 import asyncio
+import re
 import time
 from collections.abc import Callable
 
+from rich.cells import cell_len
+
 from . import retry
 from .client import CANCELLED, ApiError, Call
+from .fit import cut_middle
 from .render import (
     APPLY_STOPPED,
     error_code,
@@ -23,6 +27,7 @@ from .render import (
 from .text import one_line
 
 __all__ = [
+    "FAILED_FIRST",
     "INDICATOR",
     "NOTHING_CHANGED",
     "PART_WAY",
@@ -51,6 +56,14 @@ NOTHING_CHANGED = "Stopped; nothing was changed."
 # What a group's delete or move, stopped, comes to where it then failed; a
 # popup says the rest.
 PART_WAY = "Some mail may have been changed; the list is read again."
+
+
+# What a change comes to that was stopped, but had failed by then, where
+# nothing says how far it went (#591).
+FAILED_FIRST = "It failed before it stopped; something may have changed."
+
+# The fewest columns a name on the status line is cut to.
+NAME_LEAST = 5
 
 
 class Stopped(Exception):
@@ -113,15 +126,39 @@ class Wait:
 
 
 # ----------------------------------------------------------------------------
-def wait_line(wait: Wait, tick: int, dragging: bool = False) -> str:
+def wait_line(
+    wait: Wait, tick: int, dragging: bool = False, room: int | None = None
+) -> str:
     """The status line while ``wait`` goes on, e.g. ``⠋ Opening the message
     in 'INBOX' ... 4 s  Esc stops it``, or which retry it is on;
-    ``dragging``, Escape calls off the drag instead (#705)."""
+    ``dragging``, Escape calls off the drag instead (#705). Where that is
+    more than ``room``, the name quoted in it is cut, not what Escape does
+    (#591)."""
     frame = INDICATOR[tick % len(INDICATOR)]
     escape = "Esc undoes the drag" if dragging else "Esc stops it"
     doing = retry.retrying_words(wait.retry) if wait.retry else wait.doing
 
-    return f"{frame} {doing} ... {int(wait.elapsed())} s  {escape}"
+    end = f" ... {int(wait.elapsed())} s  {escape}"
+
+    if room is not None:
+        doing = cut_name(doing, room - cell_len(f"{frame} {end}"))
+
+    return f"{frame} {doing}{end}"
+
+
+# ----------------------------------------------------------------------------
+def cut_name(doing: str, room: int) -> str:
+    """``doing`` in ``room`` columns where cutting the middle of the name
+    quoted in it is enough, a few letters of it kept."""
+    over = cell_len(doing) - room
+    named = re.search("'(.+)'", doing)
+
+    if over <= 0 or named is None:
+        return doing
+
+    name = cut_middle(named[1], max(NAME_LEAST, cell_len(named[1]) - over))
+
+    return f"{doing[: named.start(1)]}{name}{doing[named.end(1) :]}"
 
 
 # ----------------------------------------------------------------------------
@@ -130,7 +167,8 @@ def stopped_words(wait: Wait, answer: object) -> str:
     cancelled, nothing changed; or a result, so it ran. A read that never
     connected is not called finished (#599). A request that ran
     is never called stopped, and an apply, or a move or a delete of a
-    group, that failed part way is never called finished (#625, #647)."""
+    group, that failed part way is never called finished (#625, #647), nor
+    is any other change that was refused (#591)."""
     if wait.if_stopped:
         return wait.if_stopped
 
@@ -156,6 +194,9 @@ def stopped_words(wait: Wait, answer: object) -> str:
         and retry.connection_failed(answer)
     ):
         return NOTHING_CHANGED
+
+    if wait.write and isinstance(answer, ApiError):
+        return FAILED_FIRST
 
     if wait.write:
         return "It had already started writing, so it finished."

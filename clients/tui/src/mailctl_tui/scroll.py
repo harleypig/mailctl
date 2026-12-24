@@ -30,8 +30,8 @@ class TextPane(ScrollableContainer):
     """Text whose line and page keys add up, however quickly they are
     pressed (#652 - quick presses lost).
 
-    Textual's own work out where to go as the key arrives, and go there
-    after the next refresh: every press before that refresh starts from
+    Textual's own actions work out where to go as the key arrives, and go
+    there after the next refresh: every press before that refresh starts from
     the same line, and all but the last are lost. These wait for the
     refresh too, and only then work out where to go."""
 

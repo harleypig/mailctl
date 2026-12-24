@@ -336,7 +336,7 @@ async def test_delete_does_nothing_from_the_folder_tree(scene):
         await pilot.press("delete")
         await pilot.pause(0.2)
 
-        assert "not a folder" in shown(app, "Notice")
+        assert "it acts on a message" in shown(app, "Notice")
         assert sent(scene, "mail.delete.plan") == 0
 
 
