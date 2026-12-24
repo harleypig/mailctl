@@ -753,6 +753,8 @@ BUG FIXES:
 
 NOTES:
 
+* **The terminal UI in this release is version 0.2.0** ([#742]). Help, About
+  and `mailctl-tui --version` now say so.
 * **mailctl no longer logs in to a filter server with DIGEST-MD5** ([#693]).
   sievelib dropped it in 1.6.0. A filter server that offers nothing else is
   reported as `auth_failed`. MXroute is not affected: it offers PLAIN, which
@@ -2936,6 +2938,7 @@ NOTES:
 [codes]: docs/ERROR-CODES.md
 [docs-index]: docs/README.md
 [#499]: https://github.com/harleypig/mailctl/issues/499
+[#742]: https://github.com/harleypig/mailctl/issues/742
 [#503]: https://github.com/harleypig/mailctl/issues/503
 [#502]: https://github.com/harleypig/mailctl/issues/502
 [#497]: https://github.com/harleypig/mailctl/issues/497
