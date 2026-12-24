@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from rich.text import Text
+from textual import events
 from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.containers import Horizontal
@@ -25,6 +26,7 @@ from .apply import CountField
 from .fit import cut, cut_middle
 from .matches import (
     TEXT_WIDTH,
+    FindingOverlay,
     FolderGroups,
     ListSelect,
     RadioChoice,
@@ -529,8 +531,9 @@ class MoveListedField(Input):
 
 class MoveFolder(ListSelect):
     """The folder to move mail to: the filter form's drop-down, open as the
-    popup opens. Choosing one answers the popup; Escape closes the popup
-    with it."""
+    popup opens, on no folder until one is typed or gone to, so Enter alone
+    moves nothing (#683). Choosing one answers the popup; Escape closes the
+    popup with it."""
 
     PROMPT = "choose a folder"
     # The whole row, beside a scroll bar: nothing follows a name. Both its
@@ -540,6 +543,15 @@ class MoveFolder(ListSelect):
     # ------------------------------------------------------------------------
     def fitted(self, words: str, width: int) -> str:
         return cut_middle(words, width)
+
+    # ------------------------------------------------------------------------
+    def action_show_overlay(self) -> None:
+        if self.expanded:
+            return
+
+        super().action_show_overlay()
+        # Textual highlights the first folder as the list opens; undo that.
+        self.query_one(FindingOverlay).highlighted = None
 
     # ------------------------------------------------------------------------
     def on_select_overlay_dismiss(self, event: SelectOverlay.Dismiss) -> None:
@@ -567,6 +579,9 @@ class ToFolderScreen(Popup):
     ):
         super().__init__(heading, lines)
         self.label = label
+        # What is typed before the list is open to read it; None once it is
+        # open.
+        self.early: str | None = ""
         server, user = folders or ([], [])
         self.entries = grouped(
             (
@@ -590,7 +605,31 @@ class ToFolderScreen(Popup):
         super().on_mount()
 
         for select in self.query(MoveFolder):
-            self.call_after_refresh(select.action_show_overlay)
+            self.call_after_refresh(self.open_list, select)
+
+    # ------------------------------------------------------------------------
+    def open_list(self, select: MoveFolder) -> None:
+        select.action_show_overlay()
+
+        if self.early:
+            select.query_one(FindingOverlay).find(self.early)
+
+        self.early = None
+
+    # ------------------------------------------------------------------------
+    def on_key(self, event: events.Key) -> None:
+        """A letter typed while the list is still opening finds a folder
+        once it is open."""
+        if not (event.is_printable and event.character):
+            return
+
+        if self.early is not None:
+            self.early += event.character
+
+        else:
+            for select in self.query(MoveFolder):
+                if select.expanded:
+                    select.query_one(FindingOverlay).find(event.character)
 
     # ------------------------------------------------------------------------
     def start(self) -> Widget:

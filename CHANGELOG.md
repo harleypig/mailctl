@@ -362,6 +362,17 @@ ENHANCEMENTS:
 
 BUG FIXES:
 
+* **`--like` with `--compare is` or `matches` makes a filter that matches
+  the message** ([#680]). It took the bare address or list id, which those
+  comparisons never find in a header that also holds a name or angle
+  brackets, so `filter add` saved a filter that never fired and `filter
+  apply` and `mail search` found nothing. `is` now takes the whole header,
+  and `matches` the address or list id between `*` wildcards; `contains`,
+  the default, is unchanged. The API's `like` does the same.
+  Two related faults are fixed. A header folded over two lines is read as
+  one line, so a value taken from it matches. A header holding raw 8-bit
+  text no longer stops `mail search` or `filter apply` with an unexpected
+  error.
 * **Editing a filter that creates its folder no longer stops it doing so**
   ([#679]). `filter add --replace`, the API's `filter.add` with `replace`,
   and the TUI's edit dropped the part that creates the folder
@@ -531,6 +542,22 @@ BUG FIXES:
 * **PgUp, PgDn, Home and End scroll two more of the TUI's popups**
   ([#655]): Help's About, and the question asked before a folder is made
   or renamed. Before, only Up and Down scrolled them.
+* **In the TUI, a folder name that matches nothing no longer chooses a
+  folder** ([#683]). In "Move to folder", typing a name no folder has and
+  pressing Enter moved the message to the highlighted folder, usually the
+  inbox. When the letters typed match no folder in the list, Enter now does
+  nothing: the list stays open and says "No folder here has that name."
+  until you type letters that match one, or go to one with the arrow keys
+  or the mouse. The same holds for "Move all listed", for the folder lists
+  in the filter form, "Find mail" and the popups that make or rename a
+  folder, and for the header lists in the filter form and "Find mail".
+  Backspace takes off the last letter typed and searches again with the
+  rest. Letters from the middle of a long folder name, which the list
+  shortens, now find it.
+* **In the TUI, "Move to folder" and "Move all listed" open with no folder
+  highlighted** ([#683]), so Enter alone moves nothing. Type part of a
+  folder's name, or go to one with the arrow keys or the mouse. Letters
+  typed while the list is still opening are kept.
 * **The TUI no longer changes the tip row while it closes** ([#696]). A tip
   whose turn came after the last screen had closed ended the TUI with
   `mailctl-tui stopped on an unexpected error (ScreenStackError).` So did
@@ -2763,9 +2790,11 @@ NOTES:
 [#652]: https://github.com/harleypig/mailctl/issues/652
 [#655]: https://github.com/harleypig/mailctl/issues/655
 [#663]: https://github.com/harleypig/mailctl/issues/663
+[#680]: https://github.com/harleypig/mailctl/issues/680
 [#679]: https://github.com/harleypig/mailctl/issues/679
 [#666]: https://github.com/harleypig/mailctl/issues/666
 [#690]: https://github.com/harleypig/mailctl/issues/690
 [#696]: https://github.com/harleypig/mailctl/issues/696
 [#681]: https://github.com/harleypig/mailctl/issues/681
+[#683]: https://github.com/harleypig/mailctl/issues/683
 [#647]: https://github.com/harleypig/mailctl/issues/647
