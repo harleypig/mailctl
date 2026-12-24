@@ -240,6 +240,14 @@ class ImapSession:
         self.write_timeout = write_timeout
         self.probe_timeout = probe_timeout
         self.client: IMAPClient | None = None
+
+        # What LIST and LSUB last said: read at open, after each folder
+        # change made here, and by ``read_folders``. Kept in between because
+        # almost every command turns a folder name into the server's own by
+        # them, and reading them each time would add two exchanges to it. So
+        # they can miss a change another client made; the server still
+        # refuses a name that is wrong by then. The namespace prefix is read
+        # once: it is how the server lays folders out, not which there are.
         self._delimiter = "."
         self._folders: list[str] = []
         self._subscribed: list[str] = []
@@ -471,6 +479,12 @@ class ImapSession:
             # may have no socket left to set.
             with contextlib.suppress(OSError):
                 client.socket().settimeout(self.read_timeout)
+
+    # ------------------------------------------------------------------------
+    def read_folders(self) -> None:
+        """Read the folder list and the subscriptions from the server
+        again: one LIST and one LSUB, however many folders there are."""
+        self._read_folders()
 
     # ------------------------------------------------------------------------
     def _read_folders(self, note: str = "") -> None:

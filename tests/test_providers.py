@@ -536,6 +536,9 @@ class FakeTransport(Transport):
     def list_folders(self):
         return FolderListing(".", list(self.folders), list(self.subscribed))
 
+    def read_folders(self):
+        return self.list_folders()
+
     def create_folder(self, folder):
         self.folders.append(folder)
 
