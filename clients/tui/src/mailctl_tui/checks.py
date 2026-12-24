@@ -22,7 +22,7 @@ from textual.widgets import Button, Static
 from textual.worker import Worker
 
 from .client import BAD_PARAMS, NO_METHOD, ApiError, ApiGone, Call
-from .configtest import SETTINGS, failures, server_state
+from .configtest import SETTINGS, answers, failures, server_state
 from .frame import Framed
 from .offer import CHECK, SECTIONS, bindings, command, key_words
 from .popup import Popup
@@ -71,6 +71,12 @@ MENDED_OR_SET = frozenset(
         "password_command_no_output",
         "password_command_not_utf8",
     }
+)
+
+# The codes after which mailctl forgets a password typed for it, whatever
+# the other server made of that password.
+NO_LOGIN = frozenset(
+    {"auth_failed", "credentials_not_ascii", "credentials_not_utf8"}
 )
 
 
@@ -510,16 +516,21 @@ class CheckFailed(ApiError):
         self.document = document
 
 
+class Unreadable(Exception):
+    """mailctl answered with no document of a check (#591)."""
+
+
 # ----------------------------------------------------------------------------
 def no_login(document: dict) -> ApiError | None:
-    """The failure of a document whose login was refused, or where neither
-    server connected."""
+    """The failure of a document whose login was refused, whose password
+    one server could not be sent, so mailctl has forgotten it, or where
+    neither server connected."""
     test = document["test"]
     servers = (test["mail"], test["rules"])
     found = failures(document)
 
     for exc in found:
-        if error_code(exc) == "auth_failed":
+        if error_code(exc) in NO_LOGIN:
             return exc
 
     if any(server_state(server) == "connected" for server in servers):
@@ -662,6 +673,14 @@ class CheckScreen(Popup):
         except ApiGone:
             return [Row(f"mailctl stopped before it answered. {again}")], True
 
+        except Unreadable:
+            unread = (
+                "mailctl answered, but the TUI can't read its answer. The "
+                f"two may be of different versions. {again}"
+            )
+
+            return [Row(unread)], True
+
         except ApiError as exc:
             if exc.code == NO_METHOD:
                 too_old = (
@@ -697,12 +716,17 @@ class CheckScreen(Popup):
         try:
             # Shielded, so the call stays the client's until it is
             # answered: a check begun meanwhile has to wait for it.
-            return await asyncio.shield(call.future)
+            document = await asyncio.shield(call.future)
 
         except asyncio.CancelledError:
             client.cancel(call)
 
             raise
+
+        if not answers(document):
+            raise Unreadable
+
+        return document
 
     # ------------------------------------------------------------------------
     def rows(self, document: dict) -> list[Row]:

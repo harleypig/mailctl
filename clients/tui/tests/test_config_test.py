@@ -631,6 +631,20 @@ def test_a_password_problem_is_said_once_and_no_server_is_tried(check, capsys):
 
 
 # ----------------------------------------------------------------------------
+def test_an_answer_without_its_document_is_said(check, capsys):
+    """Break: read ``test`` unasked, and it ends in a traceback."""
+    assert check(config_test={"version": 2}) == 1
+
+    out, err = capsys.readouterr()
+
+    assert out == ""
+    assert err == (
+        "mailctl-tui: mailctl answered, but the TUI can't read its answer: "
+        "the two may be of different versions\n"
+    )
+
+
+# ----------------------------------------------------------------------------
 def test_a_mailctl_without_partial_is_asked_without_it(check, scene, capsys):
     """Break: send ``partial`` alone and this goes red."""
     assert check(no_partial=True) == 0

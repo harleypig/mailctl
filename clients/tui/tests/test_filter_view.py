@@ -8,6 +8,7 @@ import pytest
 from conftest import CAPABILITIES, grab_twice, reach, settle
 from mailctl_tui.filterview import FilterText
 from mailctl_tui.frame import KeyMapScreen, menu_entries
+from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.screens import AddScreen, MailScreen
 from mailctl_tui.sections import CantEditScreen, FiltersScreen, ListEdge
 from mailctl_tui.tips import LISTS
@@ -592,6 +593,65 @@ async def test_the_pane_follows_the_highlight(scene):
         assert showing(app) == "old-work"
         assert not screen.raw
         assert view.scroll_y == 0
+
+
+# ----------------------------------------------------------------------------
+async def test_home_and_end_go_to_the_first_and_last_filter(scene):
+    """As g and G do. Break: leave them to the table, whose own go to its
+    first and last column."""
+    scene.write(capabilities=CAPABILITIES, filters=with_big())
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        screen = await on_filters(pilot, app)
+        last = len(screen.names) - 1
+        table = screen.query_one("#filters", DataTable)
+
+        for key, row in (("end", last), ("home", 0), ("G", last), ("g", 0)):
+            await pilot.press(key)
+            await settle(
+                pilot,
+                lambda row=row: (
+                    table.cursor_row == row
+                    and showing(app) == screen.names[row]
+                ),
+            )
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("failed", [True, False], ids=["unread", "none"])
+async def test_what_the_empty_pane_says_breaks_between_words(scene, failed):
+    """At 60 columns. Break: draw the sentence as one line, which is cut
+    wherever the pane ends."""
+    scene.write(
+        capabilities=CAPABILITIES,
+        filters={**five(), "filters": []},
+        **(
+            {"refuse": "filter.list", "refusal_message": "no"}
+            if failed
+            else {}
+        ),
+    )
+    app = scene.app()
+
+    async with app.run_test(size=(60, 20)) as pilot:
+        await settle(
+            pilot, lambda: app.filters_failed or app.filters is not None
+        )
+
+        if failed:
+            await reach(pilot, app, ErrorScreen)
+            await pilot.press("escape")
+
+        await reach(pilot, app, MailScreen)
+        await pilot.press("2")
+        await reach(pilot, app, FiltersScreen)
+        await settle(pilot, lambda: bool(pane(app)[0].strip()))
+        said = app.screen.nothing_shown()
+        drawn = [line.strip() for line in pane(app) if line.strip()]
+
+        assert " ".join(drawn) == said
+        assert len(drawn) > 1
 
 
 # ----------------------------------------------------------------------------

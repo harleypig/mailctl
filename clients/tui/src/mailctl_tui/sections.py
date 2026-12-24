@@ -55,7 +55,7 @@ from .offer import (
     widget_bindings,
 )
 from .popup import ErrorScreen, Popup
-from .render import alert_line, error_code, failure
+from .render import alert_line, error_code, failure, fold
 from .screens import FiltersAddScreen
 from .scroll import AlertLog
 from .text import one_line
@@ -70,9 +70,9 @@ __all__ = [
 
 
 class FilterList(DataTable):
-    """The filters, in the order they run; j and k move, g and G go to the
-    first and last, and Left and Right to the filter before and after, as
-    on the pane under it (#584)."""
+    """The filters, in the order they run; j and k move, g and G, or Home
+    and End, go to the first and last, and Left and Right to the filter
+    before and after, as on the pane under it (#584)."""
 
     OWN_KEYS = (*list_keys(FILTERS), *FILTER_STEPS)
     BINDINGS: ClassVar[list[BindingType]] = [*widget_bindings(OWN_KEYS)]
@@ -1015,7 +1015,8 @@ class FiltersScreen(Framed):
             text.update(Text("\n").join(lines))
 
         else:
-            text.update(Text(self.nothing_shown()))
+            said = fold(self.nothing_shown(), self.pane_width(), "")
+            text.update(Text("\n".join(said)))
 
         self.show_where()
         self.refresh_bindings()
@@ -1249,6 +1250,7 @@ class FiltersScreen(Framed):
 
             return
 
+        self.mailctl.filters_stale = False
         self.mailctl.show_filters(document)
 
         if say is not None:
