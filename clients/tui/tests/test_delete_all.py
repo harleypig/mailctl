@@ -31,6 +31,7 @@ from test_follow import listing, message
 from test_legibility import text
 from test_real_api import GITHUB_MAIL, PASSWORD_KEYS, real_api
 from textual.widgets import Button, DataTable, Input
+from whole_file import write_whole
 
 NARROW = (60, 20)
 LONG = "INBOX." + "Customers.Northern-Region." * 4 + "Correspondence"
@@ -990,7 +991,7 @@ async def test_the_real_count_reads_no_message_text(tmp_path):
     given = json.loads(state.read_text(encoding="utf-8"))
     given["messages"] = {str(uid): GITHUB_MAIL for uid in range(1, 61)}
     given["marked"] = {"INBOX.Trash": "\\Trash"}
-    state.write_text(json.dumps(given), encoding="utf-8")
+    write_whole(state, given)
 
     def fetched() -> list[list[str]]:
         return json.loads(state.read_text(encoding="utf-8")).get(

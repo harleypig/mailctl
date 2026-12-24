@@ -75,6 +75,7 @@ from typing import Any
 from api_support import TIMEOUT
 from conftest import FakeIMAPClient
 from imapclient.exceptions import IMAPClientError, LoginError
+from shared.whole_file import write_whole
 
 from mailctl import api
 from mailctl.components.imap import client as imap_client
@@ -111,12 +112,7 @@ def load() -> dict:
 
 # ----------------------------------------------------------------------------
 def save(state: dict) -> None:
-    """Write the state whole: a test may read it at any moment, and a file
-    rewritten in place is empty, then partial, while it is written
-    (#701)."""
-    staged = STATE.with_name(f"{STATE.name}.{os.getpid()}")
-    staged.write_text(json.dumps(state), encoding="utf-8")
-    os.replace(staged, STATE)
+    write_whole(STATE, state)
 
 
 # ----------------------------------------------------------------------------

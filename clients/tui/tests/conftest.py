@@ -21,6 +21,11 @@ STUB = HERE / "stub_api.py"
 REPO_TESTS = HERE.parents[2] / "tests"
 API_CHILD = REPO_TESTS / "api_child.py"
 
+# What both trees' tests use.
+sys.path.append(str(REPO_TESTS / "shared"))
+
+from whole_file import write_whole  # noqa: E402
+
 # A terminal tall and wide enough that no row or footer key is cut off.
 SIZE = (120, 40)
 
@@ -268,13 +273,10 @@ class Scene:
 
     # ------------------------------------------------------------------------
     def write(self, **scene) -> None:
-        """Write the scene whole, as the stub does: the stub reads it while
-        the test writes it, and a file rewritten in place is empty, then
-        partial, while it is written. A read of that kills the stub, and
-        the request it was holding is never answered."""
-        staged = self.path.with_name(f"{self.path.name}.{os.getpid()}")
-        staged.write_text(json.dumps(scene), encoding="utf-8")
-        os.replace(staged, self.path)
+        """Write the scene whole, as the stub does: it reads the scene while
+        the test writes it, and a read of half a file kills it, so the
+        request it was holding is never answered."""
+        write_whole(self.path, scene)
 
     # ------------------------------------------------------------------------
     def flow(self, **changes) -> None:

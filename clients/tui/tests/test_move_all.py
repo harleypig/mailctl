@@ -50,6 +50,7 @@ from test_legibility import text
 from test_real_api import GITHUB_MAIL, PASSWORD_KEYS, real_api
 from textual.widgets import Button, DataTable
 from textual.widgets._select import SelectOverlay
+from whole_file import write_whole
 
 SIZES = pytest.mark.parametrize(
     "size", [SMALL, NARROW], ids=["80x24", "60x20"]
@@ -1512,7 +1513,7 @@ def real_mail(
         },
         "INBOX.Lists": {"1": GITHUB_MAIL, "2": GITHUB_MAIL},
     }
-    path.write_text(json.dumps({**given, **state}), encoding="utf-8")
+    write_whole(path, {**given, **state})
 
     def builds(folder: str) -> set[int]:
         """The inbox's own messages ``folder`` holds, by their subjects."""
@@ -1696,10 +1697,7 @@ async def test_a_real_folder_renumbered_meanwhile_moves_nothing(tmp_path):
         await on_real_mail(pilot, app)
         await to_lists(pilot, app, MoveListedScreen)
         state = json.loads(path.read_text(encoding="utf-8"))
-        path.write_text(
-            json.dumps({**state, "uidvalidity": {"INBOX": 99}}),
-            encoding="utf-8",
-        )
+        write_whole(path, {**state, "uidvalidity": {"INBOX": 99}})
         # A server renumbers only a folder no connection holds selected.
         await app.client.request("mail.search", {"folder": "INBOX.Lists"})
         await pilot.press("y")

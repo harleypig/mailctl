@@ -121,6 +121,11 @@ import threading
 import time
 from pathlib import Path
 
+# What both trees' tests use.
+sys.path.append(str(Path(__file__).parents[3] / "tests" / "shared"))
+
+from whole_file import write_whole
+
 SCENE = Path(os.environ["STUB_SCENE"])
 
 ABOUT = {
@@ -156,11 +161,7 @@ def send(message: dict) -> None:
 
 # ----------------------------------------------------------------------------
 def replace(scene: dict) -> None:
-    """Write the scene whole: a file rewritten in place is empty, then
-    partial, while it is written, and a read then fails to parse."""
-    staged = SCENE.with_name(f"{SCENE.name}.{os.getpid()}")
-    staged.write_text(json.dumps(scene), encoding="utf-8")
-    os.replace(staged, SCENE)
+    write_whole(SCENE, scene)
 
 
 # ----------------------------------------------------------------------------
