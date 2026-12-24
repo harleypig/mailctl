@@ -249,6 +249,25 @@ def test_a_read_that_fails_again_on_the_new_connection_is_raised(
 
 
 # ----------------------------------------------------------------------------
+def test_a_folder_list_cut_off_is_read_again_on_a_new_connection(
+    fake_imap, imap_config, monkeypatch
+):
+    """#681: a listing after the first is a real exchange, so a dropped
+    connection is found by it. Red if it answers from memory instead."""
+    healthy_on_login(fake_imap, monkeypatch)
+
+    with engine.connect(imap_config, rules=False) as live:
+        utilities.folders.list_folders(live)
+        fake_imap.listing.append(((), b".", b"INBOX.New"))
+        fake_imap.failures["list_folders"] = DROP
+
+        listing = utilities.folders.list_folders(live)
+
+    assert "INBOX.New" in listing.folders
+    assert fake_imap.names().count("login") == 2
+
+
+# ----------------------------------------------------------------------------
 def test_a_read_the_server_refused_is_not_sent_again(
     fake_imap, imap_config, monkeypatch
 ):
@@ -835,6 +854,7 @@ EXPECTED_KINDS = {
     "describe_rules_server": (READ, RULES),
     "mail_capabilities": (READ, MAIL),
     "list_folders": (READ, MAIL),
+    "read_folders": (READ, MAIL),
     "create_folder": (WRITE, MAIL),
     "subscribe": (WRITE, MAIL),
     "unsubscribe": (WRITE, MAIL),

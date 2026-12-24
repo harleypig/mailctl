@@ -375,6 +375,14 @@ BUG FIXES:
 * **The TUI needs Textual 8.2.5 or a later 8.2 release** ([#666]). It used
   to allow 8.2.0 to 8.2.4, on which it does not start, and releases after
   8.2, on which the two fixes above might not hold.
+* **A folder made, renamed or removed in another mail client shows the next
+  time the folders are listed** ([#681]). The API's `folder.list` read the
+  folder names once, as it connected, and repeated them until the process
+  ended, so in the TUI `Ctrl+R` brought new counts but never a new folder.
+  Each `folder.list` now reads the names, the subscriptions and the roles
+  from the server, and so does `server.test`. The parameters and the result
+  are unchanged. The CLI connects anew for each command, so it was never
+  affected.
 * **An empty or unreadable password, or one given in the wrong place, is
   handled safely** ([#663]). Of the faults below, two could show a whole
   password: one given as the name of a password file, an env file or a
@@ -2725,4 +2733,5 @@ NOTES:
 [#655]: https://github.com/harleypig/mailctl/issues/655
 [#663]: https://github.com/harleypig/mailctl/issues/663
 [#666]: https://github.com/harleypig/mailctl/issues/666
+[#681]: https://github.com/harleypig/mailctl/issues/681
 [#647]: https://github.com/harleypig/mailctl/issues/647
