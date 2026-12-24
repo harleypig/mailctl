@@ -365,12 +365,18 @@ BUG FIXES:
 * **In the TUI, a folder name that matches nothing no longer chooses a
   folder** ([#683]). In "Move to folder", typing a name no folder has and
   pressing Enter moved the message to the highlighted folder, usually the
-  inbox. Enter now does nothing there: the list stays open and says "No
-  folder has that name." until the letters typed find a folder, or you go
-  to one with the arrow keys or the mouse. The same holds for "Move all
-  listed", the folder lists of the filter form, "Find mail" and the new and
-  renamed folder popups, and the header lists of both forms. Letters from
-  the middle of a long folder name, which the list shortens, now find it.
+  inbox. When the letters typed match no folder in the list, Enter now does
+  nothing: the list stays open and says "No folder here has that name."
+  until you type letters that match one, or go to one with the arrow keys
+  or the mouse. The same holds for "Move all listed", for the folder lists
+  in the filter form, "Find mail" and the popups that make or rename a
+  folder, and for the header lists in the filter form and "Find mail".
+  Backspace clears the letters typed. Letters from the middle of a long
+  folder name, which the list shortens, now find it.
+* **In the TUI, "Move to folder" and "Move all listed" open with no folder
+  highlighted** ([#683]), so Enter alone moves nothing. Type part of a
+  folder's name, or go to one with the arrow keys or the mouse. Letters
+  typed while the list is still opening are kept.
 * **An empty or unreadable password, or one given in the wrong place, is
   handled safely** ([#663]). Of the faults below, two could show a whole
   password: one given as the name of a password file, an env file or a

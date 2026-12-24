@@ -14,6 +14,7 @@ from collections.abc import Iterable
 from typing import Any, ClassVar
 
 from rich.text import Text
+from textual import events
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.dom import DOMNode
@@ -40,6 +41,7 @@ __all__ = [
     "OTHER",
     "OTHER_FOLDER",
     "Choice",
+    "FindingOverlay",
     "FolderCell",
     "FolderGroups",
     "FolderSelect",
@@ -213,15 +215,23 @@ def valid_name(name: str) -> bool:
 
 
 class FindingOverlay(SelectOverlay):
-    """The list of a :class:`ListSelect`, of ``names``. While the letters
-    last typed are found in no entry, Enter chooses nothing, and the list's
-    bottom edge says ``unfound``: an open list covers the lines its form or
-    popup says things on (#683)."""
+    """The open list of a :class:`ListSelect`; ``names`` are its entries in
+    full. While the letters last typed are found in no entry, Enter chooses
+    nothing and the list's bottom edge says ``unfound``. The words go there
+    because an open list covers the lines where its form or popup shows
+    messages (#683)."""
 
     DEFAULT_CSS = """
     FindingOverlay {
         border-subtitle-color: $warning;
         border-subtitle-style: bold;
+    }
+    /* The row Enter would not take is drawn as in a list without the
+       focus. */
+    FindingOverlay.-missed:focus > .option-list--option-highlighted {
+        color: $block-cursor-blurred-foreground;
+        background: $block-cursor-blurred-background;
+        text-style: $block-cursor-blurred-text-style;
     }
     """
 
@@ -232,13 +242,15 @@ class FindingOverlay(SelectOverlay):
         super().__init__()
         self.names = names
         self.unfound = unfound
+        self.waiting = ""
 
     # ------------------------------------------------------------------------
     def _find_search_match(self, query: str) -> int | None:
         found = super()._find_search_match(query)
 
         if found is None:
-            # A long name is listed with part of it cut out.
+            # A long name is listed with part of it cut out, so search the
+            # full names too.
             found = next(
                 (
                     index
@@ -263,6 +275,38 @@ class FindingOverlay(SelectOverlay):
     # ------------------------------------------------------------------------
     def watch_missed(self, missed: bool) -> None:
         self.border_subtitle = self.unfound if missed else ""
+        self.set_class(missed, "-missed")
+
+    # ------------------------------------------------------------------------
+    def watch_has_focus(self, value: bool) -> None:
+        super().watch_has_focus(value)
+
+        if value and self.waiting:
+            waiting, self.waiting = self.waiting, ""
+            self.find(waiting)
+
+    # ------------------------------------------------------------------------
+    def find(self, letters: str) -> None:
+        """Go to what ``letters`` find, as typing them here does; once the
+        list has the focus, since gaining it forgets the letters typed."""
+        if not self.has_focus:
+            self.waiting += letters
+
+            return
+
+        self._search_reset_timer.reset()
+        self._search_query += letters
+        index = self._find_search_match(self._search_query)
+
+        if index is not None:
+            self.select(index)
+
+    # ------------------------------------------------------------------------
+    def on_key(self, event: events.Key) -> None:
+        if event.key == "backspace":
+            event.stop()
+            self._search_query = ""
+            self.missed = False
 
     # ------------------------------------------------------------------------
     def action_select(self) -> None:
@@ -278,16 +322,16 @@ class ListSelect(Select[str]):
     found in none choose nothing (:class:`FindingOverlay`).
 
     Textual's ``Select`` offers neither a divider nor an option that
-    cannot be chosen, so this overrides two of its private set-up methods
-    and its ``compose``, as Textual 8.2 has them; ``OptionList`` under it
-    does both.
+    cannot be chosen, though the ``OptionList`` under it does, so this
+    overrides two of its private set-up methods. It overrides ``compose`` to
+    use :class:`FindingOverlay`. All three are as Textual 8.2 has them.
     """
 
     # What the closed cell says while nothing is chosen, what the list says
     # of letters found in no entry, and the width of an entry's own words in
     # the list before the dim words beside it.
     PROMPT: ClassVar[str] = ""
-    UNFOUND: ClassVar[str] = "No folder has that name."
+    UNFOUND: ClassVar[str] = "No folder here has that name."
     NAME_WIDTH: ClassVar[int] = NAME_WIDTH
 
     DEFAULT_CSS = f"""
@@ -356,7 +400,7 @@ class HeaderSelect(ListSelect):
     from a message, its other headers, each value dim beside it."""
 
     PROMPT = "choose a header"
-    UNFOUND = "No header has that name."
+    UNFOUND = "No header here has that name."
 
     # ------------------------------------------------------------------------
     def message_value(self, key: str) -> str:
