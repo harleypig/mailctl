@@ -85,9 +85,9 @@ full is [RELEASING.md][tui-version] › *The TUI's version*; in short:
   [#744][i744]).
 - **At a release, bump it only if what the TUI ships changed** since the
   last tag: `clients/tui/src/` or its runtime dependencies.
-- **By how much is mailctl's own major, minor, patch meaning**, read
+- **Choose major, minor or patch as for mailctl's own version**, judged
   against the TUI's screens, keys, options and settings file. The largest
-  change decides, and it is one bump per release.
+  change decides, and there is at most one bump per release.
 - **At `0.y.z` a break bumps the minor.** `1.0.0` is the operator's
   explicit decision; never propose it as the result of a break.
 - **It gets no tag**, and a break in the TUI never raises mailctl's major.

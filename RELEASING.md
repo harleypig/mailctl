@@ -190,8 +190,10 @@ Steps:
    `mailctl --version`, is read from the installed package's metadata
    (#106). An editable install records the version when it is installed,
    so after a bump run `uv pip install -e .` again before `mailctl
-   --version` shows it. In the same pull request, check whether the TUI's
-   version is due a bump, as *The TUI's version*, below, says.
+   --version` shows it.
+
+   In the same pull request, bump the TUI's version too if *The TUI's
+   version*, below, says it is due.
 2. **Merge it to `master`.**
 3. **Wait for `master`'s *Tests* run on the merge commit to finish
    green.** Its `Lint` and `Test` checks are what the publish gate reads,
@@ -223,23 +225,27 @@ The TUI (`mailctl-tui`) has a version of its own, `version` in
 version-bump pull request**, step 1 of *Cutting a tag*, and never in the
 pull request that changes the TUI (operator, 2026-12-24, [#744]).
 
-**It changes there only if what the TUI ships has changed since the last
-release**: its code, or the dependencies it installs with. A change to its
-tests, its documentation or its `dev` extra ships nothing. This, run on
-the release branch, shows what changed since the last tag:
+**A release changes it only if what the TUI ships has changed since the
+last release**: its code, or the dependencies it installs with. A change
+to its tests, its documentation or its `dev` extra ships nothing. This
+command, run on the release branch, shows what changed since the last tag:
 
 ```sh
 git diff --stat "$(git describe --tags --abbrev=0)" -- \
   clients/tui/src clients/tui/pyproject.toml
 ```
 
-**How far it moves follows the same `vMajor.Minor.Patch` meaning as
-mailctl's version**, read against what the TUI offers its user: its
-screens, its keys, its command-line options, and its settings file.
+Where `clients/tui/pyproject.toml` is listed, read its diff: only a change
+to its runtime dependencies (`dependencies`), the Python it needs
+(`requires-python`) or its entry points (`[project.scripts]`) ships.
 
-- **Major**: a break. Something the user relied on is gone or means
-  something else, such as an option removed, a key given another action,
-  or a setting no longer read.
+**Major, minor and patch (`vMajor.Minor.Patch`) mean what they mean for
+mailctl's version**, applied to what the TUI offers its user: its screens,
+its keys, its command-line options, and its settings file.
+
+- **Major**: a break, once the TUI is past `0.y.z` (below). Something the
+  user relied on is gone or means something else, such as an option
+  removed, a key given another action, or a setting no longer read.
 - **Minor**: an addition, such as a new screen, key, option or setting.
 - **Patch**: a fix, or any other shipped change that neither adds nor
   breaks anything for the user.
