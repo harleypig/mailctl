@@ -3860,6 +3860,58 @@ def test_mail_move_refuses_the_whole_group(start, params, code, fields):
 
 
 # ----------------------------------------------------------------------------
+PARENT_ONLY = {"INBOX.Money": "\\Noselect"}
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("method", "params"),
+    [
+        ("mail.move.plan", {"uid": 1, "destination": "Money"}),
+        ("mail.move.plan", {"uids": [1, 2], "destination": "Money"}),
+        ("folder.subscribe.plan", {"folder": "Money"}),
+        (
+            "filter.apply.plan",
+            {"filter": GITHUB_FILTER, "actions": {"move_to": "Money"}},
+        ),
+    ],
+)
+def test_a_target_that_only_holds_folders_is_refused(start, method, params):
+    """#711: red if it is planned, or a client cannot tell from the code
+    and fields that creating the folder is the way out."""
+    client = initialized(start, marked=PARENT_ONLY)
+    error = refusal(client.request(method, params))
+
+    assert error["code"] == "folder_parent_only"
+    assert error["fields"] == {
+        "folder": "INBOX.Money",
+        "operation": "folder create",
+        "arguments": ["INBOX.Money"],
+    }
+    assert "imap_writes" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+def test_folder_create_makes_a_parent_able_to_hold_mail(start):
+    """#711: red if the parent is planned as already there, or the plan
+    does not say what it is now."""
+    client = initialized(start, marked=PARENT_ONLY)
+    result = client.request("folder.create.plan", {"folder": "Money"})[
+        "result"
+    ]
+    plan = result["document"]["plan"]
+
+    assert plan["changes"] is True
+    assert plan["folder"]["status"] == "create"
+    assert plan["folder"]["parent_only"] is True
+
+    client.request("folder.create.execute", {"plan_id": result["plan_id"]})
+    writes = [write[0] for write in client.read_state()["imap_writes"]]
+
+    assert writes == ["create_folder", "subscribe_folder"]
+
+
+# ----------------------------------------------------------------------------
 def test_a_group_move_that_stops_part_way_names_each_uid(start):
     """#647: red if a client cannot tell from the error which messages
     moved, which may have, and which were never sent."""

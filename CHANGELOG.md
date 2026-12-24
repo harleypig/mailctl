@@ -683,6 +683,35 @@ BUG FIXES:
   instead of stopping what was loading. Now the line stays where it was
   dragged, and Escape stops the loading. While a drag is on, the status line
   says "Esc undoes the drag" and no longer "Esc stops it".
+* **mailctl now says when a folder cannot hold mail because it exists only as
+  the parent of others** ([#711]). Creating `Finances/Shops` alone leaves
+  `Finances` in the folder list, but no mail can be put in it.
+  * `mail move` and `filter apply` into such a folder are refused before
+    anything is sent, with the new code `folder_parent_only`, and name the
+    command that fixes it. Before, the server refused the move with
+    `[TRYCREATE] Mailbox doesn't exist`.
+  * `folder create Finances` now makes it a folder that can hold mail, and
+    keeps the folders under it. Before, it said the folder already existed
+    and changed nothing.
+  * `--create-folder` does the same for `filter add` and `filter apply`.
+    Before, `filter apply --create-folder --yes` failed when mail matched.
+  * `filter add` without `--create-folder` still saves the filter, and now
+    warns that mail it sends there may be lost.
+  * `folder subscribe` refuses such a folder with the same code. A command
+    asked to read one says it only holds other folders, where before it
+    passed on the server's error.
+  * **For scripts**, where the folder is one of these:
+    * `filter apply` without `--create-folder` exits 1 even when no mail
+      matches. Before, it exited 0 until some did.
+    * The dry runs of `mail move`, `filter apply` and `folder subscribe`
+      exit 1. Before, they exited 0 and showed a plan that could not work.
+    * `folder create` makes a change, so it needs `--yes` where there is no
+      terminal. Before, it exited 0.
+    * `filter apply --keep` is refused as `folder_parent_only`. Before, the
+      code was `folder_unopenable`.
+    * A plan's `folder`, in `--json` and in the API, has a new
+      `parent_only`, which is `true`. The folder's `status` is then the one
+      a folder that does not exist would have; before, it was `exists`.
 
 NOTES:
 
@@ -2930,3 +2959,4 @@ NOTES:
 [GHSA-m36c-mjgf-j579]: https://github.com/tonioo/sievelib/security/advisories/GHSA-m36c-mjgf-j579
 [#599]: https://github.com/harleypig/mailctl/issues/599
 [#704]: https://github.com/harleypig/mailctl/issues/704
+[#711]: https://github.com/harleypig/mailctl/issues/711

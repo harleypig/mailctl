@@ -29,7 +29,7 @@ from ..providers.base import (
     MailActionResult,
     same_folder,
 )
-from .folders import case_variant_hint
+from .folders import case_variant_hint, parent_only_refusal
 from .mail import (
     DEFAULT_MAX_MESSAGES,
     check_message_count,
@@ -75,9 +75,10 @@ def plan_move(
     """Plan moving message ``uid`` from ``folder`` into ``destination``.
 
     Read-only. Both folders are normalized against the server's list. A
-    destination that does not exist is refused, coded ``no_such_folder``,
-    and so is the folder the message is already in, coded
-    ``move_same_folder``; nothing is created.
+    destination that does not exist is refused, coded ``no_such_folder``;
+    so is one that only holds other folders, coded ``folder_parent_only``,
+    and the folder the message is already in, coded ``move_same_folder``.
+    Nothing is created.
     """
     check_uid(uid)
     require_pinnable(session, uidvalidity)
@@ -149,7 +150,8 @@ def _move_folders(
     session: Session, folder: str, destination: str, what: str
 ) -> tuple[str, str]:
     """Both folders as the server names them, the destination refused
-    where it does not exist; ``what`` is what was to move there."""
+    where it does not exist or cannot hold mail; ``what`` is what was to
+    move there."""
     listing = session.transport.list_folders()
     folder = session.dialect.normalize(folder, listing)
     destination = session.dialect.normalize(destination, listing)
@@ -164,6 +166,9 @@ def _move_folders(
             code="no_such_folder",
             fields={"operation": "folder list"},
         )
+
+    if listing.parent_only(destination):
+        raise parent_only_refusal(destination, "nothing was moved")
 
     return folder, destination
 

@@ -954,7 +954,9 @@ def actions(spec) -> dict:
 
 # ----------------------------------------------------------------------------
 def folder_plan(record) -> dict:
-    """Where filed mail goes and how that folder comes to exist."""
+    """Where filed mail goes and how that folder comes to exist.
+    ``parent_only`` is true where it is listed only as the parent of other
+    folders, so it cannot hold mail as it is."""
     source = record.mailbox_disabled_by
 
     return {
@@ -963,6 +965,7 @@ def folder_plan(record) -> dict:
         "delimiter": record.delimiter,
         "delimiter_assumed": record.delimiter_assumed,
         "status": record.status,
+        "parent_only": record.parent_only,
         "subscribe": record.subscribe,
         "case_variants": list(record.case_variants),
         "mailbox_disabled_by": None if source is None else source.describe(),

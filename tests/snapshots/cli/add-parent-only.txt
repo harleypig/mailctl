@@ -1,0 +1,41 @@
+$ mailctl filter add --from noreply@github.com --move-to Money --dry-run
+exit: 0
+--- stdout
+Folder 'Money' resolves to 'INBOX.Money' (delimiter '.')
+
+Filter 'from-noreply-github-com' in filter set 'managesieve':
+  when:  From contains 'noreply@github.com'
+  then:  files the message into 'INBOX.Money'; stops
+  later: filters after it do not see the message -- usual for this server after a move
+
+Note: the filter set on the server is not in mailctl's formatting, so uploading re-indents the whole file. The diff below shows only the filter change; no filter body is altered.
+
+--- diff ---
+--- managesieve (current)
++++ managesieve (proposed)
+@@ -11,3 +11,8 @@
+     fileinto "INBOX.Noise";
+     stop;
+ }
++# rule:[from-noreply-github-com]
++if anyof (header :contains "From" "noreply@github.com") {
++    fileinto "INBOX.Money";
++    stop;
++}
+
+--- end diff ---
+
+[dry-run] the filter set was NOT uploaded.
+
+--- stderr
+warning: target folder 'INBOX.Money' exists only as a parent of other folders, so it cannot hold mail. Mail this filter sends there may be lost; pass --create-folder to make it a folder that can hold mail.
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls
+('login', 'user@example.com')
+('logout',)

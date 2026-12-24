@@ -368,6 +368,17 @@ class FolderListing:
         return any(same_folder(name, folder) for name in self.folders)
 
     # ------------------------------------------------------------------------
+    def parent_only(self, folder: str) -> bool:
+        """Whether ``folder`` is listed only because it holds other folders,
+        so that no mail can go in it."""
+        return any(same_folder(name, folder) for name in self.unselectable)
+
+    # ------------------------------------------------------------------------
+    def holds_mail(self, folder: str) -> bool:
+        """Whether a folder exists and can hold messages."""
+        return self.exists(folder) and not self.parent_only(folder)
+
+    # ------------------------------------------------------------------------
     def case_variants(self, folder: str) -> list[str]:
         """Existing folders that differ from ``folder`` only in case.
 

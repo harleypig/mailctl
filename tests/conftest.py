@@ -412,6 +412,12 @@ class FakeIMAPClient:
     def create_folder(self, folder: str) -> None:
         self._maybe_fail("create_folder")
         self.calls.append(("create_folder", folder))
+
+        # A name listed only as a parent is made into a folder, not listed
+        # twice.
+        self.listing = [
+            entry for entry in self.listing if entry[2] != folder.encode()
+        ]
         self.listing.append(((), b".", folder.encode()))
 
     # ------------------------------------------------------------------------

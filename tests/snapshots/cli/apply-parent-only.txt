@@ -1,0 +1,12 @@
+$ mailctl filter apply --from noreply@github.com --move-to Money --yes
+exit: 1
+--- stdout
+Folder 'Money' resolves to 'INBOX.Money' (delimiter '.')
+
+--- stderr
+mailctl: 'INBOX.Money' exists only as a parent of other folders, so no mail can go there; nothing was changed. 'mailctl folder create INBOX.Money' makes it a folder that can hold mail, and keeps the folders under it; then run this again.
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('logout',)

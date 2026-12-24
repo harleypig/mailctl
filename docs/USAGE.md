@@ -413,7 +413,9 @@ mailctl mail move 4127 Archive --uidvalidity 1727000000
 (the source folder by default). A UID the folder does not hold, a folder
 that is not there, and a move into the folder the messages are already in
 are each refused before anything is sent, and one missing UID among
-several refuses them all. More than 500 messages at once are refused
+several refuses them all. A move into a folder that exists only as the
+parent of others is refused too: run `mailctl folder create` on it first (see
+[*Manage folders*](#manage-folders)). More than 500 messages at once are refused
 unless `--max-messages` allows them. A moved message has a new UID in the
 folder it moved to: list that folder again before using it.
 
@@ -435,7 +437,8 @@ mailctl folder subscribe Lists/News
 mailctl folder unsubscribe Lists/Noisy --dry-run
 
 # Make a folder on its own, subscribed so webmail shows it. Its missing
-# parents are named; a folder that exists is left as it is.
+# parents are named; a folder that exists is left as it is, unless it only
+# holds other folders.
 mailctl folder create Lists/News --dry-run
 mailctl folder create Lists/Archive --no-subscribe
 
@@ -455,6 +458,12 @@ its name is one the mail host gives a special folder, such as `Sent Items`. So
 do `filter add` and `filter apply` when `--create-folder` makes such a folder.
 `folder_alias_notice = false` stops the warning (see [*Folder and
 provider*][folders]).
+
+A folder can be listed and still not hold mail. Creating `Finances/Shops`
+alone leaves `Finances` only as its parent, and mail cannot be moved or filed
+there. `mailctl folder create Finances` makes it a folder that can hold mail,
+and keeps the folders under it. If another folder's name differs from it only
+in case, `folder create` warns and goes on, since `Finances` is listed already.
 
 ## Manage the filters
 

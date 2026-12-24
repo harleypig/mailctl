@@ -229,13 +229,31 @@ def case_variant_hint(variants: list[str]) -> str:
 
 
 # ----------------------------------------------------------------------------
+def parent_only_refusal(folder: str, untouched: str) -> MailctlError:
+    """The refusal of a target folder that only holds other folders;
+    ``untouched`` says what was not done. Creating it is the way out: the
+    host then makes it hold mail as well."""
+    return MailctlError(
+        f"{folder!r} exists only as a parent of other folders, so no mail "
+        f"can go there; {untouched}.",
+        code="folder_parent_only",
+        fields={
+            "folder": folder,
+            "operation": "folder create",
+            "arguments": (folder,),
+        },
+    )
+
+
+# ----------------------------------------------------------------------------
 def plan_subscription(
     session: Session, name: str, subscribe: bool
 ) -> SubscriptionPlan:
     """Work out a subscription change without making it.
 
     The name is normalized like every other folder name, so one copied out
-    of the folder listing works. Subscribing needs the folder to exist;
+    of the folder listing works. Subscribing needs the folder to exist and
+    be able to hold mail (``folder_parent_only`` where it cannot);
     unsubscribing does not, since a subscription can outlive its folder and
     removing that stale entry is a legitimate thing to want.
 
@@ -262,6 +280,9 @@ def plan_subscription(
             code="no_such_folder",
             fields={"operation": "folder list"},
         )
+
+    if subscribe and not subscribed_now and listing.parent_only(folder):
+        raise parent_only_refusal(folder, "nothing was subscribed")
 
     if not subscribe and not subscribed_now and not listing.exists(folder):
         raise MailctlError(
@@ -327,6 +348,10 @@ class FolderPlan:
     ``keeps_create`` is set where the folder exists and the rule being
     replaced says ``:create``, which the new rule then says too
     (``rules.keep_delivery_create``).
+
+    ``parent_only`` is set where the host lists the folder only as the
+    parent of others. No mail can go there, so it is planned as a folder
+    that does not exist (#711 - parent that holds no mail).
     """
 
     requested: str
@@ -340,6 +365,7 @@ class FolderPlan:
     by_subscription: bool = True
     alias: FolderAlias | None = None
     keeps_create: bool = False
+    parent_only: bool = False
 
     # ------------------------------------------------------------------------
     @property
@@ -431,10 +457,11 @@ def plan_folder(
         "by_subscription": shown,
     }
 
-    if listing is not None and listing.exists(folder):
+    if listing is not None and listing.holds_mail(folder):
         return FolderPlan(status=FOLDER_EXISTS, **shape)
 
     if listing is not None:
+        shape["parent_only"] = listing.parent_only(folder)
         shape["case_variants"] = tuple(listing.case_variants(folder))
 
     delivery = session.dialect.delivery_create(
@@ -531,7 +558,7 @@ def create_folder(session: Session, plan: FolderPlan) -> FolderCreation:
 def folder_pending(session: Session, plan: FolderPlan) -> bool:
     """Whether a folder planned for IMAP creation has not been made yet."""
     return plan.imap_creates and not (
-        session.transport.list_folders().exists(plan.folder)
+        session.transport.list_folders().holds_mail(plan.folder)
     )
 
 
@@ -611,6 +638,10 @@ def plan_folder_creation(
     names are case-sensitive, so it would be a second folder beside the
     one the user most likely meant (#56).
 
+    A folder the host lists only as the parent of others is planned for
+    creation: CREATE makes it hold mail, and leaves those under it alone
+    (#711 - parent that holds no mail).
+
     Subscribing follows :func:`plan_folder`: nothing on a host that does
     not show folders by subscription, where declining is refused.
     """
@@ -628,15 +659,17 @@ def plan_folder_creation(
         "by_subscription": shown,
     }
 
-    if listing.exists(folder):
+    if listing.holds_mail(folder):
         return FolderCreationPlan(
             FolderPlan(status=FOLDER_EXISTS, **shape),
             subscribed_now=listing.is_subscribed(folder),
         )
 
+    parent_only = listing.parent_only(folder)
     variants = listing.case_variants(folder)
 
-    if variants:
+    # A parent is in the list already, so creating it adds no second name.
+    if variants and not parent_only:
         raise MailctlError(
             f"not creating {folder!r}: {case_variant_hint(variants)}"
             f"Creating it would put a second folder beside "
@@ -653,6 +686,8 @@ def plan_folder_creation(
         FolderPlan(
             status=FOLDER_IMAP_CREATE,
             alias=folder_alias(session, folder, delimiter),
+            parent_only=parent_only,
+            case_variants=tuple(variants),
             **shape,
         ),
         missing_parents=tuple(

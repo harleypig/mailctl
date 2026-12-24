@@ -33,7 +33,7 @@ from imapclient.exceptions import (
 
 from ... import MailctlError
 from .alerts import ServerAlert, alert_in_line, alert_in_text
-from .folders import case_variant_hint, same_folder
+from .folders import case_variant_hint, same_folder, selectable
 from .messages import (
     FetchedMessage,
     MailActionPlan,
@@ -1233,9 +1233,20 @@ class ImapSession:
             ) from exc
 
         except IMAPClientError as exc:
+            # Said only once the server has refused, since the list may
+            # be older than the folder.
+            if not selectable(self._attributes.get(folder, ())):
+                raise MailctlError(
+                    f"cannot open folder {folder!r}: it exists only as a "
+                    f"parent of other folders, so it holds no mail.",
+                    code="folder_unopenable",
+                    fields={"operation": "folder list", "parent_only": True},
+                ) from exc
+
             raise MailctlError(
                 (
-                    f"cannot open folder {folder!r} -- {exc}. "
+                    f"cannot open folder {folder!r} -- "
+                    f"{str(exc).rstrip('.')}. "
                     f"{case_variant_hint(folder, self._folders)}"
                 ).rstrip(),
                 code="folder_unopenable",

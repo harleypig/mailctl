@@ -389,10 +389,11 @@ was shown is what runs.
   means nothing to a message already in a folder. `folder` is the folder
   to search, `--folder`'s default unless given, and `max_messages` the
   ceiling, 500 unless given: a plan over it is returned with `over_limit`
-  true, and its execute is refused whole with `max_messages`. A folder
-  `move_to` names that does not exist is refused with `folder_missing`
-  unless `create_folder` is true; one it creates is sent as a
-  `folder_created` event before any message is touched. `--like` has no
+  true, and its execute is refused whole with `max_messages`. Unless
+  `create_folder` is true, a folder `move_to` names is refused with
+  `folder_missing` where it does not exist, and with `folder_parent_only`
+  where it exists only as the parent of other folders. A folder it creates
+  is sent as a `folder_created` event before any message is touched. `--like` has no
   counterpart: `mail.search` with `like` and `build_filter` makes the
   filter document. Nor has `--move-threshold`: it changes only how the
   command line words its question before a large move, and the API asks
@@ -456,6 +457,8 @@ was shown is what runs.
   * `no_such_message` for a UID the folder does not hold; `fields` name the
     missing `uids`.
   * `no_such_folder` for a `destination` that does not exist.
+  * `folder_parent_only` for a `destination` that exists only as the parent
+    of other folders, so it cannot hold mail; `folder.create` changes that.
   * `move_same_folder` for the folder the messages are already in.
   * `no_uids` for an empty list.
   * `max_messages` for more messages than the `max_messages` parameter

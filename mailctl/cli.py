@@ -766,11 +766,26 @@ def show_folder_plan(plan: utilities.folders.FolderPlan) -> None:
             f"(delimiter {plan.delimiter!r})"
         )
 
+    warn_about_case_variants(plan)
+
+
+# ----------------------------------------------------------------------------
+def warn_about_case_variants(plan: utilities.folders.FolderPlan) -> None:
+    """Say that a folder beside the target differs from it only in case."""
     if plan.case_variants:
         # Exact matching is right (#56), but a folder beside the target
         # that differs only in case is almost always the one meant, and a
         # create would otherwise make a second one without a word.
         variants = ", ".join(repr(name) for name in plan.case_variants)
+
+        if plan.parent_only:
+            warn(
+                f"{variants} differs from {plan.folder!r} only in case; "
+                f"folder names are case-sensitive, so it is another folder"
+            )
+
+            return
+
         effect = (
             "a second folder will be created beside it"
             if plan.status != utilities.folders.FOLDER_MISSING
@@ -822,10 +837,19 @@ def settle_folder(sessions, plan: utilities.folders.FolderPlan, args) -> None:
     utilities.folders.check_folder(sessions, plan)
 
     if plan.status == utilities.folders.FOLDER_MISSING:
-        warn(
-            f"target folder {plan.folder!r} does not exist. Mail filed there "
-            f"may be lost; pass --create-folder to create it."
-        )
+        if plan.parent_only:
+            warn(
+                f"target folder {plan.folder!r} exists only as a parent of "
+                f"other folders, so it cannot hold mail. Mail this filter "
+                f"sends there may be lost; pass --create-folder to make it a "
+                f"folder that can hold mail."
+            )
+
+        else:
+            warn(
+                f"target folder {plan.folder!r} does not exist. Mail filed "
+                f"there may be lost; pass --create-folder to create it."
+            )
 
     elif plan.status == utilities.folders.FOLDER_EXISTS:
         if plan.mailbox_disabled_by is not None:
@@ -909,6 +933,16 @@ def announce_folder_creation(
             plan, " and subscribe to it", ", not subscribed (--no-subscribe)"
         )
         print(f"[dry-run] would create folder {plan.folder!r}{then}")
+
+    elif plan.parent_only:
+        then = subscription_words(
+            plan, ", and subscribed to,", ", not subscribed (--no-subscribe),"
+        )
+        print(
+            f"Folder {plan.folder!r} exists only as a parent of other "
+            f"folders; it will be made able to hold mail{then} when the "
+            f"change is applied"
+        )
 
     else:
         then = subscription_words(
@@ -2066,9 +2100,25 @@ def cmd_subscribe(args) -> int:
     subscribe = args.command == "folder subscribe"
 
     with connect(config, args, rules=False, mail=True) as sessions:
-        plan = utilities.folders.plan_subscription(
-            sessions, args.folder, subscribe
-        )
+        try:
+            plan = utilities.folders.plan_subscription(
+                sessions, args.folder, subscribe
+            )
+
+        except MailctlError as exc:
+            if exc.code != "folder_parent_only":
+                raise
+
+            # Creating the folder subscribes to it, so there is nothing to
+            # run again, as ERROR_TEXT says for the other refusals.
+            create = command_for("folder create", (str(exc.fields["folder"]),))
+
+            raise Refusal(
+                f"{exc} '{create}' makes it a folder that can hold mail, "
+                f"keeps the folders under it, and subscribes to it.",
+                code=exc.code,
+                fields=exc.fields,
+            ) from exc
 
         if args.json:
             return emit_json(
@@ -2139,6 +2189,7 @@ def cmd_create_folder(args) -> int:
 
             return 0
 
+        warn_about_case_variants(target)
         warn_about_folder_alias(config, target.folder, plan.alias)
 
         if plan.missing_parents:
@@ -2155,6 +2206,13 @@ def cmd_create_folder(args) -> int:
                     if target.subscribe
                     else "."
                 )
+            )
+
+        if target.parent_only:
+            print(
+                f"{target.folder!r} exists only as a parent of other folders, "
+                f"so no mail can go there; creating it makes it able to hold "
+                f"mail, and keeps the folders under it."
             )
 
         then = subscription_words(
@@ -6741,6 +6799,11 @@ ERROR_TEXT = {
     "no_such_folder": lambda message, fields: (
         f"{message} '{command_for(fields['operation'])}' lists what exists."
     ),
+    "folder_parent_only": lambda message, fields: (
+        f"{message} '{command_for(fields['operation'], fields['arguments'])}'"
+        f" makes it a folder that can hold mail, and keeps the folders "
+        f"under it; then run this again."
+    ),
     "no_trash_folder": lambda message, fields: (
         f"{message} '{command_for(fields['operation'])}' lists the folders, "
         f"and --discard deletes for good instead."
@@ -6749,9 +6812,13 @@ ERROR_TEXT = {
         f"{message} '{command_for(fields['operation'])}' lists what the "
         f"account has."
     ),
+    # Where the folder only holds others its name is right, so listing the
+    # names would not help.
     "folder_unopenable": lambda message, fields: (
-        f"{message} Run '{command_for(fields['operation'])}' to see the exact "
-        f"names this server uses."
+        message
+        if fields.get("parent_only")
+        else f"{message} Run '{command_for(fields['operation'])}' to see the "
+        f"exact names this server uses."
     ),
     "state_in_rule": lambda _, fields: (
         f"{fields['before']}: use them with "
