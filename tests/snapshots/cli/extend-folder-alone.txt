@@ -1,0 +1,9 @@
+$ mailctl filter extend both --from a@b.c --folder INBOX
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: --folder needs --like UID
+
+--- sieve calls
+--- imap calls

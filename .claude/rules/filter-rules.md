@@ -114,6 +114,8 @@ the `paths:` above is read or edited.
   rule that needs it is refused naming the setting, and a fallback is used
   where one exists (`mailbox` off → plain `fileinto`, folder created over
   IMAP). It governs what mailctl writes, not rules already in the script.
+  `filter extend` holds only the matches it adds to this, not the rows the
+  filter already had.
 - **One criteria model, two translations.** A new matching capability is added
   to `criteria.py` and translated to *both* Sieve and IMAP `SEARCH` — never to
   one side only. Where IMAP `SEARCH` is coarser than the Sieve comparator, the

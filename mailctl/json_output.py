@@ -1131,6 +1131,48 @@ def rename_plan(record) -> dict:
 
 
 # ----------------------------------------------------------------------------
+def extend_plan(record) -> dict:
+    """``filter extend``: ``filter add``'s plan, the filter as it would be,
+    and what was added to it. ``folder`` and ``alias`` are null, since the
+    folder it files into is neither checked nor created. ``added`` and
+    ``present`` are lists of rows (:func:`_rows`), and ``extended`` the
+    whole filter, as ``document`` in ``filter list``."""
+    criteria, spec = record.extended.criteria, record.extended.actions
+
+    return plan(
+        "filter extend",
+        **change(record.changes, record.diff),
+        filter=record.name,
+        criteria=criteria.to_dict(),
+        actions=actions(spec),
+        folder=None,
+        alias=None,
+        missing_extensions=list(record.missing_extensions),
+        placement=placement(record.placement),
+        **activation(record),
+        stops=bool(spec.stop),
+        usual_stop=record.usual_stop,
+        added=_rows(record.added),
+        present=_rows(record.present),
+        match_changed=record.match_changed,
+        effect=record.effect,
+        extended=_rule_document(record.extended)["document"],
+    )
+
+
+# ----------------------------------------------------------------------------
+def _rows(criteria) -> list[dict]:
+    """A filter's tests, one row each; ``header`` null for a body test."""
+    return [
+        *(
+            {"header": term.header, "value": term.value}
+            for term in criteria.terms
+        ),
+        *({"header": None, "value": value} for value in criteria.body),
+    ]
+
+
+# ----------------------------------------------------------------------------
 def mark_plan(record) -> dict:
     """``mark``: the flags asked for, and what each message would gain and
     lose -- only what would really change, so both are empty for a message

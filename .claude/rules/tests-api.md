@@ -87,7 +87,7 @@ Two entries of the unit tier's list ([tests-unit.md](tests-unit.md)).
   once per session.
   Every other command's method ([#279][i279]), each opening only the
   halves its CLI command opens: the `filter` writes (remove, move,
-  rename, enable, disable, optimize) planned, then stored once behind a
+  extend, rename, enable, disable, optimize) planned, then stored once behind a
   backup, with `optimize`'s `skip` obeyed and a taken name refused;
   `filter.apply` moving the mail once, creating its folder at execute
   with no ManageSieve call and saying so first, and refusing a missing
@@ -121,9 +121,9 @@ Two entries of the unit tier's list ([tests-unit.md](tests-unit.md)).
   `folder`, `filterset`, `mail`, and `server` groups; a command the
   provider does not declare refused before anything is read; and the
   stale-plan refusals, a changed filter set and a switched active one,
-  for `filter.add` and the `filter` remove, move, rename, enable,
-  disable, and optimize, `filterset.restore` over a set that parses and
-  one that does not, and `folder.rename` with and without a filter to
+  for `filter.add` and the `filter` remove, move, extend, rename,
+  enable, disable, and optimize, `filterset.restore` over a set that parses
+  and one that does not, and `folder.rename` with and without a filter to
   repoint ([#332][i332]).
   The password bar: a sentinel given through `credentials.prompt` logs
   in on both halves and appears on no line of stdout and nowhere on

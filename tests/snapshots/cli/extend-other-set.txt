@@ -1,0 +1,56 @@
+$ mailctl filter extend code-hosts --like 7 --filterset spare
+exit: 0
+--- stdout
+Message uid 7 in 'INBOX':
+  Date:    Tue, 3 Feb 2026 04:05:06 +0000
+  From:    Someone <noreply@github.com>
+  To:      user@example.com
+  Subject: New issue
+  List-Id: Some list <repo.github.com>
+
+Filter 'code-hosts' in filter set 'spare':
+  added:  List-Id contains 'repo.github.com'
+  when:   List-Id contains 'cli.github.com' OR From contains 'notifications@gitlab.com' OR List-Id contains 'repo.github.com'
+  then:   files the message into 'INBOX.Lists'; stops
+  effect: takes more mail than before: any one match is enough
+
+Note: the filter set on the server is not in mailctl's formatting, so uploading re-indents the whole file. The diff below shows only the filter change; no filter body is altered.
+
+--- diff ---
+--- spare (current)
++++ spare (proposed)
+@@ -1,7 +1,7 @@
+ require ["fileinto"];
+ 
+ # rule:[code-hosts]
+-if anyof (header :contains "List-Id" "cli.github.com", header :contains "From" "notifications@gitlab.com") {
++if anyof (header :contains "List-Id" "cli.github.com", header :contains "From" "notifications@gitlab.com", header :contains "List-Id" "repo.github.com") {
+     fileinto "INBOX.Lists";
+     stop;
+ }
+
+--- end diff ---
+
+Filter set 'spare' is not the active one ('managesieve' is), so it is stored but not run. Pass --activate to make it the active filter set.
+Backed up the current filter set to <TMP>/config/mailctl/backups/spare-<STAMP>.sieve
+Uploaded filter set 'spare'; it was not activated
+
+Mail already delivered was not touched.
+
+--- stderr
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('listscripts',)
+('getscript', 'spare')
+('listscripts',)
+('getscript', 'spare')
+('checkscript',)
+('putscript', 'spare', 'require ["fileinto"];\n\n# rule:[code-hosts]\nif anyof (header :contains "List-Id" "cli.github.com", header :contains "From" "notifications@gitlab.com", header :contains "List-Id" "repo.github.com") {\n    fileinto "INBOX.Lists";\n    stop;\n}\n# rule:[both]\nif allof (header :contains "From" "@example.org", header :contains "Subject" "invoice") {\n    fileinto "INBOX.Boss";\n    stop;\n}\n# rule:[one-row]\nif allof (header :contains "From" "boss@example.com") {\n    fileinto "INBOX.Boss";\n    stop;\n}\n')
+('logout',)
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (7,))
+('logout',)

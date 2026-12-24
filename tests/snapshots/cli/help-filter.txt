@@ -3,17 +3,18 @@ exit: SystemExit(0)
 --- stdout
 usage: mailctl filter [-h] [--verbose] [--debug] [--provider PROVIDER]
                       [--env-file [PATH]]
-                      {list,add,apply,remove,move,rename,enable,disable,optimize} ...
+                      {list,add,apply,remove,move,extend,rename,enable,disable,optimize} ...
 
 Save filters, and apply them to mail already delivered.
 
 positional arguments:
-  {list,add,apply,remove,move,rename,enable,disable,optimize}
+  {list,add,apply,remove,move,extend,rename,enable,disable,optimize}
     list                show the filters in order, and which cannot fire
     add                 save a filter; mail already delivered is left alone
     apply               act on mail already delivered
     remove              remove a named filter from the active filter set
     move                move a named filter to a new position, unchanged
+    extend              add a match to a saved filter, unchanged otherwise
     rename              give a named filter a new name, unchanged otherwise
     enable              enable a named filter, keeping it in the filter set
     disable             disable a named filter, keeping it in the filter set

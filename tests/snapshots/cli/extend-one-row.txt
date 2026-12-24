@@ -1,0 +1,38 @@
+$ mailctl filter extend one-row --from ceo@x.org --dry-run
+exit: 0
+--- stdout
+Filter 'one-row' in filter set 'managesieve':
+  added:  From contains 'ceo@x.org'
+  match:  any one match is now enough; the filter was saved as needing every match
+  when:   From contains 'boss@example.com' OR From contains 'ceo@x.org'
+  then:   files the message into 'INBOX.Boss'; stops
+  effect: takes more mail than before: any one match is enough
+
+Note: the filter set on the server is not in mailctl's formatting, so uploading re-indents the whole file. The diff below shows only the filter change; no filter body is altered.
+
+--- diff ---
+--- managesieve (current)
++++ managesieve (proposed)
+@@ -11,7 +11,7 @@
+     stop;
+ }
+ # rule:[one-row]
+-if allof (header :contains "From" "boss@example.com") {
++if anyof (header :contains "From" "boss@example.com", header :contains "From" "ceo@x.org") {
+     fileinto "INBOX.Boss";
+     stop;
+ }
+
+--- end diff ---
+
+[dry-run] the filter set was NOT uploaded.
+
+--- stderr
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls

@@ -1,0 +1,18 @@
+$ mailctl filter extend code-hosts --like 8
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: message uid 8 in 'INBOX' has no List-Id or From header, so there is no match to take from it
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (8,))
+('logout',)

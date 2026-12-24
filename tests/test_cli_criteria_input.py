@@ -8,12 +8,13 @@ to end, with no server call made.
 """
 
 import io
+import json
 import sys
 
 import pytest
 
 from mailctl import MailctlError
-from mailctl.cli import build_parser, criteria_given
+from mailctl.cli import build_parser, criteria_given, main
 from mailctl.criteria import Criteria, dump_filter
 
 
@@ -109,3 +110,48 @@ def test_like_keeps_the_flags_it_is_given():
 
     assert criteria.match == "all"
     assert [term.header for term in criteria.terms] == ["Subject"]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--match", "all"],
+        ["--compare", "is"],
+        ["--filter", "-"],
+        ["--move-to", "Lists"],
+        ["--discard"],
+        ["--mark-read"],
+        ["--flag", "Work"],
+        ["--keep"],
+        ["--stop"],
+        ["--no-stop"],
+        ["--first"],
+        ["--last"],
+        ["--before", "other"],
+        ["--after", "other"],
+    ],
+    ids=lambda argv: argv[0],
+)
+def test_extend_refuses_what_is_the_filters_own(argv, monkeypatch, capsys):
+    """#598: how the rows combine and compare, what the filter does, and
+    where it sits. Red if one is taken, or reaches a login."""
+
+    def connected(*_args, **_kwargs):
+        raise AssertionError("connected")
+
+    monkeypatch.setattr("mailctl.cli.connect", connected)
+
+    with pytest.raises(SystemExit) as refused:
+        main(
+            [
+                *("filter", "extend", "f", "--from", "a@b.c", *argv),
+                *("--dry-run", "--json"),
+            ]
+        )
+
+    error = json.loads(capsys.readouterr().err.splitlines()[-1])["error"]
+
+    assert refused.value.code == 2
+    assert error["code"] == "invalid_arguments"
+    assert argv[0] in error["message"]

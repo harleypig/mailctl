@@ -353,6 +353,36 @@ if header :contains "from" "boss@example.com"
 }
 """
 
+# #598: a filter any one match is enough for, one needing both of its two,
+# and one with a single match saved as needing every one. Message 7 is from
+# a mailing list the first one's owner wants there too; 8 has neither a
+# List-Id nor a sender.
+EXTENDABLE = {
+    "script": """require ["fileinto"];
+# rule:[code-hosts]
+if anyof (header :contains "List-Id" "cli.github.com",
+          header :contains "From" "notifications@gitlab.com") {
+    fileinto "INBOX.Lists";
+    stop;
+}
+# rule:[both]
+if allof (header :contains "From" "@example.org",
+          header :contains "Subject" "invoice") {
+    fileinto "INBOX.Boss";
+    stop;
+}
+# rule:[one-row]
+if allof (header :contains "From" "boss@example.com") {
+    fileinto "INBOX.Boss";
+    stop;
+}
+""",
+    "mail": {
+        7: message("noreply@github.com", "New issue", "repo.github.com"),
+        8: b"Subject: nobody\r\n\r\n",
+    },
+}
+
 # The fixture script with keep-boss switched off in Roundcube, CRLF as the
 # server sends it: `if false # <its test>`, the body kept (#158).
 DISABLED_BOSS = """require ["fileinto","imap4flags"];
@@ -2973,6 +3003,125 @@ SCENARIOS = {
         {"script": BARE_FALSE},
     ),
     "rules-disabled": (["filter", "list"], {"script": DISABLED_BOSS}),
+    # #598: matches added to a saved filter, the rest of it kept.
+    "extend-like-dry": (
+        ["filter", "extend", "code-hosts", "--like", "7", "--dry-run"],
+        EXTENDABLE,
+    ),
+    "extend-like-real": (
+        ["filter", "extend", "code-hosts", "--like", "7"],
+        EXTENDABLE,
+    ),
+    "extend-like-json": (
+        [
+            "filter",
+            "extend",
+            "code-hosts",
+            "--like",
+            "7",
+            "--dry-run",
+            "--json",
+        ],
+        EXTENDABLE,
+    ),
+    # Both sets hold the filter, so writing the wrong one would succeed.
+    "extend-other-set": (
+        [
+            *("filter", "extend", "code-hosts", "--like", "7"),
+            *("--filterset", "spare"),
+        ],
+        {**EXTENDABLE, "others": {"spare": EXTENDABLE["script"]}},
+    ),
+    "extend-other-set-activate": (
+        [
+            *("filter", "extend", "code-hosts", "--like", "7"),
+            *("--filterset", "spare", "--activate"),
+        ],
+        {**EXTENDABLE, "others": {"spare": EXTENDABLE["script"]}},
+    ),
+    "extend-stale-uidvalidity": (
+        [
+            *("filter", "extend", "code-hosts", "--like", "7"),
+            *("--uidvalidity", STALE),
+        ],
+        EXTENDABLE,
+    ),
+    "extend-derive": (
+        [
+            *("filter", "extend", "code-hosts", "--like", "7"),
+            *("--derive", "subject,cc", "--dry-run"),
+        ],
+        EXTENDABLE,
+    ),
+    "extend-narrows-dry": (
+        ["filter", "extend", "both", "--like", "7", "--dry-run"],
+        EXTENDABLE,
+    ),
+    "extend-narrows-real": (
+        ["filter", "extend", "both", "--like", "7"],
+        EXTENDABLE,
+    ),
+    "extend-one-row": (
+        ["filter", "extend", "one-row", "--from", "ceo@x.org", "--dry-run"],
+        EXTENDABLE,
+    ),
+    "extend-some-there": (
+        [
+            "filter",
+            "extend",
+            "code-hosts",
+            "--list-id",
+            "CLI.github.com",
+            "--list-id",
+            "other.example.com",
+        ],
+        EXTENDABLE,
+    ),
+    "extend-already-there": (
+        ["filter", "extend", "code-hosts", "--list-id", "cli.github.com"],
+        EXTENDABLE,
+    ),
+    "extend-already-there-json": (
+        [
+            "filter",
+            "extend",
+            "code-hosts",
+            "--list-id",
+            "cli.github.com",
+            "--dry-run",
+            "--json",
+        ],
+        EXTENDABLE,
+    ),
+    "extend-unknown": (
+        ["filter", "extend", "phantom", "--from", "a@b.c"],
+        EXTENDABLE,
+    ),
+    "extend-disabled": (
+        ["filter", "extend", "keep-boss", "--from", "a@b.c"],
+        {"script": DISABLED_BOSS},
+    ),
+    "extend-like-nothing": (
+        ["filter", "extend", "code-hosts", "--like", "8"],
+        EXTENDABLE,
+    ),
+    "extend-no-match": (["filter", "extend", "code-hosts"], EXTENDABLE),
+    "extend-folder-alone": (
+        ["filter", "extend", "both", "--from", "a@b.c", "--folder", "INBOX"],
+        EXTENDABLE,
+    ),
+    "extend-state-refused": (
+        ["filter", "extend", "both", "--from", "a@b.c", "--unread"],
+        EXTENDABLE,
+    ),
+    "extend-body-compare": (
+        ["filter", "extend", "exact", "--body", "word"],
+        {
+            "script": 'require ["fileinto"];\n# rule:[exact]\n'
+            'if anyof (header :is "Subject" "hi") {\n'
+            '    fileinto "INBOX.Lists";\n}\n'
+        },
+    ),
     # #216: only the name marker changes, disabled or not.
     "rename-yes": (["filter", "rename", "keep-boss", "The boss", "--yes"], {}),
     "rename-dry": (

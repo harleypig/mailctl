@@ -5,8 +5,8 @@ exit: SystemExit(2)
 --- stderr
 usage: mailctl filter [-h] [--verbose] [--debug] [--provider PROVIDER]
                       [--env-file [PATH]]
-                      {list,add,apply,remove,move,rename,enable,disable,optimize} ...
-mailctl filter: error: the following arguments are required: {list,add,apply,remove,move,rename,enable,disable,optimize}
+                      {list,add,apply,remove,move,extend,rename,enable,disable,optimize} ...
+mailctl filter: error: the following arguments are required: {list,add,apply,remove,move,extend,rename,enable,disable,optimize}
 
 --- sieve calls
 --- imap calls

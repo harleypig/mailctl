@@ -1,0 +1,9 @@
+$ mailctl filter extend both --from a@b.c --unread
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: a saved filter cannot test a message's date or read or flagged state (given: unread): a filter runs as mail is delivered, when every message is new, unread, and unflagged. They select mail already delivered: use them with 'mailctl mail search' to list it, or 'mailctl filter apply' to act on it.
+
+--- sieve calls
+--- imap calls

@@ -1,0 +1,49 @@
+$ mailctl filter extend both --like 7 --dry-run
+exit: 0
+--- stdout
+Message uid 7 in 'INBOX':
+  Date:    Tue, 3 Feb 2026 04:05:06 +0000
+  From:    Someone <noreply@github.com>
+  To:      user@example.com
+  Subject: New issue
+  List-Id: Some list <repo.github.com>
+
+Filter 'both' in filter set 'managesieve':
+  added:  List-Id contains 'repo.github.com'
+  when:   From contains '@example.org' AND Subject contains 'invoice' AND List-Id contains 'repo.github.com'
+  then:   files the message into 'INBOX.Boss'; stops
+  effect: takes LESS mail than before: every match is needed
+
+Note: the filter set on the server is not in mailctl's formatting, so uploading re-indents the whole file. The diff below shows only the filter change; no filter body is altered.
+
+--- diff ---
+--- managesieve (current)
++++ managesieve (proposed)
+@@ -6,7 +6,7 @@
+     stop;
+ }
+ # rule:[both]
+-if allof (header :contains "From" "@example.org", header :contains "Subject" "invoice") {
++if allof (header :contains "From" "@example.org", header :contains "Subject" "invoice", header :contains "List-Id" "repo.github.com") {
+     fileinto "INBOX.Boss";
+     stop;
+ }
+
+--- end diff ---
+
+[dry-run] the filter set was NOT uploaded.
+
+--- stderr
+warning: with this match added, 'both' takes LESS mail, since every match is needed
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (7,))
+('logout',)

@@ -1,0 +1,46 @@
+$ mailctl filter extend code-hosts --list-id CLI.github.com --list-id other.example.com
+exit: 0
+--- stdout
+Filter 'code-hosts' in filter set 'managesieve':
+  added:  List-Id contains 'other.example.com'
+  had:    List-Id contains 'cli.github.com'
+  when:   List-Id contains 'cli.github.com' OR From contains 'notifications@gitlab.com' OR List-Id contains 'other.example.com'
+  then:   files the message into 'INBOX.Lists'; stops
+  effect: takes more mail than before: any one match is enough
+
+Note: the filter set on the server is not in mailctl's formatting, so uploading re-indents the whole file. The diff below shows only the filter change; no filter body is altered.
+
+--- diff ---
+--- managesieve (current)
++++ managesieve (proposed)
+@@ -1,7 +1,7 @@
+ require ["fileinto"];
+ 
+ # rule:[code-hosts]
+-if anyof (header :contains "List-Id" "cli.github.com", header :contains "From" "notifications@gitlab.com") {
++if anyof (header :contains "List-Id" "cli.github.com", header :contains "From" "notifications@gitlab.com", header :contains "List-Id" "other.example.com") {
+     fileinto "INBOX.Lists";
+     stop;
+ }
+
+--- end diff ---
+Backed up the current filter set to <TMP>/config/mailctl/backups/managesieve-<STAMP>.sieve
+Uploaded and activated filter set 'managesieve'
+
+Mail already delivered was not touched; to act on it, run:
+  mailctl filter apply --name code-hosts
+
+--- stderr
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('listscripts',)
+('getscript', 'managesieve')
+('checkscript',)
+('putscript', 'managesieve', 'require ["fileinto"];\n\n# rule:[code-hosts]\nif anyof (header :contains "List-Id" "cli.github.com", header :contains "From" "notifications@gitlab.com", header :contains "List-Id" "other.example.com") {\n    fileinto "INBOX.Lists";\n    stop;\n}\n# rule:[both]\nif allof (header :contains "From" "@example.org", header :contains "Subject" "invoice") {\n    fileinto "INBOX.Boss";\n    stop;\n}\n# rule:[one-row]\nif allof (header :contains "From" "boss@example.com") {\n    fileinto "INBOX.Boss";\n    stop;\n}\n')
+('setactive', 'managesieve')
+('logout',)
+--- imap calls

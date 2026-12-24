@@ -1,0 +1,110 @@
+$ mailctl filter extend code-hosts --like 7 --dry-run --json
+exit: 0
+--- stdout
+{
+  "version": 2,
+  "plan": {
+    "command": "filter extend",
+    "changes": true,
+    "diff": {
+      "label": "sieve",
+      "text": "--- managesieve (current)\n+++ managesieve (proposed)\n@@ -1,7 +1,7 @@\n require [\"fileinto\"];\n \n # rule:[code-hosts]\n-if anyof (header :contains \"List-Id\" \"cli.github.com\", header :contains \"From\" \"notifications@gitlab.com\") {\n+if anyof (header :contains \"List-Id\" \"cli.github.com\", header :contains \"From\" \"notifications@gitlab.com\", header :contains \"List-Id\" \"repo.github.com\") {\n     fileinto \"INBOX.Lists\";\n     stop;\n }\n",
+      "reformats": true
+    },
+    "filter": "code-hosts",
+    "criteria": {
+      "match": "any",
+      "compare": "contains",
+      "terms": [
+        {
+          "header": "List-Id",
+          "value": "cli.github.com"
+        },
+        {
+          "header": "From",
+          "value": "notifications@gitlab.com"
+        },
+        {
+          "header": "List-Id",
+          "value": "repo.github.com"
+        }
+      ]
+    },
+    "actions": {
+      "fileinto": "INBOX.Lists",
+      "discard": false,
+      "flags": [],
+      "keep": false,
+      "stop": true
+    },
+    "folder": null,
+    "alias": null,
+    "missing_extensions": [],
+    "placement": {
+      "dead_on_arrival": [],
+      "starves": []
+    },
+    "filterset": "managesieve",
+    "active": "managesieve",
+    "activate": true,
+    "stops": true,
+    "usual_stop": true,
+    "added": [
+      {
+        "header": "List-Id",
+        "value": "repo.github.com"
+      }
+    ],
+    "present": [],
+    "match_changed": false,
+    "effect": "widens",
+    "extended": {
+      "filter": {
+        "version": 1,
+        "criteria": {
+          "match": "any",
+          "compare": "contains",
+          "terms": [
+            {
+              "header": "List-Id",
+              "value": "cli.github.com"
+            },
+            {
+              "header": "From",
+              "value": "notifications@gitlab.com"
+            },
+            {
+              "header": "List-Id",
+              "value": "repo.github.com"
+            }
+          ]
+        }
+      },
+      "actions": {
+        "move_to": "INBOX.Lists",
+        "stop": true
+      }
+    }
+  }
+}
+
+--- stderr
+Message uid 7 in 'INBOX':
+  Date:    Tue, 3 Feb 2026 04:05:06 +0000
+  From:    Someone <noreply@github.com>
+  To:      user@example.com
+  Subject: New issue
+  List-Id: Some list <repo.github.com>
+
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (7,))
+('logout',)
