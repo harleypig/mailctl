@@ -131,7 +131,7 @@ its settings when it starts, so start the TUI again after changing one.
 
 In the folder tree, a `/` after a name marks a folder that holds only other
 folders, not mail. Enter on it opens or closes it. To make it take mail as
-well, press `N` and give its own place and name.
+well, press `N` in the folder tree and give its own place and name.
 
 You can also change your folders, with the cursor in Mail's folder tree or,
 from anywhere in Mail, with the Folder menu:

@@ -289,7 +289,10 @@ class ApplyScreen(Framed):
 
         key = key_words(command(MAIL, "screen.new_folder").key or "")
 
-        return f"To create it, press {key} in Mail and give the same name."
+        return (
+            f"To create it, go to the folders in Mail, press {key}, and give "
+            "its own place and name."
+        )
 
     # ------------------------------------------------------------------------
     def choose(self, words: str = "") -> None:

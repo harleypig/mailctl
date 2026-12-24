@@ -43,6 +43,7 @@ __all__ = [
     "failed_checks",
     "folder_name",
     "heading",
+    "not_in_webmail",
     "renamed_words",
     "renaming",
     "webmail_words",
@@ -399,8 +400,8 @@ def creation_for_mail(
     return FolderChangeScreen(
         heading,
         [
-            f"{folder_name(name)} holds only folders, so mail can't go there "
-            "yet.\nCreate it? The folders inside it stay as they are.",
+            f"{folder_name(name)} holds only folders, so mail can't go there."
+            "\nCreate it? The folders inside it stay as they are.",
             *also_made(plan),
             *alias_paragraph(name, plan.get("alias")),
         ],
@@ -503,6 +504,14 @@ def renamed_words(plan: dict) -> str:
     filters = "1 filter" if count == 1 else f"{count} filters"
 
     return f"Renamed; {filters} changed. A backup was kept."
+
+
+# ----------------------------------------------------------------------------
+def not_in_webmail(many: bool) -> str:
+    """What follows the words of a move to a folder just created that
+    webmail could not be made to show; shorter after ``many`` messages, to
+    fit the tip row with their number (#711)."""
+    return f"Webmail doesn't show {'it' if many else 'the folder'}."
 
 
 # ----------------------------------------------------------------------------

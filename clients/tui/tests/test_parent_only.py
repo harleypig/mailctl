@@ -11,7 +11,6 @@ from mailctl_tui.find import FindScreen
 from mailctl_tui.folders import (
     FolderChangeScreen,
     FolderNameScreen,
-    creation_for_mail,
 )
 from mailctl_tui.matches import ONLY_FOLDERS, FolderSelect
 from mailctl_tui.remove import (
@@ -41,7 +40,7 @@ from test_follow import MESSAGES, listing, message
 from test_form import open_scratch
 from test_save_apply import apply_plan, planned
 from test_tree import tree_rows
-from textual.widgets import Button, Input
+from textual.widgets import Button, Input, Static
 from textual.widgets._select import SelectOverlay
 
 SIZES = pytest.mark.parametrize(
@@ -49,7 +48,7 @@ SIZES = pytest.mark.parametrize(
 )
 
 QUESTION = (
-    '"Finances" holds only folders, so mail can\'t go there yet.\n'
+    '"Finances" holds only folders, so mail can\'t go there.\n'
     "Create it? The folders inside it stay as they are."
 )
 HOLDS = "Finances holds folders, not mail."
@@ -352,16 +351,21 @@ async def test_m_asks_before_it_creates(scene, size):
 
 
 # ----------------------------------------------------------------------------
-def test_each_line_of_the_question_fits_58_columns():
-    """Section 4. Break: word one longer."""
-    plan = {"folder": {"folder": "Finances"}}
+@SIZES
+@pytest.mark.parametrize("key", ["m", "M"])
+async def test_each_line_of_the_question_is_on_a_row_of_its_own(
+    scene, size, key
+):
+    """Section 4: the popup as drawn wraps none of its words. Break: word
+    one longer, as "can't go there yet."."""
+    scenery(scene)
+    app = scene.app()
 
-    for goes_on in (True, False):
-        popup = creation_for_mail(plan, "Move", goes_on)
-        lines = [popup.last, *"\n".join(w for _, w in popup.lines).split("\n")]
+    async with app.run_test(size=size) as pilot:
+        popup = await to_finances(pilot, app, key)
+        lines = popup.query("TextPane > Static, #folder-last").results(Static)
 
-        assert len(lines) == 3
-        assert max(map(len, lines)) <= 58
+        assert [each.size.height for each in lines] == [2, 1]
 
 
 # ----------------------------------------------------------------------------
@@ -413,6 +417,70 @@ async def test_y_creates_it_and_moves_the_message(scene):
         )
         assert 41 not in uids(app)
         assert "+Finances" in tree_rows(app)
+
+
+# ----------------------------------------------------------------------------
+@SIZES
+@pytest.mark.parametrize("key", ["m", "M"])
+async def test_a_folder_webmail_does_not_show_is_said(scene, size, key):
+    """Created and moved to, but not shown in webmail. Break: say only
+    where the mail went."""
+    scenery(
+        scene, folder_result={"subscribed": False, "subscribe_error": "no"}
+    )
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await to_finances(pilot, app, key)
+        await pilot.press("y")
+
+        if key == "M":
+            await reach(pilot, app, MoveListedScreen)
+            await pilot.press("y")
+
+        said = {
+            "m": "Moved to Finances. Webmail doesn't show the folder.",
+            "M": "Moved 4 messages to Finances. Webmail doesn't show it.",
+        }[key]
+        await ordinary(pilot, app)
+        await settle(pilot, lambda: note(app) == said)
+
+        assert moves(scene) == (1, 2, 1)
+        assert said in words(app)
+
+
+# ----------------------------------------------------------------------------
+async def test_webmail_is_said_instead_of_how_many_are_left(scene):
+    """The tip row does not hold both. Break: say both, which leaves the
+    folder's name no room."""
+    scenery(
+        scene,
+        listing=held(45),
+        page=20,
+        messages={},
+        message=message(45),
+        folder_result={"subscribed": False, "subscribe_error": "no"},
+    )
+    app = scene.app()
+
+    async with app.run_test(size=NARROW) as pilot:
+        await settle(pilot, lambda: tree_of(app) and len(uids(app)) == 20)
+        await at_rest(pilot, app)
+        await pilot.press("M")
+        await reach(pilot, app, MoveListedToScreen)
+        await settle(pilot, lambda: isinstance(app.focused, SelectOverlay))
+        await pilot.press(*"fin", "enter")
+        await reach(pilot, app, FolderChangeScreen)
+        await pilot.press("y")
+        await reach(pilot, app, MoveScopeScreen)
+        await pilot.press("y")
+        await settle(
+            pilot,
+            lambda: (
+                note(app)
+                == "Moved 20 messages to Finances. Webmail doesn't show it."
+            ),
+        )
 
 
 # ----------------------------------------------------------------------------
@@ -864,7 +932,8 @@ async def test_applying_says_how_to_create_it(scene, step):
 
         assert said[0] == "mailctl refused: only folders"
         assert said[1].endswith(
-            "To create it, press N in Mail and give the same name."
+            "To create it, go to the folders in Mail, press N, and give its "
+            "own place and name."
         )
 
 

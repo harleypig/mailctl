@@ -3179,7 +3179,7 @@ class MailScreen(Framed):
             folder_groups(document) if isinstance(document, dict) else None,
             only_folders(document),
         )
-        changing = created = False
+        changing = created = unshown = False
 
         try:
             destination = await self.app.push_screen_wait(form)
@@ -3197,7 +3197,8 @@ class MailScreen(Framed):
                 if render.error_code(exc) != render.PARENT_ONLY:
                     raise
 
-                created = await self.create_for_mail(exc, "move_message")
+                made = await self.create_for_mail(exc, "move_message")
+                created, unshown = made is not None, self.webmail_failed(made)
                 reply = await self.ask(
                     "mail.move.plan",
                     params,
@@ -3213,7 +3214,8 @@ class MailScreen(Framed):
                     {"plan_id": reply.get("plan_id")},
                     doing=doing,
                     write=True,
-                )
+                ),
+                unshown=unshown,
             )
 
             if created:
@@ -3243,7 +3245,7 @@ class MailScreen(Framed):
             folder_groups(document) if isinstance(document, dict) else None,
             only_folders(document),
         )
-        changing = created = False
+        changing = created = unshown = False
 
         try:
             destination = await self.question(form)
@@ -3260,7 +3262,8 @@ class MailScreen(Framed):
                 if render.error_code(exc) != render.PARENT_ONLY:
                     raise
 
-                created = await self.create_for_mail(exc, "move_listed")
+                made = await self.create_for_mail(exc, "move_listed")
+                created, unshown = made is not None, self.webmail_failed(made)
                 agreed = await self.move_agreed(
                     params, MOVING_TO_NEW if created else MOVING
                 )
@@ -3277,6 +3280,7 @@ class MailScreen(Framed):
                     write=True,
                 ),
                 left=left,
+                unshown=unshown,
             )
 
             if created:
@@ -3323,12 +3327,25 @@ class MailScreen(Framed):
         return plan_id, plan, None
 
     # ------------------------------------------------------------------------
-    async def create_for_mail(self, refused: ApiError, action: str) -> bool:
+    def webmail_failed(self, made: dict | None) -> bool:
+        """Whether the folder ``made`` could not be shown in webmail, where
+        the mail server lets that be chosen."""
+        return bool(
+            made
+            and made.get("subscribe_error")
+            and self.offers("toggle_webmail")
+        )
+
+    # ------------------------------------------------------------------------
+    async def create_for_mail(
+        self, refused: ApiError, action: str
+    ) -> dict | None:
         """Offer to create the folder that the move ``action`` was
         ``refused`` for, since it holds only folders, and create it on a
-        yes (#711). False where it takes mail by now, so there was nothing
-        to create. Declined or failed, the tip row says that nothing was
-        moved, and ``Stopped`` is raised."""
+        yes (#711). Returns the create's result; None where the folder
+        takes mail by now, so there was nothing to create. Declined or
+        failed, the tip row says that nothing was moved, and ``Stopped`` is
+        raised."""
         plan_id = ""
         changing = False
 
@@ -3345,7 +3362,7 @@ class MailScreen(Framed):
             if not plan.get("changes"):
                 self.discarding(plan_id)
 
-                return False
+                return None
 
             question = folders.creation_for_mail(
                 plan, heading(action), moves=action == "move_message"
@@ -3358,7 +3375,7 @@ class MailScreen(Framed):
                 raise Stopped
 
             changing = True
-            await self.ask(
+            document = await self.ask(
                 "folder.create.execute",
                 {"plan_id": plan_id},
                 doing="Creating the folder",
@@ -3381,7 +3398,7 @@ class MailScreen(Framed):
 
             raise Stopped from None
 
-        return True
+        return document.get("result") or {}
 
     # ------------------------------------------------------------------------
     def done_removing(self) -> None:
@@ -3497,12 +3514,18 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def removed(
-        self, document: object, say: bool = True, left: int | None = None
+        self,
+        document: object,
+        say: bool = True,
+        left: int | None = None,
+        unshown: bool = False,
     ) -> None:
         """What a delete or a move did: the messages leave the list, the
         folders' counts follow, and the tip row says so. ``left``, how many
         more the list's search finds, is given where that was asked about,
-        and the list is then read again to show them."""
+        and the list is then read again to show them. ``unshown``: webmail
+        does not show the folder just created for them, which is said
+        instead of ``left``, since the row does not hold both."""
         result = document.get("result") if isinstance(document, dict) else None
 
         if not isinstance(result, dict):
@@ -3526,9 +3549,14 @@ class MailScreen(Framed):
             self.drop(set(uids), left)
 
         if say:
-            more = (
-                f" {render.left_words(left, self.in_search)}" if left else ""
-            )
+            more = ""
+
+            if unshown:
+                more = f" {folders.not_in_webmail(len(uids) > 1)}"
+
+            elif left:
+                more = f" {render.left_words(left, self.in_search)}"
+
             # The row's padding is two columns.
             room = self.size.width - 2 - cell_len(more)
             self.show_status(render.removed_words(result, room) + more)
