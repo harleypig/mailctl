@@ -197,6 +197,10 @@ docstring. Read the file before adding to it.
   driven through the utilities and must receive the same calls as
   `mxroute`'s; fakes without each capability pin what that removes from
   the help and what is refused.
+- **The doubles' state files** (`test_whole_file.py`) —
+  `tests/shared/whole_file.py`'s `write_whole`, which both this suite and
+  the TUI's use for a JSON file another process may be reading: a reader
+  finds the old document or the new one, never part of one.
 
 **Each guard — presentation, error codes, layer purity, neutral wording —
 carries a planted case it is seen to catch**, so none passes for reading
