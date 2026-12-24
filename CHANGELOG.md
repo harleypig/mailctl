@@ -58,10 +58,11 @@ SECURITY:
       itself has the fix. The fixes for 3.12 and 3.13 are not released yet,
       and 3.11 has none.
   * **What to do:** upgrade to mailctl 1.2.0, which has this fix; the image
-    `1.1.0` does not. Until you can, use port 993, the default: remove
-    `imap_port = 143`, or pass `--imap-port 993`. The `pipx runpip` and
-    `pip install` commands above upgrade only sievelib, so they do not fix
-    this.
+    `1.1.0` does not. Update your copy of this repository and install it
+    again, as above, or pull the image `1.2.0`. Until you can, use port 993,
+    the default: remove `imap_port = 143`, or pass `--imap-port 993`. The
+    `pipx runpip` and `pip install` commands above upgrade only sievelib, so
+    they do not fix this.
   * **mailctl now refuses text that arrives after the server agrees to start
     TLS and before TLS starts,** on every Python version. The run ends as
     `tls_failed`, and no login is sent. Anything sent before the server
@@ -299,9 +300,7 @@ FEATURES:
   asks first and changes nothing until you press `y`; the question before
   a move says which filters would, or might, stop running. mailctl backs
   the filters up before each change, and `mailctl filterset restore` puts
-  a backup back. A filter that is off is no longer counted as broken, and
-  is now shown in words, as the others are. Reading the filters again
-  keeps your place in the list.
+  a backup back. Reading the filters again keeps your place in the list.
 * **The TUI creates, renames, and shows or hides folders** ([#526]). In
   Mail's folder tree, `N` makes a folder and `e` renames one or moves it
   under another; the Folder menu has both too. Each shows the folder's
@@ -639,8 +638,11 @@ BUG FIXES:
   the connection is checked before a read as well as before a change. That
   check waits 10 seconds at most, so an open TUI or API client recovers
   quickly.
-* **Resizing the TUI's window keeps your place in a message** ([#624]).
-  Before, it went back to the top.
+* **The TUI no longer cuts off the list of filters that cannot run**
+  ([#503]). It showed eight lines, with no sign that there were more. Now
+  Filters marks each such filter in its list, `!` where it can never run and
+  `?` where it may not, and the filter shown below the list gives the reason.
+  The heading counts the broken filters, and the `!` key goes to the next one.
 * **Home and End work in the TUI's message and filter lists** ([#623],
   [#591]). They go to the first and the last one listed, as `g` and `G` do;
   before, they did nothing.
@@ -657,8 +659,7 @@ BUG FIXES:
   screen had closed. This was seen in the TUI's own tests; quitting with a
   key did not reproduce it.
 * **The TUI leaves its full screen when an error stops it while closing**
-  ([#696]). Before, the line naming the error could be printed on the TUI's
-  full screen, and the terminal could stay in full-screen mode after the TUI
+  ([#696]). Before, the terminal could stay in full-screen mode after the TUI
   had ended.
 * **A login the mail server refuses while it reads one message is reported as
   refused, and is sent once** ([#599]). This was wrong only where the
@@ -746,7 +747,9 @@ BUG FIXES:
   with "Delete it" ticked destroys each new message it matches, with no copy
   in Trash, and nothing said so. The form, the review, the list and the
   filter itself now say "for good", and saving one takes a capital `Y`. One
-  that also keeps the mail in the inbox loses none, so Enter still saves it.
+  that also keeps the mail in the inbox loses none, so `y` saves it, as it
+  does any other filter. Enter now saves too, when there is nothing to check
+  first.
 
 NOTES:
 
@@ -2933,6 +2936,7 @@ NOTES:
 [codes]: docs/ERROR-CODES.md
 [docs-index]: docs/README.md
 [#499]: https://github.com/harleypig/mailctl/issues/499
+[#503]: https://github.com/harleypig/mailctl/issues/503
 [#502]: https://github.com/harleypig/mailctl/issues/502
 [#497]: https://github.com/harleypig/mailctl/issues/497
 [#509]: https://github.com/harleypig/mailctl/issues/509
