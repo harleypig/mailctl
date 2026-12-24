@@ -167,6 +167,7 @@ def _own(
     )
 
 
+# TODO: #601 - dark_colours (advanced): the dark theme
 DARK = _own(
     "mailctl-dark",
     dark=True,
@@ -185,6 +186,7 @@ DARK = _own(
     border_blurred="#7d8590",
 )
 
+# TODO: #601 - light_colours (advanced): the light theme
 LIGHT = _own(
     "mailctl-light",
     dark=False,

@@ -36,10 +36,12 @@ __all__ = [
 
 # Under about a quarter of a second a wait shows nothing, so a quick answer
 # does not flicker the status line.
+# TODO: #601 - wait_show_after (advanced): seconds
 SHOW_AFTER = 0.25
 
 # The moving indicator, one frame a tick; the seconds beside it change on
 # their own, so the wait reads as alive without colour too.
+# TODO: #601 - wait_indicator (advanced): its frames
 INDICATOR = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
 

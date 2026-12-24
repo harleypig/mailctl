@@ -42,6 +42,7 @@ __all__ = ["FindField", "FindName", "FindRow", "FindScreen", "FindValue"]
 
 # A search not yet made: the two headers most searched, each left out
 # while it is blank, and every one given has to match.
+# TODO: #601 - find_first_rows (advanced): a new search's headers
 FRESH = {
     "match": "all",
     "terms": [
@@ -54,6 +55,7 @@ FRESH = {
 # nothing is sent for it; ALL is sent as null.
 USUAL = "usual"
 ALL = "all"
+# TODO: #601 - find_sizes (advanced): numbers offered
 LIMITS: tuple[tuple[str, int | str], ...] = (
     ("the newest, as many as usual", USUAL),
     ("the newest 100", 100),
@@ -118,6 +120,7 @@ class FindScreen(Popup):
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(FIND)]
 
     # As the filter form's: below this width a label goes above its field.
+    # TODO: #601 - narrow_below (advanced): labels above fields
     NARROW = 70
 
     HINT = (
@@ -191,6 +194,7 @@ class FindScreen(Popup):
     # ------------------------------------------------------------------------
     def limit_asked(self) -> int | str:
         if "limit" not in self.asked:
+            # TODO: #601 - messages_listed (simple): how many are listed
             return USUAL
 
         return ALL if self.asked["limit"] is None else self.asked["limit"]

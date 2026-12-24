@@ -69,10 +69,12 @@ from .wait import Stopped, Wait
 
 __all__ = ["MailctlApp", "PasswordScreen", "StoppedScreen", "main"]
 
+# TODO: #601 - api_command (advanced): what starts the API
 DEFAULT_API = "mailctl-api"
 
 # How long a toast stays: while one alert's toast shows, the next alert
 # goes to the status line alone, so a burst raises one toast (R18).
+# TODO: #601 - toast_seconds (advanced): how long a toast stays
 TOAST_SECONDS = 5.0
 
 # The row's time counts as up when no more than this many seconds of it
@@ -111,6 +113,7 @@ class PasswordScreen(ModalScreen[str | None], ClosesOnce):
         align: center middle;
     }
     PasswordScreen > Vertical {
+        /* TODO: #601 - password_width (advanced): password box */
         width: 60;
         max-width: 100%;
         height: auto;
@@ -481,6 +484,7 @@ class MailctlApp(App[None]):
         # DEFAULT_MODE: a first mode's screen mounts before it is on the
         # stack, and an Input mounting then asks for a screen there is
         # none of, in a real terminal though not under Pilot.
+        # TODO: #601 - start_section (simple): what opens first
         await self.switch_mode("mail")
         self.show_tip()
         self.start()
@@ -1348,6 +1352,7 @@ class MailctlApp(App[None]):
         if self.message_timer is not None:
             self.message_timer.stop()
 
+        # TODO: #601 - message_seconds (advanced): status message
         self.message_timer = self.set_timer(tips.TIP_SECONDS, self.end_message)
 
     # ------------------------------------------------------------------------

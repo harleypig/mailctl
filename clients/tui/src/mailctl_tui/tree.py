@@ -57,15 +57,21 @@ __all__ = [
 # The folder column's width in characters, the divider aside: as it is
 # at the start, at the least, and at the most. However wide it is set, the
 # panes beside it keep this many columns.
+# TODO: #601 - folder_width (simple): folder column; in tui.toml
 FOLDER_WIDTH = 10
+# TODO: #601 - folder_width_limits (advanced): least
 NARROWEST = 6
+# TODO: #601 - folder_width_limits (advanced): most
 WIDEST = 40
+# TODO: #601 - panes_width (advanced): least beside the tree
 PANES_KEEP = 40
 
 # The level from which a row is set in no further.
+# TODO: #601 - folder_indent_levels (advanced): most levels set in
 DEEPEST = 3
 
 # The fewest columns a name keeps before the counts give way to it.
+# TODO: #601 - folder_name_width (advanced): before counts give way
 NAME_KEEPS = 5
 
 
@@ -629,6 +635,7 @@ class FolderTree(Tree[str]):
         node = self.get_node_at_line(line) if isinstance(line, int) else None
         folder = self.folders.get(node.data or "") if node else None
 
+        # TODO: #601 - double_click_time (advanced): Textual's own 0.5 s
         if event.chain >= 2:
             # A double click does no more than its first click did, unless
             # the double_click_folder setting says to open or close a
@@ -746,6 +753,7 @@ class Divider(Widget):
     def on_click(self, event: events.Click) -> None:
         event.stop()
 
+        # TODO: #601 - double_click_time (advanced): Textual's own 0.5 s
         if event.chain >= 2:
             self.post_message(self.Reset())
 

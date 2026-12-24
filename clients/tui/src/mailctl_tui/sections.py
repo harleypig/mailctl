@@ -85,6 +85,7 @@ class FilterList(DataTable):
         event.prevent_default()
         meta = event.style.meta
 
+        # TODO: #601 - double_click_time (advanced): Textual's own 0.5 s
         if event.chain >= 2:
             # A double click edits the filter, as e does, where the
             # double_click_filter setting says to; else it does no more
@@ -195,6 +196,7 @@ class ListEdge(Rule):
     def on_click(self, event: events.Click) -> None:
         event.stop()
 
+        # TODO: #601 - double_click_time (advanced): Textual's own 0.5 s
         if event.chain >= 2:
             self.post_message(self.Reset())
 
@@ -255,10 +257,13 @@ class FiltersScreen(Framed):
     # The list's columns: what the filter is and does share the width, and
     # its number and its state keep theirs, never cut (R19, D5, D7).
     HEADINGS = ("#", "On", "Filter", "When", "Then", "Stop")
+    # TODO: #601 - filter_column_shares (advanced): Filter, When, Then
     WEIGHTS = (0, 0, 2, 3, 3, 0)
+    # TODO: #601 - filter_name_width (advanced): most columns
     CAPS = (None, None, 18, None, None, None)
 
     # Below this width the list drops When; the pane has it (D17).
+    # TODO: #601 - filter_when_below (advanced): When is dropped
     NARROW = 70
 
     # What waits while a filter is being changed, beside another change.
@@ -287,6 +292,7 @@ class FiltersScreen(Framed):
     }
     FiltersScreen #alerts {
         height: auto;
+        /* TODO: #601 - alert_rows (advanced): most rows of alerts */
         max-height: 6;
         border-top: solid $warning;
         display: none;
@@ -1072,6 +1078,7 @@ class FiltersScreen(Framed):
         panes = self.query_one("#filter-panes")
         alerts = self.query_one("#alerts", RichLog)
         shared = panes.size.height - alerts.outer_size.height - 1
+        # TODO: #601 - filter_list_share (advanced): most of the room
         half = max(self.FEWEST, shared // 2)
 
         return min(self.fit_rows(), half)

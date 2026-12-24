@@ -266,11 +266,14 @@ def short_date(value: object, now: datetime) -> str:
         return one_line(value)[:10]
 
     if when.date() == now.date():
+        # TODO: #601 - list_time_format (advanced): mail of today
         return when.strftime("%H:%M")
 
     if when.year == now.year:
+        # TODO: #601 - list_day_format (advanced): mail of this year
         return when.strftime("%b %d")
 
+    # TODO: #601 - list_date_format (advanced): older mail
     return when.strftime("%Y-%m-%d")
 
 
@@ -288,6 +291,7 @@ def sender(value: object) -> str:
 ADDRESS_HEADERS = ("to", "cc", "bcc", "reply-to")
 
 # How many lines one header's value may take in the readable view.
+# TODO: #601 - header_lines (advanced): most lines of one header
 HEADER_LINES = 3
 
 
@@ -528,6 +532,7 @@ def local_date(value: str) -> str:
     if when.tzinfo is not None:
         when = when.astimezone()
 
+    # TODO: #601 - message_date_format (advanced): Date header
     return when.strftime("%a %d %b %Y %H:%M")
 
 
@@ -1043,6 +1048,7 @@ def apply_where(plan: dict) -> str:
 
 
 # How many of the matching messages the plan lists by name.
+# TODO: #601 - plan_sample (advanced): messages an apply names
 SAMPLE = 4
 
 
@@ -1112,6 +1118,7 @@ def apply_lines(plan: dict, now: datetime) -> list[str]:
         lines.append("")
         lines += [
             f"  {short_date(item.get('received'), now):<10}  "
+            # TODO: #601 - plan_from_width (advanced): From in a plan
             f"{padded(sender(item.get('from')), 18)}  "
             f"{one_line(str(item.get('subject') or ''))}"
             for item in shown

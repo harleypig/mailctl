@@ -47,11 +47,14 @@ __all__ = [
 # a blank row; and the columns outside it: its border and padding.
 AROUND = 4
 BESIDE = 4
+# TODO: #601 - popup_width (advanced): a popup's width
 WIDTH = 74
 
 # How long a check runs before it says that a server may take its time,
 # and the most rows another request's failure may take over the buttons.
+# TODO: #601 - check_slow_after (advanced): when it says so
 SLOW = 10.0
+# TODO: #601 - check_failure_rows (advanced): most rows
 FAILURE_ROWS = 8
 
 SILENT = "mailctl can wait over a minute for a server that does not answer."
@@ -593,6 +596,7 @@ class CheckScreen(Popup):
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
         self.begin()
+        # TODO: #601 - wait_tick (advanced): indicator's step, seconds
         self.set_interval(0.1, self.show_running)
 
     # ------------------------------------------------------------------------

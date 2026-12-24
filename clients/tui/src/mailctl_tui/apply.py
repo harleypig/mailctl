@@ -233,6 +233,7 @@ class ApplyScreen(Framed):
     ) -> None:
         event.stop()
         choice = str(event.option.id or "")
+        # TODO: #601 - apply_max_messages (simple): mailctl's own
         params: dict = {"name": self.name_applied}
 
         if choice.startswith("folder:"):

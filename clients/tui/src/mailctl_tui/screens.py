@@ -141,6 +141,7 @@ LIKE_PARAMETERS = ("like", "build_filter")
 # down the list asks for nothing until it stops, and short enough that a
 # single press reads as at once. Tests patch it, as Textual has no clock
 # to fake.
+# TODO: #601 - follow_after (advanced): seconds of rest
 FOLLOW_AFTER = 0.2
 
 # How long each second of the countdown before a message is marked read
@@ -150,11 +151,13 @@ COUNT_EVERY = 1.0
 # How long, in seconds, Escape only warns after a load of more messages in a
 # search: pressed a moment too late to stop the load, it would leave the
 # search and lose the longer list (#623). Tests patch it, for the same reason.
+# TODO: #601 - escape_grace (advanced): seconds
 ESCAPE_GRACE = 1.0
 
 # How many requests one load of more messages may send, where so much new
 # mail came in that the message highlighted is past what was asked for; and
 # what is said where it still is after the last (#623).
+# TODO: #601 - load_requests (advanced): most requests
 LOAD_REQUESTS = 3
 MUCH_NEW_MAIL = "A lot of new mail came in; the highlight has moved."
 
@@ -256,6 +259,7 @@ class MessageList(DataTable):
         event.prevent_default()
         meta = event.style.meta
 
+        # TODO: #601 - double_click_time (advanced): Textual's own 0.5 s
         if event.chain >= 2:
             # A double click opens the message, as Enter does, where the
             # double_click_message setting says to; else it does no more
@@ -366,7 +370,9 @@ class MailScreen(Framed):
     # The state's heading is blanks, as wide as the longest state, so the
     # columns after it stay put when a message is flagged (#520).
     HEADINGS = ("  ", "Date", "From", "Subject")
+    # TODO: #601 - mail_column_shares (advanced): From to Subject
     WEIGHTS = (0, 0, 2, 3)
+    # TODO: #601 - mail_from_width (advanced): most columns of From
     CAPS = (None, None, 18, None)
 
     # The ways on from a search that has no results, by the command each
@@ -384,6 +390,7 @@ class MailScreen(Framed):
         height: 1fr;
     }
     MailScreen #folder-pane {
+        /* TODO: #601 - folder_width (simple): folder column; in tui.toml */
         width: 10;
     }
     MailScreen.-tree-hidden #folder-pane {
@@ -411,6 +418,7 @@ class MailScreen(Framed):
         layout: horizontal;
     }
     MailScreen #list-pane {
+        /* TODO: #601 - message_list_height (simple): list over message */
         height: 40%;
     }
     MailScreen.-side #list-pane {
@@ -514,10 +522,12 @@ class MailScreen(Framed):
         # Whether the source of the message shown was being read when
         # something else was asked, and so is still to be read (#646).
         self.source_owed = False
+        # TODO: #601 - message_source (advanced): start on the source
         self.raw = False
         # Whether every header is shown, for this run only; the message it
         # was turned on over, and the text being read there; and how wide
         # the pane was when the headers were last drawn (#624).
+        # TODO: #601 - every_header (simple): start with them all
         self.every_header = False
         self.read_before: tuple[tuple | None, tuple[str, int] | None] = (
             None,
@@ -2908,6 +2918,7 @@ class MailScreen(Framed):
         folder, uidvalidity, uid = key
         messages = self.listing.get("messages", [])
         message = messages[self.query_one("#messages", DataTable).cursor_row]
+        # TODO: #601 - delete_max_messages (simple): mailctl's own
         params: dict = {"folder": folder}
 
         if uidvalidity is not None:
@@ -2922,6 +2933,7 @@ class MailScreen(Framed):
 
             return
 
+        # TODO: #601 - delete_action (simple): what each key does
         if action == "delete_for_good":
             params["discard"] = True
 
@@ -4315,6 +4327,7 @@ class AddScreen(Framed):
 
     # Below this width a label goes above its field, so nothing scrolls
     # sideways (R19).
+    # TODO: #601 - narrow_below (advanced): labels above fields
     NARROW = 70
 
     DEFAULT_CSS = (
@@ -4553,6 +4566,7 @@ class AddScreen(Framed):
         done = self.original_actions
         flags = [str(flag).lower() for flag in done.get("flags", [])]
         start = {
+            # TODO: #601 - new_folder_in_webmail (simple): box ticked
             "subscribe": True,
             "mark_read": "\\seen" in flags,
             "keep": bool(done.get("keep")),

@@ -322,6 +322,7 @@ class Lines:
     def code(self, source: str) -> None:
         """The filter's text from column 2, its own lines kept, each one
         too long wrapped at a space (#584)."""
+        # TODO: #601 - tab_width (advanced): a tab in a filter's text
         for line in block(source).expandtabs(4).split("\n"):
             for part in at_spaces(line, self.width - HEADING):
                 self.lines.append(Text(" " * HEADING + part))

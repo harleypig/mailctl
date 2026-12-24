@@ -68,10 +68,12 @@ OLD_HEADERS = ["To", "From", "Subject", "Date"]
 
 # The folder column's width: as it is by default, and its limits.
 WIDTH = 10
+# TODO: #601 - folder_width_limits (advanced): least and most
 WIDTH_LIMITS = (6, 40)
 
 # How long a message is open before it is marked read, in seconds, at most;
 # or this word, for one the TUI never marks by itself (#519).
+# TODO: #601 - longest_delay (advanced): most mark_read_after may be
 LONGEST_DELAY = 60
 NEVER = "never"
 
@@ -229,15 +231,25 @@ class Prefs:
     which a save compares against; and what the status line says of the
     files: empty when both were read as kept."""
 
+    # TODO: #601 - theme (simple): colours; in tui.toml
     theme: str = DEFAULT
+    # TODO: #601 - layout (simple): list over or beside; in tui.toml
     layout: str = LAYOUTS[0]
+    # TODO: #601 - folder_width (simple): folder column; in tui.toml
     folder_width: int = WIDTH
+    # TODO: #601 - folder_tree (simple): tree at start; in tui.toml
     folder_tree: str = TREE_STATES[0]
+    # TODO: #601 - filter_list (simple): list's rows; in tui.toml
     filter_list: int = 0
+    # TODO: #601 - headers (simple): a message's; in tui.toml
     headers: list[str] = field(default_factory=lambda: list(HEADERS))
+    # TODO: #601 - double_click_filter (simple): edits; in tui.toml
     double_click_filter: bool = True
+    # TODO: #601 - double_click_message (simple): opens; in tui.toml
     double_click_message: bool = True
+    # TODO: #601 - double_click_folder (simple): unfolds; in tui.toml
     double_click_folder: bool = False
+    # TODO: #601 - mark_read_after (simple): seconds; in tui.toml
     mark_read_after: int | str = 0
     open_folders: list[str] = field(default_factory=list)
     next_tip: int = 0
@@ -346,6 +358,7 @@ def load(settings_at: Path, state_at: Path | None = None) -> Prefs:
 def shown_briefly(value: object) -> str:
     words = json.dumps(value, default=str)
 
+    # TODO: #601 - bad_value_shown (advanced): characters quoted
     return words if len(words) <= 30 else words[:29] + "…"
 
 

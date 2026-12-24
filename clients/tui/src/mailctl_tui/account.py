@@ -35,6 +35,7 @@ ONCE = "once"
 DELAY = "delay"
 
 # The seconds a delay starts at, where none has been given this run.
+# TODO: #601 - first_delay (advanced): delay offered first
 FIRST_DELAY = 3
 
 
