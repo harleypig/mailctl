@@ -1631,7 +1631,9 @@ def folder_rename_result(record) -> dict:
     """What ``folder rename`` did, then what reading the account back
     found. ``ok`` is false where any check failed; a failed check's
     ``operation`` names the command that would set it right, given
-    ``arguments``. ``backup`` is null where no filter changed."""
+    ``arguments``. ``backup`` is null where no filter changed.
+    ``subscriptions_not_attempted`` are the subscription changes left once
+    mailctl could not log in again."""
     plan_record = record.plan
 
     return _document(
@@ -1646,6 +1648,10 @@ def folder_rename_result(record) -> dict:
             "subscribed": list(record.subscribed),
             "unsubscribed": list(record.unsubscribed),
             "subscription_errors": list(record.subscription_errors),
+            "subscriptions_not_attempted": [
+                {"folder": change.folder, "subscribe": change.subscribe}
+                for change in record.not_attempted
+            ],
             "ok": record.ok,
             "checks": [
                 {

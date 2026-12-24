@@ -36,7 +36,8 @@ server refuses every login. A mail connection already open is reset at its
 next NOOP once that server is unreachable. ``mail_connections`` says how
 each of the next mail connections goes: ``drops`` logs in and is reset at
 its first FETCH, ``refuses`` refuses the login, ``silent`` never answers
-it, and ``unreachable`` is refused before any login.
+it, and ``unreachable`` is refused before any login. ``write_drops``
+names a mail write whose next call resets the connection.
 
 The items each IMAP FETCH asks for are appended to the file's
 ``imap_fetches``, so a test can see what was never read.
@@ -487,7 +488,12 @@ def recorded(name: str, write):
         state.setdefault("imap_writes", []).append(
             json.loads(json.dumps([name, *args], default=str))
         )
+        dropped = state.get("write_drops") == name
+        state["write_drops"] = None if dropped else state.get("write_drops")
         save(state)
+
+        if dropped:
+            raise ConnectionResetError("connection reset by peer")
 
         return write(*args)
 

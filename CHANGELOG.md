@@ -649,6 +649,27 @@ BUG FIXES:
   Escape stopped that instead, and the folder column, or the line under the
   filter list, stayed where it had been dragged. Now the drag is undone
   and the loading goes on; Escape again stops it.
+* **`folder rename` no longer sends a refused password once per folder**
+  ([#704]). It could happen when the connection dropped just after the rename
+  and the server then refused the password. mailctl then logged
+  in again for every subscription left to change, and once or twice more to
+  read the account back, which could be enough for a server to lock the
+  account. Now it stops at the first change that fails because mailctl
+  cannot connect or log in. It lists each subscription still to change, with
+  the command for it. The filters are updated as before, and any other
+  failure still lets the next change go ahead. In the API's result, the new
+  `subscriptions_not_attempted` lists the changes that were not tried. The
+  errors `rename_interrupted` and `rename_not_activated` now list the
+  subscription changes not made, in the message and in
+  `fields.subscriptions_not_made`.
+* **A command mailctl suggests can be pasted when a name in it needs
+  quoting** ([#704]). For a folder named `My Lists`, `folder rename`
+  suggested `mailctl folder subscribe INBOX.My Lists`, which fails. The name
+  is now quoted, there and in every other suggested command.
+* **`server test` stops when the password is refused while it checks the
+  saved baseline** ([#704]). It used to go on to the filter server with the
+  same password. It now exits 1, where before it exited 0 if the filter
+  server took the password.
 
 NOTES:
 
@@ -2894,3 +2915,4 @@ NOTES:
 [CVE-2026-115559]: https://www.cve.org/CVERecord?id=CVE-2026-115559
 [GHSA-m36c-mjgf-j579]: https://github.com/tonioo/sievelib/security/advisories/GHSA-m36c-mjgf-j579
 [#599]: https://github.com/harleypig/mailctl/issues/599
+[#704]: https://github.com/harleypig/mailctl/issues/704

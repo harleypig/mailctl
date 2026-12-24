@@ -4,6 +4,7 @@ import errno
 import io
 import json
 import os
+import shlex
 import sys
 import warnings
 
@@ -546,3 +547,28 @@ def test_filter_list_words_what_each_step_acts_with(step, words):
     """The folder and the flag a filter read back acts with are named, and
     several flags are said as several (#504)."""
     assert cli.describe_steps([step]) == words
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "name", ["INBOX.Lists", "INBOX.My Lists", "INBOX.Bob's", "a; b $HOME"]
+)
+def test_a_suggested_command_can_be_pasted(name):
+    """#704. Red if a name with a space or a quote reaches the shell as
+    anything but one word."""
+    command = cli.command_for("folder rename", (name, "INBOX.New"))
+
+    assert shlex.split(command) == [
+        "mailctl",
+        "folder",
+        "rename",
+        name,
+        "INBOX.New",
+    ]
+
+
+# ----------------------------------------------------------------------------
+def test_a_suggested_command_quotes_only_what_needs_it():
+    assert cli.command_for("folder subscribe", ("INBOX.Lists",)) == (
+        "mailctl folder subscribe INBOX.Lists"
+    )

@@ -96,6 +96,8 @@ mailctl server test
 It prints the same settings and IMAP section, and then:
 
 * `Baseline:`, one line, only if you have saved a baseline for this host.
+  If the password is refused during this check, the test ends here, before
+  the filter server's own section, and exits 1.
 * `ManageSieve: connected`, then `Sieve extensions`, one table in
   alphabetical order: every extension the server lists plus every one
   mailctl knows, each `available` or `unavailable` — read from the server,

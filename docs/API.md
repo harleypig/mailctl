@@ -107,7 +107,7 @@ The pairs. Every `.plan` returns `{"plan_id", "document"}`, and every
 | `filterset.activate` | `name` | `{"command", "filterset", "backup"}`: the filter set that runs now, and the copy of the one it stood down, `null` where none ran |
 | `filterset.deactivate` | | the same, `filterset` `null`: none runs, so no filter runs on new mail |
 | `folder.create` | `folder`, `subscribe?` | `{"command", "folder", "subscribed", "subscribe_error", "by_subscription"}` |
-| `folder.rename` | `old`, `new` | `{"command", "old", "new", "filterset", "backup", "subscribed", "unsubscribed", "subscription_errors", "ok", "checks"}` |
+| `folder.rename` | `old`, `new` | `{"command", "old", "new", "filterset", "backup", "subscribed", "unsubscribed", "subscription_errors", "subscriptions_not_attempted", "ok", "checks"}` |
 | `folder.subscribe`, `folder.unsubscribe` | `folder` | `{"command", "folder", "subscribed"}` |
 | `mail.mark` | `uids`, `folder?`, `uidvalidity?`, `read?`, `flagged?`, `keywords?`, `no_keywords?` | `{"command", "folder", "added", "removed"}` |
 | `mail.move` | `uid` or `uids`, `destination`, `folder?`, `uidvalidity?`, `max_messages?` | `{"command", "folder", "destination", "uid", "moved"}`; for `uids`, `uid` gives way to `uids` |
@@ -352,6 +352,22 @@ was shown is what runs.
   `folder.rename.execute` with no filter to repoint uploads nothing and is
   refused the same way, before the folder is touched.
   Make a new plan.
+* **A `folder.rename.execute` that cannot log in again stops changing
+  subscriptions.** After the folder is renamed, a subscription change that
+  fails is listed in `subscription_errors` and the next one is tried. If a
+  change fails with `auth_failed`, `connection_failed`, or `tls_failed`, no
+  other change is tried, so a refused password is not sent once per folder.
+  `subscriptions_not_attempted`, otherwise empty, then lists the changes
+  left, each `{"folder", "subscribe"}`. `subscribe` is `false` for a folder
+  still to be unsubscribed. The account is not read back, so `ok` is
+  `false`. `checks` holds one failed check saying so, with no command, then
+  one for each change that failed or was not tried, with the command that
+  makes it. Those commands fail until mailctl can log in again.
+* **A `folder.rename.execute` that fails after the folder is renamed**, as
+  `rename_interrupted` or `rename_not_activated`, lists the subscription
+  changes that failed or were not tried in the error's
+  `fields.subscriptions_not_made`, in the same form. It is empty where every
+  change was made.
 * `filter.apply.execute`, `mail.move.execute`, and `mail.delete.execute`
   hold the plan to its own ceiling again. Those three and
   `mail.mark.execute` also check the folder's UIDVALIDITY again. A refusal
