@@ -173,10 +173,10 @@ def check_config(session: Session, config: Config) -> ConfigCheck:
     probe = None
 
     if failure is None:
-        # A server may hold back the login after a refused one, as Dovecot
-        # does. The rule half goes first because it waits less for a login
-        # than the mail half, so the one held back is the one waited for
-        # longest (#608 - partial check).
+        # The rule half goes first because the mail half waits longer for a
+        # login, and the second login is the one held back after a refused
+        # one. Both now wait longer than Dovecot was measured to hold one,
+        # so this is a margin, not a need (#608 - partial check).
         #
         # In a finally: a cancel between the halves must not keep a
         # password the first one refused.

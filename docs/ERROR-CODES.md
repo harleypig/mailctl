@@ -216,7 +216,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | Code | Means |
 |------|-------|
 | `connection_failed` | the server cannot be reached, or the protocol failed while connecting |
-| `tls_failed` | TLS failed: the handshake did, or the ManageSieve server refused STARTTLS; no login was sent |
+| `tls_failed` | the TLS handshake failed, or the ManageSieve server refused STARTTLS; no login was sent |
 | `starttls_not_offered` | the ManageSieve server does not offer STARTTLS, which the TLS mode asked for; nothing was sent |
 | `auth_failed` | the server refused the login |
 | `noop_failed` | the mail connection's liveness check failed |
@@ -272,10 +272,11 @@ answer that keeps arriving is never cut off.
   accepted the change and only reading the folder list back failed; the
   message then says so.
 
-**The filter server is waited for too, with limits of its own.** Each of its
-addresses has 15 seconds to accept the connection, and its answer to the
-login has 30, because a server may hold that back for many seconds after a
-wrong password. Past either limit the run fails as `connection_failed`.
+**The filter server (ManageSieve) has time limits of its own.** Each of its
+addresses has 15 seconds to accept the connection. The server then has 30
+seconds to answer the login, because it may hold its answer back for many
+seconds after a wrong password. Past either limit the run fails as
+`connection_failed`.
 
 `connection_failed` and the ManageSieve half's `tls_failed` and
 `starttls_not_offered` carry the provider's advice in `fields.advice`:

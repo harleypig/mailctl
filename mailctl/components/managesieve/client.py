@@ -56,7 +56,7 @@ __all__ = [
 ]
 
 # sievelib's own hard-coded read timeout, in seconds, so a caller that sets
-# nothing sees no change.
+# nothing sees no change in any read but the login's.
 DEFAULT_TIMEOUT = 5.0
 
 # How long, in seconds, one address of the server may take to accept the
@@ -64,11 +64,12 @@ DEFAULT_TIMEOUT = 5.0
 # system's, over two minutes on Linux (#690 - filter server connect).
 CONNECT_TIMEOUT = 15.0
 
-# How long, in seconds, the server may take to answer the login. Dovecot
-# holds the answer back after refused logins from the same address, longer
-# each time: Dovecot 2.4 in the container tier, on 2026-12-24, took up to
-# 17.0 s to refuse the next one and 15.0 s to accept a right one. The rest
-# is room for a slower server.
+# How long, in seconds, the server may take to answer the login. After
+# refused logins from an address, Dovecot holds back its answer to the next
+# login from it, longer each time up to a limit. Measured on 2026-12-24 UTC
+# against Dovecot 2.4 in the container tier: up to 17.0 s to refuse a wrong
+# password, and 15.0 s to accept the right one after that. The limit here is
+# above both, to leave room for a slower server.
 LOGIN_TIMEOUT = 30.0
 
 # What the client raises when the server said BYE or the socket hit EOF.
@@ -537,9 +538,9 @@ class SieveSession:
 
         ``tls`` is ``starttls``, ``ssl`` (implicit TLS), or ``none``.
         ``timeout`` is how long, in seconds, one read may wait on the
-        server before the session fails; ``login_timeout`` is that for the
-        answer to the login, and ``connect_timeout`` for each address of
-        the server to accept the connection.
+        server before the session fails. ``login_timeout`` is the same
+        limit for the answer to the login. ``connect_timeout`` is how long
+        each address of the server may take to accept the connection.
 
         ``password`` is called only as the connection is made, so a prompt
         or a credential command runs when it is needed and never merely
@@ -632,6 +633,16 @@ class SieveSession:
                     f"UTF-8, so the login was not sent",
                     code="credentials_not_utf8",
                     fields={"which": which},
+                ) from None
+
+            except UnicodeDecodeError:
+                # sievelib decodes the text of a status line. The error
+                # holds that text, which may repeat what the server was
+                # sent, so it is neither quoted nor chained.
+                raise SieveConnectionError(
+                    f"ManageSieve error talking to {where} -- the server's "
+                    f"answer is not valid UTF-8.",
+                    code="connection_failed",
                 ) from None
 
             except _StartTLSNotOffered as exc:

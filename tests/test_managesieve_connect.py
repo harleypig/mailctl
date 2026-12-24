@@ -1,8 +1,8 @@
 """How long connecting to the filter server may wait, and what a failure on
 the way is called (#690).
 
-What is under test is a wait on a real socket ending, which a scripted one
-cannot show, so these tests connect to a loopback port. The limits are a
+These tests check that a wait on a real socket ends. A scripted socket
+cannot show that, so they connect to a loopback port. The limits are a
 fraction of a second, injected through the session's own arguments.
 """
 
@@ -11,6 +11,7 @@ import signal
 import socket
 import threading
 import time
+import traceback
 from collections.abc import Callable
 
 import pytest
@@ -23,8 +24,8 @@ from mailctl.components.managesieve.client import (
 )
 from mailctl.config import Secret, password_refused
 
-# Seconds. STALL is the limit a test expects to be reached, LATE an answer
-# that comes after it, and HOLD a limit no test should reach.
+# Seconds. STALL is the limit a test expects to be reached, LATE a delay
+# longer than STALL, and HOLD a limit no test should reach.
 STALL = 0.3
 LATE = 0.8
 HOLD = 8.0
@@ -134,8 +135,8 @@ def session(
 
 # ----------------------------------------------------------------------------
 def reply(line: bytes, after: float = 0.0) -> Answer:
-    """Answer the one command that comes with ``line``, then wait for the
-    client to say more or go."""
+    """Answer the first command with ``line``, ``after`` seconds later, then
+    wait for the client to say more or go."""
 
     def answer(client: socket.socket, received: list[bytes]) -> None:
         received.append(client.recv(4096))
@@ -227,6 +228,30 @@ def test_a_failed_handshake_is_a_tls_failure(serve, tls):
 
     assert caught.value.code == "tls_failed"
     assert b"AUTHENTICATE" not in b"".join(received)
+
+
+# ############################################################################
+# A refusal that is not UTF-8
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("tls", ["starttls", "none"])
+def test_a_refusal_that_is_not_utf8_is_coded_and_not_quoted(serve, tls):
+    """The refusal of STARTTLS, then of the login. Red if the decoding
+    error escapes, or if what the server sent is shown: it may repeat what
+    it was sent, the login included."""
+    port, _ = serve(reply(b'NO "sent-back \xff\xfe"\r\n'))
+
+    with pytest.raises(MailctlError) as caught:
+        session(port, tls=tls).open()
+
+    shown = "".join(traceback.format_exception(caught.value))
+
+    assert caught.value.code == "connection_failed"
+    assert "UTF-8" in str(caught.value)
+    assert "sent-back" not in shown
+    assert "0xff" not in shown
 
 
 # ############################################################################
