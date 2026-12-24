@@ -279,9 +279,15 @@ seconds after a wrong password. Past either limit the run fails as
 `connection_failed`.
 
 **Unexpected text before TLS starts** means that somebody between mailctl
-and the filter server may be altering the connection. Try again from a
-network you trust. This `tls_failed` carries no advice in `fields`, because
-no setting puts it right.
+and the filter server or the mail server may be altering the connection. Try
+again from a network you trust. This `tls_failed` carries no advice in
+`fields`, because no setting puts it right.
+
+**The mail server is checked for it on port 143 only,** the one port where
+its connection starts without TLS. mailctl makes the check itself, so port
+143 is safe on every Python version mailctl supports, including those with
+the fault [CVE-2026-115559][imaplib-cve]. mailctl 1.1.0 and older do not
+make it: use port 993, the default, with those.
 
 **A filter server that offers only DIGEST-MD5 cannot be used.** mailctl does
 not have that login method, so it reports `auth_failed` without sending a
@@ -297,3 +303,4 @@ check, in its message.
 [promise]: ../RELEASING.md#what-v1-promises
 [out]: SCRIPTING.md
 [api-errors]: API.md#errors
+[imaplib-cve]: https://www.cve.org/CVERecord?id=CVE-2026-115559

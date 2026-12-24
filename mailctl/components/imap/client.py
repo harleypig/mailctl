@@ -52,6 +52,7 @@ __all__ = [
     "ImapConnectionError",
     "ImapSession",
     "ImapTLSError",
+    "ImapTextBeforeTLSError",
     "Revealable",
     "connection_lost",
 ]
@@ -123,6 +124,11 @@ class ImapConnectionError(MailctlError):
 
 class ImapTLSError(MailctlError):
     """The server was reached and TLS failed."""
+
+
+class ImapTextBeforeTLSError(ImapTLSError):
+    """Somebody may be altering the connection, so advice to change a
+    setting would be wrong."""
 
 
 class NoSuchMessage(MailctlError):
@@ -311,7 +317,7 @@ class ImapSession:
                 unopened.callback(_shut_down, client)
 
                 if not use_ssl:
-                    client.starttls()
+                    self._start_tls(client)
 
                 self._watch_responses(client, greeting=use_ssl)
 
@@ -369,6 +375,51 @@ class ImapSession:
             f"{len(self._folders)} folders, "
             f"{len(self._subscribed)} subscribed"
         )
+
+    # ------------------------------------------------------------------------
+    def _start_tls(self, client: IMAPClient) -> None:
+        """Start TLS, believing nothing that was sent before it.
+
+        A server says nothing between its OK to STARTTLS and the handshake,
+        so text there came from somebody else on the network, and is
+        refused. Left alone, some Python versions read it as the server's
+        answer over TLS (CVE-2026-115559). A server may speak before its OK,
+        so what came then is dropped instead (RFC 9051 section 6.2.1); most
+        Python versions keep it, and add it to a later answer.
+
+        The check runs as the OK is read, through the private reader
+        :meth:`_watch_responses` wraps, because a fixed Python makes one of
+        its own straight after, and reports it as a lost connection.
+        """
+        imap: Any = client._imap
+        read = imap._get_response
+
+        def read_checking():
+            line = read()
+
+            if not _accepts(line):
+                return line
+
+            # Only the OK to STARTTLS is checked: after a later one, more
+            # text may be the server's own.
+            imap._get_response = read
+
+            if _text_waiting(imap):
+                raise ImapTextBeforeTLSError(
+                    f"TLS failure against {self.host}:{self.port} -- "
+                    f"unexpected text arrived before TLS started, so "
+                    f"somebody may be altering the connection; no login was "
+                    f"sent. Try again from a network you trust.",
+                    code="tls_failed",
+                )
+
+            return line
+
+        imap._get_response = read_checking
+        client.starttls()
+        imap._get_response = read
+
+        imap.untagged_responses.clear()
 
     # ------------------------------------------------------------------------
     def _watch_responses(self, client: IMAPClient, greeting: bool) -> None:
@@ -1510,6 +1561,37 @@ class ImapSession:
                 f"sort in {folder!r} failed -- {exc}{_read_outcome(exc)}",
                 code="search_failed",
             ) from exc
+
+
+# ----------------------------------------------------------------------------
+def _accepts(line: bytes | None) -> bool:
+    """Whether a response line is a command's own OK, not an untagged one."""
+    tag, _, answer = (line or b"").partition(b" ")
+
+    return tag != b"*" and answer.startswith(b"OK ")
+
+
+# ----------------------------------------------------------------------------
+def _text_waiting(imap: Any) -> bool:
+    """Whether the server has sent more than has been used, whether imaplib
+    has read it yet or not.
+
+    A byte found is used up, so the connection is good only for closing.
+    """
+    sock = imap.socket()
+    limit = sock.gettimeout()
+    sock.settimeout(0)
+
+    # With nothing to read, Python 3.14 and later raise, and earlier ones
+    # return None.
+    try:
+        return bool(imap.read(1))
+
+    except BlockingIOError:
+        return False
+
+    finally:
+        sock.settimeout(limit)
 
 
 # ----------------------------------------------------------------------------
