@@ -2032,6 +2032,32 @@ SCENARIOS = {
         ["folder", "create", "Money", "--yes"],
         PARENT_ONLY,
     ),
+    "create-folder-parent-only-variant": (
+        ["folder", "create", "Money", "--dry-run"],
+        {"folders": [*PARENT_ONLY["folders"], ("INBOX.money", True)]},
+    ),
+    "apply-parent-only-create-nosub": (
+        [
+            "filter",
+            "apply",
+            *GITHUB,
+            "--move-to",
+            "Money",
+            "--create-folder",
+            "--no-subscribe",
+            "--yes",
+        ],
+        PARENT_ONLY,
+    ),
+    "apply-name-parent-only": (
+        ["filter", "apply", "--name", "money", "--dry-run"],
+        {
+            **PARENT_ONLY,
+            "script": 'require ["fileinto"];\n# rule:[money]\n'
+            'if header :contains "from" "github.com"\n{\n'
+            '\tfileinto "INBOX.Money";\n}\n',
+        },
+    ),
     "subscribe-parent-only": (["folder", "subscribe", "Money"], PARENT_ONLY),
     "create-folder-exists-nosub": (
         ["folder", "create", "Lists", "--no-subscribe"],
@@ -2825,6 +2851,10 @@ SCENARIOS = {
             "--create-folder",
             "--yes",
         ],
+        PARENT_ONLY,
+    ),
+    "add-parent-only-saved": (
+        ["filter", "add", *GITHUB, "--move-to", "Money"],
         PARENT_ONLY,
     ),
     "add-parent-only": (

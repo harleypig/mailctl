@@ -1,0 +1,16 @@
+$ mailctl filter apply --name money --dry-run
+exit: 1
+--- stdout
+Filter: 'money', as saved
+
+--- stderr
+mailctl: 'INBOX.Money' exists only as a parent of other folders, so no mail can go there; nothing was changed. 'mailctl folder create INBOX.Money' makes it a folder that can hold mail, and keeps the folders under it; then run this again.
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls
+('login', 'user@example.com')
+('logout',)

@@ -413,9 +413,9 @@ mailctl mail move 4127 Archive --uidvalidity 1727000000
 (the source folder by default). A UID the folder does not hold, a folder
 that is not there, and a move into the folder the messages are already in
 are each refused before anything is sent, and one missing UID among
-several refuses them all. So is a move into a folder that exists only as the
-parent of others: run `mailctl folder create` on it first (see [*Manage
-folders*](#manage-folders)). More than 500 messages at once are refused
+several refuses them all. A move into a folder that exists only as the
+parent of others is refused too: run `mailctl folder create` on it first (see
+[*Manage folders*](#manage-folders)). More than 500 messages at once are refused
 unless `--max-messages` allows them. A moved message has a new UID in the
 folder it moved to: list that folder again before using it.
 
@@ -462,7 +462,8 @@ provider*][folders]).
 A folder can be listed and still not hold mail. Creating `Finances/Shops`
 alone leaves `Finances` only as its parent, and mail cannot be moved or filed
 there. `mailctl folder create Finances` makes it a folder that can hold mail,
-and keeps the folders under it.
+and keeps the folders under it. If another folder's name differs from it only
+in case, `folder create` warns and goes on, since `Finances` is listed already.
 
 ## Manage the filters
 

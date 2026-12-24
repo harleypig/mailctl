@@ -1018,11 +1018,13 @@ def test_a_search_failure_names_the_folder(imap_session, fake_imap):
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("said", ["no such mailbox", "no such mailbox."])
 def test_selecting_a_missing_folder_points_at_the_folders_command(
-    imap_session, fake_imap
+    imap_session, fake_imap, said
 ):
-    """Folder names are discovered, so the error has to say where to look."""
-    fake_imap.failures["select_folder"] = IMAPClientError("no such mailbox")
+    """Folder names are discovered, so the error has to say where to look.
+    Red if a server's own full stop is followed by a second."""
+    fake_imap.failures["select_folder"] = IMAPClientError(said)
 
     criteria = Criteria()
     criteria.add("from", "a@example.com")
@@ -1034,7 +1036,7 @@ def test_selecting_a_missing_folder_points_at_the_folders_command(
     assert "mailctl" not in str(caught.value)
     assert caught.value.code == "folder_unopenable"
     assert error_text(caught.value).endswith(
-        "no such mailbox. Run 'mailctl folder list' to see the exact names "
+        "-- no such mailbox. Run 'mailctl folder list' to see the exact names "
         "this server uses."
     )
 

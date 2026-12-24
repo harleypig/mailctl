@@ -369,8 +369,8 @@ class FolderListing:
 
     # ------------------------------------------------------------------------
     def parent_only(self, folder: str) -> bool:
-        """Whether a folder the host lists only holds other folders, so no
-        mail can go in it."""
+        """Whether ``folder`` is listed only because it holds other folders,
+        so that no mail can go in it."""
         return any(same_folder(name, folder) for name in self.unselectable)
 
     # ------------------------------------------------------------------------

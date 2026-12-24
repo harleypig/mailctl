@@ -73,8 +73,8 @@ exit status. `server probe --json` prints its own versioned document (see
   it as mail arrives), `create-and-on-delivery` (both), or
   `uncreatable`. Its `parent_only` is `true` where the folder is listed only
   as the parent of others, so it cannot hold mail; its `status` is then the
-  one a folder that does not exist would have. `diff.label` names the language the diff's text is in
-  (`sieve` on MXroute).
+  one a folder that does not exist would have. `diff.label` names the
+  language the diff's text is in (`sieve` on MXroute).
 * A `mail move` plan holds `folder`, `uidvalidity`, `destination`, and
   `message`, the one message, as in `search`; with several UIDs, `count`
   and `messages` take the place of `message`. A `mail delete` plan holds
@@ -159,6 +159,13 @@ the error line.
 | 2 | the command line was rejected before anything ran — an unknown command or option, a value that cannot be read, `--no-subscribe` without `--create-folder`; the usage and the reason are text, and under `--json` one coded JSON line follows them |
 | 3, 4 | `server baseline check` only: informational, or serious, drift |
 | 130 | interrupted |
+
+A folder that exists only as the parent of others cannot hold mail, so `mail
+move` and `filter apply` into it, and `folder subscribe` on it, exit 1 with
+the code `folder_parent_only`. Their dry runs do too, and so does a `filter
+apply` that matches no mail. `filter apply --create-folder` makes the folder
+able to hold mail when there is mail to put in it. `folder create` on such a
+folder makes a change, so it needs `--yes` where there is no terminal.
 
 An option is matched by its whole name, never by a prefix: `--jso` is
 refused rather than taken as `--json`. A rejected command line never

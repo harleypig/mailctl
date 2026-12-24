@@ -740,6 +740,7 @@ def test_a_folder_that_only_holds_folders_is_created(
 
     assert plan.changes
     assert plan.target.parent_only
+    assert plan.target.case_variants == (("INBOX.money",) if beside else ())
     assert plan.missing_parents == ()
 
     utilities.folders.execute_folder_creation(sessions, plan)
@@ -753,10 +754,14 @@ def test_a_target_that_only_holds_folders_is_planned_as_not_there(
     parent_only, sessions, imap_config
 ):
     """#711: red if a filter's target is reported as a folder mail can go
-    to."""
+    to, or the folder beside it that differs in case is not."""
+    parent_only.listing.append(((), b".", b"INBOX.money"))
+    sessions.transport.read_folders()
+
     plan = utilities.folders.plan_folder(sessions, imap_config, "Money")
 
     assert plan.status == utilities.folders.FOLDER_MISSING
+    assert plan.case_variants == ("INBOX.money",)
     assert plan.parent_only
 
 

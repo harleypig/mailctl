@@ -1245,7 +1245,8 @@ class ImapSession:
 
             raise MailctlError(
                 (
-                    f"cannot open folder {folder!r} -- {exc}. "
+                    f"cannot open folder {folder!r} -- "
+                    f"{str(exc).rstrip('.')}. "
                     f"{case_variant_hint(folder, self._folders)}"
                 ).rstrip(),
                 code="folder_unopenable",

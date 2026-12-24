@@ -217,7 +217,8 @@ def test_delete_from_trash_is_for_good(account, three):
 def parent(account):
     """``Money``, never created: only ``Money.Shop`` is, with one message
     in it. That Dovecot lists the parent, as one that cannot be opened, is
-    asserted, not assumed. The Message-ID of the message under it."""
+    asserted, not assumed. Returns the Message-ID of the message in
+    ``Money.Shop``."""
     with account.imap() as client:
         client.create_folder("Money.Shop")
         marks = {

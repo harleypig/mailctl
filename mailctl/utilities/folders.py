@@ -460,10 +460,8 @@ def plan_folder(
     if listing is not None and listing.holds_mail(folder):
         return FolderPlan(status=FOLDER_EXISTS, **shape)
 
-    if listing is not None and listing.parent_only(folder):
-        shape["parent_only"] = True
-
-    elif listing is not None:
+    if listing is not None:
+        shape["parent_only"] = listing.parent_only(folder)
         shape["case_variants"] = tuple(listing.case_variants(folder))
 
     delivery = session.dialect.delivery_create(
@@ -689,6 +687,7 @@ def plan_folder_creation(
             status=FOLDER_IMAP_CREATE,
             alias=folder_alias(session, folder, delimiter),
             parent_only=parent_only,
+            case_variants=tuple(variants),
             **shape,
         ),
         missing_parents=tuple(

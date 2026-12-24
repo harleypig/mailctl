@@ -134,7 +134,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 |------|-------|
 | `no_such_folder` | no folder by that name on the server |
 | `folder_missing` | the target folder does not exist and was not asked to be created |
-| `folder_parent_only` | the folder to move mail to, or to subscribe to, exists only as the parent of other folders, so no mail can go there; nothing was changed. `fields.folder` names it, and `fields.operation` and `fields.arguments` the operation that makes it able to hold mail, `folder create` |
+| `folder_parent_only` | the folder to move mail to, or to subscribe to, exists only as the parent of other folders, so no mail can go there; nothing was changed. `fields.folder` names it. `fields.operation` and `fields.arguments` give the command that makes it able to hold mail: `folder create` |
 | `folder_exists` | the new name of a rename already exists |
 | `folder_case_variant` | the name differs only in case from a folder that exists |
 | `folder_name_empty` | a folder name is empty |
