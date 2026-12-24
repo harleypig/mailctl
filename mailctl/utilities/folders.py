@@ -42,8 +42,9 @@ DELIVERY_CREATE = "folder creation on delivery"
 
 # ----------------------------------------------------------------------------
 def list_folders(session: Session) -> FolderListing:
-    """Return the folder list, sorted, with the delimiter."""
-    listing = session.transport.list_folders()
+    """Return the folder list as the host has it now, sorted, with the
+    delimiter."""
+    listing = session.transport.read_folders()
 
     return replace(listing, folders=sorted(listing.folders))
 
@@ -322,6 +323,10 @@ class FolderPlan:
     ``alias`` is set where the folder is to be created, by mailctl or by
     the rule, and is named as one of the host's aliases. It is a finding,
     never a refusal.
+
+    ``keeps_create`` is set where the folder exists and the rule being
+    replaced says ``:create``, which the new rule then says too
+    (``rules.keep_delivery_create``).
     """
 
     requested: str
@@ -334,12 +339,16 @@ class FolderPlan:
     mailbox_disabled_by: Source | None = None
     by_subscription: bool = True
     alias: FolderAlias | None = None
+    keeps_create: bool = False
 
     # ------------------------------------------------------------------------
     @property
     def use_create(self) -> bool:
         """Whether the rule should say ``fileinto :create``."""
-        return self.status in (FOLDER_SIEVE_CREATES, FOLDER_BOTH_CREATE)
+        return self.keeps_create or self.status in (
+            FOLDER_SIEVE_CREATES,
+            FOLDER_BOTH_CREATE,
+        )
 
     # ------------------------------------------------------------------------
     @property

@@ -39,6 +39,7 @@ from mailctl import MailctlError, cli
 from mailctl.components.managesieve import client as client_module
 from mailctl.components.managesieve.client import (
     DEFAULT_TIMEOUT,
+    LOGIN_TIMEOUT,
     SieveAuthenticationError,
     SieveClient,
     SieveConnectionError,
@@ -442,17 +443,37 @@ def test_a_server_advertising_no_implementation_is_plain(monkeypatch):
 
 # ----------------------------------------------------------------------------
 def test_the_read_timeout_is_the_callers(server):
+    """Reads before and after the login use the caller's limit; the login
+    has its own."""
     connected(timeout=12.5)
 
-    assert server.timeouts == [12.5]
+    assert server.timeouts == [12.5, LOGIN_TIMEOUT, 12.5]
 
 
 # ----------------------------------------------------------------------------
 def test_the_default_timeout_is_sievelibs_own(server):
-    """A caller that sets nothing sees the 5 s it always had."""
+    """A caller that sets nothing sees the 5 s it always had, in every read
+    but the login's."""
     connected()
 
-    assert server.timeouts == [5.0]
+    assert server.timeouts == [5.0, LOGIN_TIMEOUT, 5.0]
+
+
+# ----------------------------------------------------------------------------
+def test_connecting_has_a_limit_by_default(monkeypatch):
+    """#690: red if a caller that sets nothing waits as long as the
+    operating system does."""
+    limits = []
+
+    def connecting(_address, timeout=None):
+        limits.append(timeout)
+
+        return ScriptedSocket(GREETING + AUTHENTICATED)
+
+    monkeypatch.setattr(client_module.socket, "create_connection", connecting)
+    connected()
+
+    assert limits == [15.0]
 
 
 # ############################################################################
@@ -613,8 +634,8 @@ def sent_logout(sock: ScriptedSocket) -> bool:
             GREETING.replace(b'"SASL" "PLAIN"\r\n', b'"STARTTLS"\r\n')
             + b'NO "TLS unavailable."\r\n',
             "starttls",
-            SieveAuthenticationError,
-            "auth_failed",
+            SieveConnectionError,
+            "tls_failed",
             id="starttls-refused",
         ),
         pytest.param(

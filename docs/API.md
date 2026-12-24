@@ -303,9 +303,8 @@ show nothing.
     "code", "fields"}` the request would have been refused with, or `null`
     where it connected.
   * The filter server is tried first. A server that has just refused a login
-    may delay the next one, so a second check made straight after a wrong
-    password can report the filter server as `connection_failed` rather than
-    `auth_failed`.
+    may hold back its answer to the next one, so a second check made straight
+    after a wrong password can take many seconds longer than the first.
   * A wrong password costs two refused logins per check, one on each server.
     Run the check only when a person asks for it, never on a timer or as an
     automatic retry.
@@ -364,7 +363,9 @@ was shown is what runs.
   `first`, `last`, `before`, or `after`, and `filter` names the filter the
   last two are relative to. `actions` is `{"move_to"?, "discard"?,
   "flags"?, "mark_read"?, "keep"?, "stop"?}`, meaning what the same
-  actions mean to `filter add`. `redirect`, `notify`, and `vacation` are
+  actions mean to `filter add`. With `replace`, a filter that creates its
+  folder as mail arrives goes on doing so: no parameter controls this, and
+  the plan's `diff` shows it. `redirect`, `notify`, and `vacation` are
   taken as strings and refused, with the same pointer the command line
   gives.
 * **`filter.apply.plan`** acts on mail already delivered and saves no

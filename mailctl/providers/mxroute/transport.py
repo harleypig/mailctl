@@ -250,6 +250,12 @@ class MxrouteTransport(Transport):
         )
 
     # ------------------------------------------------------------------------
+    def read_folders(self) -> FolderListing:
+        self._imap().read_folders()
+
+        return self.list_folders()
+
+    # ------------------------------------------------------------------------
     def create_folder(self, folder: str) -> None:
         self._imap().create_folder(folder)
 

@@ -818,8 +818,7 @@ if header :contains "from" "x@example.com"
         "actions": {"move_to": "INBOX.Boss", "stop": True},
     }
 
-    # :create is written only for a folder filter add creates, so it is
-    # the one difference a document leaves out.
+    # The document has no key for :create; a replace keeps it.
     assert listed["made"]["document"]["actions"] == {
         "move_to": "INBOX.New",
         "stop": False,
@@ -833,6 +832,39 @@ if header :contains "from" "x@example.com"
 
     assert "size" in listed["big"]["document_error"]["message"]
     assert "differently" in listed["reordered"]["document_error"]["message"]
+
+
+# ----------------------------------------------------------------------------
+def test_an_edit_keeps_a_filter_creating_its_folder(start):
+    """What a client's edit form sends: the listed document with a term
+    changed, planned with ``replace`` and nothing said of creating the
+    folder (#679). Unchanged, its diff is empty; changed, it still says
+    ``:create``. Red if the edit drops it."""
+    script = (
+        'require ["fileinto","mailbox"];\n# rule:[made]\n'
+        'if anyof (header :contains "From" "boss@example.com")\n'
+        '{\n\tfileinto :create "INBOX.New";\n\tstop;\n}\n'
+    )
+    client = initialized(start, scripts={"managesieve": script})
+    (listed,) = client.request("filter.list")["result"]["filters"]
+    params = {**listed["document"], "name": "made", "replace": True}
+
+    same = client.request("filter.add.plan", params)["result"]["document"]
+
+    assert same["plan"]["diff"]["text"] == "", same
+
+    params["filter"]["criteria"]["terms"][0]["value"] = "other@example.com"
+    edited = client.request("filter.add.plan", params)["result"]
+    client.request("filter.add.execute", {"plan_id": edited["plan_id"]})
+    plan = edited["document"]["plan"]
+
+    assert plan["folder"]["status"] == "created-on-delivery"
+    assert plan["missing_extensions"] == []
+
+    (saved,) = client.request("filter.list")["result"]["filters"]
+
+    assert 'fileinto :create "INBOX.New";' in saved["source"]
+    assert "other@example.com" in saved["source"]
 
 
 # ----------------------------------------------------------------------------
@@ -2425,6 +2457,33 @@ def test_folder_list_lists_every_folder_and_opens_no_filter_set(start):
         {"name": "INBOX.spam", "subscribed": False, "role": "junk"},
     ]
     assert "sieve_connects" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("counts", [False, True])
+def test_folder_list_shows_folders_changed_elsewhere(start, counts):
+    """#681: red if a second answer repeats the names read at login after
+    another client added, renamed, or removed a folder, or if reading them
+    again takes a second login."""
+    client = initialized(start, imap_caps=["LIST-STATUS"])
+
+    def names() -> list[str]:
+        listed = client.request("folder.list", {"counts": counts})["result"]
+
+        return [item["name"] for item in listed["folders"]]
+
+    assert names() == ["INBOX", "INBOX.Lists", "INBOX.spam"]
+
+    for folders in (
+        ["INBOX", "INBOX.Lists", "INBOX.New", "INBOX.spam"],
+        ["INBOX", "INBOX.Lists", "INBOX.Renamed", "INBOX.spam"],
+        ["INBOX", "INBOX.spam"],
+    ):
+        client.write_state({**client.read_state(), "folders": folders})
+
+        assert names() == folders
+
+    assert client.read_state()["imap_connects"] == 1
 
 
 # ----------------------------------------------------------------------------

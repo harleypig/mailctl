@@ -373,6 +373,53 @@ BUG FIXES:
   one line, so a value taken from it matches. A header holding raw 8-bit
   text no longer stops `mail search` or `filter apply` with an unexpected
   error.
+* **Editing a filter that creates its folder no longer stops it doing so**
+  ([#679]). `filter add --replace`, the API's `filter.add` with `replace`,
+  and the TUI's edit dropped the part that creates the folder
+  (`fileinto :create`) without saying so, so mail for a folder that did not
+  exist yet was not filed. The filter now goes on creating its folder, and
+  the plan says so. If the edit names a different folder, the filter creates
+  that one. Where `disabled_extensions` holds `mailbox`, the filter cannot
+  create its folder: `filter add` says so if the folder exists, and warns
+  that the folder is missing if it does not.
+* **The TUI no longer crashes on input that is not valid UTF-8** ([#666]),
+  typed or pasted. It drops a byte that is not valid and, outside a paste,
+  any keys that arrived with it. It says so once a run, on the row above the
+  status line. At the password prompt it clears the field and asks for the
+  password again. Attaching tmux again can make the terminal send mouse
+  positions in an older format. The TUI now ignores those: they no longer
+  crash it, and are not taken as key presses.
+* **A TUI that ends on an unexpected error exits 1 and shows nothing you
+  typed** ([#666]). It used to exit 0, with a traceback that could show a
+  password. It now prints one line naming the kind of error.
+* **The TUI needs Textual 8.2.5 or a later 8.2 release** ([#666]). It used
+  to allow 8.2.0 to 8.2.4, on which it does not start, and releases after
+  8.2, on which the two fixes above might not hold.
+* **Connecting to the filter server no longer waits for minutes, blames the
+  password for a TLS failure, or gives up on a slow login** ([#690]).
+  * mailctl gives up on a filter server address that does not answer after 15
+    seconds, as it does for the mail server. It used to wait as long as the
+    operating system did, over two minutes on Linux, and the API answered
+    nothing else meanwhile.
+  * A server that refuses STARTTLS is reported as `tls_failed`, and a
+    password typed at the prompt is kept. It was reported as `auth_failed`,
+    though no login had been sent, and the password was asked for again. A
+    failed TLS handshake with the filter server is now `tls_failed` too, as
+    documented; it was `connection_failed`.
+  * The filter server now has 30 seconds to answer the login. It had 5, and
+    after a wrong password a server may hold back its next answer for longer
+    than 5 seconds, so a refused login, and even a correct one, was reported
+    as `connection_failed`.
+  * A refusal whose text is not UTF-8 is reported as `connection_failed`,
+    without the text. It was an unexpected `UnicodeDecodeError`.
+* **A folder made, renamed or removed in another mail client shows the next
+  time the folders are listed** ([#681]). The API's `folder.list` read the
+  folder names once, as it connected, and repeated them until the process
+  ended, so in the TUI `Ctrl+R` brought new counts but never a new folder.
+  Each `folder.list` now reads the names, the subscriptions and the roles
+  from the server, and so does `server.test`. The parameters and the result
+  are unchanged. The CLI connects anew for each command, so it was never
+  affected.
 * **An empty or unreadable password, or one given in the wrong place, is
   handled safely** ([#663]). Of the faults below, two could show a whole
   password: one given as the name of a password file, an env file or a
@@ -2723,4 +2770,8 @@ NOTES:
 [#655]: https://github.com/harleypig/mailctl/issues/655
 [#663]: https://github.com/harleypig/mailctl/issues/663
 [#680]: https://github.com/harleypig/mailctl/issues/680
+[#679]: https://github.com/harleypig/mailctl/issues/679
+[#666]: https://github.com/harleypig/mailctl/issues/666
+[#690]: https://github.com/harleypig/mailctl/issues/690
+[#681]: https://github.com/harleypig/mailctl/issues/681
 [#647]: https://github.com/harleypig/mailctl/issues/647

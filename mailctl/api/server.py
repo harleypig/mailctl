@@ -869,8 +869,8 @@ def filter_add_plan(server: Server, params: Params, _ident: object) -> dict:
         session, config, spec.fileinto, create=create, subscribe=subscribe
     )
     utilities.folders.check_folder(session, folder)
-    missing = utilities.rules.missing_extensions(session, spec, folder)
     plan = utilities.rules.plan_rule(session, config, request, folder)
+    missing = utilities.rules.missing_extensions(session, spec, plan.folder)
 
     return {
         "plan_id": server._keep("filter add", plan),

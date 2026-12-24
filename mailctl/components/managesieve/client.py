@@ -44,7 +44,9 @@ from .servers import ServerProfile, select_server
 
 __all__ = [
     "CONNECTION_CLOSED",
+    "CONNECT_TIMEOUT",
     "DEFAULT_TIMEOUT",
+    "LOGIN_TIMEOUT",
     "Revealable",
     "SieveAuthenticationError",
     "SieveClient",
@@ -54,8 +56,21 @@ __all__ = [
 ]
 
 # sievelib's own hard-coded read timeout, in seconds, so a caller that sets
-# nothing sees no change.
+# nothing sees no change in any read but the login's.
 DEFAULT_TIMEOUT = 5.0
+
+# How long, in seconds, one address of the server may take to accept the
+# connection, as for the mail server; without it the wait is the operating
+# system's, over two minutes on Linux (#690 - filter server connect).
+CONNECT_TIMEOUT = 15.0
+
+# How long, in seconds, the server may take to answer the login. After
+# refused logins from an address, Dovecot holds back its answer to the next
+# login from it, longer each time up to a limit. Measured on 2026-12-24 UTC
+# against Dovecot 2.4 in the container tier: up to 17.0 s to refuse a wrong
+# password, and 15.0 s to accept the right one after that. The limit here is
+# above both, to leave room for a slower server.
+LOGIN_TIMEOUT = 30.0
 
 # What the client raises when the server said BYE or the socket hit EOF.
 CONNECTION_CLOSED = "Connection closed by server"
@@ -99,6 +114,10 @@ class _StartTLSNotOffered(SieveProtocolError):
     """STARTTLS was asked for and the server's CAPABILITY lacks it."""
 
 
+class _TLSFailed(SieveProtocolError):
+    """The server refused STARTTLS, or the TLS handshake failed."""
+
+
 class SieveConnectionError(MailctlError):
     """The server could not be reached, or TLS or the protocol failed."""
 
@@ -120,7 +139,14 @@ class SieveClient(Client):
     """
 
     # ------------------------------------------------------------------------
-    def __init__(self, host: str, port: int, timeout: float = DEFAULT_TIMEOUT):
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        timeout: float = DEFAULT_TIMEOUT,
+        connect_timeout: float = CONNECT_TIMEOUT,
+        login_timeout: float = LOGIN_TIMEOUT,
+    ):
         """Record the server; nothing is sent until :meth:`connect`.
 
         There is no ``debug`` parameter, on purpose: sievelib's debug mode
@@ -130,6 +156,8 @@ class SieveClient(Client):
         """
         super().__init__(host, port, debug=False)
         self.timeout = timeout
+        self.connect_timeout = connect_timeout
+        self.login_timeout = login_timeout
         self.capability_response = b""
 
         # The WARNINGS the last status response carried, if any.
@@ -261,7 +289,8 @@ class SieveClient(Client):
         ssl: bool = False,
         authmech: str | None = None,
     ) -> bool:
-        """sievelib's ``connect``, reading with ``self.timeout`` (S5).
+        """sievelib's ``connect``, reading with ``self.timeout`` (S5), and
+        with ``self.login_timeout`` while the login is answered.
 
         sievelib sets its socket timeout from the class attribute
         ``Client.read_timeout``, so an instance cannot change it without
@@ -269,7 +298,9 @@ class SieveClient(Client):
         sievelib's own, in its order.
         """
         try:
-            self.sock = socket.create_connection((self.srvaddr, self.srvport))
+            self.sock = socket.create_connection(
+                (self.srvaddr, self.srvport), timeout=self.connect_timeout
+            )
             self.sock.settimeout(self.timeout)
 
         except OSError as exc:
@@ -289,12 +320,28 @@ class SieveClient(Client):
             if not self.has_tls_support():
                 raise _StartTLSNotOffered("the server does not offer STARTTLS")
 
+            # sievelib answers a refusal with False, as it does a refused
+            # login.
             if not self._private("starttls")():
-                return False
+                raise _TLSFailed("the server refused STARTTLS")
 
-        return bool(
+        self.sock.settimeout(self.login_timeout)
+        authenticated = bool(
             self._private("authenticate")(login, password, authz_id, authmech)
         )
+        self.sock.settimeout(self.timeout)
+
+        return authenticated
+
+    # ------------------------------------------------------------------------
+    def _Client__enable_ssl(self, **kwargs: str | None) -> None:
+        """sievelib's TLS handshake, its failure told apart from any other
+        protocol failure, which sievelib raises as the same error."""
+        try:
+            getattr(super(), _SIEVELIB_PRIVATE + "enable_ssl")(**kwargs)
+
+        except SieveProtocolError as exc:
+            raise _TLSFailed(str(exc)) from exc
 
     # ------------------------------------------------------------------------
     def _Client__get_capabilities(self) -> bool:
@@ -484,12 +531,16 @@ class SieveSession:
         tls: str = "starttls",
         progress: Callable[[str | ServerWarning], None] | None = None,
         timeout: float = DEFAULT_TIMEOUT,
+        connect_timeout: float = CONNECT_TIMEOUT,
+        login_timeout: float = LOGIN_TIMEOUT,
     ):
         """Record the settings; no connection is made until ``open()``.
 
         ``tls`` is ``starttls``, ``ssl`` (implicit TLS), or ``none``.
         ``timeout`` is how long, in seconds, one read may wait on the
-        server before the session fails.
+        server before the session fails. ``login_timeout`` is the same
+        limit for the answer to the login. ``connect_timeout`` is how long
+        each address of the server may take to accept the connection.
 
         ``password`` is called only as the connection is made, so a prompt
         or a credential command runs when it is needed and never merely
@@ -509,6 +560,8 @@ class SieveSession:
         self.tls = tls
         self.progress = progress
         self.timeout = timeout
+        self.connect_timeout = connect_timeout
+        self.login_timeout = login_timeout
         self.client: SieveClient | None = None
 
     # ------------------------------------------------------------------------
@@ -541,7 +594,13 @@ class SieveSession:
 
         self._log(f"connecting to {where} (tls={self.tls}) as {self.username}")
 
-        client = SieveClient(self.host, self.port, timeout=self.timeout)
+        client = SieveClient(
+            self.host,
+            self.port,
+            timeout=self.timeout,
+            connect_timeout=self.connect_timeout,
+            login_timeout=self.login_timeout,
+        )
 
         # Once connect has opened the socket, a failure or a refusal before
         # the login completes leaves it with nothing holding it: sievelib
@@ -576,6 +635,16 @@ class SieveSession:
                     fields={"which": which},
                 ) from None
 
+            except UnicodeDecodeError:
+                # sievelib decodes the text of a status line. The error
+                # holds that text, which may repeat what the server was
+                # sent, so it is neither quoted nor chained.
+                raise SieveConnectionError(
+                    f"ManageSieve error talking to {where} -- the server's "
+                    f"answer is not valid UTF-8.",
+                    code="connection_failed",
+                ) from None
+
             except _StartTLSNotOffered as exc:
                 raise SieveConnectionError(
                     f"{where} does not offer STARTTLS, so no TLS could be "
@@ -583,16 +652,16 @@ class SieveSession:
                     code="starttls_not_offered",
                 ) from exc
 
+            except (_TLSFailed, ssl.SSLError) as exc:
+                raise SieveConnectionError(
+                    f"TLS failure against {where} -- {exc}.",
+                    code="tls_failed",
+                ) from exc
+
             except SieveProtocolError as exc:
                 raise SieveConnectionError(
                     f"ManageSieve error talking to {where} -- {exc}.",
                     code="connection_failed",
-                ) from exc
-
-            except ssl.SSLError as exc:
-                raise SieveConnectionError(
-                    f"TLS failure against {where} -- {exc}.",
-                    code="tls_failed",
                 ) from exc
 
             except OSError as exc:
