@@ -23,7 +23,7 @@ when it is not in this file.
 | *The command surface* in full | [rules/command-surface.md](rules/command-surface.md) | `mailctl/cli.py`, `mailctl/json_output.py`, `mailctl/criteria.py`, `mailctl/api/**`, CLI tests and snapshots, `docs/**` |
 | *Providers*, *The protocols*, *Confidence*, *Providers are probed and read*, *Discover, don't hardcode* | [rules/providers.md](rules/providers.md) | `mailctl/providers/**`, `mailctl/components/**`, `mailctl/engine.py`, `mailctl/config.py` |
 | *Rule conventions* | [rules/filter-rules.md](rules/filter-rules.md) | `mailctl/utilities/**`, `mailctl/providers/**`, `mailctl/components/managesieve/**`, `mailctl/rules.py`, `mailctl/criteria.py`, `mailctl/config.py` |
-| *Toolchain & reproducibility*, *QA* | [rules/toolchain-qa.md](rules/toolchain-qa.md) | `pyproject.toml`, `Makefile`, `Dockerfile`, CI and pre-commit config |
+| *Toolchain & reproducibility*, *The TUI's version*, *QA* | [rules/toolchain-qa.md](rules/toolchain-qa.md) | `pyproject.toml`, `Makefile`, `Dockerfile`, CI and pre-commit config |
 | The test layout | [TESTS.md](TESTS.md) and its rules | always (core), `tests/**`, `clients/tui/**` |
 
 ## What this is
@@ -667,13 +667,13 @@ will read it.
   once its *Tests* run has finished green, and never tag to try
   something. See [RELEASING.md](../RELEASING.md).
 - **The version is written in one place: `pyproject.toml`.** A release
-  bumps that file and nothing else. `mailctl/__init__.py` reads
-  `__version__` back from the installed metadata with
-  `importlib.metadata.version("mailctl")`, falling back to `0+unknown`
-  when nothing is installed, and `tests/test_version.py` fails if the two
-  ever disagree ([#106][i106]). An editable install records the version at
-  install time, so a bump shows in `mailctl --version` only after
-  `uv pip install -e .` is run again.
+  bumps it, and the TUI's if due (*The TUI's version*).
+  `mailctl/__init__.py` reads `__version__` back from the installed
+  metadata with `importlib.metadata.version("mailctl")`, falling back to
+  `0+unknown` when nothing is installed, and `tests/test_version.py` fails
+  if the two ever disagree ([#106][i106]). An editable install records the
+  version at install time, so a bump shows in `mailctl --version` only
+  after `uv pip install -e .` is run again.
 
 [adr2]: ../adr/0002-non-destructive-script-merge.md
 [i219]: https://github.com/harleypig/mailctl/issues/219
