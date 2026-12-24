@@ -415,7 +415,7 @@ def test_the_json_error_gives_no_settings_advice_for_injected_text(
     error = json.loads(capsys.readouterr().err)["error"]
 
     assert error["code"] == "tls_failed"
-    assert error["fields"] == {}
+    assert "fields" not in error
     assert_only_warns(error["message"])
 
 
@@ -429,6 +429,8 @@ def test_the_api_gives_no_settings_advice_for_injected_text(tampered):
     ) as api:
         assert api.stdin is not None
         assert api.stdout is not None
+
+        answer = {}
 
         for number, method in enumerate(["initialize", "filterset.list"]):
             request = {"jsonrpc": "2.0", "id": number, "method": method}
