@@ -88,8 +88,8 @@ and how to run the image from a script.
 Then:
 
 - **The command line:** `mailctl` and a command, as in *Quick start*.
-- **The terminal UI:** `mailctl tui`, and `q` quits. Its keys are in
-  [docs/TUI.md][tui].
+- **The terminal UI:** `mailctl tui`, and `q` quits. [docs/TUI.md][tui]
+  is its guide, and `?` lists the keys of the screen you are on.
 - **The API, for a program:** the same `docker run` with `-i` in place of
   `-it`, and `api` after the image name. [docs/API.md][api] is the
   protocol.

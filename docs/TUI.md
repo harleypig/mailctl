@@ -1,254 +1,398 @@
 # TUI
 
-`mailctl-tui` is a terminal UI for mailctl, and the API's first client. It
-starts `mailctl-api` and shows only what the API returns. It is a package
-of its own, in `clients/tui/`, so installing mailctl never pulls in its
-terminal library; why it is built this way is [ADR 0009][adr9].
+`mailctl-tui` is a terminal UI for mailctl: in it you read and sort your
+mail and manage your filters. It starts `mailctl-api` and shows only what
+that returns. It is a package of its own, in `clients/tui/`, so installing
+mailctl never pulls in its terminal library; why it is built this way is
+[ADR 0009][adr9].
 
-It has three sections, each with a number key: **1 Mail**, **2 Filters**
+This guide says what you can do in it. The keys, screen by screen, are in
+[clients/tui/README.md][keys], and how to install it is at the
+[end](#installing-it).
+
+## Finding your way
+
+There are three sections, each with a number key: **1 Mail**, **2 Filters**
 and **3 Account**. It opens on Mail, and each section stays where you left
 it when you go to another.
-**Filters** lists the filters in the active filter set, in the order they
-run, what each one does, and the ones that cannot fire where they are.
-In Filters you can also change the highlighted filter:
 
-* **Turn it off or on** (`t`). An off filter keeps its place in the list,
-  and new mail goes past it.
-* **Move it** (`m`). Up and Down carry it through the list, and Enter
-  shows what the new place would change, including any filter that would
-  stop running.
-* **Remove it** (`Delete`).
+* **`F10` opens the menus**, starting with the one for the part of the
+  screen you are in. `F9` does the same, for a terminal that keeps `F10` for
+  itself, and the mouse works too. An entry marked `(not now)` cannot be
+  used yet, and pressing its key says why.
+* **`?` lists every key** of the screen you are on.
+* **`Ctrl+P` lists what you can do there.** Type to search it, by name or by
+  the `mailctl` command that does the same (`filter list`, say).
+* **`Tab` and `Shift+Tab`** go from one part of the screen to the next: the
+  folders, the list and the message in Mail.
+* **`Escape` goes back**, or stops what mailctl is doing.
+* **`q` quits**, but not while you type in a field. `Ctrl+Q` and `Ctrl+C`
+  quit from anywhere.
 
-Each then asks before it changes anything: at that question, `y` goes
-ahead, and Enter or Escape changes nothing. mailctl backs the filters up
-before every change. The TUI cannot restore a backup yet; use
-`mailctl filterset restore`. If the filters were changed somewhere else in
-the meantime, nothing is sent, and the TUI reads them again so you can
-check them before you try again.
+A question waits for `y`, and Escape changes nothing. Enter changes nothing
+there either, but for two saves: a filter with nothing to check first, and
+your settings.
 
-**Account** says which account mailctl is connected as, and holds:
+## Mail
 
-* **Check the connection** (`c`): whether the mail server and the filter
-  server each answered, then every setting in use and where it came from.
-  Where one server fails, the other is still tried. The Help menu has the
-  check in every section, and an error popup for a server that did not
-  answer offers it as `c`.
-* **Test the servers** (`t`, and the Help menu): what each server offers
-  mailctl, with the details to copy into a problem report. It stops at the
-  first problem, so check the connection first.
-* **Mark mail read when you open it**: at once, after a delay of 1 to 60
-  seconds, or never. A choice is in force at once and kept for next time.
-* The mail server's alerts this session.
+The folders are on the left, the messages of the open folder on the right,
+and the highlighted message under them.
 
-A check waits for whatever mailctl is already doing, and names it. Escape
-stops the check; once it has answered, `Ctrl+R` runs it again. mailctl reads
-its settings when it starts, so start the TUI again after changing one.
+### The folders
 
-**Mail** finds a message and makes a filter for mail like it:
+Enter opens the highlighted folder. The number beside a folder is how many
+messages it holds. The marks beside a name mean:
 
-* **Search** (`s` goes to the fields) a folder, or your default one when
-  the field is left empty, optionally for mail whose From or Subject holds
-  some text. Escape in the results leaves the search and lists the
-  folder's newest messages.
-* **List more messages** by pressing Down on the last one, or any other key
-  that goes further down. mailctl lists 20 at a time unless the search says
-  otherwise; the new ones arrive below, and you stay on the message you were
-  on. Right on the last message does the same, from the list or from the
-  message, and so does "List more messages" in the Search menu, from
-  anywhere in the list. mailctl cannot tell beforehand whether there are
-  more, so the status line says only that Down looks for them. Escape stops
-  the listing. `Ctrl+R` and `n` then read the longer list again; opening the
-  folder again, or a new search, lists only as many as it asks for.
-* **Read** a message by opening it, which marks it read. Enter or a double
-  click opens it, as does Tab or a click into the message, or Left and Right
-  once you are in it. Moving through the list only shows each message, and
-  leaves it unread. `U` switches the message between read and unread. After
-  `U` leaves a message unread, opening it does not mark it again until you
-  have been on another message. Account sets whether a message is marked at
-  once, after a delay, or never. An attachment is named, never saved.
-* **See every header** (`h`) of the message, from the list or the message:
-  each one whole and as it was sent, where the usual short list shows only
-  the ones your settings name. It stays on as you move from message to
-  message, and marks nothing read. `h` again brings back the short list and
-  the line you were reading. In the folder tree `h` closes a folder instead;
-  from there, choose "Every header" in the Message menu. Above the headers
-  are the message's folder, UID and UIDVALIDITY, which name this message in
-  a `mailctl` command:
+| Mark | Meaning |
+|------|---------|
+| `+` | Has folders inside it, not shown; Space shows them |
+| `-` | Its folders are shown; Space hides them |
+| `~` | Hidden in webmail |
+| `/` after the name | Holds only other folders, not mail |
 
-  ```sh
-  mailctl mail view 26 --folder INBOX.Lists --uidvalidity 1700
-  ```
+Enter on a folder marked `/` shows or hides the folders inside it. To make
+it take mail as well, press `N`, choose the folder it is in, or "Top level",
+and type its name again.
 
-* **Flag** a message (`f`) to come back to it, from the list or the
-  message; `f` again unflags it. The list's first column says `u` for
-  unread or `r` for read, then `f` if the message is flagged, and an open
-  message has a "Flagged" line under its headers. Flagging does not mark a
-  message read.
-* **Reload** (`Ctrl+R`) reads the folders and the list again and keeps
-  your place: the same message stays highlighted, and scrolled as far
-  down as you had read. If that message is gone, the highlight goes to
-  the nearest one still listed, and the TUI says so. `n` searches again
-  and keeps your place the same way. Opening a folder starts at the top,
-  even if it is the one you are in.
-* **Move** the message to another folder (`m`), or every message listed or
-  all that match (`M`). `m` asks only for the folder. `M` asks for the
-  folder, then asks once more before anything moves. When more match than
-  are listed, `M` counts them and asks which you mean: the ones listed,
-  which it starts on, or all of them. A folder's own list offers every
-  message in the folder. The arrows and Space choose, `y` moves them, and
-  Escape moves nothing. mailctl moves at most 500 messages in one run
-  unless you raise that limit, and the TUI says so when your choice is over
-  it. Nothing marks which messages arrived in a move, so to undo one, open
-  the folder they went to, search for them, and press `M` there. A folder
-  with `only folders` beside it can't take mail yet: choose it, and the TUI
-  asks whether to create it. `y` creates it, and after `m` moves the message
-  too; after `M` the usual question follows. The folders inside it stay as
-  they are.
-* **Delete** the message (`Delete`), or every message listed (`X`); `X`
-  asks first. When more match than are listed, `X` counts them and asks
-  which you mean: the ones listed, which it starts on, or all of them. A
-  folder's own list offers every message in the folder. The arrows and
-  Space choose, `y` moves them to the trash folder, and Escape deletes
-  nothing. Deleting for good takes a capital `Y`; to delete all of them
-  for good, type their count first.
-* **Add a filter like it** (`a`). mailctl fills the criteria in from the
-  message, its List-Id, else its From, as `mail search --like` does, and
-  you choose what the filter does. When you change how the values are
-  compared, mailctl reads the message again and changes them to fit; a value
-  you typed is left alone. If it cannot read them, the comparison goes back
-  to what it was. The form offers only what your
-  provider declares: where the filter goes, letting later filters see the
-  mail, showing a new folder in webmail, and each action. In the list of
-  folders, "New subfolder..." lets you name a new one inside a folder you
-  have, and adds the mail server's separator for you. Choosing a folder with
-  `only folders` beside it ticks "Create the folder if it is missing", so
-  that it can take mail.
-* **See what would change** (`Ctrl+S`): what the filter matches and does,
-  any filter that would keep it from firing, the folder it would create,
-  and the diff. `y` saves it, backing the filter set up first and saying
-  where; Escape cancels, and nothing is saved. The mail already
-  delivered is left alone; `mailctl filter apply` acts on that.
+`t` hides the folders and shows them again. `>` and `<` make their column
+wider and narrower, and `=` gives it its usual width; you can also drag its
+edge. `v` puts the message beside the list instead of under it.
 
-In the folder tree, a `/` after a name marks a folder that holds only other
-folders, not mail. Enter on it opens or closes it. To make it take mail as
-well, press `N` in the folder tree and give its own place and name.
-
-You can also change your folders, with the cursor in Mail's folder tree or,
-from anywhere in Mail, with the Folder menu:
+You can change your folders with these keys in the folder tree, or with the
+Folder menu from anywhere in Mail:
 
 * **Make a folder** (`N`). Choose the folder to put it under, or "Top
-  level", and type its name. The TUI adds the mail server's separator and
-  shows the full name as you type.
+  level", and type its name. The TUI adds the character your mail server
+  puts between folder names, and shows the full name as you type.
 * **Rename a folder** (`e`), or move it under another one. Its mail, and
   the folders inside it, go with it. mailctl changes every filter in use
   that puts mail there, and backs the filters up first; the question names
   each one.
 * **Hide a folder in webmail** (`w`), or show it there again. This happens
-  at once, since it touches no mail. A hidden folder stays in the tree,
-  marked `~`, and filters still put mail in it.
+  at once, since it touches no mail. Filters still put mail in a hidden
+  folder.
 
-Making or renaming a folder asks first: at that question, `y` goes ahead,
-and Enter or Escape goes back to the name with nothing changed. The TUI
-does not rename the inbox, a folder the server uses (such as Trash or
-Junk), or a folder that holds one of those. It cannot delete a folder.
+Making or renaming a folder shows what it does, then asks. Enter or Escape
+there goes back to the name with nothing changed. The TUI does not rename
+the inbox, a folder the server uses (such as Trash or Junk), a folder that
+holds one of those, or one that holds only folders. It cannot delete a
+folder.
 
-`?` lists every key of the screen you are on, and `Ctrl+P` lists what you
-can do there, searchable by its name or by the `mailctl` command that does
-the same (`filter list`, say). `Ctrl+R` reads the screen's data again,
-Escape goes back a screen, or out of a text field, and `q` quits outside
-a text field; `Ctrl+Q` and `Ctrl+C` quit from any screen. A key that
-cannot be used yet is shown dimmed, and pressing it says why. The keys on
-each screen are in [clients/tui/README.md][tui].
+### Reading
 
-**Tips fill the upper of the two lines at the bottom** while nothing there
-needs your attention. Each names one thing you can do from where you are:
-in the folders, the list, the message, Filters, Account or the filter form.
-Every third tip is a general one. A tip stays 15 seconds, and waits while a
-menu or a popup is open. The first time you go somewhere new, the next tip
-comes sooner. "Show a tip" in the Help menu shows the next at once. The
-TUI remembers which tips come next, so the next run carries on from there.
+Moving through the list shows each message and leaves it unread. **Opening a
+message marks it read**: press Enter, double-click it, or go into it with
+Tab or a click. Left and Right go to the message before or after, and once
+you are in a message they open the message they go to.
 
-**Waiting never takes your keys.** Once a request has taken a moment, the
-status line shows what it is doing, a moving indicator and the seconds so
-far, such as `⠋ Opening message 3 in 'INBOX' ... 4 s  Esc stops it`, and
-the footer names Escape "Stop". Escape asks mailctl to stop and gives you
-the screen back at once; when mailctl answers, the status line says what
-came of it: "Stopped; nothing was changed", or, where a save had already
-started writing, that it finished, with what it did. Going to another
-section stops what the screen was reading; a save is left to finish.
-Quitting never waits long for a request that does not answer.
+* **Read or unread** (`U`) switches the message between the two. After `U`
+  leaves a message unread, opening it does not mark it again until you have
+  been on another message. You choose [when a message is marked](#account):
+  at once, after a delay, or never.
+* **Flag** a message you want to come back to with `f`, from the list or
+  the message; `f` again unflags it. Flagging does not mark it read.
+* **See every header** (`h`), from the list or the message: each one whole
+  and as it was sent. It stays on as you go from message to message, and
+  `h` again brings back the short list. Above the headers are the message's
+  folder, UID and UIDVALIDITY, which name this message in a `mailctl`
+  command:
+
+  ```sh
+  mailctl mail view 26 --folder INBOX.Lists --uidvalidity 1700
+  ```
+
+* **See the raw source** (`u`), and `u` again to leave it.
+
+The first column of the list says `u` for unread or `r` for read, then `f`
+if the message is flagged. An attachment is named, never saved.
+
+### Listing more
+
+The list starts with the newest 20 messages. **Press Down on the last one
+to list more**; they arrive below, and you stay on the message you were on.
+Right on the last message does the same, as does "List more messages" in the
+Search menu. mailctl cannot tell beforehand whether there are more, so the
+status line says only that there may be.
+
+**Reload** (`Ctrl+R`) reads the folders and the list again and keeps your
+place, and the longer list. If your message is gone, the highlight goes to
+the nearest one still listed, and the TUI says so. The next `Delete`, `D`,
+`m`, `U` or `f` then does nothing but say `Not done: the highlight moved.`,
+so that you do not act on the wrong message. Check, and press it again.
+
+### Finding mail
+
+**`/` opens the search form.** Each row, which the screen calls a match, is
+a header, or the message body, and the text to look for in it. Fill in as
+many rows as you need and press Enter; empty rows are left out. You choose:
+
+* whether any row has to match, or every row;
+* whether your text appears anywhere in the header, is the whole of it, or
+  is a pattern, where `*` stands for any text and `?` for one character;
+* the folder to search;
+* how many messages to list: as many as usual, 100, 500, 1000, or every
+  match.
+
+`Ctrl+N` adds a row, `Ctrl+Y` removes the one you are in, and `Ctrl+L`
+clears the form and lists the folder's newest messages. The form opens
+again with your last search in it, and `n` runs that search again.
+
+**Escape in the results leaves the search** and lists the folder's newest
+messages. When nothing matches, buttons offer to show the whole folder or
+change the search.
+
+### Moving and deleting
+
+* **Move the message** (`m`). A list of folders opens. Type part of a name
+  to find it, and Enter moves the message there at once.
+* **Move every message listed** (`M`). Choose the folder, then `y` moves
+  them.
+* **Delete the message** (`Delete`). It goes to the trash folder at once.
+  Where it would be gone for good instead, as in the trash folder itself or
+  with mailctl's `delete_mode` setting at `"discard"`, the TUI asks first.
+* **Delete the message for good** (`D`, or `Shift+Delete`). It asks first.
+* **Delete every message listed** (`X`). It asks first.
+
+**A delete that cannot be undone takes a capital `Y`**; a lower-case `y`
+does nothing. To delete every match for good, type their count first.
+
+**`M` and `X` ask which messages you mean** when more match than are listed:
+only the ones listed, which is chosen to begin with, or every one that
+matches. For a folder's own list, that is every message in the folder. The
+arrows and Space choose.
+
+mailctl moves or deletes at most 500 messages in one run, and the TUI says
+so when there are more. Where it asks which messages you mean, your choice
+raises the limit for this run. Where there is nothing to choose, `l` raises
+it, and the TUI still asks before anything goes.
+
+**In the list of folders to move to, `only folders` marks one that cannot
+take mail yet**, the same as `/` in the folder tree. Choose it, and the TUI
+asks whether to create it, which makes it a folder that takes mail. The
+folders inside it stay as they are.
+
+Nothing marks which messages arrived in a move. To undo a large one, open
+the folder they went to, search for them, and press `M` there.
+
+## Filters
+
+The list shows the filters in the active filter set, the one your mail server
+runs, in the order they run: whether each is on, what it matches, what it
+does, and whether the filters after it still see the mail. `!` beside a filter
+means it can never run where it is, and `?` that it may not. The heading
+counts the broken filters, those that can never run or that mailctl cannot
+read, and the `!` key goes to the next one.
+
+The highlighted filter is shown whole below the list, and Enter goes into
+it. `u` shows its raw source. `+` and `-` make the list taller and shorter,
+and `=` gives it its usual height.
+
+* **Add a filter** (`a`), or **change** the highlighted one (`e`, or a
+  double click). Both open [the form](#the-filter-form). A filter that
+  mailctl cannot read whole cannot be changed here, and the TUI says why.
+* **Turn it off or on** (`t`). An off filter keeps its place in the list,
+  and new mail goes past it.
+* **Move it** (`m`). Up and Down carry it through the list, and Enter
+  shows what the new place would change, including any filter that would
+  stop running.
+* **Apply it to mail already here** (`x`). See
+  [below](#applying-a-filter-to-mail-already-here).
+* **Remove it** (`Delete`).
+
+Each asks before it changes anything, and mailctl backs the filters up
+before every change to them. The TUI cannot restore a backup; use
+`mailctl filterset restore`. If the filters were changed somewhere else in
+the meantime, nothing is sent, and the TUI reads them again so you can check
+them before you try again.
+
+### The filter form
+
+**`a` on a message in Mail makes a filter for mail like it.** mailctl fills
+in what identifies the message: its mailing list, or else its sender. `a` on
+Filters opens the form empty.
+
+* **Name** is what the filter is called.
+* **When** says which mail it matches, in rows like the search form's. In a
+  form made from a message, changing how the values are compared makes
+  mailctl read the message again and change the values it filled in to fit;
+  a value you typed is left alone. If it cannot read the message, the
+  comparison goes back to what it was.
+* **Then** says what it does: move the mail to a folder, mark it read, keep
+  it in the inbox too, or delete it. It also says whether later filters see
+  the mail.
+* **Where it goes**, for a new filter, is its place among the others.
+
+The form offers only what your mail host supports. To file into a new
+folder, choose "New folder..." and type its name, or "New subfolder..." to
+put it inside one you have. Either one ticks "Create the folder if it is
+missing", as does choosing a folder with `only folders` beside it.
+
+The line at the bottom says what is still needed. `Ctrl+O` puts the form
+back as it was, after asking. Escape leaves the form without asking, and
+what you typed is gone.
+
+**`Ctrl+S` shows what would change.** Nothing is saved yet. You see what the
+filter matches and does, any folder it would create, and, on lines marked
+`!`, anything to check first, such as a filter before it that would keep it
+from running. `v` shows the change line by line. Then:
+
+* `y` saves the filter, and says where the backup went. Enter saves it too,
+  but only when there is nothing to check first.
+* Escape goes back to the form, and nothing is saved.
+
+A saved filter acts on new mail as it arrives. **Enter then goes on to the
+mail already here**, where you
+[choose where to look](#applying-a-filter-to-mail-already-here); Escape
+finishes.
+
+### Applying a filter to mail already here
+
+Choose where to look: the folder open in Mail, your default folder, or every
+folder. Enter looks, and changes nothing. The next screen, the plan, says
+how many messages match and what would happen to them:
+
+* `y` carries it out. Enter never does.
+* Where the filter deletes mail for good, type the count, then a capital
+  `Y`.
+* Where more messages match than mailctl changes in one run, nothing is
+  changed until `l` raises the limit for this run.
+* Escape goes back. Once it has started, Escape stops it, and what has been
+  changed stays changed.
+
+If it fails part way, the TUI says what was done and what was not, and `p`
+makes a fresh plan for the rest.
+
+## Account
+
+Account says which account mailctl is connected as, and holds:
+
+* **Check the connection** (`c`): whether the mail server and the filter
+  server each answered, then every setting in use and where it came from.
+  Where one server fails, the other is still tried. An error popup for a
+  server that did not answer offers it as `c`.
+* **Test the servers** (`t`): what each server offers mailctl, with the
+  details to copy into a problem report. It stops at the first problem, so
+  check the connection first.
+* **Mark mail read when you open it**: at once, after a delay of 1 to 60
+  seconds, or never. A choice is in force at once and kept for next time.
+  During a delay the seconds left show near the bottom of the screen, `U`
+  keeps the message unread, and leaving it early marks nothing. If your mail
+  server refuses to mark a message in a folder, the TUI says so once and
+  stops marking there until that folder is listed again.
+* **The mail server's alerts** this session.
+
+The Help menu has the check and the test in every section. A check waits for
+whatever mailctl is already doing, and names it. Escape stops the check;
+once it has answered, `Ctrl+R` runs it again. mailctl reads its settings when
+it starts, so start the TUI again after changing one.
+
+**About**, in the Help menu, says which versions of the TUI, mailctl and
+their libraries are in use. `mailctl-tui version` prints the same.
+
+## What the bottom two lines say
+
+**The upper line says what just happened**, or what the screen is waiting
+for you to do. The rest of the time it shows a tip: one thing you can do from
+where you are. A tip stays 15 seconds, and "Show a tip" in the Help menu
+shows the next at once.
+
+**The lower line says what mailctl is doing.** Once a request has taken a
+moment, it shows a moving mark and the seconds so far, such as
+`⠋ Opening the message in 'INBOX' ... 4 s  Esc stops it`. Your keys still work
+meanwhile. Escape gives you the screen back at once, and when mailctl
+answers, the TUI says what came of it: that nothing was changed or, where a
+save had already started, that it finished. Going to another section stops
+what the screen was reading; a save is left to finish.
+
+## When something goes wrong
 
 **A connection that fails is tried again**, up to three times, after 2, 4
-and 8 seconds, as long as mailctl had not yet sent your login. The status
-line says `Connection failed, retry 1 of 3` meanwhile, and Escape stops it.
-When the tries run out, a popup says why the connection failed. If a server
-refuses your login, or may have refused it, the TUI sends nothing more to
-either server until you ask, so a wrong password is not sent over and
-over. A change, such as a save or a move, is never sent twice.
+and 8 seconds, as long as mailctl had not yet sent your login. The lower line
+says `Connection failed, retry 1 of 3` meanwhile, and Escape stops it. When
+the tries run out, a popup says why the connection failed. A change, such as
+a save or a move, is never sent twice.
+
+**If a server refuses your login**, or may have refused it, the TUI sends
+nothing more to either server until you ask, so a wrong password is not sent
+over and over. Where mailctl has no password configured, the TUI asks for it
+in a masked field, hands it to mailctl, and keeps no copy. If the server
+refuses it, the prompt comes back saying so.
+
+**With no settings to connect with**, the TUI opens on Account, which names
+the missing ones and says where to give them.
+
+**If mailctl itself stops**, one screen says so, with the last lines it wrote;
+`Ctrl+R` starts it again and `q` quits.
+
+An alert from the mail server shows as it arrives, whichever screen you are
+on. Account keeps every alert of the session.
+
+## How it looks
 
 **It fits an 80x24 terminal, and reads without colour.** A list never
-scrolls sideways: each column gets a share of the width, a cell too long
-for its column ends in `…`, and on Filters the filter under the cursor is
-shown whole below the list. Every field is boxed, empty or not, and the
-one with the focus has doubled sides; a toggle reads `[x]` or `[ ]`; the
-cursor row is drawn by more than its colour; and the search fields keep
-their labels once they hold text. Below 70 columns the add form puts its
-labels above their fields. With `NO_COLOR` set, no colour is drawn at all
-and every state still reads.
+scrolls sideways: a cell too long for its column ends in `…`. Every field is
+boxed, and the one you are in has doubled sides. With `NO_COLOR` set, no
+colour is drawn at all and everything still reads.
 
 **The theme follows your terminal** by default: every word is drawn in
-your terminal's own colours, so its text is as legible as the rest of
-your terminal. `Ctrl+P` then `theme` offers the TUI's own dark and light
-themes instead, each with text at 4.5:1 or better and the focused field's
-border at 3:1 or better; choosing one puts it in force at once.
+your terminal's own colours. The View menu offers the TUI's own dark and
+light themes instead, and choosing one puts it in force at once.
 
-**Your settings file** is `tui.toml` in mailctl's configuration directory,
-`~/.config/mailctl/` (or `$XDG_CONFIG_HOME/mailctl/`), beside mailctl's own
-settings, which never read it. The TUI writes it only when you choose "Save
-settings to file" in the View menu. What you change as you go, the theme and
-when mail is marked read among them, is kept from one run to the next in a
-file of the TUI's own, and a setting in your settings file wins over it when
-the TUI starts. A settings file it cannot read, or a theme it does not offer,
-is set aside for the defaults, and the status line says so. In the published
-image your settings file is `/config/mailctl/tui.toml`, in the directory the
-image requires you to mount, so it is kept ([DOCKER.md][docker]). The TUI's
-own file cannot be written there, so of what you change as you go, only what
-you save to your settings file is kept.
+## Your settings file
 
-**`mark_read_after`** in your settings file is the choice Account shows: how
-many seconds a message is open before it is marked read. `0`, the default,
-marks it at once, and `60` is the longest. While it counts down, the upper of
-the two lines at the bottom shows the seconds left, `U` keeps the message
-unread, and leaving the message before the end marks nothing.
-`mark_read_after = "never"` leaves every message as it is until you press `U`. If your mail server refuses
-to mark a message in a folder, the TUI says so once and stops marking there
-until that folder is listed again.
+Your settings file is `tui.toml` in mailctl's configuration directory,
+`~/.config/mailctl/` (or `$XDG_CONFIG_HOME/mailctl/`). mailctl's own settings
+are beside it, in another file.
 
-**Other values may become settings later.** Each one in the TUI's source is
-marked where it sits, with a proposed name and a first guess of simple or
-advanced. `git grep -n 'TODO: #601 - ' -- clients/tui/src`, run in a checkout
-of mailctl, lists them all; [#601][i601] says what each one is.
+What you change as you go, such as the theme, the layout, and when mail is
+marked read, is kept from one run to the next in a file of the TUI's own,
+`~/.local/state/mailctl/tui-state.toml` (or under `$XDG_STATE_HOME`). The TUI
+writes your settings file only when you choose "Save settings to file" in the
+View menu.
 
-**Errors show where you are looking**, in mailctl's own words: on the
-form that sent them, until you change a field, or on the status line.
-Where mailctl has no password configured, the TUI asks for it in a masked
-field, hands it to mailctl, and keeps no copy. If the server refuses it,
-the prompt comes back saying so; if you cancel it, the screen says which
-key asks again, and once you log in anywhere, what the refusal left
-unread is read again.
+Where both files give a setting, your settings file wins when the TUI starts,
+so save again after a change you want to keep. Saving to a file that is
+already there changes only the settings it has; add any other by hand.
 
-An alert from the mail server is shown as it arrives on the line under
-the sections, whichever screen is up, counting any others; Account lists
-every alert this session, and Filters keeps them too. A setting still
-under mailctl's old name shows on the same line. Started with no settings
-to connect with, the TUI opens on Account, naming the missing ones and
-where to give them. If mailctl itself stops, one screen says so, with the
-last it wrote; `Ctrl+R` starts it again and `q` quits.
+In the published image, only your settings file is kept, so save what you
+want to keep ([DOCKER.md][docker]).
+
+Each setting is a line of its own:
+
+```toml
+theme = "dark"
+mark_read_after = 5
+```
+
+| Setting | Values | Default |
+|---------|--------|---------|
+| `theme` | `"terminal"`, `"dark"` or `"light"` | `"terminal"` |
+| `layout` | `"stacked"`, the list over the message, or `"side"` | `"stacked"` |
+| `folder_width` | The folder column's width in columns, `6` to `40` | `10` |
+| `folder_tree` | `"shown"` or `"hidden"` when the TUI starts | `"shown"` |
+| `filter_list` | The filter list's height in rows; `0` fits it to the filters | `0` |
+| `headers` | The headers a message shows, such as `["From", "Subject"]` | To, Cc, From, Subject and Date |
+| `double_click_filter` | `true` or `false`: a double click changes a filter | `true` |
+| `double_click_message` | `true` or `false`: a double click opens a message | `true` |
+| `double_click_folder` | `true` or `false`: a double click shows or hides the folders inside | `false` |
+| `mark_read_after` | Seconds a message is open before it is marked read, `0` to `60`, or `"never"` | `0` |
+
+A settings file the TUI cannot read, or a value it does not know, is ignored
+and what it remembers, or else the default, is used. The TUI says so.
+
+More settings are planned ([#727][i727]).
+
+## Installing it
+
+The [published image][docker] has the TUI in it, and `mailctl tui` runs it.
+To install it instead, run these from the top of a copy of the repository:
 
 ```bash
 uv tool install .                   # mailctl, for the mailctl-api command
 uv tool install ./clients/tui       # the TUI
-mailctl-tui
+mailctl-tui                         # start it
+
+# or start it with an env file
 mailctl-tui --env-file ~/.config/mailctl/work.env
 ```
 
@@ -286,7 +430,8 @@ Installing it for development, and `make testtui`, which type-checks it
 and runs its tests, are in [clients/tui/README.md][tui].
 
 [adr9]: ../adr/0009-python-textual-tui-as-a-separate-package.md
+[keys]: ../clients/tui/README.md#keys
 [tui]: ../clients/tui/README.md
 [uninstall]: ../README.md#uninstalling
 [docker]: DOCKER.md
-[i601]: https://github.com/harleypig/mailctl/issues/601
+[i727]: https://github.com/harleypig/mailctl/issues/727

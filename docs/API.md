@@ -207,8 +207,11 @@ show nothing.
   or list id for `contains`, the same between `*` wildcards for `matches`,
   and the whole header for `is`. In a filter document made this
   way (`build_filter`, below), changing `compare` does not change the
-  value; send the search again with the new `compare` instead. The listing
-  is of the message's folder, as the server spells it. With
+  value; send the search again with the new `compare` instead. A `filter`
+  whose criteria hold only `match` or `compare` is refused with
+  `filter_invalid`, since a filter must test something. Add a test, such as
+  `"unread": true`, and take it out of the document you get back. The
+  listing is of the message's folder, as the server spells it. With
   `uidvalidity` given and the folder renumbered since, it is refused
   with `uidvalidity_changed` before the UID is used.
 * **`build_filter: true`** returns the filter document the criteria make,
@@ -237,6 +240,8 @@ show nothing.
   unless given; `max_messages` is the ceiling, 5000 unless given, above
   which it is refused whole with `senders_ceiling`. A `top`, `minimum`,
   or `max_messages` below 1 is refused with `at_least_one`.
+* **Each filter `filter.list` returns carries `source`**, that filter's own
+  text in the filter set.
 * **Each filter `filter.list` returns carries `document`**: the filter
   as `filter.add.plan` takes it, `{"filter", "actions"}`, a filter
   document and `actions` in that method's shape, with `stop` always
@@ -485,7 +490,12 @@ was shown is what runs.
   allows, 500 unless given; with `no_trash_folder` where there is no
   folder to move to; and with `move_same_folder` where `discard` is
   `false` in the trash folder itself. The result counts the messages
-  `moved` or `deleted`.
+  `moved` or `deleted`. A delete that fails once it has started says which
+  messages it reached in the same `fields` as a move: `done`, `failed`, and
+  `left`. A message in `failed` may be gone, or still there and marked
+  deleted; when it was going to the trash folder, it may be in either folder
+  or in both. The code is `partial_execution` where any were done, and
+  otherwise the failure's own, `delete_failed` or `move_failed`.
 * **`server.baseline.save.execute`** writes the configured host's file
   under the config directory, never a path the client gave. It is refused
   with `baseline_changed`, writing nothing, where the file changed after

@@ -70,6 +70,10 @@ docker run --rm \
   useless from cron. `MAILCTL_PASSWORD_FILE` outranks a `password_file` or
   `password_cmd` in `config.toml`, so one `config.toml` serves both
   mailctl installed from a copy of the repository and the image.
+- **If mailctl refuses the password file, fix the file on your host.** The
+  refusal names the path inside the container and says
+  `chmod 600 /run/secrets/mailctl-password`, but that file is mounted
+  read-only. Run `chmod 600 ~/.config/mailctl/password` on the host instead.
 - **On WSL or Docker Desktop, keep the password file on the Linux
   filesystem.** A file on a Windows drive (`/mnt/c/...`, or a Windows path
   shared into Docker Desktop) shows mode `0777` whatever you set, and
@@ -98,10 +102,11 @@ docker run --rm -it \
   server exactly as the command line does, and its `--api` option is
   refused. Without a password file it asks for the password in a masked
   field. `q` quits.
-- **The TUI's preferences, such as its theme, are kept in the mount**, as
-  `/config/mailctl/tui.toml`, so they last from one run to the next only
-  because that directory is mounted; a directory not mounted would lose
-  them with the container.
+- **Save the TUI's settings to keep them.** Choose "Save settings to file"
+  in the View menu, and the theme and the rest go to
+  `/config/mailctl/tui.toml`, in the directory you mounted. A change
+  you do not save lasts only until you quit, because the image cannot write
+  the file the TUI otherwise remembers it in.
 - **The API is for a program outside the container.** Run the same command
   with `-i` in place of `-it` and `api` in place of `tui`; the API reads
   one JSON-RPC message per line on stdin and answers on stdout until

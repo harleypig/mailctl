@@ -22,7 +22,7 @@ exit status. `server probe --json` prints its own versioned document (see
 | `mail search` | `{"version", "folder", "uidvalidity", "more", "sort", "messages": [{"uid", "received", "size", "flags", "has_attachments", "from", "subject", "folder", "preview"}]}`; `preview` is the message's opening line of text, `""` where it has none |
 | `mail senders` | `{"version", "folder", "by", "messages", "unread", "groups", "senders": [{"key", "name", "total", "unread", "unread_percent"}]}` — busiest first; `messages`, `unread`, and `groups` count everything matched, rows `--top` and `--min` left out included; `key` is `null` for mail with no address or no List-Id |
 | `mail view` | `{"version", "message": {"uid", "folder", "uidvalidity", "size", "flags", "headers": [{"name", "value"}], "body", "body_from_html", "attachments": [{"name", "content_type", "size"}]}}` |
-| `filter list` | `{"version", "filterset", "filters": [{"position", "name", "disabled", "stops", "combinator", "tests", "actions", "steps": [{"kind", "argument", "creates"}], "unmodelled", "document", "document_error"}], "findings": [{"certainty", "broad", "narrow", "reason"}]}`; `document` is the filter as `filter add` takes it, `{"filter", "actions"}` (see [*API*][api]'s `filter.list`), or `null` with `document_error` saying why |
+| `filter list` | `{"version", "filterset", "filters": [{"position", "name", "disabled", "stops", "combinator", "tests", "actions", "steps": [{"kind", "argument", "creates"}], "unmodelled", "document", "document_error", "source"}], "findings": [{"certainty", "broad", "narrow", "reason"}]}`; `document` is the filter as `filter add` takes it, `{"filter", "actions"}` (see [*API*][api]'s `filter.list`), or `null` with `document_error` saying why; `source` is the filter's own text in the filter set |
 | a write, `--dry-run` | `{"version", "plan": {"command", "changes", ...}}` — `command` is the command's path, such as `"filter add"`; what else a plan holds depends on the command |
 | `server baseline check` | `{"version", "host", "baseline", "baseline_taken", "taken", "account_recorded", "requires_known", "serious", "informational", "drift": [{"severity", "kind", "half", "name", "before", "after"}]}` |
 | `server baseline show` | the saved file as stored (see [*Watch the servers for change*][watch]) |
@@ -73,9 +73,9 @@ exit status. `server probe --json` prints its own versioned document (see
   deactivate's `filterset` is `null` and no filter runs on new mail. A
   `filterset restore` plan counts `filters_before` and `filters_after`; a
   `folder rename` plan lists the filters it repoints as `filters`
-  (`{"filter", "old", "new"}`). A plan's folder `status` is `none`, `exists`, `missing`,
-  `create` (mailctl creates it), `created-on-delivery` (the filter creates
-  it as mail arrives), `create-and-on-delivery` (both), or
+  (`{"filter", "old", "new"}`). A plan's folder `status` is `none`,
+  `exists`, `missing`, `create` (mailctl creates it), `created-on-delivery`
+  (the filter creates it as mail arrives), `create-and-on-delivery` (both), or
   `uncreatable`. Its `parent_only` is `true` where the folder is listed only
   as the parent of others, so it cannot hold mail; its `status` is then the
   one a folder that does not exist would have. `diff.label` names the

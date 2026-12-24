@@ -488,6 +488,8 @@ mailctl filterset show
 # makes unreachable ('!' is decided, '?' worth checking). Changes nothing.
 mailctl filter list
 
+# Removing one can leave an entry no filter uses, such as "mailbox", on the
+# filter set's `require` line. It is harmless.
 mailctl filter remove from-newsletter-example-com
 
 # Reorder a filter without restating it; reports what the move would starve.
