@@ -376,9 +376,12 @@ def test_a_refused_starttls_says_no_login_was_sent(serve, point_at, capsys):
 
 # ----------------------------------------------------------------------------
 def assert_only_warns(message: str) -> None:
+    """The advice is looked for by its words: the message names the server's
+    port, which is random and may hold the digits of another."""
     assert "somebody may be altering the connection" in message
     assert message.endswith("Try again from a network you trust.")
-    assert "993" not in message
+    assert "implicit TLS" not in message
+    assert "settings" not in message
 
 
 # ----------------------------------------------------------------------------
