@@ -795,10 +795,10 @@ def derived_value(header: str, raw: str | Header, compare: str) -> str:
     matches the message it came from.
 
     ``is`` and ``matches`` test the whole header, display name and angle
-    brackets included, and no saved filter tests less (#680 - like with
-    is). So ``is`` takes the whole value, and ``matches`` the part
-    :func:`extract_value` keeps, between wildcards where the header holds
-    more than that part.
+    brackets included, and a saved filter cannot make them test only part
+    of it (#680 - like with is). So ``is`` takes the whole value, and
+    ``matches`` the part :func:`extract_value` keeps, between wildcards
+    where the header holds more than that part.
     """
     if compare == "is":
         return header_text(raw).strip()

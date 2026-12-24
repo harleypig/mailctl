@@ -509,8 +509,9 @@ DERIVABLE = [
 @pytest.mark.parametrize("header", DERIVABLE)
 def test_derived_criteria_match_the_message_they_came_from(header, compare):
     """Every header and comparison, against that message's own headers and
-    read back from the saved filter (#680). Red if a value is less than
-    the comparison tests, keeps a line break, or holds a live wildcard."""
+    read back from the saved filter (#680). Red if a value leaves out part
+    of what the comparison tests, keeps a line break, or holds a live
+    wildcard."""
     message = email.message_from_bytes(FULL_HEADERS)
     criteria = utilities.mail.derive_criteria(
         message, header, compare=compare

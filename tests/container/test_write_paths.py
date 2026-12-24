@@ -327,8 +327,8 @@ def test_a_filter_like_a_message_matches_that_message(account, compare):
     message it was built from when it is delivered again, and ``filter
     apply --like`` with the same options finds it (#680).
 
-    Red if a value is less than ``is`` or ``matches`` tests, or is not the
-    header as Pigeonhole or the IMAP search reads it.
+    Red if a value leaves out part of what ``is`` or ``matches`` tests, or
+    is not the header as Pigeonhole or the IMAP search reads it.
     """
     derivable = ("from", "to", "cc", "sender", "reply-to", "list-id")
     uid = str(account.append("INBOX", LIKE_MAIL))

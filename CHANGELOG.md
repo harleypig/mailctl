@@ -368,10 +368,11 @@ BUG FIXES:
   brackets, so `filter add` saved a filter that never fired and `filter
   apply` and `mail search` found nothing. `is` now takes the whole header,
   and `matches` the address or list id between `*` wildcards; `contains`,
-  the default, is unchanged. The API's `like` does the same. A header
-  folded over two lines is also read as one line, so a value taken from it
-  matches, and a header holding raw 8-bit text no longer stops `mail
-  search` or `filter apply` with an unexpected error.
+  the default, is unchanged. The API's `like` does the same.
+  Two related faults are fixed. A header folded over two lines is read as
+  one line, so a value taken from it matches. A header holding raw 8-bit
+  text no longer stops `mail search` or `filter apply` with an unexpected
+  error.
 * **An empty or unreadable password, or one given in the wrong place, is
   handled safely** ([#663]). Of the faults below, two could show a whole
   password: one given as the name of a password file, an env file or a

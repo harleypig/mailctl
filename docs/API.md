@@ -205,8 +205,9 @@ show nothing.
   given it is `auto`, the message's List-Id, else its From. The value
   taken depends on `compare`, so that it matches that message: the address
   or list id for `contains`, the same between `*` wildcards for `matches`,
-  and the whole header for `is`. Changing `compare` in the document
-  afterwards does not change the value; ask again instead. The listing
+  and the whole header for `is`. In a filter document made this
+  way (`build_filter`, below), changing `compare` does not change the
+  value; send the search again with the new `compare` instead. The listing
   is of the message's folder, as the server spells it. With
   `uidvalidity` given and the folder renumbered since, it is refused
   with `uidvalidity_changed` before the UID is used.

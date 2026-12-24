@@ -295,12 +295,12 @@ the whole value is `Announce <announce@lists.example.com>`, so:
 * `--from 'announce@lists.example.com'` — the default `contains` — matches,
   and is usually what you actually wanted.
 
-`--like` allows for this, so what it builds matches the message it was built
-from under any `--compare`. For the header above, `contains` takes
-`announce@lists.example.com`, `matches` takes
+`--like` allows for this: whichever `--compare` you give, the filter it
+builds matches the message you built it from. For the header above,
+`contains` takes `announce@lists.example.com`, `matches` takes
 `*announce@lists.example.com*`, and `is` takes the whole value, name
-included. So with `is`, mail from the same address under another name is not
-matched; use `contains` or `matches` for that.
+included. With `is`, the filter therefore misses mail from the same address
+under another name; use `contains` or `matches` to catch that.
 
 The wildcards in a `matches` pattern are exactly `*` (any run of characters)
 and `?` (any single character), with `\` escaping either. `[...]` is not a
