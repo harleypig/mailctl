@@ -66,6 +66,9 @@ mailctl-tui --env-file ~/.config/mailctl/work.env
 
 `--api COMMAND` starts another command in place of `mailctl-api`.
 
+Textual's debugging variables `TEXTUAL`, `TEXTUAL_DEBUG` and `TEXTUAL_LOG` do
+nothing here: they make Textual log every key typed, a password included.
+
 | Screen | Key | Does |
 |--------|-----|------|
 | Any, outside a text field | `1` to `3` | Goes to Mail, Filters or Account |
