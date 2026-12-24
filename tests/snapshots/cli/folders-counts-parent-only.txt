@@ -1,0 +1,20 @@
+$ mailctl folder list --counts
+exit: 0
+--- stdout
+Hierarchy delimiter: '.'
+6 folder(s), 4 subscribed (webmail shows only subscribed folders):
+  Folder            Messages  Unread   Size
+  INBOX                    3       1   2.0K
+  INBOX.Lists              0       0     0B
+  INBOX.Money              -       -      -  (not subscribed)  (only a parent of other folders)
+  INBOX.Money.Shop         -       -      -
+  INBOX.spam              12      12  30.1K  (not subscribed)
+  Work                     -       -      -  (only a parent of other folders)
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('LIST', '""', '"*"', 'RETURN', '(STATUS (MESSAGES UNSEEN SIZE))')
+('logout',)

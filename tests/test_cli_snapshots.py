@@ -755,6 +755,13 @@ COUNTED_NO_SIZE = {
     "counts": {"INBOX": (3, 1, 2048), "INBOX.spam": (12, 12, 30822)},
 }
 
+# #711: two folders listed only as parents, by either mark, one of them
+# subscribed to. LIST-STATUS gives neither a count (RFC 5819).
+PARENTS_LISTED = {
+    **COUNTED,
+    "folders": [*PARENT_ONLY["folders"], ("Work", True, b"\\NonExistent")],
+}
+
 # What the IMAP double's folders report as UIDVALIDITY, and one from
 # before a renumbering (#204).
 CURRENT = str(DEFAULT_UIDVALIDITY)
@@ -835,6 +842,12 @@ JSON_SCENARIOS = {
     # #616: a folder named as an alias has its role; a resembling or nested
     # one none.
     "folders-aliases-json": (["folder", "list", "--json"], ALIAS_FOLDERS),
+    # #711: a folder listed only as the parent of others.
+    "folders-parent-only-json": (["folder", "list", "--json"], PARENTS_LISTED),
+    "folders-counts-parent-only-json": (
+        ["folder", "list", "--counts", "--json"],
+        PARENTS_LISTED,
+    ),
     "create-folder-alias-dry-json": (
         ["folder", "create", "Sent Items", "--dry-run", "--json"],
         {},
@@ -1767,6 +1780,12 @@ SCENARIOS = {
         },
     ),
     "folders-counts": (["folder", "list", "--counts"], COUNTED),
+    # #711: marked beside "(not subscribed)", and without it.
+    "folders-parent-only": (["folder", "list"], PARENTS_LISTED),
+    "folders-counts-parent-only": (
+        ["folder", "list", "--counts"],
+        PARENTS_LISTED,
+    ),
     "folders-counts-nosize": (["folder", "list", "--counts"], COUNTED_NO_SIZE),
     # A server without LIST-STATUS: refused, naming it, rather than a
     # STATUS per folder.

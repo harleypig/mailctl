@@ -10,6 +10,7 @@ exit: 0
       "name": "INBOX",
       "subscribed": true,
       "role": null,
+      "parent_only": false,
       "messages": 3,
       "unseen": 1,
       "size": null
@@ -18,6 +19,7 @@ exit: 0
       "name": "INBOX.Lists",
       "subscribed": true,
       "role": null,
+      "parent_only": false,
       "messages": null,
       "unseen": null,
       "size": null
@@ -26,6 +28,7 @@ exit: 0
       "name": "INBOX.spam",
       "subscribed": false,
       "role": "junk",
+      "parent_only": false,
       "messages": 12,
       "unseen": 12,
       "size": null

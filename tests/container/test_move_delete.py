@@ -5,6 +5,7 @@ each message, found by its Message-ID, never by the UID mailctl was given.
 Every test names, in its docstring, the break that turns it red.
 """
 
+import json
 import os
 import sys
 import uuid
@@ -238,10 +239,24 @@ def test_a_folder_that_only_holds_folders_is_refused_until_created(
     account, parent
 ):
     """#711. Red if the move reaches the server, if 'folder create' takes
-    the parent as already there, if the folder under it loses its mail, or
-    if the move is still refused once the folder is made."""
+    the parent as already there, if the folder under it loses its mail, if
+    the move is still refused once the folder is made, or if 'folder list'
+    does not mark the folder until then, and only until then."""
     raw, ident = message("one")
     uid = str(account.append("INBOX", raw))
+
+    def parents() -> list[str]:
+        listed = account.run("folder", "list", "--json")
+
+        assert listed.code == 0
+
+        return [
+            item["name"]
+            for item in json.loads(listed.out)["folders"]
+            if item["parent_only"]
+        ]
+
+    assert parents() == ["Money"]
 
     refused = account.run("--verbose", "mail", "move", uid, "Money", "--yes")
 
@@ -255,6 +270,7 @@ def test_a_folder_that_only_holds_folders_is_refused_until_created(
 
     assert created.code == 0
     assert "Created folder 'Money' and subscribed to it" in created.out
+    assert parents() == []
 
     with account.imap() as client:
         assert "Money" in {name for *_, name in client.list_sub_folders()}

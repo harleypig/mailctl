@@ -14,7 +14,7 @@ import pytest
 from imapclient.exceptions import IMAPClientError
 from utilities_support import NO_MAILBOX, FakeSieveSession, criteria, mxroute
 
-from mailctl import MailctlError, utilities
+from mailctl import MailctlError, json_output, utilities
 from mailctl.providers.mxroute.imap import new_imap_session
 from mailctl.utilities.mail import MailActionPlan
 from mailctl.utilities.rules import (
@@ -722,6 +722,20 @@ def parent_only(request, fake_imap):
     ]
 
     return fake_imap
+
+
+# ----------------------------------------------------------------------------
+def test_the_listing_document_marks_a_folder_that_only_holds_folders(
+    parent_only, sessions
+):
+    """#711: red if either mark is missed, or the folder under it, or one
+    beside it, is marked too."""
+    listing = utilities.folders.list_folders(sessions)
+    document = json_output.folder_listing(listing, {})
+
+    assert [
+        item["name"] for item in document["folders"] if item["parent_only"]
+    ] == ["INBOX.Money"]
 
 
 # ----------------------------------------------------------------------------
