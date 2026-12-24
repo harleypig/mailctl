@@ -36,6 +36,7 @@ from test_app import PasswordScreen
 from test_delete import (
     FOLDERS,
     SMALL,
+    at_rest,
     idle,
     messages_in,
     popup_text,
@@ -175,8 +176,7 @@ async def test_m_opens_it_from_every_pane_and_escape_goes_back(scene, pane):
         elif pane == "folder-pane":
             app.screen.query_one("#tree").focus()
 
-        await idle(pilot, app)
-        await pilot.pause(0.2)
+        await at_rest(pilot, app)
         focused, note = app.focused, app.screen.note_words
         before = scene.seen()["methods"]
 
@@ -184,8 +184,7 @@ async def test_m_opens_it_from_every_pane_and_escape_goes_back(scene, pane):
 
         await which_folder(pilot, app)
         await pilot.press("escape")
-        await idle(pilot, app)
-        await pilot.pause(0.2)
+        await at_rest(pilot, app)
 
         assert app.focused is focused
         assert app.screen.query_one("#messages", DataTable).cursor_row == 2

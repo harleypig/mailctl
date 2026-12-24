@@ -556,6 +556,8 @@ async def test_escape_while_the_like_request_waits_stops_waiting(scene):
         await pilot.press("a")
         await reach(pilot, app, AddScreen)
         await name_it(pilot, app)
+        # The end of the app cancels, again, one not yet answered.
+        await settle(pilot, lambda: not app.client.outstanding)
 
     assert [type(p.get("id")) for p in cancelled(scene)] == [int]
 

@@ -20,6 +20,7 @@ from test_app import PasswordScreen
 from test_delete import (
     FOLDERS,
     SMALL,
+    at_rest,
     idle,
     popup_text,
     scenery,
@@ -77,16 +78,18 @@ async def ready(pilot, app, scene, page: int = 20, search=True) -> None:
         lambda: (
             isinstance(app.screen, MailScreen)
             and app.screen.is_mounted
+            # An empty list looks the same before it is read.
+            and bool(app.screen.listing)
             and len(uids(app)) == page
         ),
     )
-    await idle(pilot, app)
+    await at_rest(pilot, app)
 
     if search:
         form = await find(pilot, app, sender="github")
         mail = app.mail_screen()
         await settle(pilot, lambda: mail.listed is form.asked)
-        await idle(pilot, app)
+        await at_rest(pilot, app)
 
     app.screen.query_one(DataTable).focus()
 
