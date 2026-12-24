@@ -331,14 +331,14 @@ without.
 
 **Every `connection_failed` and `tls_failed` says in `fields.login_sent`
 whether the login was sent, or may have been** ([#599 - login_sent][i599],
-[#591 - core faults][i591]). Only `false` lets
-a client try again without asking the user, since otherwise it may resend a
-password the server refused. So the flag is set before the login goes out,
-never after, and a new way to fail while connecting carries it too: the mail
-half sets it in `mxroute/imap.py`, the filter half in
-`managesieve/client.py`. For the same reason, a utility never opens another
-connection to explain one that failed: that can send a refused password
-again, and hides the first error (`uids.read_pinned`).
+[#591 - core faults][i591]). Only `false` lets a client try again without
+asking the user, since otherwise it may resend a password the server refused.
+So the flag is set before the login goes out, never after, and a new way to
+fail while connecting carries it too: the mail half sets it in
+`mxroute/imap.py`, the filter half in `managesieve/client.py`. For the same
+reason, a utility never opens another connection to explain one that failed:
+that can send a refused password again, and hides the first error
+(`uids.read_pinned`).
 
 ## The old name
 
