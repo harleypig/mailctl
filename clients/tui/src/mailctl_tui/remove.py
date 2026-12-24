@@ -550,7 +550,7 @@ class MoveFolder(ListSelect):
             return
 
         super().action_show_overlay()
-        # Textual goes to the first.
+        # Textual highlights the first folder as the list opens; undo that.
         self.query_one(FindingOverlay).highlighted = None
 
     # ------------------------------------------------------------------------
@@ -579,7 +579,8 @@ class ToFolderScreen(Popup):
     ):
         super().__init__(heading, lines)
         self.label = label
-        # What was typed before the list was open to read it; None since.
+        # What is typed before the list is open to read it; None once it is
+        # open.
         self.early: str | None = ""
         server, user = folders or ([], [])
         self.entries = grouped(

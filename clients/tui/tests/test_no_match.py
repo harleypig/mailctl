@@ -321,31 +321,114 @@ async def test_a_new_folder_can_still_be_typed_in_the_form(scene):
 
 # ----------------------------------------------------------------------------
 @EVERY
-async def test_backspace_clears_the_letters_and_the_words(scene, opened):
-    """At once: ``ar`` typed next is searched for alone, not as ``zzzar``.
-    Break: leave either to the 0.7 seconds."""
+async def test_backspaces_that_leave_no_letter_clear_the_words(scene, opened):
+    """The words stay while the letters left find nothing, and with none
+    left the highlight is where it was. Break: leave the letters or the
+    words until Textual's 0.7 seconds are up."""
     scenery(scene)
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
         overlay = (await opened(pilot, app)).query_one(FindingOverlay)
-        await pilot.press(*"zzz")
+        start_at = overlay.highlighted
+        await pilot.press(*"zzz", "backspace", "backspace")
 
         assert "here has that name" in text(app)
 
         await pilot.press("backspace")
 
         assert "here has that name" not in text(app)
-        assert overlay._search_query == ""
+        assert overlay.highlighted == start_at
 
-        await pilot.press("i")
+        # One more takes nothing off, and the next letter starts afresh.
+        await pilot.press("backspace", "i")
 
+        assert overlay.highlighted is not None
+        assert "i" in overlay.names[overlay.highlighted].lower()
         assert "here has that name" not in text(app)
 
 
 # ----------------------------------------------------------------------------
+def with_receipts() -> dict:
+    first = FOLDERS["folders"][0]
+    names = ("Projects.Alpha", "Receipts")
+
+    return {
+        **FOLDERS,
+        "folders": [
+            *FOLDERS["folders"],
+            *({**first, "name": name} for name in names),
+        ],
+    }
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("pause", [False, True], ids=["", "pause"])
+@pytest.mark.parametrize(("wrong", "right"), [("receiz", "p"), ("recx", "e")])
+async def test_a_letter_corrected_finds_the_folder_meant(
+    scene, wrong, right, pause
+):
+    """Before and after Textual forgets the letters. Break: clear every
+    letter, so ``p`` alone finds Projects.Alpha; or keep none to correct
+    once they are forgotten."""
+    scenery(scene, folders=with_receipts())
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        overlay = (await move(pilot, app)).query_one(FindingOverlay)
+        await pilot.press(*wrong)
+
+        assert "here has that name" in text(app)
+
+        if pause:
+            await settle(pilot, lambda: not overlay._search_query)
+
+        await pilot.press("backspace", right, "enter")
+        await settle(pilot, lambda: sent(scene, "mail.move.execute") == 1)
+        await idle(pilot, app)
+
+        assert scene.params("mail.move.plan")[0]["destination"] == "Receipts"
+
+
+# ----------------------------------------------------------------------------
+async def test_letters_found_then_taken_off_leave_no_folder(scene):
+    """``m`` opened on no folder. Break: leave the highlight where the
+    letters put it."""
+    scenery(scene)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        select = await move(pilot, app)
+        overlay = select.query_one(FindingOverlay)
+        await pilot.press(*"ar")
+
+        assert overlay.highlighted is not None
+
+        await pilot.press("backspace", "backspace", "enter")
+        await pilot.pause(0.1)
+
+        assert overlay.highlighted is None
+        assert select.expanded
+        assert sent(scene, "mail.move.plan") == 0
+
+
+# ----------------------------------------------------------------------------
+async def test_backspace_after_an_arrow_leaves_the_folder_gone_to(scene):
+    """Break: go back to what the letters before the arrow found."""
+    scenery(scene)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        overlay = (await move(pilot, app)).query_one(FindingOverlay)
+        await pilot.press(*"arc", "home", "backspace")
+
+        assert overlay.highlighted == 0
+
+
+# ----------------------------------------------------------------------------
 async def test_the_row_enter_would_not_take_is_not_drawn_as_chosen(scene):
-    """Drawn as in a list without the focus. Break: leave its style."""
+    """The row is drawn as in a list without the focus. Break: leave it
+    drawn as chosen."""
     scenery(scene)
     app = scene.app()
 
@@ -384,7 +467,7 @@ MOVES = pytest.mark.parametrize(
 
 # ----------------------------------------------------------------------------
 @MOVES
-async def test_enter_alone_moves_nothing_and_down_is_the_first(
+async def test_enter_alone_moves_nothing_and_down_goes_to_the_first(
     scene, opened, after
 ):
     """Break: open the list on its first folder, as Textual does."""
@@ -448,8 +531,8 @@ async def test_a_wrong_name_typed_fast_moves_nothing(scene, key):
 
 # ----------------------------------------------------------------------------
 async def test_letters_typed_before_the_list_is_open_find_the_folder(scene):
-    """Those typed once the popup is there and the list is not. Break: drop
-    what the list is not open to read."""
+    """The letters are typed when the popup is up but its list is not open
+    yet. Break: drop letters typed before the list is open."""
     scenery(scene)
     app = scene.app()
 

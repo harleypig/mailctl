@@ -371,8 +371,9 @@ BUG FIXES:
   or the mouse. The same holds for "Move all listed", for the folder lists
   in the filter form, "Find mail" and the popups that make or rename a
   folder, and for the header lists in the filter form and "Find mail".
-  Backspace clears the letters typed. Letters from the middle of a long
-  folder name, which the list shortens, now find it.
+  Backspace takes off the last letter typed and searches again with the
+  rest. Letters from the middle of a long folder name, which the list
+  shortens, now find it.
 * **In the TUI, "Move to folder" and "Move all listed" open with no folder
   highlighted** ([#683]), so Enter alone moves nothing. Type part of a
   folder's name, or go to one with the arrow keys or the mouse. Letters

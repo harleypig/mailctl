@@ -243,9 +243,18 @@ class FindingOverlay(SelectOverlay):
         self.names = names
         self.unfound = unfound
         self.waiting = ""
+        # The letters last typed, kept when Textual forgets them, for
+        # Backspace; the entry they find; and where the highlight was
+        # before them.
+        self.typed = ""
+        self.found: int | None = None
+        self.before: int | None = None
 
     # ------------------------------------------------------------------------
     def _find_search_match(self, query: str) -> int | None:
+        if not self.typed or not query.startswith(self.typed):
+            self.before = self.highlighted
+
         found = super()._find_search_match(query)
 
         if found is None:
@@ -260,6 +269,8 @@ class FindingOverlay(SelectOverlay):
                 None,
             )
 
+        self.typed = query
+        self.found = found
         self.missed = found is None
 
         return found
@@ -269,6 +280,9 @@ class FindingOverlay(SelectOverlay):
         # Textual calls this each time the highlight is put somewhere, by a
         # key, a click or letters found, even where it already was.
         self.missed = False
+
+        if highlighted != self.found:
+            self.typed = self._search_query = ""
 
         return super().validate_highlighted(highlighted)
 
@@ -280,6 +294,7 @@ class FindingOverlay(SelectOverlay):
     # ------------------------------------------------------------------------
     def watch_has_focus(self, value: bool) -> None:
         super().watch_has_focus(value)
+        self.typed = ""
 
         if value and self.waiting:
             waiting, self.waiting = self.waiting, ""
@@ -287,26 +302,47 @@ class FindingOverlay(SelectOverlay):
 
     # ------------------------------------------------------------------------
     def find(self, letters: str) -> None:
-        """Go to what ``letters`` find, as typing them here does; once the
-        list has the focus, since gaining it forgets the letters typed."""
+        """Go to the entry ``letters`` find, as typing them here does.
+        Without the focus, the list keeps them until it has it, since gaining
+        the focus forgets the letters typed."""
         if not self.has_focus:
             self.waiting += letters
 
             return
 
         self._search_reset_timer.reset()
-        self._search_query += letters
-        index = self._find_search_match(self._search_query)
+        self.search(self._search_query + letters)
+
+    # ------------------------------------------------------------------------
+    def search(self, letters: str) -> None:
+        """Go to the entry that ``letters``, all that is typed, find."""
+        self._search_query = letters
+        index = self._find_search_match(letters)
 
         if index is not None:
             self.select(index)
 
     # ------------------------------------------------------------------------
     def on_key(self, event: events.Key) -> None:
-        if event.key == "backspace":
-            event.stop()
-            self._search_query = ""
-            self.missed = False
+        """Backspace takes off the last letter typed and searches for the
+        rest; with none left, the highlight is where it was before them."""
+        if event.key != "backspace":
+            return
+
+        event.stop()
+
+        if not self.typed:
+            return
+
+        before = self.before
+
+        if left := self.typed[:-1]:
+            self.search(left)
+            self.before = before
+
+        else:
+            self.typed = self._search_query = ""
+            self.highlighted = before
 
     # ------------------------------------------------------------------------
     def action_select(self) -> None:
