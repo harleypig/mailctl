@@ -75,16 +75,27 @@ layer may call.
     read-only plan of what changes per message, then separate add and
     remove writes.
   - `folders.py` — listing and subscribing folders, and planning a rule's
-    target folder (created on execute only). The existing-mail pass saves
+    target folder (created on execute only). A list of folders to show is read
+    from the server (`read_folders`). Finding one folder by name uses the last
+    list read (`list_folders`), which can miss another client's change
+    ([#681 - stale folder list][i681]). The existing-mail pass saves
     no rule, so it plans its folder with `delivery_route=False` and never
     asks the rules half.
   - `folder_rename.py` — a folder renamed with the folders under it, their
     subscriptions carried, and the rules filing into them repointed in
-    place; then the account read back.
+    place; then the account read back. Once mailctl cannot connect or log
+    in again (`LOGIN_FAILURES`), it changes no more subscriptions and reads
+    nothing back over a new connection, so a refused password is not sent
+    once per folder ([#704 - refused login repeated][i704]). The rules are
+    still repointed.
   - `mail.py` — the existing-mail pass, with `recheck` narrowing the host's
     search to what the rule really matches and the `--max-messages`
     ceiling; and criteria derived from a message.
   - `messages.py` — finding and reading messages, read-only.
+  - `move_delete.py` — moving messages to another folder, or deleting
+    them, by UID, one or a group: planned read-only, then written through
+    the existing-mail pass's own transport write. A group that stops
+    part-way names in `fields` the UIDs `done`, `failed`, and `left`.
   - `optimize.py` — a better arrangement of the rule set proposed from the
     rules' own conditions (redundant rules removed, starved rules moved,
     same-filter rules merged), then uploaded.
@@ -151,11 +162,15 @@ layer may call.
   - `mxroute/managesieve.py` — the transport's ManageSieve side:
     `sieve_session()` maps `Config` onto a `SieveSession`, and a failed
     connection or login gains MXroute's advice, in its message and in its
-    `fields`, while keeping its own code.
+    `fields`, while keeping its own code. On either half, the refusal of
+    text sent before TLS gains no advice: no setting mends it.
   - `mxroute/imap.py` — the same for IMAP: `imap_session()` maps `Config`
     onto an `ImapSession` (port 143 is STARTTLS, any other implicit TLS),
     with the full-address login advice and the hints that name mailctl's
     settings, in its message and in its `fields`.
+  - `mxroute/login.py` — `login_refused`, the `auth_failed` refusal both
+    halves raise, with the full-address advice only where the user setting
+    has no `@`.
   - `mxroute/records.py` — the translation between the neutral model and
     the `imap` component's own records.
 - `mailctl/components/` — **layer 1** ([ADR 0006][adr6]): one library per
@@ -195,11 +210,16 @@ layer may call.
     mail), `BODY.PEEK` reads under `EXAMINE`, and the UIDVALIDITY each
     `SELECT` or `EXAMINE` reports, kept for the selected folder so reading
     it costs no round trip. Every `ALERT` the server sends once TLS is up
-    goes to `progress`, read by wrapping imaplib's response reader. The
-    re-check itself is the mail utility's. A failed open shuts the
-    connection down, and a socket error is raised as the command's own
-    coded error with the `OSError` its cause, so the session reads it as
-    a lost connection.
+    goes to `progress`, read by wrapping imaplib's response reader. On port
+    143, where STARTTLS is used, the session makes its own check as the OK
+    to STARTTLS is read, on every Python version, because some versions of
+    imaplib take text sent before TLS for the server's answer over it
+    ([#694 - text before mail TLS][i694]). Text already waiting behind the
+    OK is refused as `tls_failed`, with no login sent, and what came before
+    the OK is dropped. The re-check itself is the mail utility's. A failed
+    open shuts the connection down, and a socket error is raised as the
+    command's own coded error with the `OSError` its cause, so the session
+    reads it as a lost connection.
   - `imap/alerts.py` — `ServerAlert`, the component's record of an
     `ALERT`, and whether a response line carries one and what it says;
     offline.
@@ -309,6 +329,16 @@ a script's `--json` line as surely as the core's; and
 `tests/test_core_no_presentation.py` walks every module for one built
 without.
 
+**Every `connection_failed` says in `fields.login_sent` whether the login
+was sent, or may have been** ([#599 - login_sent][i599]). Only `false` lets
+a client try again without asking the user, since otherwise it may resend a
+password the server refused. So the flag is set before the login goes out,
+never after, and a new way to fail while connecting carries it too: the mail
+half sets it in `mxroute/imap.py`, the filter half in
+`managesieve/client.py`. For the same reason, a utility never opens another
+connection to explain one that failed: that can send a refused password
+again, and hides the first error (`uids.read_pinned`).
+
 ## The old name
 
 **The tool was `mxfilter` until #45, and the rename is a clean break.** The
@@ -356,3 +386,7 @@ compatibility:
 [adr6]: ../../adr/0006-two-layer-component-and-provider-architecture.md
 [adr8]: ../../adr/0008-json-rpc-api-interface-for-out-of-process-clients.md
 [adr9]: ../../adr/0009-python-textual-tui-as-a-separate-package.md
+[i599]: https://github.com/harleypig/mailctl/issues/599
+[i681]: https://github.com/harleypig/mailctl/issues/681
+[i694]: https://github.com/harleypig/mailctl/issues/694
+[i704]: https://github.com/harleypig/mailctl/issues/704
