@@ -944,12 +944,16 @@ FIRST_LAST = "First and last row"
 
 # ----------------------------------------------------------------------------
 def list_keys(screen: str) -> tuple[Command, ...]:
-    """The keys of a list of rows on ``screen``: a table's."""
+    """The keys of a list of rows on ``screen``: a table's. Textual's own
+    Home and End go to a table's first and last column, which a list of
+    rows has no use for."""
     return (
         Command(screen, "j", "cursor_down", DOWN_UP),
         Command(screen, "k", "cursor_up", DOWN_UP),
         Command(screen, "g", "scroll_top", FIRST_LAST),
         Command(screen, "G", "scroll_bottom", FIRST_LAST),
+        Command(screen, "home", "scroll_top", FIRST_LAST),
+        Command(screen, "end", "scroll_bottom", FIRST_LAST),
     )
 
 
@@ -966,16 +970,13 @@ def step_keys(screen: str, noun: str, suffix: str = "") -> tuple[Command, ...]:
     )
 
 
-# Mail's list's keys, and the message's steps. Textual's own Home and End go
-# to a table's first and last column, which a list of rows has no use for.
+# Mail's list's keys, and the message's steps.
 MESSAGE_STEPS = step_keys(MAIL, "message", "_message")
 # Not the screen's key: in the tree, h closes a folder (#624).
 EVERY_HEADER = Command(MAIL, "h", "screen.every_header", "Every header")
 # TODO: #601 - keys (advanced): the message list's
 LIST_KEYS = (
     *list_keys(MAIL),
-    Command(MAIL, "home", "scroll_top", FIRST_LAST),
-    Command(MAIL, "end", "scroll_bottom", FIRST_LAST),
     *MESSAGE_STEPS,
     EVERY_HEADER,
 )

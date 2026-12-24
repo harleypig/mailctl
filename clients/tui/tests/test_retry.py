@@ -1298,7 +1298,8 @@ async def test_a_password_accepted_reads_what_was_stopped(scene, pauses):
 
 # ----------------------------------------------------------------------------
 async def test_a_tls_failure_stops_only_its_own_server(scene, pauses):
-    """Check 47. Break: count it as a login not accepted."""
+    """Check 47: one that says its login was not sent. Break: count it as a
+    login not accepted."""
     scenery(
         scene,
         failures={
@@ -1326,6 +1327,45 @@ async def test_a_tls_failure_stops_only_its_own_server(scene, pauses):
 
         assert sent(scene, "folder.list") == 2
         assert sent(scene, "filter.list") == 2
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("failed", ["filter.list", "folder.list"])
+@pytest.mark.parametrize(
+    "fields", [{"login_sent": True}, {}], ids=["sent", "not said"]
+)
+async def test_a_tls_failure_after_the_login_stops_every_retry(
+    scene, pauses, failed, fields
+):
+    """One during the login may have sent the password, so neither server
+    is asked again by itself, and it is not tried again itself (#591).
+    Break: count only a connection failed so, or take a login that mailctl
+    says nothing of for one not sent."""
+    waiting, other = pair(failed)
+    scenery(
+        scene,
+        failures={
+            waiting: [fails()],
+            other: [
+                fails(1, 1),
+                fails(2, code="tls_failed", message="cut", fields=fields),
+            ],
+        },
+    )
+    app = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pauses.reached(pilot, waiting)
+        await pauses.reached(pilot, other)
+        pauses.go(other)
+        await reach(pilot, app, ErrorScreen)
+        await settle(pilot, lambda: not pauses.held)
+        await quiet(pilot, app)
+
+        assert not app.retries.may_send(retry.MAIL)
+        assert not app.retries.may_send(retry.FILTER)
+        assert sent(scene, waiting) == 1
+        assert sent(scene, other) == 2
 
 
 # ----------------------------------------------------------------------------
@@ -1659,8 +1699,23 @@ async def test_a_refusal_inside_a_rename(scene, form):
         assert scene.seen()["methods"] == asked
         assert app.filters_stale
 
+        # Read again by hand, they are out of date no more, so going to them
+        # again reads nothing (#591). Break: leave the mark set.
         await pilot.press("ctrl+r")
-        await settle(pilot, lambda: sent(scene, "filter.list") == 2)
+        await settle(
+            pilot,
+            lambda: (
+                scene.seen()["methods"] == [*asked, "filter.list"]
+                and app.screen.wait is None
+            ),
+        )
+        await quiet(pilot, app)
+        await pilot.press("1")
+        await reach(pilot, app, MailScreen)
+        await on_filters(pilot, app)
+        await quiet(pilot, app)
+
+        assert scene.seen()["methods"] == [*asked, "filter.list"]
 
 
 # ----------------------------------------------------------------------------
@@ -1946,9 +2001,16 @@ async def test_an_open_message_is_not_marked_after_a_refusal(
         ("auth_failed", {}, False),
         ("apply_stopped", {"cause": "auth_failed"}, False),
         ("apply_stopped", {"cause": "connection_failed"}, False),
+        ("apply_stopped", {"cause": "tls_failed"}, False),
         ("apply_stopped", {"cause": "move_failed"}, True),
     ],
-    ids=["refused", "stopped by it", "stopped, unsure", "stopped otherwise"],
+    ids=[
+        "refused",
+        "stopped by it",
+        "stopped, unsure",
+        "stopped at TLS",
+        "stopped otherwise",
+    ],
 )
 async def test_closing_an_apply_that_was_refused(scene, code, fields, reads):
     """An apply over several folders gives the cause in its fields. Break:

@@ -745,10 +745,10 @@ async def test_deleting_the_preferences_brings_back_the_default(
 @pytest.mark.parametrize(
     ("content", "said"),
     [
-        (b"theme = \n", "could not be read"),
-        (b"\xff\xfe", "could not be read"),
-        (b'theme = "purple"\n', "not one the TUI offers"),
-        (b"theme = [1]\n", "not one the TUI offers"),
+        (b"theme = \n", "not TOML at line 1"),
+        (b"\xff\xfe", "it is not UTF-8"),
+        (b'theme = "purple"\n', "it may be"),
+        (b"theme = [1]\n", "it may be"),
     ],
 )
 async def test_an_unreadable_preference_falls_back_and_says_so(

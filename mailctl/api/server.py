@@ -32,7 +32,7 @@ import json
 import secrets
 import sys
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
@@ -2143,8 +2143,10 @@ class ArgumentsRejected(Exception):
     is how a client tells a command line to fix from a setting to fix."""
 
     # ------------------------------------------------------------------------
-    def __init__(self, argparse_message: str):
-        said, code, fields = json_output.rejection(argparse_message)
+    def __init__(self, argparse_message: str, known: Collection[str]):
+        said, code, fields = json_output.rejection(
+            argparse_message, known=known
+        )
 
         if fields is not None and "setting" in fields:
             option = "--" + str(fields["setting"]).replace("_", "-")
@@ -2171,7 +2173,7 @@ class Parser(argparse.ArgumentParser):
 
     # ------------------------------------------------------------------------
     def error(self, message: str) -> NoReturn:
-        raise ArgumentsRejected(message)
+        raise ArgumentsRejected(message, json_output.option_names(self))
 
 
 # ----------------------------------------------------------------------------

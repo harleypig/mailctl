@@ -75,7 +75,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `password_file_empty` | the password file is empty |
 | `password_command_empty` | the password command is empty |
 | `password_command_failed` | the password command could not run, or exited non-zero; `mailctl config test` shows which setting gave it |
-| `password_command_invalid` | the password command cannot be split into words: a quote is never closed, or it ends in a backslash |
+| `password_command_invalid` | the password command cannot be split into words: a quote is never closed, or it ends in a backslash; or it holds a NUL character |
 | `password_command_no_output` | the password command printed nothing |
 | `password_command_not_utf8` | the first line the password command printed is not UTF-8 |
 | `no_password` | no source gives a password and nothing can ask for one (with no terminal, mailctl never prompts), the password is empty, or the password prompt's input ended (Ctrl-D at the prompt), when `fields.prompt_ended` is `true` |
@@ -217,7 +217,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | Code | Means |
 |------|-------|
 | `connection_failed` | the server cannot be reached, or the protocol failed while connecting; `fields.login_sent` says whether the login had been sent |
-| `tls_failed` | the TLS handshake failed, or TLS failed later on the connection; or, with no login sent, the ManageSieve server refused STARTTLS or unexpected text arrived before TLS started. Do not retry it automatically |
+| `tls_failed` | the TLS handshake failed, or TLS failed later on the connection; or, with no login sent, the ManageSieve server refused STARTTLS or unexpected text arrived before TLS started. `fields.login_sent` says whether the login had been sent. Do not retry it automatically |
 | `starttls_not_offered` | the ManageSieve server does not offer STARTTLS, which the TLS mode asked for; nothing was sent |
 | `auth_failed` | the server refused the login, or the filter server offers no login method mailctl has |
 | `noop_failed` | the mail connection's liveness check failed |
@@ -282,7 +282,8 @@ seconds after a wrong password. Past either limit the run fails as
 **Unexpected text before TLS starts** means that somebody between mailctl
 and the filter server or the mail server may be altering the connection. Try
 again from a network you trust. This `tls_failed` carries no advice in
-`fields`, because no setting puts it right.
+`fields`, because no setting puts it right; its `fields.login_sent` is
+`false`.
 
 **For the mail server, mailctl checks for this on port 143 only,** the one
 port where the connection starts without TLS. mailctl makes the check
@@ -317,6 +318,11 @@ mail server or the filter server.
   password again. Ask the user first.
 
 Where the field is missing, as from an older mailctl, treat it as `true`.
+
+**Every `tls_failed` has `fields.login_sent` too**, with the same two
+meanings, so you can tell whether the password may already have reached the
+server. Neither value makes the failure one to retry automatically: find out
+why TLS failed first.
 
 [promise]: ../RELEASING.md#what-v1-promises
 [out]: SCRIPTING.md

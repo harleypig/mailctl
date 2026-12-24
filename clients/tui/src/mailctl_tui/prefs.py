@@ -294,7 +294,8 @@ def shown(value: object) -> str:
 # ----------------------------------------------------------------------------
 def read(where: Path, notes: list[str]) -> dict:
     """The file at ``where`` as a table; an empty one, with a note saying
-    why, where it cannot be read."""
+    why, where it cannot be read. The reason comes first, since a long path
+    would push it off the tip row (#591)."""
     try:
         return tomllib.loads(where.read_text(encoding="utf-8"))
 
@@ -302,13 +303,12 @@ def read(where: Path, notes: list[str]) -> dict:
         return {}
 
     except tomllib.TOMLDecodeError as exc:
-        notes.append(f"{where} could not be read ({exc}), so it is not used.")
+        reason, _, place = str(exc).removesuffix(")").rpartition(" (at ")
+        notes.append(f"Not used: not TOML at {place}: {where} ({reason}).")
 
     except (OSError, UnicodeDecodeError) as exc:
         reason = getattr(exc, "strerror", None) or "it is not UTF-8"
-        notes.append(
-            f"{where} could not be read ({reason}), so it is not used."
-        )
+        notes.append(f"Not used: {reason}: {where}.")
 
     return {}
 
@@ -342,8 +342,8 @@ def load(settings_at: Path, state_at: Path | None = None) -> Prefs:
                 break
 
             notes.append(
-                f"{key.name} in {where} is {shown_briefly(value)}, not one "
-                f"the TUI offers ({key.allowed}), so it is not used."
+                f"Not used: {key.name} is {shown_briefly(value)}; it may be "
+                f"{key.allowed}. It is in {where}."
             )
 
     if prefs.headers == OLD_HEADERS:

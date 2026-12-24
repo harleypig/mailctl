@@ -10,7 +10,13 @@ from datetime import datetime
 from pathlib import Path
 
 from .. import MailctlError
-from ..config import Config, check_backup_location, expand_path
+from ..config import (
+    Config,
+    NotAPath,
+    check_backup_location,
+    expand_path,
+    plain_path,
+)
 from ..engine import Session
 from ..providers.base import DisplayDiff, Provider
 from ..providers.registry import provider_for
@@ -56,7 +62,17 @@ def plan_backup(
     require_filter_sets(session)
 
     if output is not None:
-        check_backup_location(config, Path(output), "output")
+        try:
+            named = plain_path(output)
+
+        except NotAPath as exc:
+            raise MailctlError(
+                f"could not write backup to {output!r}: {exc}",
+                code="file_unwritable",
+                fields={"path": output},
+            ) from None
+
+        check_backup_location(config, named, "output")
 
     name = session.transport.active_rule_set()
 
@@ -238,7 +254,16 @@ def read_backup_file(
     # peer over stdio runs as the same user (ADR 0008); a carrier that
     # serves another user, such as HTTP (#281, deferred), must revisit it.
     given = str(path)
-    source = expand_path(given) if expand else Path(given)
+
+    try:
+        source = expand_path(given) if expand else plain_path(given)
+
+    except NotAPath as exc:
+        raise MailctlError(
+            f"could not read backup {given!r} -- {exc}",
+            code="backup_unreadable",
+            fields={"path": given},
+        ) from None
 
     if any(_same_file(source, held) for held in config.credential_files()):
         raise MailctlError(

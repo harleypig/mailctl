@@ -405,6 +405,12 @@ class ApplyScreen(Framed):
             elif reason := self.why("apply"):
                 self.show_status(f"Not yet: {reason}")
 
+        elif self.state in (self.PLANNING, self.APPLYING):
+            # An Enter typed after y lands here: it neither closes the
+            # screen over the apply nor stops it (#591).
+            if self.wait is not None:
+                self.show_status("Not yet: waiting for mailctl; Esc stops it.")
+
         elif self.state in (self.DONE,):
             self.close()
 
@@ -500,7 +506,7 @@ class ApplyScreen(Framed):
                     "anything changes.",
                 )
                 self.show_status(
-                    "Stopped partway; some mail may have been changed.",
+                    "Stopped part way; some mail may have been changed.",
                     attention=True,
                 )
 

@@ -24,6 +24,7 @@ from .text import one_line
 __all__ = [
     "SETTINGS",
     "WORDS",
+    "answers",
     "failures",
     "lines",
     "run",
@@ -199,6 +200,15 @@ def _mail(mail: dict[str, Any]) -> list[str]:
 
 
 # ----------------------------------------------------------------------------
+def answers(document: object) -> bool:
+    """Whether ``document`` holds a check at all; another version's may
+    not."""
+    return isinstance(document, dict) and isinstance(
+        document.get("test"), dict
+    )
+
+
+# ----------------------------------------------------------------------------
 def failures(document: dict[str, Any]) -> list[ApiError]:
     """What went wrong, each once and in the order the check met it: the
     password first, since with none neither server is tried."""
@@ -331,10 +341,18 @@ class _Check:
         finally:
             await self.client.close()
 
-        found = failures(document)
-
         if self.interrupted:
             raise KeyboardInterrupt
+
+        if not answers(document):
+            _say(
+                "mailctl answered, but the TUI can't read its answer: the "
+                "two may be of different versions"
+            )
+
+            return FAILED
+
+        found = failures(document)
 
         # Before what went wrong, where both go to one terminal.
         print("\n".join(lines(document)), flush=True)

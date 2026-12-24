@@ -6,9 +6,11 @@ screen as drawn, or what the stub was sent.
 """
 
 import re
+from datetime import datetime
 
 import pytest
 from conftest import SIZE, reach, settle
+from mailctl_tui import render
 from mailctl_tui.apply import ApplyScreen, FiltersApplyScreen
 from mailctl_tui.frame import GatedCommands, MenuScreen, key_map
 from mailctl_tui.popup import CeilingScreen, ErrorScreen, SetChangedScreen
@@ -23,6 +25,9 @@ from textual.containers import VerticalScroll
 from textual.widgets import Button, Input, Static
 
 SMALL = (80, 24)
+
+STILL_AT_WORK = "Not yet: waiting for mailctl; Esc stops it."
+STOPPED_PART_WAY = "Stopped part way; some mail may have been changed."
 
 
 # ############################################################################
@@ -646,6 +651,120 @@ async def test_stopping_the_plan_says_so_and_goes_back_to_where(scene):
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("by", ["enter", "click"])
+@pytest.mark.parametrize("size", [SMALL, (60, 20)], ids=["80x24", "60x20"])
+async def test_back_during_an_apply_neither_closes_nor_stops_it(
+    scene, size, by
+):
+    """Back has the focus while the apply runs, so an Enter typed after y
+    lands on it: the screen stays, the apply goes on, and the tip row says
+    what stops it; Escape then does. Break: go back from every state, and
+    the screen closes over mail still being changed."""
+    scene.flow(
+        apply_plans=[apply_plan()],
+        apply_result=APPLIED,
+        hold="filter.apply.execute",
+    )
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await saved(pilot, app)
+        await pilot.press("enter")
+        await reach(pilot, app, ApplyScreen)
+        await planned(pilot, app, scene)
+        await pilot.press("y")
+        await settle(
+            pilot, lambda: scene.seen().get("held") == "filter.apply.execute"
+        )
+
+        assert app.focused is app.screen.query_one("#apply-back", Button)
+
+        if by == "enter":
+            await pilot.press("enter")
+
+        else:
+            await pilot.click("#apply-back")
+
+        await settle(pilot, lambda: shown(app, "Notice") == STILL_AT_WORK)
+
+        assert isinstance(app.screen, ApplyScreen)
+        assert app.screen.state == ApplyScreen.APPLYING
+        assert STILL_AT_WORK in screen_text(app)
+        assert cancel_ids(scene) == []
+
+        await pilot.press("escape")
+        await settle(pilot, lambda: app.screen.state == ApplyScreen.FAILED)
+
+        assert cancel_ids(scene) == [request_id(scene, "filter.apply.execute")]
+
+
+# ----------------------------------------------------------------------------
+async def test_back_while_the_plan_is_made_keeps_the_screen(scene):
+    """The same while the mail is being found. Break: hold it only once the
+    apply runs."""
+    scene.flow(apply_plans=[apply_plan()], hold="filter.apply.plan")
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await saved(pilot, app)
+        await pilot.press("enter")
+        await reach(pilot, app, ApplyScreen)
+        await pilot.press("enter")
+        await settle(
+            pilot, lambda: scene.seen().get("held") == "filter.apply.plan"
+        )
+        await pilot.click("#apply-back")
+        await settle(pilot, lambda: shown(app, "Notice") == STILL_AT_WORK)
+
+        assert app.screen.state == ApplyScreen.PLANNING
+
+
+# ----------------------------------------------------------------------------
+def test_what_an_apply_says_on_the_tip_row_fits():
+    """Break: words longer than a 60-column row holds."""
+    assert max(map(len, (STILL_AT_WORK, STOPPED_PART_WAY))) <= 58
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("actions", "discard", "does", "doing"),
+    [
+        (
+            {"fileinto": "INBOX.GitHub"},
+            False,
+            "moves it to 'INBOX.GitHub'",
+            "moves to 'INBOX.GitHub'",
+        ),
+        (
+            {"fileinto": "Kept", "keep": True, "flags": ["\\Seen"]},
+            False,
+            "copies it to 'Kept' and marks it read",
+            "copies to 'Kept' and marks it read",
+        ),
+        ({"flags": ["\\Flagged"]}, False, "flags it", "flags"),
+        ({"discard": True}, True, "deletes it", "deletes"),
+    ],
+    ids=["move", "copy", "flag", "delete"],
+)
+def test_one_message_is_not_said_as_many(actions, discard, does, doing):
+    """Break: "1 message match", or "them" of one message."""
+    plan = apply_plan(1)["plan"]
+    plan["actions"] = actions
+    plan["mail"]["discard"] = discard
+
+    assert render.apply_lines(plan, datetime.now())[0] == (
+        f"1 message matches in 'INBOX'. Applying {does}."
+    )
+    assert render.apply_doing(plan) == f"Applying: 1 message, {doing}"
+
+    plan["changes"] = False
+
+    assert render.apply_lines(plan, datetime.now())[0] == (
+        "1 message matches in 'INBOX', and it would not change."
+    )
+
+
+# ----------------------------------------------------------------------------
 async def test_a_refused_apply_says_nothing_was_changed(scene):
     """A refusal at execute says nothing was changed, in the API's
     words, in a popup and on the screen, and offers a fresh plan; the
@@ -760,9 +879,7 @@ async def test_an_apply_that_stops_partway_never_says_nothing_changed(scene):
         assert shown(app, "#apply-text") == (
             f"Some mail may have been changed. mailctl {STOPPED_WORDS}"
         )
-        assert shown(app, "Notice") == (
-            "Stopped partway; some mail may have been changed."
-        )
+        assert shown(app, "Notice") == STOPPED_PART_WAY
         assert "nothing was changed" not in screen_text(app).lower()
 
         await pilot.press("p")

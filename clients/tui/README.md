@@ -94,6 +94,7 @@ mailctl-tui --env-file ~/.config/mailctl/work.env
 | Add a filter | `Ctrl+S` | Shows what would change |
 | What would change | `y` | Saves it |
 | What would change | `Enter` | Goes to the filters once saved |
+| Filters, in the list | `Home`, `End` | Goes to the first or the last filter, as `g` and `G` do |
 | Filters | `t` | Turns the filter off, or on again; asks first |
 | Filters | `m` | Moves the filter in the order: Up and Down carry it, Enter shows what would change; asks first |
 | Filters | `Delete` | Removes the filter; asks first |

@@ -606,7 +606,7 @@ async def test_file_a_mailing_list_into_its_own_folder(scene):
         await pilot.press("enter")
         await settle(pilot, lambda: app.screen.state == ApplyScreen.PLANNED)
 
-        assert f"Applying moves them to '{folder}'." in words(app)
+        assert f"Applying moves it to '{folder}'." in words(app)
 
         await pilot.press("y")
         await settle(pilot, lambda: app.screen.state == ApplyScreen.DONE)

@@ -982,6 +982,68 @@ def test_a_missing_password_file_gives_the_reason_and_not_the_path(tmp_path):
     assert "No such file" in message
 
 
+# A path no file can have, and the reason given for it. The home directory
+# is one of a user nobody has.
+NOT_A_PATH = [
+    pytest.param(f"~{MARKER}/pw", "no such user", id="unknown-user"),
+    pytest.param(f"/tmp/{MARKER}\0", "NUL character", id="nul"),
+]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(("value", "reason"), NOT_A_PATH)
+def test_a_password_file_that_cannot_be_a_path_is_unreadable(value, reason):
+    """#591. Red if Python's own error escapes, which has no code. The path
+    may be a password given in the wrong place, so it is not quoted."""
+    config = Config(password_file=value)
+
+    with pytest.raises(MailctlError) as caught:
+        config.password()
+
+    assert caught.value.code == "password_file_unreadable"
+    assert reason in str(caught.value)
+    assert MARKER not in str(caught.value)
+    assert config.credential_files() == []
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(("value", "reason"), NOT_A_PATH)
+def test_an_env_file_that_cannot_be_a_path_is_unreadable(value, reason):
+    with pytest.raises(MailctlError) as caught:
+        load_config(argparse.Namespace(env_file=value))
+
+    assert caught.value.code == "env_file_unreadable"
+    assert reason in str(caught.value)
+    assert MARKER not in str(caught.value)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(("value", "reason"), NOT_A_PATH)
+@pytest.mark.parametrize("setting", ["backup_dir", "backup_root"])
+def test_a_backup_place_that_cannot_be_a_path_is_an_invalid_setting(
+    setting, value, reason
+):
+    environ = {f"MAILCTL_{setting.upper()}": value}
+
+    with pytest.raises(MailctlError) as caught:
+        load_config(argparse.Namespace(), environ)
+
+    assert caught.value.code == "setting_invalid"
+    assert caught.value.fields == {"setting": setting}
+    assert reason in str(caught.value)
+    assert "(from environment)" in str(caught.value)
+
+
+# ----------------------------------------------------------------------------
+def test_a_password_command_with_a_nul_is_refused():
+    """#591. Red if Python's own error escapes, which has no code."""
+    with pytest.raises(MailctlError) as caught:
+        run_password_command(f"echo {MARKER}\0")
+
+    assert caught.value.code == "password_command_invalid"
+    assert MARKER not in str(caught.value)
+
+
 # ----------------------------------------------------------------------------
 @pytest.mark.skipif(
     os.geteuid() == 0, reason="root reads a 0000 file regardless of its mode"
