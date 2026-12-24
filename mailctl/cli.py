@@ -45,6 +45,7 @@ from .criteria import (
     parse_date,
 )
 from .rules import CERTAIN
+from .utilities.extend import ExtendRequest, LikeMessage
 from .utilities.folders import FolderCreation
 from .utilities.mail import DEFAULT_MAX_MESSAGES
 from .utilities.messages import (
@@ -118,6 +119,13 @@ REFUSED_ACTION_FLAGS = ("redirect", "notify", "vacation")
 NO_CRITERIA = (
     "no criteria given -- use --from/--to/--cc/--subject/--list-id/"
     "--header/--body, --filter FILE, or --like UID"
+)
+
+# 'filter extend' takes no --filter: a document says how a filter's rows are
+# combined and compared, which is the saved filter's own.
+NO_MATCH = (
+    "no match to add was given -- use --from/--to/--cc/--subject/--list-id/"
+    "--header/--body, or --like UID"
 )
 
 # Said after every save: the rule filters only new mail, and a user who
@@ -570,9 +578,10 @@ def criteria_from_args(args) -> Criteria:
 
 
 # ----------------------------------------------------------------------------
-def criteria_given(args) -> Criteria:
+def criteria_given(args, missing: str = NO_CRITERIA) -> Criteria:
     """The criteria ``add`` and ``apply`` were given, checked before
     connecting: the criteria flags, or the ``--filter`` document.
+    ``missing`` is what is said where there are none.
 
     With ``--like`` the result may be empty; the message supplies the rest
     once it has been read (:func:`message_like`).
@@ -586,7 +595,7 @@ def criteria_given(args) -> Criteria:
 
     if args.filter_file is None:
         if not flags and args.like is None:
-            raise Refusal(NO_CRITERIA, code="no_criteria")
+            raise Refusal(missing, code="no_criteria")
 
         return flags
 
@@ -3375,6 +3384,119 @@ def rule_request(args, criteria: Criteria, spec: ActionSpec) -> RuleRequest:
 
 
 # ----------------------------------------------------------------------------
+def cmd_extend(args) -> int:
+    """Add matches to a saved filter, leaving the rest of it as it is."""
+    config = configure(args)
+    explicit = criteria_given(args, NO_MATCH)
+
+    if args.folder is not None and args.like is None:
+        raise MailctlError("--folder needs --like UID", code=ARGUMENTS)
+
+    like = None
+
+    if args.like is not None:
+        like = LikeMessage(
+            args.like,
+            config.source_folder,
+            args.derive or "auto",
+            args.uidvalidity,
+        )
+
+    request = ExtendRequest(
+        args.rule_name, explicit, like, args.script, args.activate
+    )
+
+    # Before connecting: a request no server could carry out costs no login.
+    utilities.extend.check_extend(config, request)
+
+    with connect(config, args, mail=like is not None) as sessions:
+        plan = utilities.extend.plan_extend(sessions, config, request)
+
+        if plan.message is not None:
+            print_message(
+                plan.message.headers, plan.message.uid, plan.message.folder
+            )
+            print()
+
+        for header in plan.skipped:
+            warn(f"message has no {header!r} header; skipping it")
+
+        if plan.changes:
+            warn_missing_extensions(list(plan.missing_extensions))
+
+        if plan.effect == utilities.extend.NARROWS:
+            warn(
+                f"with this match added, {plan.name!r} takes LESS mail, "
+                f"since every match is needed"
+            )
+
+        if args.json:
+            return emit_json(args, json_output.extend_plan(plan))
+
+        if not plan.changes:
+            print(
+                f"Filter {plan.name!r} already looks for this: "
+                f"{safe_line(plan.present.describe())}; nothing to change."
+            )
+
+            return 0
+
+        print_extension(plan)
+        print_placement(plan.placement)
+        print_script_diff(plan.diff)
+        print_activation(plan)
+
+        if args.dry_run:
+            print("\n[dry-run] the filter set was NOT uploaded.")
+
+            return 0
+
+        utilities.extend.execute_extend(sessions, config, plan, render_event)
+
+    line = "\nMail already delivered was not touched"
+
+    # 'filter apply --name' reads the active filter set, so it finds the
+    # filter as extended only there.
+    if plan.activate:
+        apply = command_for("filter apply", ("--name", plan.name))
+        print(f"{line}; to act on it, run:\n  {apply}")
+
+    else:
+        print(f"{line}.")
+
+    return 0
+
+
+# ----------------------------------------------------------------------------
+def print_extension(plan) -> None:
+    """Say what a filter gains, and what that does to the mail it takes."""
+    print(f"Filter {plan.name!r} in filter set {plan.script!r}:")
+    print(f"  added:  {safe_line(plan.added.describe())}")
+
+    if plan.present:
+        print(f"  had:    {safe_line(plan.present.describe())}")
+
+    if plan.match_changed:
+        print(
+            "  match:  any one match is now enough; the filter was saved as "
+            "needing every match"
+        )
+
+    print(f"  when:   {safe_line(plan.extended.criteria.describe())}")
+    print(f"  then:   {describe_steps(plan.steps)}")
+    print(f"  effect: {EXTEND_EFFECTS[plan.effect]}")
+
+
+# What a match added to a filter does to the mail it takes, in words.
+EXTEND_EFFECTS = {
+    utilities.extend.WIDENS: "takes more mail than before: any one match is "
+    "enough",
+    utilities.extend.NARROWS: "takes LESS mail than before: every match is "
+    "needed",
+}
+
+
+# ----------------------------------------------------------------------------
 def cmd_apply(args) -> int:
     """Act on mail already delivered; touch no filter set."""
     folders = args.folders
@@ -4548,12 +4670,16 @@ def connection_parser(
 
 
 # ----------------------------------------------------------------------------
-def criteria_parser(dated_before: bool = True) -> "Parser":
-    """The criteria flags shared by add / apply / search.
+def criteria_parser(
+    dated_before: bool = True, combining: bool = True
+) -> "Parser":
+    """The criteria flags shared by add / apply / search / extend.
 
     ``dated_before`` False leaves out ``--before DATE``, for ``add``, whose
     ``--before RULE`` places the rule. A date filter is refused on ``add``
-    anyway, so nothing is lost but the spelling.
+    anyway, so nothing is lost but the spelling. ``combining`` False leaves
+    out ``--match`` and ``--compare``, for ``extend``: the saved filter has
+    its own.
     """
     parser = Parser(add_help=False)
 
@@ -4609,6 +4735,12 @@ def criteria_parser(dated_before: bool = True) -> "Parser":
     group.add_argument(
         "--flagged", action="store_true", help="only flagged mail"
     )
+
+    if not combining:
+        parser.set_defaults(match=None, compare=None)
+
+        return parser
+
     group.add_argument(
         "--match",
         choices=MATCH_MODES,
@@ -4629,21 +4761,30 @@ def criteria_parser(dated_before: bool = True) -> "Parser":
 
 # ----------------------------------------------------------------------------
 def criteria_source_parser(
-    offer: engine.ProviderCapabilities,
+    offer: engine.ProviderCapabilities, document: bool = True
 ) -> "Parser":
     """The other two ways add and apply take criteria: a filter document,
-    or a message to take them from."""
+    or a message to take them from. ``document`` False leaves out the
+    first, for extend."""
     parser = Parser(add_help=False)
 
-    group = parser.add_argument_group("criteria from a filter or a message")
-    group.add_argument(
-        "--filter",
-        dest="filter_file",
-        metavar="FILE",
-        help="read the criteria from a filter document, as 'mail search "
-        "--build-filter --json' prints it; '-' reads standard input. Not "
-        "with criteria flags or --like",
-    )
+    if document:
+        group = parser.add_argument_group(
+            "criteria from a filter or a message"
+        )
+        group.add_argument(
+            "--filter",
+            dest="filter_file",
+            metavar="FILE",
+            help="read the criteria from a filter document, as 'mail search "
+            "--build-filter --json' prints it; '-' reads standard input. "
+            "Not with criteria flags or --like",
+        )
+
+    else:
+        group = parser.add_argument_group("criteria from a message")
+        parser.set_defaults(filter_file=None)
+
     group.add_argument(
         "--like",
         type=int,
@@ -5495,6 +5636,53 @@ def build_parser(
         help="immediately after the filter named OTHER",
     )
     move.set_defaults(handler=cmd_move_rule)
+
+    extend = command(
+        "filter extend",
+        parents=[
+            common,
+            connection,
+            criteria_parser(dated_before=False, combining=False),
+            criteria_source_parser(offer, document=False),
+        ],
+        help="add a match to a saved filter, unchanged otherwise",
+        description="Add matches to one saved filter, from a message with "
+        "--like or given outright. Its name, its position, and what it does "
+        "stay as they are, and so does every other filter. How its matches "
+        "are combined and compared is the filter's own, so there is no "
+        "--match or --compare here; 'mailctl filter add --replace' changes "
+        "those. A filter that has a single match and is saved as needing "
+        "every match is changed to need any one. The diff is shown, the "
+        "filter set is backed up, and the new one uploaded; you are not "
+        "asked to confirm. Mail already delivered is left alone.",
+    )
+    extend.add_argument("rule_name", metavar="NAME")
+    extend.add_argument(
+        "--folder",
+        help=f"with --like, the folder holding the message; "
+        f"{FOLDER_DEFAULT_HELP}",
+    )
+    extend.add_argument(
+        "--filterset",
+        dest="script",
+        metavar="NAME",
+        help="filter set name; default the active one"
+        if offer.rule_sets
+        else argparse.SUPPRESS,
+    )
+    extend.add_argument(
+        "--activate",
+        action="store_true",
+        help=ACTIVATE_HELP if offer.rule_sets else argparse.SUPPRESS,
+    )
+    extend.add_argument(
+        "--dry-run",
+        dest="dry_run",
+        action="store_true",
+        help="show the diff; upload nothing",
+    )
+    extend.add_argument("--json", action="store_true", help=JSON_PLAN_HELP)
+    extend.set_defaults(handler=cmd_extend)
 
     rename = command(
         "filter rename",
@@ -6613,12 +6801,17 @@ def with_advice(message: str, fields) -> str:
 NO_PASSWORD = "no password available"
 
 ERROR_TEXT = {
-    "no_criteria": lambda message, _: (
-        f"{message} -- use --from/--to/--cc/--subject/--list-id/--header/"
-        f"--body, or --since/--before/--older-than/--unread/--flagged"
+    "no_criteria": lambda message, fields: (
+        message
+        if "uid" in fields
+        else f"{message} -- use --from/--to/--cc/--subject/--list-id/"
+        f"--header/--body, or --since/--before/--older-than/--unread/"
+        f"--flagged"
     ),
-    "body_compare": lambda _, fields: (
-        f"a body criterion is always a substring test, so it cannot be "
+    "body_compare": lambda message, fields: (
+        message
+        if "filter" in fields
+        else f"a body criterion is always a substring test, so it cannot be "
         f"combined with --compare {fields['compare']}; use --compare "
         f"contains (the default)"
     ),

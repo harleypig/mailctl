@@ -1,0 +1,9 @@
+$ mailctl filter extend code-hosts
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: no match to add was given -- use --from/--to/--cc/--subject/--list-id/--header/--body, or --like UID
+
+--- sieve calls
+--- imap calls

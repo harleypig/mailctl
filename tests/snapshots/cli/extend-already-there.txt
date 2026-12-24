@@ -1,0 +1,14 @@
+$ mailctl filter extend code-hosts --list-id cli.github.com
+exit: 0
+--- stdout
+Filter 'code-hosts' already looks for this: List-Id contains 'cli.github.com'; nothing to change.
+
+--- stderr
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls

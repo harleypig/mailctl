@@ -89,6 +89,13 @@ SECURITY:
 
 FEATURES:
 
+* **`mailctl filter extend NAME --like UID` adds a message's match to a filter
+  you already have** ([#598]). The match is the message's List-Id, else its
+  sender, or one given outright (`--from`, `--list-id`, and the rest). The
+  filter keeps its name, its place, and what it does. The plan says whether
+  the filter then takes more mail or less. A match the filter already has is
+  not added again. It takes `--dry-run` and `--json`, and asks nothing, as
+  `filter add` does. The API gains the pair `filter.extend`.
 * **`mailctl mail move UID [UID ...] FOLDER` moves one message or several,
   and `mailctl mail delete UID [UID ...]` deletes one or several** ([#547],
   [#548], [#647]). `move` puts the messages in another folder, which must
@@ -499,6 +506,13 @@ ENHANCEMENTS:
 
 BUG FIXES:
 
+* **A mail server that hangs up during the login is no longer reported as
+  refusing the password** ([#621]). The error is now `connection_failed`,
+  not `auth_failed`, and says the connection was lost. After such a hang-up,
+  `mailctl-api` now keeps a password typed at its prompt; before, it asked
+  for the password again. A hang-up by the filter server was already
+  reported correctly. Thanks to Vaibhav Lalwani, whose branch gave us the
+  idea for this fix.
 * **`--like` with `--compare is` or `matches` makes a filter that matches
   the message** ([#680]). It took the bare address or list id, which those
   comparisons never find in a header that also holds a name or angle
@@ -3112,6 +3126,8 @@ NOTES:
 [#711]: https://github.com/harleypig/mailctl/issues/711
 [#591]: https://github.com/harleypig/mailctl/issues/591
 [#639]: https://github.com/harleypig/mailctl/issues/639
+[#598]: https://github.com/harleypig/mailctl/issues/598
 [#529]: https://github.com/harleypig/mailctl/issues/529
 [#689]: https://github.com/harleypig/mailctl/issues/689
 [#725]: https://github.com/harleypig/mailctl/issues/725
+[#621]: https://github.com/harleypig/mailctl/issues/621
