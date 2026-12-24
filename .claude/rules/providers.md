@@ -77,10 +77,10 @@ classification** (`engine.Session`):
   LOGOUT. A read that times out is sent once more; a write that times out
   raises an error saying it may have reached the server. A write gets
   longer because a server may be silent through a whole batch, and a write
-  is never resent. `SieveSession` waits 15 seconds for each address to
-  accept the connection, 5 for a read, and 30 for the answer to the login,
-  since Dovecot holds that back after refused ones
-  ([#690 - filter server connect][i690]).
+  is never resent. `SieveSession` bounds its waits by `CONNECT_TIMEOUT` for
+  each address, `DEFAULT_TIMEOUT` for a read, and `LOGIN_TIMEOUT`, the
+  longest, for the answer to the login, since Dovecot delays its answer after
+  refused logins ([#690 - filter server connect][i690]).
 - **One call at a time per half**, under a lock, since IMAP and
   ManageSieve are both one command after another; and each mail call names
   its folder rather than trusting the one a previous call left selected.

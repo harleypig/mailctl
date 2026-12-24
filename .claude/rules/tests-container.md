@@ -105,7 +105,8 @@ tests/container/test_image.py` ([#387][i387]).
 - **Messages and folders by hand.** `test_move_delete.py` finds each
   message by its Message-ID, never by the UID mailctl was given: moved, one
   or a group past one batch, deleted to the trash folder or for good, and a
-  refused group moved not at all ([#548][i548], [#647 - move several][i647]).
+  refused group moved not at all ([#548 - move or delete from the
+  reader][i548], [#647 - move several][i647]).
   `test_api_folder_list.py` has another client change the folders between
   two answers on one connection ([#681 - stale folder list][i681]).
 - **More write paths**, in `test_write_paths.py`: a filter made with

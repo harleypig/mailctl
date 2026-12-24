@@ -75,9 +75,9 @@ layer may call.
     read-only plan of what changes per message, then separate add and
     remove writes.
   - `folders.py` — listing and subscribing folders, and planning a rule's
-    target folder (created on execute only). Showing which folders there
-    are asks the server (`read_folders`); finding one by name uses the last
-    read (`list_folders`), which can miss another client's change
+    target folder (created on execute only). A list of folders to show is read
+    from the server (`read_folders`). Finding one folder by name uses the last
+    list read (`list_folders`), which can miss another client's change
     ([#681 - stale folder list][i681]). The existing-mail pass saves
     no rule, so it plans its folder with `delivery_route=False` and never
     asks the rules half.

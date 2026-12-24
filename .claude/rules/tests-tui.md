@@ -70,21 +70,21 @@ checking nothing.
   folder under its UIDVALIDITY, its text keeping its lines with markup shown
   as characters and control characters escaped. A read held unanswered holds
   nothing up: Enter asks for nothing more, Escape stops the read, and a
-  refused one is worded in the pane ([#401][i401]). An alert reaches the
-  status line over another screen, and the panel on Filters. The form is
-  filled in by `mail.search`'s `like`, never from the message's headers, with
-  criteria it has no field for carried as sent; an API refusing `like` or
-  `build_filter` as unknown opens an empty form that says so, and any other
-  -32602 is shown in the API's own words. A key pressed while `like` is held
-  unanswered, by the stub's `hold`, sends nothing and leaves the message
-  screen ([#381][i381]). The plan is shown as the document has it, saving
-  sends `filter.add.execute` the plan's id alone and shows each `event` and
-  where the backup went, Escape sends `plan.discard`, a plan that changes
-  nothing offers no save, and a refused plan or a failed save says so. The
-  form offers only what the provider declares, one capability withheld at a
-  time removing exactly its options; `subscribe` is sent only beside
-  `create_folder`, and what the user left alone is not sent; and the form
-  opens focused on Name.
+  refused one is worded in the pane ([#401 - keys while a message
+  opens][i401]). An alert reaches the status line over another screen, and the
+  panel on Filters. The form is filled in by `mail.search`'s `like`, never
+  from the message's headers, with criteria it has no field for carried as
+  sent; an API refusing `like` or `build_filter` as unknown opens an empty
+  form that says so, and any other -32602 is shown in the API's own words. A
+  key pressed while `like` is held unanswered, by the stub's `hold`, sends
+  nothing and leaves the message screen ([#381 - keys while like
+  waits][i381]). The plan is shown as the document has it, saving sends
+  `filter.add.execute` the plan's id alone and shows each `event` and where
+  the backup went, Escape sends `plan.discard`, a plan that changes nothing
+  offers no save, and a refused plan or a failed save says so. The form offers
+  only what the provider declares, one capability withheld at a time removing
+  exactly its options; `subscribe` is sent only beside `create_folder`, and
+  what the user left alone is not sent; and the form opens focused on Name.
 - **Against the real API** (`test_real_api.py`) — the TUI started on
   mailctl's own `tests/api_child.py`, the real API with its two protocol
   clients replaced by doubles, so this is the stub's contract checked
@@ -120,15 +120,15 @@ checking nothing.
   the walk is checked to reach every module.
 - **The frame** (`test_frame.py`, [#513][i513]) — the acceptance checks
   of the agreed design for the screens the frame has, against the stub:
-  the sections (`offer.SECTIONS`) named in the Go menu on every one, the
-  current one marked, each kept as it was left; the key map (`?`) listing the
-  screen's keys and the global ones; the command list found by the user's
-  words or the CLI's command path, and reaching a section; Enter in the footer
-  where it acts; Escape back on every screen; a key not usable now dimmed and
-  saying why; the quit keys quitting from every screen and `q` and the
-  numbers typing in a text field; the header, and the status line cut to
-  one line; leaving Mail while a message opens stopping it; the whole
-  frame by keyboard alone; and no provider word on its screens.
+  the sections (`offer.SECTIONS`) named in every section's Go menu, with the
+  current section marked and each kept as it was left; the key map (`?`)
+  listing the screen's keys and the global ones; the command list found by the
+  user's words or the CLI's command path, and reaching a section; Enter in the
+  footer where it acts; Escape back on every screen; a key not usable now
+  dimmed and saying why; the quit keys quitting from every screen and `q` and
+  the numbers typing in a text field; the header, and the status line cut to
+  one line; leaving Mail while a message opens stopping it; the whole frame by
+  keyboard alone; and no provider word on its screens.
 - **The wording guard** (`test_wording.py`, [#259][i259]) — no provider
   word, and no *rule* outside a quoted name, in anything the TUI writes
   on any screen of the first scope: labels, statuses, table cells, form
@@ -141,10 +141,12 @@ checking nothing.
 
 **Every other file is one subject, most against the stub.** Its docstring says
 what it holds and which design's checks its tests number; read it before
-adding to it. Some checks cover every place by a list kept by hand, so a new
-one is added there: a screen or popup to what `test_wording.py` visits,
-anything that scrolls to `PLACES` in `test_quick_places.py`, and a list
-searched by typing to `LISTS` in `test_no_match.py`.
+adding to it. Some checks cover every place through a list kept by hand, so
+add each new place to its list: a screen or popup to what `test_wording.py`
+visits, anything that scrolls to `PLACES` in `test_quick_places.py`, and a
+list searched by typing to `LISTS` in `test_no_match.py`.
+
+Add a new file to its row.
 
 | Subject | Files, `test_` and `.py` left off |
 |---|---|
@@ -155,10 +157,10 @@ searched by typing to `LISTS` in `test_no_match.py`.
 | Finding, listing, and reading mail | `find`, `leave_search`, `load_more`, `reload`, `follow`, `every_header`, `double_click` |
 | Changing mail | `mark_read`, `flag`, `delete`, `delete_all`, `move_all` |
 | Filters | `filter_view`, `filter_change`, `form`, `radio`, `save_apply` |
-| Account and the connection checks | `account`, `checks`, `config_test`, over `check_documents.py` |
+| Account and the connection checks | `account`, `checks`, `config_test`; the first two take their documents from `check_documents.py` |
 | A real terminal | `bad_input` |
 
-**What a test of time or speed needs:**
+**What some tests need:**
 
 - **Move the clock; do not wait for it.** The tips run on `test_tips.py`'s
   `Clock` and the mark-read countdown on `test_mark_read.py`'s `by_hand`;
@@ -171,9 +173,9 @@ searched by typing to `LISTS` in `test_no_match.py`.
   message by itself soon after the list is up, so a test that needs no
   read in flight waits for the message to show
   ([#676 - first read in flight][i676]).
-- **While a line is dragged, Escape calls off the drag, not a read in
-  flight**: `test_tree.py` and `test_filter_view.py` hold each half with the
-  stub's `hold` ([#705 - drag and Escape][i705]).
+- **Test Escape during a drag with a read in flight.** It calls off the drag,
+  not the read: `test_tree.py` and `test_filter_view.py` hold the read with
+  the stub's `hold` and check both ([#705 - drag and Escape][i705]).
 - **What a crash or bad input prints needs a real terminal**, which Pilot
   is not: `test_bad_input.py` runs the TUI on a pseudo-terminal, and a
   failure there gives the output's length, never its text, since it may hold
