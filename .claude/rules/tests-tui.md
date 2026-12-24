@@ -138,6 +138,17 @@ checking nothing.
   suffix is content. The walk is seen to reach every kind of text on
   every screen, a planted "script" line turns it red, and the pattern is
   checked against each word and against the user's words and content.
+- **User paths** (`test_user_paths.py`, [#630 - user paths][i630]) — each
+  thing a person comes to the TUI to do, walked from the start to the
+  finished task against the stub, so a step that no longer leads to the
+  next fails here: the first look, on Pilot and on a real terminal; a look
+  round that changes nothing; what do my filters do; find a message and
+  read it; file a mailing list into its own folder; quiet a noisy sender;
+  and change my mind, which is backing out of a new filter, saving after
+  the filters changed elsewhere, turning a filter off and on and removing
+  it, and editing and renaming one. The stub's plan is the scene's, not
+  worked out from the form, so a path that saves checks what the form sent
+  as well as what the screen says.
 
 **Every other file is one subject, most against the stub.** Its docstring says
 what it holds and which design's checks its tests number; read it before
@@ -155,10 +166,12 @@ Add a new file to its row.
 | Keys faster than the screen is drawn | `quick_scroll`, `quick_places`, `double_dismiss`, `typed_over` |
 | The folder tree, and choosing or changing a folder | `tree`, `folder_actions`, `folder_alias`, `folder_choice`, `subfolder`, `no_match` |
 | Finding, listing, and reading mail | `find`, `leave_search`, `load_more`, `reload`, `follow`, `every_header`, `double_click` |
+| A read whose connection failed tried again by itself, and every retry stopped once a login is not accepted | `retry` |
 | Changing mail | `mark_read`, `flag`, `delete`, `delete_all`, `move_all` |
 | Filters | `filter_view`, `filter_change`, `form`, `radio`, `save_apply` |
 | Account and the connection checks | `account`, `checks`, `config_test`; the first two take their documents from `check_documents.py` |
 | A real terminal | `bad_input` |
+| The helpers in `conftest.py` the other tests stand on | `helpers` |
 
 **What some tests need:**
 
@@ -166,13 +179,24 @@ Add a new file to its row.
   `Clock` and the mark-read countdown on `test_mark_read.py`'s `by_hand`;
   each file sets its own, since Textual has no clock to fake
   ([#597 - tips][i597], [#670 - countdown by hand][i670]).
+  `test_retry.py`'s `pauses` holds each pause before a retry until the test
+  ends it, and what was sent is counted from the stub's own record
+  ([#599 - retries][i599]).
 - **Post quick keys together.** Pilot's `press` lets the app settle after
   each key, so it never shows a press lost between two redraws
-  ([#652 - quick key presses][i652]).
+  ([#652 - quick key presses][i652]). `conftest.grab_twice` does the same
+  for the mouse: press, let go, and press again.
+- **Wait with `conftest.settle`.** It draws the screen once before it
+  returns, so a widget put up as the wait ends has its place and can be
+  clicked or reached by Tab ([#705 - a wait draws the screen][i705]).
 - **Wait for the state, not for a pause.** Mail reads the highlighted
   message by itself soon after the list is up, so a test that needs no
   read in flight waits for the message to show
-  ([#676 - first read in flight][i676]).
+  ([#676 - first read in flight][i676]). `at_rest`, in `test_delete.py`,
+  waits until the list is idle and no read is in flight.
+- **Write a file the stub or the API child also reads with `write_whole`**
+  (`tests/shared/whole_file.py`), so neither reads it half written. The
+  root suite uses it too, and tests it there (`tests/test_whole_file.py`).
 - **Test Escape during a drag with a read in flight.** It calls off the drag,
   not the read: `test_tree.py` and `test_filter_view.py` hold the read with
   the stub's `hold` and check both ([#705 - drag and Escape][i705]).
@@ -188,9 +212,11 @@ Add a new file to its row.
 [i401]: https://github.com/harleypig/mailctl/issues/401
 [i381]: https://github.com/harleypig/mailctl/issues/381
 [i513]: https://github.com/harleypig/mailctl/issues/513
+[i630]: https://github.com/harleypig/mailctl/issues/630
 [i641]: https://github.com/harleypig/mailctl/issues/641
 [i674]: https://github.com/harleypig/mailctl/issues/674
 [i597]: https://github.com/harleypig/mailctl/issues/597
+[i599]: https://github.com/harleypig/mailctl/issues/599
 [i652]: https://github.com/harleypig/mailctl/issues/652
 [i666]: https://github.com/harleypig/mailctl/issues/666
 [i670]: https://github.com/harleypig/mailctl/issues/670

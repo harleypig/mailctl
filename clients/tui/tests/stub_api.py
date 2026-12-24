@@ -52,7 +52,8 @@ API says. ``STUB_SCENE`` names a JSON file holding:
 - ``apply_plans``: the ``filter.apply.plan`` documents, the first for the
   first request, and so on, the last for every request after; each kept
   under the id ``a-1``, ``a-2``, and on; ``apply_result``: what
-  ``filter.apply.execute`` returns;
+  ``filter.apply.execute`` returns, and ``apply_takes``: the UIDs gone
+  from every later ``mail.search`` once it has;
 - ``delete_mode``: ``discard`` for a user whose setting deletes for good;
   ``gone``: UIDs listed but no longer there. ``mail.delete.plan`` and
   ``mail.move.plan`` are worked out from these, ``folders`` and
@@ -1320,6 +1321,7 @@ def main() -> int:
                 continue
 
             plans.discard(params["plan_id"])
+            removed.update(scene.get("apply_takes", []))
             result = scene.get("apply_result")
 
         elif method in ("mail.delete.plan", "mail.move.plan"):
