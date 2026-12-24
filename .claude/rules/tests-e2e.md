@@ -66,6 +66,17 @@ only under `MAILCTL_E2E_PULL=1`, because a release is not the checkout.
   the exit status, stdout, and stderr, and runs in a new session with
   empty stdin and no terminal, so the CLI asks for no password
   ([#485][i485]).
+- **A command on a terminal** ([#589][i589]). `installed.on_terminal(command,
+  config=..., never=...)` runs one on a pseudo-terminal of its own, `docker
+  run -it` on Docker, and yields `terminal.py`'s `Terminal`: `type`,
+  `wait_for` what the screen shows, `wait_for_exit`. It works out the screen
+  from the output rather than searching the output, since Textual redraws
+  only the cells that change: a password typed into an unmasked field is
+  never one run of bytes. `never` names the secrets, looked for on the
+  screen and in the output after every read. A control sequence it does not
+  know fails the test, so a Textual that sends a new one is a change to
+  `terminal.py`. Wait for something on the screen, never for it to settle:
+  the TUI refreshes by itself.
 - **The test server and a config.** `dovecot` is the container tier's
   Dovecot and Pigeonhole, started only when a test asks for it.
   `mail_config(variant)` writes a config in a temporary `XDG_CONFIG_HOME`
@@ -82,6 +93,10 @@ only under `MAILCTL_E2E_PULL=1`, because a release is not the checkout.
   under a dependency that cannot be resolved, which fails its install;
   pipx was seen red without the `mailctl-api` script and with its
   `mailctl` uninstall left out, which teardown names.
+  `test_tui_password.py` is [#589][i589]: the installed TUI, with no
+  password configured, asks for one, refuses a wrong one and asks again,
+  takes the right one and lists INBOX and its message, and quits leaving
+  the terminal as it was. Neither password shows at any point.
 
 ### Adding a use case
 
@@ -95,9 +110,8 @@ as the container tier does. Name in the docstring the break that turns it
 red, and see it red once on each route. The password is held to the
 container tier's bar: never printed, formatted into an assertion, or put
 on a command line. A new kind of variant, or a new route, is framework
-code and goes in the conftest. The TUI's use cases need a driver of
-their own, built with [#423][i423], and no use case here uses a real
-account.
+code and goes in the conftest. A use case of the TUI's runs it through
+`installed.on_terminal`. No use case here uses a real account.
 
 ### In CI, and not a required check
 
@@ -118,8 +132,8 @@ it downloads Debian packages, a base image, and Python packages.
 
 [i418]: https://github.com/harleypig/mailctl/issues/418
 [i421]: https://github.com/harleypig/mailctl/issues/421
-[i423]: https://github.com/harleypig/mailctl/issues/423
 [i482]: https://github.com/harleypig/mailctl/issues/482
 [i483]: https://github.com/harleypig/mailctl/issues/483
 [i485]: https://github.com/harleypig/mailctl/issues/485
 [i497]: https://github.com/harleypig/mailctl/issues/497
+[i589]: https://github.com/harleypig/mailctl/issues/589
