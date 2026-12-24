@@ -41,7 +41,10 @@ and the highlighted message under them.
 ### The folders
 
 Enter opens the highlighted folder. The number beside a folder is how many
-messages it holds. The marks beside a name mean:
+messages it holds, read and unread. Where the column is too narrow for a
+number of 1000 or more, it is shortened and rounded down: `1k`, `12k`, `2m`.
+A folder with no number is empty, or its row has no room for one. The marks
+beside a name mean:
 
 | Mark | Meaning |
 |------|---------|
@@ -71,6 +74,15 @@ Folder menu from anywhere in Mail:
 * **Hide a folder in webmail** (`w`), or show it there again. This happens
   at once, since it touches no mail. Filters still put mail in a hidden
   folder.
+
+**The folders and their numbers are read again every minute** while you are
+on Mail, so new mail shows without a key. This waits until you have pressed
+nothing for three seconds, stops for anything you do, and moves nothing you
+are looking at. The list of messages is not read again: when the open folder
+holds more or fewer messages than when you opened it, the lower of the two
+bottom lines says `Folder changed; Ctrl+R lists it.` To read them more or
+less often, or never, set `refresh_folders_every` in
+[your settings file](#your-settings-file).
 
 Making or renaming a folder shows what it does, then asks. Enter or Escape
 there goes back to the name with nothing changed. The TUI does not rename
@@ -315,6 +327,11 @@ what the screen was reading; a save is left to finish.
 
 ## When something goes wrong
 
+**If the folders cannot be read again**, no popup opens. The lower line says
+how old the numbers are, such as `Counts from 14:05; retrying.`, until a read
+works. After a login that was refused, or may have been, they are not read
+again by themselves until a login works.
+
 **A connection that fails is tried again**, up to three times, after 2, 4
 and 8 seconds, as long as mailctl had not yet sent your login. The lower line
 says `Connection failed, retry 1 of 3` meanwhile, and Escape stops it. When
@@ -390,6 +407,7 @@ mark_read_after = 5
 | `double_click_message` | `true` or `false`: a double click opens a message | `true` |
 | `double_click_folder` | `true` or `false`: a double click shows or hides the folders inside | `false` |
 | `mark_read_after` | Seconds a message is open before it is marked read, `0` to `60`, or `"never"` | `0` |
+| `refresh_folders_every` | Seconds from one read of the folders to the next, `30` to `3600`, or `"never"` | `60` |
 
 A settings file the TUI cannot read, or a value it does not know, is ignored
 and what it remembers, or else the default, is used. The TUI says so.

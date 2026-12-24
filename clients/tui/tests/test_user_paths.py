@@ -126,7 +126,15 @@ def mailbox(scene, **changes) -> None:
     scene.flow(
         **{
             "capabilities": {**CAPABILITIES, "mark": True},
-            "folders": FOLDERS,
+            "folders": {
+                **FOLDERS,
+                "folders": [
+                    {**each, "messages": len(MAIL)}
+                    if each["name"] == "INBOX"
+                    else each
+                    for each in FOLDERS["folders"]
+                ],
+            },
             "filters": with_big(),
             "listing": {**LISTING, "folder": "INBOX", "messages": messages},
             "messages": {str(uid): view(uid) for uid in MAIL},

@@ -295,6 +295,11 @@ class Retries:
         # The servers that have answered since a login was last not
         # accepted, by either, and since their own connection last failed.
         self.accepted: set[str] = set()
+        # The servers the last of them logged in to, and whether all of
+        # those have answered since: the login works again, and a
+        # connection lost later does not change that (#600).
+        self.refused_by: frozenset[str] = frozenset()
+        self.works_again = False
         # A popup has said the connection failed, and nothing has been
         # read since.
         self.told = False
@@ -305,6 +310,13 @@ class Retries:
         not: not once a login was not accepted by either, unless this
         server has answered since."""
         return not self.refusals or server in self.accepted
+
+    # ------------------------------------------------------------------------
+    def may_repeat(self, server: str) -> bool:
+        """Whether a read the TUI makes over and over may go to ``server``:
+        :meth:`may_send`, and also once a login has worked again, however
+        its connection has fared since (#600)."""
+        return self.works_again or self.may_send(server)
 
     # ------------------------------------------------------------------------
     async def run(
@@ -407,6 +419,8 @@ class Retries:
             self.why = _halted_by(found)
             # Both: they share the password.
             self.accepted.clear()
+            self.refused_by = servers
+            self.works_again = False
             self.halt(call)
 
         elif found:
@@ -415,6 +429,9 @@ class Retries:
 
         elif servers:
             self.accepted |= servers
+
+            if self.refused_by and self.refused_by <= self.accepted:
+                self.works_again = True
 
             if call.method != "config.test":
                 self.told = False

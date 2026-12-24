@@ -38,7 +38,9 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   ``role``, null where the scene gives none, and ``parent_only``, false
   where it gives none and left out where it gives null; its ``messages``,
   ``unseen`` and ``size`` are sent only to a request asking ``counts``,
-  as the API sends them;
+  as the API sends them. ``folder_lists``: given as well, the document
+  for the first request, the second, and so on, the last for every one
+  after;
 - ``config_test``: the ``config.test`` document; given a list, each request
   gets the next document, and the last one repeats; ``no_partial`` true
   refuses the parameter ``partial`` as an API without it does;
@@ -1284,7 +1286,9 @@ def main() -> int:
                 }
 
         elif method == "folder.list" and "folders" in scene:
-            result = counted(scene["folders"], bool(params.get("counts")))
+            lists = scene.get("folder_lists") or [scene["folders"]]
+            nth = min(len(GIVEN[method]), len(lists)) - 1
+            result = counted(lists[nth], bool(params.get("counts")))
 
         elif method == "version" and scene.get("about", ABOUT):
             result = scene.get("about", ABOUT)

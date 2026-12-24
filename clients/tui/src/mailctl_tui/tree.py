@@ -12,10 +12,11 @@ The inbox is first, whatever the sort says; the rest are sorted without
 regard to case. On a server that keeps every folder inside the inbox, the
 inbox's prefix is left out of what is shown, as webmail does.
 
-Each row ends in how many messages the folder holds, where the column has
-room for it beside the name; with less, names only. The count is the
-folder's own messages, never those of the folders inside it; an empty
-folder, or one the server gave no count for, shows none (#584).
+Each row ends in how many messages the folder holds, where that row has
+room for it beside the name: the whole number, or one from 1000 up
+shortened, or none (#600). The count is the folder's own messages, never
+those of the folders inside it; an empty folder, or one the server gave no
+count for, shows none (#584).
 """
 
 from dataclasses import dataclass, field
@@ -70,9 +71,12 @@ PANES_KEEP = 40
 # TODO: #601 - folder_indent_levels (advanced): most levels set in
 DEEPEST = 3
 
-# The fewest columns a name keeps before the counts give way to it.
+# The fewest columns a name longer than this keeps beside its whole count,
+# and beside a shortened one; with less, the count gives way.
 # TODO: #601 - folder_name_width (advanced): before counts give way
 NAME_KEEPS = 5
+# TODO: #601 - folder_name_least (advanced): before short counts give way
+NAME_LEAST = 3
 
 
 # ----------------------------------------------------------------------------
@@ -128,6 +132,19 @@ def count(value: object) -> int | None:
         return value
 
     return None
+
+
+# ----------------------------------------------------------------------------
+def short_count(messages: int) -> str:
+    """A count in fewer columns, rounded down so that it never says more
+    than there are; one under 1000 as it is (#600)."""
+    if messages >= 1_000_000:
+        return f"{messages // 1_000_000}m"
+
+    if messages >= 1000:
+        return f"{messages // 1000}k"
+
+    return str(messages)
 
 
 # ----------------------------------------------------------------------------
@@ -324,10 +341,6 @@ class FolderTree(Tree[str]):
         # Whether a folder hidden in webmail is marked: only where the
         # provider hides one (#526).
         self.marks_hidden = False
-        # Over the rows shown: the deepest a mark is set in, and the
-        # widest count.
-        self.indent = 0
-        self.count_width = 0
         super().__init__(*args, **kwargs)
         self.auto_expand = False
         self.show_root = False
@@ -343,6 +356,59 @@ class FolderTree(Tree[str]):
         )
         self.open = open_folders
         self.redraw()
+
+    # ------------------------------------------------------------------------
+    def reload(self, document: dict, open_folders: set[str]) -> None:
+        """Show ``folder.list``'s folders, read by themselves: the user's
+        place in the tree stays as it is, scroll included, and no folder is
+        opened (#600). Where the highlighted folder is gone, the highlight
+        goes to the folder it was in, or to the row that took its place."""
+        before, rows = self.folders, self.rows()
+        cursor = self.cursor_node.data if self.cursor_node else None
+        top = round(self.scroll_y)
+        self.folders, self.top = folders_of(document)
+        open_folders.intersection_update(
+            name for name, folder in self.folders.items() if folder.children
+        )
+        self.open = open_folders
+        now = self.rows()
+
+        if now == rows:
+            for node in self.root.children:
+                node.refresh()
+
+            return
+
+        def place_of(name: str) -> int:
+            """The row now of ``name``, which was shown, or of the next one
+            that still is; else the last."""
+            left = [each for each in rows[rows.index(name) :] if each in now]
+
+            return now.index(left[0]) if left else len(now) - 1
+
+        self.draw_rows()
+        # Off and on again: Textual sees no move to a new row on the same
+        # line, and would keep the folder that was there.
+        self.cursor_line = -1
+
+        if not now:
+            return
+
+        if cursor in rows:
+            above: str | None = cursor
+
+            while above is not None and above not in now:
+                above = before[above].parent
+
+            self.cursor_line = now.index(above) if above else place_of(cursor)
+
+        if 0 < top < len(rows):
+            self.scroll_to(
+                y=place_of(rows[top]),
+                animate=False,
+                immediate=True,
+                force=True,
+            )
 
     # ------------------------------------------------------------------------
     def role_inside(self, name: str) -> str:
@@ -388,30 +454,25 @@ class FolderTree(Tree[str]):
         """Draw the rows shown again, the cursor kept on its folder, or on
         the folder above it once that is closed."""
         cursor = self.cursor_node.data if self.cursor_node else None
-        self.clear()
-        rows = [self.folders[name] for name in self.rows()]
-        self.indent = max(
-            (min(each.depth, DEEPEST) for each in rows), default=0
-        )
-        self.count_width = max(
-            (len(str(each.messages)) for each in rows if each.messages),
-            default=0,
-        )
-
-        for folder in rows:
-            self.root.add_leaf(folder.part, data=folder.name)
-
-        self.root.expand()
+        self.draw_rows()
 
         if cursor:
             self.point_at(self.shown_for(cursor))
 
     # ------------------------------------------------------------------------
-    def point_at(self, name: str) -> None:
-        """Put the cursor on the row of ``name``, if it is shown."""
+    def draw_rows(self) -> None:
+        self.clear()
+
+        for name in self.rows():
+            self.root.add_leaf(self.folders[name].part, data=name)
+
+        self.root.expand()
         # The rows' line numbers are worked out as the lines are read.
         _ = self.last_line
 
+    # ------------------------------------------------------------------------
+    def point_at(self, name: str) -> None:
+        """Put the cursor on the row of ``name``, if it is shown."""
         for node in self.root.children:
             if node.data == name:
                 self.move_cursor(node)
@@ -476,29 +537,52 @@ class FolderTree(Tree[str]):
         return self.scrollable_content_region.width
 
     # ------------------------------------------------------------------------
-    def count_cell(self, folder: Folder) -> str:
-        """The count at the row's end, lined up with the others; blank
-        for an empty folder or one with no count."""
-        words = str(folder.messages) if folder.messages else ""
+    def name_of(self, folder: Folder) -> tuple[str, str]:
+        """The folder's name as its row shows it, uncut, and what ends it:
+        ``/`` for one that holds only folders, cut or not (#711)."""
+        hidden = "~" if folder.hidden and self.marks_hidden else ""
 
-        return " " + words.rjust(self.count_width)
+        return (
+            hidden + one_line(folder.part),
+            "" if folder.listed else "/",
+        )
 
     # ------------------------------------------------------------------------
-    def counts_shown(self) -> bool:
-        """Whether the rows show the counts at the column's width now:
-        where any folder has one, and every name keeps ``NAME_KEEPS``
-        columns beside them."""
-        keeps = self.room() - self.indent - 1 - NAME_KEEPS
+    def count_shown(self, folder: Folder) -> str:
+        """The count the folder's row has room for at the column's width
+        now: whole, shortened, or none (#600)."""
+        if not folder.messages:
+            return ""
 
-        return bool(self.count_width) and keeps >= 1 + self.count_width
+        name = cell_len("".join(self.name_of(folder)))
+        room = self.room() - min(folder.depth, DEEPEST) - 1
+
+        for words, keeps in (
+            (str(folder.messages), NAME_KEEPS),
+            (short_count(folder.messages), NAME_LEAST),
+        ):
+            if min(name, keeps) + 1 + len(words) <= room:
+                return words
+
+        return ""
+
+    # ------------------------------------------------------------------------
+    def shows_whole(self, name: str) -> bool:
+        """Whether the row of ``name`` is shown, with its whole count."""
+        folder = self.folders.get(name)
+
+        return (
+            folder is not None
+            and name in self.rows()
+            and self.count_shown(folder) == str(folder.messages)
+        )
 
     # ------------------------------------------------------------------------
     def render_label(
         self, node: TreeNode[str], base_style: Style, style: Style
     ) -> Text:
         """The row: its mark in the column left of its name, the name cut
-        to the room the tree has now; ``/`` ends the name of a folder that
-        holds only folders, cut or not (#711)."""
+        to the room the tree has now, and its count at the right edge."""
         folder = self.folders.get(node.data or "")
 
         if folder is None:
@@ -510,15 +594,15 @@ class FolderTree(Tree[str]):
         if folder.children:
             mark = "-" if folder.name in self.open else "+"
 
-        counts = self.count_cell(folder) if self.counts_shown() else ""
-        room = max(1, self.room() - len(indent) - 1 - len(counts))
-        hidden = "~" if folder.hidden and self.marks_hidden else ""
-        ending = "" if folder.listed else "/"
-        name = cut(hidden + one_line(folder.part), room - len(ending)) + ending
+        count = self.count_shown(folder)
+        taken = len(count) + 1 if count else 0
+        room = max(1, self.room() - len(indent) - 1 - taken)
+        name, ending = self.name_of(folder)
+        name = cut(name, room - len(ending)) + ending
         label = Text(indent + mark + name)
 
-        if counts:
-            label.append(" " * (room - cell_len(name)) + counts)
+        if count:
+            label.append(" " * (room - cell_len(name)) + " " + count)
 
         # The folder listed, or the row it is hidden under, is bold.
         if self.listed and folder.name == self.shown_for(self.listed):

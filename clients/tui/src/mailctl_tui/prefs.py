@@ -32,6 +32,7 @@ __all__ = [
     "LAYOUTS",
     "LONGEST_DELAY",
     "NEVER",
+    "REFRESH_LIMITS",
     "SAVED",
     "STATE_NAME",
     "TREE_STATES",
@@ -77,6 +78,11 @@ WIDTH_LIMITS = (6, 40)
 LONGEST_DELAY = 60
 NEVER = "never"
 
+# How often the folders are read again by themselves, in seconds, at the
+# least and at the most (#600).
+# TODO: #601 - refresh_limits (advanced): least and most
+REFRESH_LIMITS = (30, 3600)
+
 # The settings the TUI changes as it runs, and so the ones a save writes.
 SAVED = (
     "theme",
@@ -113,6 +119,8 @@ NEW_FILE = """\
 #                       folder holding folders; false by default
 # mark_read_after       how many seconds a message is open before it is
 #                       marked read: 0 to 60, or "never"; 0 by default
+# refresh_folders_every how many seconds from one read of the folders to
+#                       the next: 30 to 3600, or "never"; 60 by default
 """
 
 
@@ -157,6 +165,17 @@ def is_delay(value: object) -> bool:
         isinstance(value, int)
         and not isinstance(value, bool)
         and 0 <= value <= LONGEST_DELAY
+    )
+
+
+# ----------------------------------------------------------------------------
+def is_interval(value: object) -> bool:
+    low, high = REFRESH_LIMITS
+
+    return value == NEVER or (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and low <= value <= high
     )
 
 
@@ -212,6 +231,15 @@ KEYS: tuple[Key, ...] = (
         True,
         True,
     ),
+    Key(
+        "refresh_folders_every",
+        is_interval,
+        "a whole number of seconds from {} to {}, or {}".format(
+            *REFRESH_LIMITS, json.dumps(NEVER)
+        ),
+        True,
+        False,
+    ),
     Key("open_folders", is_names, "a list of folder names", False, True),
     Key("next_tip", is_count, "a whole number", False, True),
     # Where each other list of tips has got to, as ``tips.Turns`` has it.
@@ -251,6 +279,8 @@ class Prefs:
     double_click_folder: bool = False
     # TODO: #601 - mark_read_after (simple): seconds; in tui.toml
     mark_read_after: int | str = 0
+    # TODO: #601 - refresh_folders_every (simple): seconds; in tui.toml
+    refresh_folders_every: int | str = 60
     open_folders: list[str] = field(default_factory=list)
     next_tip: int = 0
     tip_lists: dict[str, list[int]] = field(default_factory=dict)
