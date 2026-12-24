@@ -9,6 +9,7 @@ import copy
 import pytest
 from conftest import CAPABILITIES, FILTERS, reach, settle
 from mailctl_tui import folders, screens
+from mailctl_tui.account import AccountScreen
 from mailctl_tui.fit import cut_middle
 from mailctl_tui.folders import FolderChangeScreen, FolderNameScreen
 from mailctl_tui.frame import CommandScreen, KeyMapScreen, menu_entries
@@ -16,7 +17,7 @@ from mailctl_tui.matches import ListSelect
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.screens import FolderTree, MailScreen
 from mailctl_tui.scroll import TextPane
-from mailctl_tui.sections import AccountScreen, FiltersScreen
+from mailctl_tui.sections import FiltersScreen
 from mailctl_tui.tips import TIPS
 from test_delete import SMALL, idle, sent
 from test_flow import shown

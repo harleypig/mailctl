@@ -1,10 +1,5 @@
-"""The first screen of the Filters and Account sections.
-
-Filters is today's filter list, as ``filter.list``'s document has it. The
-redesign gives each section its own content later; until then, Account
-says it is not built yet, and where the command line does what it will
-(#513).
-"""
+"""The first screen of the Filters section: today's filter list, as
+``filter.list``'s document has it."""
 
 from collections.abc import Callable
 from typing import ClassVar
@@ -46,9 +41,8 @@ from .filterview import (
     when_cell,
 )
 from .fit import cut, fill, kept_top, scroll_to_top
-from .frame import Framed
+from .frame import NOWHERE_BACK, Framed
 from .offer import (
-    ACCOUNT,
     CANT_EDIT,
     FILTER_LIST,
     FILTER_PANE,
@@ -61,19 +55,17 @@ from .offer import (
     widget_bindings,
 )
 from .popup import ErrorScreen, Popup
-from .render import error_code, failure
+from .render import alert_line, error_code, failure
 from .screens import FiltersAddScreen
-from .scroll import move_soon
+from .scroll import AlertLog
 from .text import one_line
 from .wait import Stopped, Wait
 
 __all__ = [
-    "AccountScreen",
     "CantEditScreen",
     "FilterList",
     "FiltersScreen",
     "ListEdge",
-    "NotBuilt",
 ]
 
 
@@ -112,27 +104,6 @@ class FilterList(DataTable):
         # one highlighted it does nothing more (#584).
         if meta.get("row") != self.cursor_row:
             await super()._on_click(event)
-
-
-class AlertLog(RichLog):
-    """The mail server's alerts, one after another, whose keys add up as a
-    :class:`.scroll.TextPane`'s do (#655)."""
-
-    # ------------------------------------------------------------------------
-    def action_scroll_down(self) -> None:
-        move_soon(self, 1)
-
-    # ------------------------------------------------------------------------
-    def action_scroll_up(self) -> None:
-        move_soon(self, -1)
-
-    # ------------------------------------------------------------------------
-    def action_page_down(self) -> None:
-        move_soon(self, self.scrollable_content_region.height)
-
-    # ------------------------------------------------------------------------
-    def action_page_up(self) -> None:
-        move_soon(self, -self.scrollable_content_region.height)
 
 
 class ListEdge(Rule):
@@ -368,8 +339,8 @@ class FiltersScreen(Framed):
         self.query_one("#filters", DataTable).focus()
         self.mailctl.filters_screen = self
 
-        for words in self.mailctl.alerts:
-            self.add_alert(words)
+        for alert in self.mailctl.alerts:
+            self.add_alert(alert_line(alert))
 
         if self.mailctl.filters is not None:
             self.show_filters(self.mailctl.filters)
@@ -684,7 +655,7 @@ class FiltersScreen(Framed):
                 return words
 
             self.show_status(words, attention=True)
-            self.app.push_screen(popup)
+            self.mailctl.open_error(popup)
             self.read_again(say, attention=True)
 
             return
@@ -823,9 +794,7 @@ class FiltersScreen(Framed):
             return "waiting for mailctl; Esc stops it."
 
         if action == "back":
-            return (
-                "this is the first screen of Filters; 1 to 3 go to a section."
-            )
+            return NOWHERE_BACK
 
         if action == "apply":
             return "there is no filter to apply."
@@ -1228,97 +1197,3 @@ class FiltersScreen(Framed):
 
         if say is not None:
             self.show_status(say(), attention=attention)
-
-
-class NotBuilt(Framed):
-    """A section the redesign has not built yet: what it will hold, and
-    what does it until then."""
-
-    WORDS: ClassVar[str]
-
-    DEFAULT_CSS = """
-    NotBuilt #not-built {
-        height: 1fr;
-        padding: 1 2;
-    }
-    """
-
-    # ------------------------------------------------------------------------
-    def compose_body(self) -> ComposeResult:
-        yield Static(
-            self.mailctl.needs_settings or self.WORDS,
-            id="not-built",
-            markup=False,
-        )
-
-    # ------------------------------------------------------------------------
-    def wanted(self, action: str) -> bool:
-        return action != "back"
-
-    # ------------------------------------------------------------------------
-    def why(self, action: str) -> str | None:
-        if action == "back":
-            return (
-                "this is the first screen of its section; 1 to 3 go to a "
-                "section."
-            )
-
-        return None
-
-
-class AccountScreen(NotBuilt):
-    """Not built yet but for one part: every server alert this session,
-    kept here to be read again (R18)."""
-
-    SCREEN = ACCOUNT
-    SECTION = "account"
-    BINDINGS: ClassVar[list[BindingType]] = [*bindings(ACCOUNT)]
-    WORDS = (
-        "The account is not in the TUI yet. Its settings and the checks of "
-        "the connection and the mail servers will be here; every server "
-        "alert this session is listed below.\n\n"
-        "The command line has the checks: mailctl config test, mailctl "
-        "server test, and mailctl help server for the rest."
-    )
-
-    DEFAULT_CSS = """
-    AccountScreen #not-built {
-        height: auto;
-    }
-    AccountScreen #account-alerts {
-        height: 1fr;
-        padding: 0 1;
-    }
-    """
-
-    # ------------------------------------------------------------------------
-    def __init__(self) -> None:
-        super().__init__()
-        self.headed = False
-
-    # ------------------------------------------------------------------------
-    def compose_body(self) -> ComposeResult:
-        yield from super().compose_body()
-        yield AlertLog(id="account-alerts", markup=False, wrap=True)
-
-    # ------------------------------------------------------------------------
-    def on_mount(self) -> None:
-        self.mailctl.account_screen = self
-        log = self.query_one("#account-alerts", RichLog)
-
-        if not self.mailctl.alerts:
-            log.write(Text("No server alerts this session."))
-
-        for words in self.mailctl.alerts:
-            self.add_alert(words)
-
-    # ------------------------------------------------------------------------
-    def add_alert(self, words: str) -> None:
-        log = self.query_one("#account-alerts", RichLog)
-
-        if not self.headed:
-            self.headed = True
-            log.clear()
-            log.write(Text("Server alerts this session:"))
-
-        log.write(Text(words))

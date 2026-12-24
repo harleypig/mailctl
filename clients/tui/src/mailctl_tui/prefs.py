@@ -30,6 +30,7 @@ __all__ = [
     "FILE_NAME",
     "HEADERS",
     "LAYOUTS",
+    "LONGEST_DELAY",
     "NEVER",
     "SAVED",
     "STATE_NAME",
@@ -75,7 +76,14 @@ LONGEST_DELAY = 60
 NEVER = "never"
 
 # The settings the TUI changes as it runs, and so the ones a save writes.
-SAVED = ("theme", "layout", "folder_width", "folder_tree", "filter_list")
+SAVED = (
+    "theme",
+    "layout",
+    "folder_width",
+    "folder_tree",
+    "filter_list",
+    "mark_read_after",
+)
 
 # The first line the TUI wrote when it kept its settings in this file,
 # and what a save puts in its place, that line alone.
@@ -192,7 +200,7 @@ KEYS: tuple[Key, ...] = (
         f"a whole number of seconds from 0 to {LONGEST_DELAY}, "
         f"or {json.dumps(NEVER)}",
         True,
-        False,
+        True,
     ),
     Key("open_folders", is_names, "a list of folder names", False, True),
     Key("next_tip", is_count, "a whole number", False, True),

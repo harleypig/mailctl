@@ -11,10 +11,11 @@ real value.
 import pytest
 from conftest import CAPABILITIES, name_it, reach, settle
 from mailctl_tui import tips
+from mailctl_tui.account import AccountScreen
 from mailctl_tui.frame import KeyMapScreen, MenuScreen
 from mailctl_tui.offer import MAIL
 from mailctl_tui.screens import AddScreen, MailScreen
-from mailctl_tui.sections import AccountScreen, FiltersScreen
+from mailctl_tui.sections import FiltersScreen
 from mailctl_tui.tips import TIPS, fits
 from test_filter_view import five, on_filters
 from test_flow import open_form

@@ -15,9 +15,11 @@ import copy
 import re
 
 import pytest
+from check_documents import CHECKED, LOST, TESTED, document
 from conftest import CAPABILITIES, FILTERS, SIZE, digest, reach, settle
 from mailctl_tui import render
 from mailctl_tui.about import AboutScreen
+from mailctl_tui.account import AccountScreen
 from mailctl_tui.app import PasswordScreen, StoppedScreen
 from mailctl_tui.change import (
     PlaceScreen,
@@ -27,6 +29,13 @@ from mailctl_tui.change import (
     removing,
     switched,
     switching,
+)
+from mailctl_tui.checks import (
+    CheckScreen,
+    ConnectionCheck,
+    Report,
+    ServersTest,
+    connection_rows,
 )
 from mailctl_tui.client import NO_METHOD, ApiError
 from mailctl_tui.find import FindScreen
@@ -52,15 +61,17 @@ from mailctl_tui.remove import (
     Scope,
 )
 from mailctl_tui.screens import PlanScreen
-from mailctl_tui.sections import AccountScreen, CantEditScreen, FiltersScreen
+from mailctl_tui.sections import CantEditScreen, FiltersScreen
 from mailctl_tui.subfolder import ParentFolder, SubfolderScreen
 from test_flow import held_message, open_plan, ready, shown
 from test_guards import listed
 from textual.widgets import (
+    Button,
     Checkbox,
     DataTable,
     Input,
     Label,
+    RadioButton,
     RichLog,
     Select,
     Static,
@@ -94,7 +105,12 @@ def words_on(screen) -> list[str]:
         if widget.id in SERVERS_OWN:
             continue
 
-        if isinstance(widget, Checkbox):
+        if isinstance(widget, Report):
+            # The rows mailctl's API wrote, or that name its settings, are
+            # left out (#527, D6).
+            found += [row.words for row in widget.rows if not row.api]
+
+        elif isinstance(widget, Button | Checkbox | RadioButton):
             found.append(str(widget.label))
 
         elif isinstance(widget, Static | Label):
@@ -360,6 +376,8 @@ def popups() -> dict:
             )
         },
         **folder_changes(),
+        "check, just opened": ConnectionCheck(),
+        "test, just opened": ServersTest(),
         "refused": ErrorScreen("Read the folders", *error_words(refused)),
         **filter_changes(),
         "find": FindScreen({}, (["INBOX"], ["Lists"])),
@@ -405,7 +423,12 @@ async def collect(scene) -> dict[str, list[str]]:
         },
         "actions": {"stop": True},
     }
-    scene.flow(filters=filters, capabilities={**CAPABILITIES, "mark": True})
+    scene.flow(
+        filters=filters,
+        capabilities={**CAPABILITIES, "mark": True},
+        config_test=CHECKED,
+        server_test=TESTED,
+    )
     app = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
@@ -453,6 +476,24 @@ async def collect(scene) -> dict[str, list[str]]:
             await reach(pilot, app, type(popup))
             seen[name] = words_on(app.screen)
             await close_popup(pilot, popup)
+            await reach(pilot, app, FiltersScreen)
+
+        # Both checks (#527), and a check that failed.
+        for action, name in (
+            ("check_connection", "check"),
+            ("test_servers", "test"),
+        ):
+            app.open_check(action)
+            await reach(pilot, app, CheckScreen)
+            await settle(pilot, lambda: not app.screen.running)
+            seen[name] = words_on(app.screen)
+
+            if name == "check":
+                failed = connection_rows(document(mail=LOST))
+                app.screen.answered(failed, True)
+                seen["check, failed"] = words_on(app.screen)
+
+            await pilot.press("escape")
             await reach(pilot, app, FiltersScreen)
 
         await pilot.press("escape")
@@ -582,7 +623,17 @@ async def test_the_walk_reaches_every_kind_of_text(scene):
     assert "too old to say its version" in joined["about, too old"]
     assert "mailctl refused: no" in joined["refused"]
     assert "couldn't connect to the mail server" in joined["no connection"]
-    assert "mailctl server test" in joined["account"]
+    assert "Do both servers answer?" in joined["account"]
+    assert "Check the connection  c" in joined["account"]
+    assert "After a delay" in joined["account"]
+    assert "At once." in joined["account"]
+    assert "Both servers answered." in joined["check"]
+    assert "Settings in use" in joined["check"]
+    assert "Check again  Ctrl+R" in joined["check"]
+    assert "One server did not answer." in joined["check, failed"]
+    assert "If the network is fine" in joined["check, failed"]
+    assert "Folder separator:  ." in joined["test"]
+    assert "Details, for reporting a problem" in joined["test"]
     assert "This screen" in joined["keys"]
     assert "will be its full name" in joined["name a folder, new"]
     assert "you asked for" in joined["create a folder"]

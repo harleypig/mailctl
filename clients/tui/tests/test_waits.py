@@ -12,9 +12,10 @@ import asyncio
 import time
 
 from conftest import FILTERS, LISTING, SIZE, digest, find, reach, settle
+from mailctl_tui.account import AccountScreen
 from mailctl_tui.app import MailctlApp, PasswordScreen, StoppedScreen
 from mailctl_tui.screens import AddScreen, MailScreen
-from mailctl_tui.sections import AccountScreen, FiltersScreen
+from mailctl_tui.sections import FiltersScreen
 from mailctl_tui.wait import INDICATOR
 from test_app import cells, to_filters
 from test_flow import (
@@ -367,7 +368,7 @@ async def test_ten_alerts_show_one_notice_and_one_toast(scene):
         await pilot.press("3")
         await reach(pilot, app, AccountScreen)
         log = app.screen.query_one("#account-alerts", RichLog)
-        await settle(pilot, lambda: len(log.lines) >= 11)
+        await settle(pilot, lambda: len(log.lines) >= 10)
         listed = "\n".join(line.text for line in log.lines)
 
         for n in range(10):
@@ -521,7 +522,7 @@ async def test_a_first_run_opens_on_account_naming_the_settings(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await reach(pilot, app, AccountScreen)
-        said = shown(app, "#not-built")
+        said = shown(app, "#account-who")
 
         assert said.startswith(
             "mailctl needs settings before it can connect. Missing: host, "

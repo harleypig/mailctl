@@ -2,10 +2,12 @@
 terminal without opening the interface (#608).
 
 The API runs the check, as it does everything else; this starts it, asks
-for ``config.test``, and words the document. The result is on stdout and
-everything else on stderr, and the exit status is ``mailctl config
-test``'s: 0 where both servers connected, 1 for a failure, 2 for a
-command line the API rejected, 130 for one interrupted.
+for ``config.test``, and words the document. The document comes whatever
+the servers answered, so a failure shows the settings in use too. The
+result is on stdout and everything else on stderr, what went wrong
+included, and the exit status is ``mailctl config test``'s: 0 where both
+servers connected, 1 for a failure, 2 for a command line the API rejected,
+130 for one interrupted.
 """
 
 import asyncio
@@ -15,11 +17,19 @@ import sys
 from getpass import getpass
 from typing import Any
 
-from .client import ApiClient, ApiError, ApiGone, Declined
+from .client import BAD_PARAMS, ApiClient, ApiError, ApiGone, Declined
 from .render import alert_line, error_code, error_fields, error_message
 from .text import one_line
 
-__all__ = ["WORDS", "lines", "run", "without_words"]
+__all__ = [
+    "SETTINGS",
+    "WORDS",
+    "failures",
+    "lines",
+    "run",
+    "server_state",
+    "without_words",
+]
 
 WORDS = ["config", "test"]
 
@@ -107,7 +117,7 @@ def _rows(rows: list[tuple[str, str]]) -> list[str]:
 # ----------------------------------------------------------------------------
 def lines(document: dict[str, Any]) -> list[str]:
     """The ``config.test`` document as plain lines: the settings and where
-    each came from, then what each server answered."""
+    each came from, then what each server answered, or that it did not."""
     test = document["test"]
     settings = [
         (
@@ -133,7 +143,38 @@ def lines(document: dict[str, Any]) -> list[str]:
         for item in test["connection"]
     ]
 
-    mail = test["mail"]
+    read = ", ".join(_source(item) for item in test["sources"])
+
+    return [
+        f"Settings, read from: {read}",
+        *_rows(settings),
+        "",
+        *_mail(test["mail"]),
+        "",
+        f"Filter server: {server_state(test['rules'])}",
+    ]
+
+
+# ----------------------------------------------------------------------------
+def server_state(server: dict[str, Any]) -> str:
+    """What came of one server. A document sent only where both connected,
+    by an older mailctl, does not say."""
+    if server.get("connected", True):
+        return "connected"
+
+    if (server.get("error") or {}).get("code") == "auth_failed":
+        return "login refused"
+
+    return "not connected" if server.get("tried") else "not tried"
+
+
+# ----------------------------------------------------------------------------
+def _mail(mail: dict[str, Any]) -> list[str]:
+    state = f"Mail server: {server_state(mail)}"
+
+    if "folders" not in mail:
+        return [state]
+
     hidden = mail["unsubscribed"]
     folders = str(mail["folders"])
 
@@ -153,17 +194,26 @@ def lines(document: dict[str, Any]) -> list[str]:
     answers += [
         (_text(fact["label"]), _text(fact["value"])) for fact in mail["facts"]
     ]
-    read = ", ".join(_source(item) for item in test["sources"])
 
-    return [
-        f"Settings, read from: {read}",
-        *_rows(settings),
-        "",
-        "Mail server: connected",
-        *_rows(answers),
-        "",
-        "Filter server: connected",
-    ]
+    return [state, *_rows(answers)]
+
+
+# ----------------------------------------------------------------------------
+def failures(document: dict[str, Any]) -> list[ApiError]:
+    """What went wrong, each once and in the order the check met it: the
+    password first, since with none neither server is tried."""
+    test = document["test"]
+    found: list[ApiError] = []
+
+    for part in (test["password"], test["mail"], test["rules"]):
+        error = part.get("error")
+
+        if error and all(error != seen.data["error"] for seen in found):
+            found.append(
+                ApiError(FAILED, _text(error.get("message")), {"error": error})
+            )
+
+    return found
 
 
 # ############################################################################
@@ -270,7 +320,7 @@ class _Check:
             if sys.stderr.isatty():
                 _say("checking the mail server and the filter server ...")
 
-            document = await self.client.request("config.test")
+            document = await self.document()
 
         except (ApiError, ApiGone) as exc:
             if self.interrupted:
@@ -281,9 +331,28 @@ class _Check:
         finally:
             await self.client.close()
 
-        print("\n".join(lines(document)))
+        found = failures(document)
 
-        return 0
+        if self.interrupted:
+            raise KeyboardInterrupt
+
+        # Before what went wrong, where both go to one terminal.
+        print("\n".join(lines(document)), flush=True)
+
+        return max((self.failed(exc) for exc in found), default=0)
+
+    # ------------------------------------------------------------------------
+    async def document(self) -> dict[str, Any]:
+        """The check's document, whatever the servers answered; from a
+        mailctl too old to give one then, the error it gives instead."""
+        try:
+            return await self.client.request("config.test", {"partial": True})
+
+        except ApiError as exc:
+            if exc.code != BAD_PARAMS:
+                raise
+
+        return await self.client.request("config.test")
 
     # ------------------------------------------------------------------------
     def failed(self, exc: ApiError | ApiGone) -> int:

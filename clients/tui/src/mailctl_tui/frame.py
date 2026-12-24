@@ -68,6 +68,7 @@ if TYPE_CHECKING:
     from .app import MailctlApp
 
 __all__ = [
+    "NOWHERE_BACK",
     "ClosesOnce",
     "CommandScreen",
     "Framed",
@@ -321,7 +322,7 @@ class Gated(ClosesOnce):
         write: bool,
         if_stopped: str,
     ) -> Any:
-        call = await self.mailctl.client.send(method, params)
+        call = await self.mailctl.client.send(method, params, doing)
         wait = Wait(call, doing, write, if_stopped)
         self.wait = wait
         self.waiting(wait)
@@ -637,10 +638,18 @@ class Notice(Static):
             self.set_class(each == kind, each)
 
 
+# Why Escape does nothing on the first screen of a section.
+NOWHERE_BACK = "nothing to go back to; 1 to 3 change section."
+
+
 class Framed(Gated):
     """A screen in a section: the frame around the body it composes."""
 
     SECTION: ClassVar[str]
+
+    # Whether the screen's own body says why mailctl could not start, so
+    # that the tip row need not (#527).
+    SAYS_TROUBLE: ClassVar[bool] = False
 
     DEFAULT_CSS = """
     Framed #band {
@@ -745,10 +754,12 @@ class Framed(Gated):
     def on_mount(self) -> None:
         self.watch(self.app, "message", self.show_status_line)
 
-        if self.mailctl.needs_settings:
+        trouble = not self.SAYS_TROUBLE
+
+        if trouble and self.mailctl.needs_settings:
             self.show_prompt(self.mailctl.needs_settings)
 
-        elif self.mailctl.start_failure:
+        elif trouble and self.mailctl.start_failure:
             self.show_status(self.mailctl.start_failure, attention=True)
 
         elif self.mailctl.prefs.note:
@@ -1486,11 +1497,16 @@ class MenuScreen(Gated, ModalScreen[None]):
         self.dismiss()
 
         if not entry.usable:
-            reason = (
-                under.why(action_name(entry.command.action))
-                if (isinstance(under, Gated))
-                else None
-            )
+            action = action_name(entry.command.action)
+
+            if entry.target is self.app:
+                reason = self.mailctl.why(action)
+
+            elif isinstance(under, Gated):
+                reason = under.why(action)
+
+            else:
+                reason = None
 
             if isinstance(under, Framed):
                 under.show_status(

@@ -242,7 +242,15 @@ FEATURES:
 * **`mailctl-tui config test` checks the configuration without opening
   the interface** ([#608]). It prints the settings, where each came from,
   and whether the mail server and the filter server connected, and exits
-  as `mailctl config test` does.
+  as `mailctl config test` does. Where a server fails it still prints the
+  settings and each server's own result, with the error on standard error.
+* **The TUI's Account section is built** ([#527], [#608]). "Check the
+  connection" says whether each server answered and shows every setting in
+  use with where it came from; "Test the servers" shows what each one
+  offers. Both are in the Help menu everywhere, and an error popup for a
+  server that did not answer offers the check. On Account you also choose
+  whether opening a message marks it read at once, after a delay or never,
+  which until now took an edit to `tui.toml`.
 
 ENHANCEMENTS:
 
@@ -2661,6 +2669,7 @@ NOTES:
 [#502]: https://github.com/harleypig/mailctl/issues/502
 [#497]: https://github.com/harleypig/mailctl/issues/497
 [#509]: https://github.com/harleypig/mailctl/issues/509
+[#527]: https://github.com/harleypig/mailctl/issues/527
 [#547]: https://github.com/harleypig/mailctl/issues/547
 [#548]: https://github.com/harleypig/mailctl/issues/548
 [#584]: https://github.com/harleypig/mailctl/issues/584

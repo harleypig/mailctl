@@ -26,9 +26,25 @@ before every change. The TUI cannot restore a backup yet; use
 the meantime, nothing is sent, and the TUI reads them again so you can
 check them before you try again.
 
-Account is not built in the TUI yet, and says which `mailctl` commands do
-its work meanwhile. **Mail** finds a message and makes a filter for mail
-like it:
+**Account** says which account mailctl is connected as, and holds:
+
+* **Check the connection** (`c`): whether the mail server and the filter
+  server each answered, then every setting in use and where it came from.
+  Where one server fails, the other is still tried. The Help menu has the
+  check in every section, and an error popup for a server that did not
+  answer offers it as `c`.
+* **Test the servers** (`t`, and the Help menu): what each server offers
+  mailctl, with the details to copy into a problem report. It stops at the
+  first problem, so check the connection first.
+* **Mark mail read when you open it**: at once, after a delay of 1 to 60
+  seconds, or never. A choice is in force at once and kept for next time.
+* The mail server's alerts this session.
+
+A check waits for whatever mailctl is already doing, and names it. Escape
+stops the check; once it has answered, `Ctrl+R` runs it again. mailctl reads
+its settings when it starts, so start the TUI again after changing one.
+
+**Mail** finds a message and makes a filter for mail like it:
 
 * **Search** (`s` goes to the fields) a folder, or your default one when
   the field is left empty, optionally for mail whose From or Subject holds
@@ -43,14 +59,13 @@ like it:
   more, so the status line says only that Down looks for them. Escape stops
   the listing. `Ctrl+R` and `n` then read the longer list again; opening the
   folder again, or a new search, lists only as many as it asks for.
-* **Read** a message by opening it, which marks it read. Enter or a
-  double click opens it, as does Tab or a click into the message, or Left
-  and Right once you are in it. Moving through the list only shows each
-  message, and leaves it unread. `U` switches the message between read
-  and unread. After `U` leaves a message unread, opening it does not mark
-  it again until you have been on another message. To wait before a
-  message is marked, or never to mark one by itself, set
-  `mark_read_after` (below). An attachment is named, never saved.
+* **Read** a message by opening it, which marks it read. Enter or a double
+  click opens it, as does Tab or a click into the message, or Left and Right
+  once you are in it. Moving through the list only shows each message, and
+  leaves it unread. `U` switches the message between read and unread. After
+  `U` leaves a message unread, opening it does not mark it again until you
+  have been on another message. Account sets whether a message is marked at
+  once, after a delay, or never. An attachment is named, never saved.
 * **See every header** (`h`) of the message, from the list or the message:
   each one whole and as it was sent, where the usual short list shows only
   the ones your settings name. It stays on as you move from message to
@@ -158,23 +173,27 @@ your terminal. `Ctrl+P` then `theme` offers the TUI's own dark and light
 themes instead, each with text at 4.5:1 or better and the focused field's
 border at 3:1 or better; choosing one puts it in force at once.
 
-**The TUI keeps its preferences** in `tui.toml` in mailctl's configuration
-directory, `~/.config/mailctl/` (or `$XDG_CONFIG_HOME/mailctl/`), beside
-mailctl's own settings, which never read it. The theme is one of them, kept
-from one run to the next. Delete the file and the defaults come back; a file
-it cannot read, or a theme it does not offer, is set aside for the defaults,
-and the status line says so when the TUI starts. Under the published image the
-file is in `/config/mailctl/`, the directory the image requires you to mount,
-so it is kept only because that directory is a mount ([DOCKER.md][docker]).
+**Your settings file** is `tui.toml` in mailctl's configuration directory,
+`~/.config/mailctl/` (or `$XDG_CONFIG_HOME/mailctl/`), beside mailctl's own
+settings, which never read it. The TUI writes it only when you choose "Save
+settings to file" in the View menu. What you change as you go, the theme and
+when mail is marked read among them, is kept from one run to the next in a
+file of the TUI's own, and a setting in your settings file wins over it when
+the TUI starts. A settings file it cannot read, or a theme it does not offer,
+is set aside for the defaults, and the status line says so. In the published
+image your settings file is `/config/mailctl/tui.toml`, in the directory the
+image requires you to mount, so it is kept ([DOCKER.md][docker]). The TUI's
+own file cannot be written there, so of what you change as you go, only what
+you save to your settings file is kept.
 
-**`mark_read_after`** in that file is how many seconds a message is open
-before it is marked read: `0`, the default, marks it at once, and `60` is
-the longest. While it counts down, the upper of the two lines at the
-bottom shows the seconds left, `U` keeps the message unread, and leaving
-the message before the end marks nothing. `mark_read_after = "never"`
-leaves every message as it is until you press `U`. If your mail server
-refuses to mark a message in a folder, the TUI says so once and stops
-marking there until that folder is listed again.
+**`mark_read_after`** in your settings file is the choice Account shows: how
+many seconds a message is open before it is marked read. `0`, the default,
+marks it at once, and `60` is the longest. While it counts down, the upper of
+the two lines at the bottom shows the seconds left, `U` keeps the message
+unread, and leaving the message before the end marks nothing.
+`mark_read_after = "never"` leaves every message as it is until you press `U`. If your mail server refuses
+to mark a message in a folder, the TUI says so once and stops marking there
+until that folder is listed again.
 
 **Errors show where you are looking**, in mailctl's own words: on the
 form that sent them, until you change a field, or on the status line.

@@ -19,9 +19,9 @@ import pytest
 from conftest import API_CHILD, HERE, STUB, reach, settle
 from mailctl_tui import about, app
 from mailctl_tui.about import AboutScreen
+from mailctl_tui.account import AccountScreen
 from mailctl_tui.app import StoppedScreen
 from mailctl_tui.frame import MenuBar, MenuList, MenuScreen
-from mailctl_tui.sections import AccountScreen
 from textual.containers import VerticalScroll
 from textual.widgets import Button, Static
 

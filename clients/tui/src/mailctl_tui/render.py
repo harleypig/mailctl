@@ -1258,10 +1258,17 @@ def loaded_words(
 # ----------------------------------------------------------------------------
 def alert_line(alert: dict) -> str:
     kind = one_line(str(alert.get("kind", "alert")))
+
+    return f"{kind.capitalize()} from the {alert_row(alert)}"
+
+
+# ----------------------------------------------------------------------------
+def alert_row(alert: dict) -> str:
+    """The same in a list whose heading says what it lists."""
     channel = one_line(str(alert.get("channel", "mail")))
     text = one_line(str(alert.get("text", "")))
 
-    return f"{kind.capitalize()} from the {channel} server: {text}"
+    return f"{channel} server: {text}"
 
 
 # ----------------------------------------------------------------------------

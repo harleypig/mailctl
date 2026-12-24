@@ -24,9 +24,11 @@ from conftest import CAPABILITIES, FILTERS, SIZE, reach, settle
 from mailctl_tui import app as app_module
 from mailctl_tui import frame as frame_module
 from mailctl_tui.about import AboutScreen
+from mailctl_tui.account import AccountScreen
 from mailctl_tui.app import MailctlApp, PasswordScreen, StoppedScreen
 from mailctl_tui.apply import ApplyScreen, FiltersApplyScreen
 from mailctl_tui.change import ChangeScreen, PlaceScreen
+from mailctl_tui.checks import ConnectionCheck, ServersTest
 from mailctl_tui.filterview import FilterText
 from mailctl_tui.find import FindField, FindName, FindScreen, FindValue
 from mailctl_tui.folders import (
@@ -73,12 +75,7 @@ from mailctl_tui.screens import (
     PlanScreen,
     Reader,
 )
-from mailctl_tui.sections import (
-    AccountScreen,
-    CantEditScreen,
-    FilterList,
-    FiltersScreen,
-)
+from mailctl_tui.sections import CantEditScreen, FilterList, FiltersScreen
 from mailctl_tui.settings import SaveSettingsScreen
 from mailctl_tui.subfolder import SubfolderName, SubfolderScreen
 from textual.app import get_system_commands_provider
@@ -234,6 +231,8 @@ SCREENS = (
     PlaceScreen,
     FolderNameScreen,
     FolderChangeScreen,
+    ConnectionCheck,
+    ServersTest,
 )
 
 # The widgets that bind keys to their own actions, and the screen each is
@@ -578,7 +577,9 @@ async def test_the_command_list_guard_catches_a_withheld_command(
     monkeypatch.setattr(frame_module, "offered", lambda *_args: True)
     monkeypatch.setattr(app_module, "offered", lambda *_args: True)
 
+    # And the one of the TUI's own that needs it (#527).
     assert await strays(scene, Planted) == [
-        "MailScreen: Mark",
-        "FiltersScreen: Mark",
+        f"{screen}: {words}"
+        for screen in ("MailScreen", "FiltersScreen")
+        for words in ("When to mark mail read", "Mark")
     ]

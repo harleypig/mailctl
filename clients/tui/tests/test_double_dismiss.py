@@ -8,6 +8,7 @@ once, as a terminal's quick keys arrive.
 import pytest
 from conftest import SIZE, open_find, reach, settle
 from mailctl_tui.about import AboutScreen
+from mailctl_tui.checks import CheckScreen
 from mailctl_tui.frame import KeyMapScreen, MenuList
 from mailctl_tui.matches import MatchValue
 from mailctl_tui.remove import MoveScreen
@@ -147,7 +148,11 @@ async def test_a_popup_closed_twice_closes_once(scene, name):
             assert app.screen_stack == [mail], way
 
     assert "escape" in closed
-    assert set(buttons) <= set(closed)
+    # A check's own button runs it again, in the same popup (#527).
+    stays = {"again"} if isinstance(popup, CheckScreen) else set()
+
+    assert set(buttons) - stays <= set(closed)
+    assert not stays & set(closed)
 
 
 # ----------------------------------------------------------------------------

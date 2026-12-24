@@ -762,7 +762,7 @@ async def test_a_connection_lost_while_changing(scene, size, action):
 
         assert words(app).endswith(
             f"{key} tries again. The change may have been made, so the "
-            "filters are read again. Close Esc"
+            "filters are read again. Close Esc Check the connection c"
         )
         fits(app)
 

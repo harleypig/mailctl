@@ -297,6 +297,9 @@ def test_every_command_with_a_menu_is_in_it_on_its_own_screen():
         "command_palette": "Help",
         "show_tip": "Help",
         "about": "Help",
+        "check_connection": "Help",
+        "test_servers": "Help",
+        "mark_when": "View",
     }
     wrong = []
 

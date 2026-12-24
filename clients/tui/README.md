@@ -25,11 +25,12 @@ like it:
    acts on new mail.
 
 An alert from the mail server is shown as it arrives, whichever screen
-is up, and Account lists them all. Where mailctl has no password
-configured, the TUI asks for it in a masked field and hands it to mailctl;
-it keeps no copy. Any wait shows what it is doing and its seconds, and
-Escape stops it; if mailctl stops, `Ctrl+R` on the screen saying so
-starts it again.
+is up, and Account lists them all. Account also checks the connection,
+tests what each server offers, and sets when opening a message marks it
+read. Where mailctl has no password configured, the TUI asks for it in a
+masked field and hands it to mailctl; it keeps no copy. Any wait shows what
+it is doing and its seconds, and Escape stops it; if mailctl stops, `Ctrl+R`
+on the screen saying so starts it again.
 
 ## Install
 
@@ -97,6 +98,10 @@ mailctl-tui --env-file ~/.config/mailctl/work.env
 | Filters | `m` | Moves the filter in the order: Up and Down carry it, Enter shows what would change; asks first |
 | Filters | `Delete` | Removes the filter; asks first |
 | Filters | `Ctrl+R` | Reads the filters again, keeping your place |
+| Account | `c` | Checks the connection, and shows the settings in use |
+| Account | `t` | Tests what each server offers mailctl |
+| A check or a test | `Ctrl+R` | Runs it again |
+| An error from a server that did not answer | `c` | Checks the connection |
 
 A key shown dimmed cannot be used yet; pressing it says why.
 

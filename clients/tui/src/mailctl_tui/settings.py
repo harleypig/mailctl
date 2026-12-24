@@ -130,7 +130,7 @@ class SaveSettingsScreen(Gated, ModalScreen[None]):
 
             return (
                 "There is no settings file yet. Saving makes one with the "
-                "four settings in use now:\n\n" + "\n".join(lines)
+                "settings in use now:\n\n" + "\n".join(lines)
             )
 
         lines = []

@@ -10,11 +10,12 @@ import asyncio
 
 import pytest
 from conftest import CAPABILITIES, SIZE, name_it, opened, reach, settle
+from mailctl_tui.account import AccountScreen
 from mailctl_tui.frame import KeyMapScreen, MenuBar, MenuScreen
 from mailctl_tui.matches import MatchValue
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.screens import AddScreen, MailScreen, PlanScreen
-from mailctl_tui.sections import AccountScreen, FiltersScreen
+from mailctl_tui.sections import FiltersScreen
 from mailctl_tui.tips import TIPS
 from test_flow import (
     open_form,

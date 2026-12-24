@@ -16,8 +16,10 @@ from .client import ApiError
 __all__ = [
     "CONNECTION_CODES",
     "RETRIES",
+    "SILENT_CODES",
     "connection_failed",
     "doing_words",
+    "may_be_silent",
     "retrying",
     "retrying_words",
 ]
@@ -39,18 +41,41 @@ CONNECTION_CODES = frozenset(
     }
 )
 
+# Every code that can mean a server is not answering, or not letting mailctl
+# in: a server that goes silent during a read is reported as that read's
+# failure, never as the connection's (#527).
+SILENT_CODES = CONNECTION_CODES | {
+    "tls_failed",
+    "starttls_not_offered",
+    "auth_failed",
+    "folder_list_failed",
+    "folder_counts_failed",
+    "search_failed",
+    "fetch_failed",
+    "filterset_list_failed",
+    "filterset_read_failed",
+}
+
 
 # ----------------------------------------------------------------------------
 def connection_failed(exc: BaseException) -> bool:
     """Whether ``exc`` is mailctl saying the connection failed, rather
     than refusing what was asked."""
-    if not isinstance(exc, ApiError):
-        return False
+    return _code(exc) in CONNECTION_CODES
 
-    error = exc.data.get("error")
-    code = error.get("code") if isinstance(error, dict) else None
 
-    return code in CONNECTION_CODES
+# ----------------------------------------------------------------------------
+def may_be_silent(exc: BaseException) -> bool:
+    """Whether ``exc`` can mean a server is not answering, so that the
+    check of the connection would say more."""
+    return _code(exc) in SILENT_CODES
+
+
+# ----------------------------------------------------------------------------
+def _code(exc: BaseException) -> object:
+    error = exc.data.get("error") if isinstance(exc, ApiError) else None
+
+    return error.get("code") if isinstance(error, dict) else None
 
 
 # ----------------------------------------------------------------------------
