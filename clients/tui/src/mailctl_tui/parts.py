@@ -4,6 +4,9 @@ them is picked. The highlight is on one part, a click picks the part it
 lands on, and the list's bottom edge says what Enter does.
 """
 
+from collections.abc import Iterable
+from typing import Any
+
 from rich.segment import Segment
 from rich.style import Style
 from textual import events
@@ -267,6 +270,14 @@ class PartSelect(HeaderSelect):
     # ------------------------------------------------------------------------
     def fitted(self, words: str, width: int) -> str:
         return cut_middle(words, width)
+
+    # ------------------------------------------------------------------------
+    def _setup_variables_for_options(self, options: Iterable[Any]) -> None:
+        """The closed cell is as wide as a name in the list, and shows it
+        the same."""
+        super()._setup_variables_for_options(
+            [(short_name(words), key) for words, key in options]
+        )
 
     # ------------------------------------------------------------------------
     def _setup_options_renderables(self) -> None:

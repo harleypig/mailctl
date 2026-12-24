@@ -302,7 +302,7 @@ async def test_check_1_nothing_is_filled_in_or_asked(scene, size):
 
 
 # ----------------------------------------------------------------------------
-@pytest.mark.parametrize("where", ["#messages", "#message", "#folders"])
+@pytest.mark.parametrize("where", ["#messages", "#reader", "#tree"])
 @pytest.mark.parametrize("way", ["slash", "menu", "commands"])
 async def test_check_2_every_way_in_offers_the_values(scene, size, where, way):
     """Break: offer them only from the list, or only by the key."""
@@ -312,11 +312,10 @@ async def test_check_2_every_way_in_offers_the_values(scene, size, where, way):
     async with app.run_test(size=size) as pilot:
         await started(pilot, app)
         await opened(pilot, app)
-        found = app.screen.query(where)
+        app.screen.query_one(where).focus()
+        await pilot.pause()
 
-        if found and found.first().display and found.first().focusable:
-            found.first().focus()
-            await pilot.pause()
+        assert app.screen.focused is app.screen.query_one(where)
 
         if way == "slash":
             await pilot.press("slash")
@@ -438,6 +437,23 @@ async def test_check_5_the_line_names_the_keys_that_open_the_list(scene, size):
         form.query_one("#find-folder").focus()
         await pilot.pause()
 
+        assert hint(form) == ELSEWHERE
+
+
+# ----------------------------------------------------------------------------
+async def test_check_5_a_typed_header_name_has_no_list_before_it(scene, size):
+    """Break: name Shift+Tab where it goes to the name's own field."""
+    scenery(scene)
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        form = await finding(pilot, app)
+        await take(pilot, form, OTHER)
+        await settle(pilot, lambda: isinstance(form.focused, HeaderName))
+        await pilot.press("X", "tab")
+        await pilot.pause()
+
+        assert form.focused is matches(form)[0].query_one(FindValue)
         assert hint(form) == ELSEWHERE
 
 
@@ -941,14 +957,31 @@ async def test_check_22_several_addresses(scene, size):
 
             assert hint(form) == said
 
-        # Taken, the advice does not come back.
-        field.value = "amy@example.com "
-        await pilot.press("end", "backspace", "enter")
+        await pilot.press("enter")
         await back(pilot, app)
 
     assert [terms(each) for each in searches(scene)] == [
         [("To", "amy@example.com")]
     ]
+
+
+# ----------------------------------------------------------------------------
+async def test_check_22_the_advice_goes_with_the_value(scene, size):
+    """Break: say it beside an empty field, or again as more is typed."""
+    scenery(scene)
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        form = await finding(pilot, app)
+        await take(pilot, form, "To", value=True)
+        await settle(pilot, lambda: hint(form) == SEVERAL)
+        field = matches(form)[0].query_one(FindValue)
+
+        for value in ("", "Amy B"):
+            field.value = value
+            await pilot.pause()
+
+            assert hint(form) == IN_VALUE
 
 
 # ----------------------------------------------------------------------------
@@ -1387,6 +1420,14 @@ async def change_the_folder(pilot, form) -> None:
     form.query_one("#find-folder", Select).value = "Archive"
 
 
+async def change_how_many(pilot, form) -> None:
+    form.query_one("#find-limit", Select).value = 100
+
+
+async def change_any_or_every(pilot, form) -> None:
+    pick(form, "#match", "any")
+
+
 async def change_the_comparison(pilot, form) -> None:
     pick(form, "#compare", "is")
 
@@ -1400,6 +1441,8 @@ async def change_the_comparison(pilot, form) -> None:
         (pick_elsewhere, True),
         (add_a_row, True),
         (change_the_folder, True),
+        (change_how_many, True),
+        (change_any_or_every, True),
         (change_the_comparison, True),
     ],
 )
@@ -1537,6 +1580,7 @@ async def test_check_36_the_subject_of_a_reply(scene, size):
         ("RE: x", "contains", "'RE: '"),
         ("Re: re:  x", "contains", "'Re: re:  '"),
         ("Re:x", "contains", "'Re:'"),
+        ("Re: " * 20, "contains", "Delete every 'Re: ' at its start to"),
         ("Re: x", "is", ""),
         ("*Re: x*", "matches", ""),
         ("Regarding", "contains", ""),
@@ -1621,6 +1665,36 @@ async def test_check_38_a_pick_is_remembered_with_its_search(scene, size, how):
             "Subject",
             "noreply@github.comx" if how == "edited" else "",
         )
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("above", ["blank", "body"])
+async def test_check_38_a_row_above_the_pick_is_not_counted(
+    scene, size, above
+):
+    """The criteria list no blank row, and the body's apart. Break: count
+    either among the terms."""
+    scenery(scene)
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        form = await finding(pilot, app)
+
+        if above == "body":
+            await take(pilot, form, BODY)
+            await pilot.press(*"hello")
+
+        await take(pilot, form, "From", value=True, row=1)
+        await filled(pilot, form, "noreply@github.com", 1)
+        await pilot.press("enter")
+        await back(pilot, app)
+        form = await open_find(pilot, app)
+
+        assert lines(form)[0] == ("From", "noreply@github.com")
+
+        await take(pilot, form, "Subject")
+
+        assert lines(form)[0] == ("Subject", "")
 
 
 # ----------------------------------------------------------------------------
@@ -1727,6 +1801,59 @@ async def test_check_41_two_long_names_look_different(scene, size):
 
 
 # ----------------------------------------------------------------------------
+async def test_two_long_names_look_different_in_their_rows(scene, size):
+    """Break: cut the chosen name at its end, unlike the list and the line
+    under the form."""
+    scenery(scene)
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        form = await finding(pilot, app)
+        await take(pilot, form, RECIPIENT)
+        await take(pilot, form, f"{RECIPIENT}-Address", row=1)
+
+        drawn = screen_text(app)
+
+        assert "│ X-GitHub…cipient ▼ │" in drawn
+        assert "│ X-GitHub…Address ▼ │" in drawn
+        assert hint(form).startswith("X-GitHub…Address chosen")
+
+
+# ----------------------------------------------------------------------------
+async def test_the_form_stays_put_as_the_line_under_it_changes(scene, size):
+    """Break: let the line be one row high for a short one."""
+    scenery(scene, **HOLD)
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        form = await finding(pilot, app)
+
+        def places() -> list[int]:
+            return [
+                each.region.y
+                for each in (*form.query(FindValue), *form.query(Button))
+            ]
+
+        await pilot.pause()
+        first = places()
+
+        await take(pilot, form, "To", value=True)
+        await settle(pilot, lambda: hint(form).startswith("Reading"))
+        await pilot.pause()
+
+        assert places() == first
+
+        await answered(pilot, scene, form)
+
+        assert hint(form) == SEVERAL and places() == first
+
+        await pilot.press("x")
+        await pilot.pause()
+
+        assert hint(form) == EDITED and places() == first
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize("theme", ["terminal", "dark", "light", "no colour"])
 async def test_check_42_one_part_is_lit_on_its_own_columns(
     scene, size, monkeypatch, theme
@@ -1781,6 +1908,29 @@ async def test_check_42_one_part_is_lit_on_its_own_columns(
         assert len(plain) == 1
         assert papers(header[18:]) == papers(value[:18]) == plain
         assert papers(header[:18]) == papers(value[18:]) != plain
+
+
+# ----------------------------------------------------------------------------
+async def test_check_42_an_entry_with_no_value_is_lit_without_colour(
+    scene, size, monkeypatch
+):
+    """Break: leave it to bold alone."""
+    monkeypatch.setenv("NO_COLOR", "1")
+    scenery(scene)
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        overlay = await drop(pilot, await finding(pilot, app))
+        await pilot.press("down", "down")
+        await pilot.pause()
+        content = overlay.content_region
+        place = at(overlay, "Cc")
+
+        assert overlay.highlighted == place
+
+        line = spans(app, content.y + place - overlay.scroll_offset.y)
+
+        assert line[content.x + 2][3]
 
 
 # ----------------------------------------------------------------------------

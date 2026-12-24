@@ -137,24 +137,27 @@ many rows as you need and press Enter; empty rows are left out. You choose:
 clears the form and lists the folder's newest messages. The form opens
 again with your last search in it, and `n` runs that search again.
 
-**To find more mail like the message shown, pick from its headers.** With a
-message shown, each row's list of headers has that message's values beside
-them. From the row's text, `Shift+Tab` then Enter opens the list. Then:
+**To find more mail like the message shown, pick from its headers.** Each
+row's list of headers shows that message's values beside the names. From the
+row's text, `Shift+Tab` then Enter opens the list. Then:
 
 * Enter picks the header alone, and you type the text;
-* Right, then Enter, picks the header and its value. With the mouse, click
-  the header or the value.
+* Right, then Enter, picks the header and its value.
 
-Nothing is filled in until you pick it, and typing goes to a header by its
-name. mailctl gives the part of the header worth searching for, such as
-`noreply@github.com` from `GitHub <noreply@github.com>`, so there can be a
-short wait. If you press Enter during it, the search runs when the value
-arrives; Escape stops the wait. A picked value follows the comparison you
-choose, until you edit it.
+With the mouse, click the header or the value.
+
+Nothing is filled in until you pick it. In the open list, type part of a
+header's name to go to it. The TUI asks mailctl for the part of the header
+worth searching for, such as `noreply@github.com` from
+`GitHub <noreply@github.com>`, so there can be a short wait. If you press
+Enter during it, the search runs when the value arrives; Escape stops the
+wait. If you change how the values are compared, a picked value changes to
+fit, unless you have edited it. A value that came back with your last search
+stays as it is.
 
 A header with several addresses goes in whole, and finds only mail sent to
 exactly those people, so the form says to keep just one. For a subject that
-starts with `Re:`, it says how to find the first message too.
+starts with `Re:`, the form says how to find the first message too.
 
 **Escape in the results leaves the search** and lists the folder's newest
 messages. When nothing matches, buttons offer to show the whole folder or

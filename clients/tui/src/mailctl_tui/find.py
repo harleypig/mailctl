@@ -16,6 +16,7 @@ import time
 from email.utils import getaddresses
 from typing import ClassVar
 
+from rich.cells import cell_len
 from rich.text import Text
 from textual import events, work
 from textual.app import ComposeResult
@@ -27,7 +28,6 @@ from textual.widgets import Input, RadioSet, Select, Static
 
 from . import derived
 from .client import ApiError, ApiGone
-from .fit import cut_middle
 from .matches import (
     ANYWHERE,
     FILTER_VERSION,
@@ -95,7 +95,7 @@ NOT_COMPARED = "Couldn't change the comparison; it is back as it was."
 ADDRESSED = ("from", "to", "cc", "sender", "reply-to")
 ONE_ADDRESS = re.compile(r"\**[^\s<>,;*]+@[^\s<>,;*]+\**")
 
-# Every ``Re:`` a subject begins with, and how much of them is quoted.
+# Every ``Re:`` a subject begins with, and the most of them quoted.
 REPLY = re.compile(r"(?:re:\s*)+", re.IGNORECASE)
 REPLY_WIDTH = 24
 
@@ -121,9 +121,14 @@ def advice(header: str, value: str, compare: str, edited: bool) -> str:
         if (reply := REPLY.match(value)) is None:
             return ""
 
+        delete = (
+            f"'{reply[0]}'"
+            if cell_len(reply[0]) <= REPLY_WIDTH
+            else "every 'Re: ' at its start"
+        )
+
         return (
-            "Finds only the replies. Delete "
-            f"'{cut_middle(reply[0], REPLY_WIDTH)}' to find the first "
+            f"Finds only the replies. Delete {delete} to find the first "
             "message too."
         )
 
@@ -239,6 +244,11 @@ class FindScreen(Popup):
     FindScreen #find-hint {
         color: $text-muted;
     }
+    /* Every line it may say with a message fits two rows; one of fewer
+       keeps them, so the form does not move as it changes. */
+    FindScreen #find-hint.-message {
+        min-height: 2;
+    }
     FindScreen #find-hint.-gap {
         color: $warning;
     }
@@ -309,7 +319,12 @@ class FindScreen(Popup):
                 ),
             )
 
-        yield Static(self.usual(), id="find-hint", markup=False)
+        yield Static(
+            self.usual(),
+            id="find-hint",
+            classes="-message" if headers_of(self.message) else "",
+            markup=False,
+        )
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
@@ -338,6 +353,9 @@ class FindScreen(Popup):
         for match in self.query(PartRow):
             match.know(self.when.entries)
 
+        self.query_one("#find-hint").set_class(
+            bool(headers_of(message)), "-message"
+        )
         self.changed()
 
     # ------------------------------------------------------------------------
