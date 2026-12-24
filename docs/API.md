@@ -298,9 +298,8 @@ show nothing.
     "code", "fields"}` the request would have been refused with, or `null`
     where it connected.
   * The filter server is tried first. A server that has just refused a login
-    may delay the next one, so a second check made straight after a wrong
-    password can report the filter server as `connection_failed` rather than
-    `auth_failed`.
+    may hold back its answer to the next one, so a second check made straight
+    after a wrong password can take many seconds longer than the first.
   * A wrong password costs two refused logins per check, one on each server.
     Run the check only when a person asks for it, never on a timer or as an
     automatic retry.

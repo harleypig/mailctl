@@ -371,6 +371,23 @@ BUG FIXES:
   that one. Where `disabled_extensions` holds `mailbox`, the filter cannot
   create its folder: `filter add` says so if the folder exists, and warns
   that the folder is missing if it does not.
+* **Connecting to the filter server no longer waits for minutes, blames the
+  password for a TLS failure, or gives up on a slow login** ([#690]).
+  * mailctl gives up on a filter server address that does not answer after 15
+    seconds, as it does for the mail server. It used to wait as long as the
+    operating system did, over two minutes on Linux, and the API answered
+    nothing else meanwhile.
+  * A server that refuses STARTTLS is reported as `tls_failed`, and a
+    password typed at the prompt is kept. It was reported as `auth_failed`,
+    though no login had been sent, and the password was asked for again. A
+    failed TLS handshake with the filter server is now `tls_failed` too, as
+    documented; it was `connection_failed`.
+  * The filter server now has 30 seconds to answer the login. It had 5, and
+    after a wrong password a server may hold back its next answer for longer
+    than 5 seconds, so a refused login, and even a correct one, was reported
+    as `connection_failed`.
+  * A refusal whose text is not UTF-8 is reported as `connection_failed`,
+    without the text. It was an unexpected `UnicodeDecodeError`.
 * **A folder made, renamed or removed in another mail client shows the next
   time the folders are listed** ([#681]). The API's `folder.list` read the
   folder names once, as it connected, and repeated them until the process
@@ -2729,5 +2746,6 @@ NOTES:
 [#655]: https://github.com/harleypig/mailctl/issues/655
 [#663]: https://github.com/harleypig/mailctl/issues/663
 [#679]: https://github.com/harleypig/mailctl/issues/679
+[#690]: https://github.com/harleypig/mailctl/issues/690
 [#681]: https://github.com/harleypig/mailctl/issues/681
 [#647]: https://github.com/harleypig/mailctl/issues/647

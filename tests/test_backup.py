@@ -98,7 +98,7 @@ def fake_sieve(monkeypatch) -> FakeSieveClient:
     """Patch the ManageSieve client and hand the double back."""
     client = FakeSieveClient()
 
-    def factory(host, port, timeout):
+    def factory(host, port, **_limits):
         return client
 
     monkeypatch.setattr(sieve_client, "SieveClient", factory)
