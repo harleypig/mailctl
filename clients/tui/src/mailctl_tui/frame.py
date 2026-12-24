@@ -10,9 +10,8 @@ and nothing else, so none offers what the provider withholds, nor any of
 Textual's own commands.
 """
 
-import asyncio
 import contextlib
-from collections.abc import Awaitable
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
@@ -38,8 +37,7 @@ from textual.timer import Timer
 from textual.widget import Widget
 from textual.widgets import Input, OptionList, Rule, Static
 
-from . import retry
-from .client import CANCELLED, ApiError, ApiGone
+from .client import CANCELLED, ApiError, ApiGone, Call
 from .fit import cut
 from .offer import (
     ANYWHERE,
@@ -147,6 +145,10 @@ class Gated(ClosesOnce):
     # What a drag of the screen's line started from, while one is on.
     drag_from: int | None = None
 
+    # The reads to start again when the user comes back to the section,
+    # stopped by leaving it (#599).
+    left: tuple[Callable[[], object], ...] = ()
+
     # ------------------------------------------------------------------------
     def check_action(
         self, action: str, parameters: tuple[object, ...]
@@ -203,9 +205,40 @@ class Gated(ClosesOnce):
     def leave(self) -> None:
         """Stop what this screen waits on to read, as the user goes to
         another section, so the API's one-at-a-time queue is not held by an
-        answer nobody will see; a change under way is left to finish."""
-        if self.wait is not None and not self.wait.write:
-            self.action_stop()
+        answer nobody will see; a change under way is left to finish. A
+        read that can be started again is, on coming back."""
+        for wait in self.waits():
+            if wait.write:
+                continue
+
+            if wait.redo is not None:
+                wait.quiet = True
+                self.left += (wait.redo,)
+
+            if wait is self.wait:
+                self.action_stop()
+
+            else:
+                self.mailctl.retries.end(wait, Stopped())
+
+    # ------------------------------------------------------------------------
+    def come_back(self) -> None:
+        """Start again what leaving the section stopped."""
+        left, self.left = self.left, ()
+
+        for redo in left:
+            self.show_status("")
+            redo()
+
+    # ------------------------------------------------------------------------
+    def waits(self) -> list[Wait]:
+        """Every request of this screen's still waited for, the oldest
+        first: one asked while another is on takes the line from it."""
+        return [
+            wait
+            for wait in self.mailctl.retries.waits
+            if wait.screen is self and not wait.over.done()
+        ]
 
     # ------------------------------------------------------------------------
     def action_back(self) -> None:
@@ -214,27 +247,39 @@ class Gated(ClosesOnce):
     # ------------------------------------------------------------------------
     def action_stop(self) -> None:
         """Stop the wait: ask the API to stop the request, and give the
-        screen back at once. Its answer, when it comes, says what it did."""
+        screen back at once. Its answer, when it comes, says what it did;
+        in the pause before a retry there is none to come."""
         wait = self.wait
 
-        if wait is None:
+        if wait is None or wait.call is None:
             return
 
-        self.mailctl.client.cancel(wait.call)
+        for other in self.waits():
+            # Its retry is on no line, so this is the one way to stop it.
+            if other is not wait and other.retry:
+                self.mailctl.retries.end(other, Stopped())
+
+        self.mailctl.retries.end(wait, Stopped())
         self.wait = None
-
-        if not wait.stopped.done():
-            wait.stopped.set_result(None)
-
         self.waited(wait)
-        self.show_stopping(f"Stopping: {wait.doing} ...")
+
+        if wait.pausing:
+            self.stopped_answer(
+                "" if wait.quiet else stopped_words(wait, wait.failure)
+            )
+
+        else:
+            self.show_stopping(f"Stopping: {wait.doing} ...")
+            self.app.run_worker(
+                self._stopped(wait, wait.call), group="stopped"
+            )
+
         self.refresh_bindings()
-        self.app.run_worker(self._stopped(wait), group="stopped")
 
     # ------------------------------------------------------------------------
-    async def _stopped(self, wait: Wait) -> None:
+    async def _stopped(self, wait: Wait, call: Call) -> None:
         try:
-            answer: Any = await wait.call.future
+            answer: Any = await call.future
 
         except ApiError as exc:
             answer = exc
@@ -243,7 +288,7 @@ class Gated(ClosesOnce):
             # The API ended: the app says so on a screen of its own.
             return
 
-        self.stopped_answer(stopped_words(wait, answer))
+        self.stopped_answer("" if wait.quiet else stopped_words(wait, answer))
 
         if not isinstance(answer, ApiError):
             self.ran_anyway(wait, answer)
@@ -253,7 +298,8 @@ class Gated(ClosesOnce):
 
     # ------------------------------------------------------------------------
     def stopped_answer(self, words: str) -> None:
-        """Say what a stopped request did, once the API has answered."""
+        """Say what a stopped request did, once the API has answered;
+        nothing, where the user has left its section."""
         self.show_status(words)
 
     # ------------------------------------------------------------------------
@@ -280,11 +326,6 @@ class Gated(ClosesOnce):
         status line for it."""
 
     # ------------------------------------------------------------------------
-    def show_retrying(self, words: str) -> None:
-        """Say that a request is being sent again; a framed screen has a
-        status line for it."""
-
-    # ------------------------------------------------------------------------
     def show_stopping(self, words: str) -> None:
         """Say that a request is being stopped."""
         self.show_status(words)
@@ -298,6 +339,8 @@ class Gated(ClosesOnce):
         doing: str,
         write: bool = False,
         if_stopped: str = "",
+        since: float | None = None,
+        redo: Callable[[], object] | None = None,
     ) -> Any:
         """Send a request and wait for its answer, showing the wait.
 
@@ -305,62 +348,47 @@ class Gated(ClosesOnce):
         does, and ``Stopped`` once the user has stopped it. A worker that is
         cancelled, as quitting does, asks the API to stop it too. A login
         the server refuses for a password just typed is asked again, by the
-        app (section 3.10); a read whose connection failed is sent again,
-        as many times as the app retries (#584)."""
-
-        def once(attempt: int) -> Awaitable[Any]:
-            said = retry.doing_words(doing, attempt)
-
-            return self.mailctl.logging_in(
-                lambda: self._ask_once(
-                    method, params, said, write, if_stopped
-                ),
-                self,
-            )
-
-        return await retry.retrying(once, doing, self.show_retrying, write)
-
-    # ------------------------------------------------------------------------
-    async def _ask_once(
-        self,
-        method: str,
-        params: dict | None,
-        doing: str,
-        write: bool,
-        if_stopped: str,
-    ) -> Any:
-        call = await self.mailctl.client.send(method, params, doing)
-        wait = Wait(call, doing, write, if_stopped)
-        self.wait = wait
-        self.waiting(wait)
-        self.refresh_bindings()
+        app (section 3.10); a read that could not connect is tried again,
+        all of it one wait (:mod:`.retry`). ``since`` and ``redo`` are
+        :class:`Wait`'s."""
+        wait = Wait(method, doing, write, if_stopped, since, redo)
+        wait.screen = self
 
         try:
-            await asyncio.wait(
-                {call.future, wait.stopped},
-                return_when=asyncio.FIRST_COMPLETED,
+            return await self.mailctl.carry(
+                wait, params, lambda: self.retrying(wait)
             )
-
-        except asyncio.CancelledError:
-            self.mailctl.client.cancel(call)
-
-            raise
 
         finally:
             if self.wait is wait:
                 self.wait = None
                 self.waited(wait)
                 self.refresh_bindings()
+                self.hand_back()
 
-        # The app is ending and its widgets may be gone: the answer is no
-        # one's, and the worker ends as quitting ends it.
-        if not self.app.is_running:
-            raise asyncio.CancelledError
+    # ------------------------------------------------------------------------
+    def take(self, wait: Wait) -> None:
+        """``wait`` is the one the screen shows, and Escape stops."""
+        self.wait = wait
+        self.waiting(wait)
+        self.refresh_bindings()
 
-        if wait.stopped.done():
-            raise Stopped
+    # ------------------------------------------------------------------------
+    def retrying(self, wait: Wait) -> None:
+        """``wait`` is to be tried again; one that lost the line to a wait
+        now over shows itself again."""
+        if self.wait is None:
+            self.take(wait)
 
-        return call.future.result()
+    # ------------------------------------------------------------------------
+    def hand_back(self) -> None:
+        """A wait is over: an older one being tried again has the line."""
+        if self.app.is_running:
+            for wait in reversed(self.waits()):
+                if wait.retry:
+                    self.take(wait)
+
+                    return
 
     # ------------------------------------------------------------------------
     def read_again(self) -> object:
@@ -679,6 +707,10 @@ class Framed(Gated):
     Framed #place.-noted {
         max-width: 100%;
     }
+    /* Which retry it is, and how to stop it, need the room (#599). */
+    Framed.-retrying #place {
+        display: none;
+    }
     Framed #status {
         width: 1fr;
         color: $text-muted;
@@ -795,6 +827,8 @@ class Framed(Gated):
             self.ticker.stop()
             self.ticker = None
 
+        self.remove_class("-retrying")
+
         if self.status_kind == self.WAITING:
             self.put_status(self.steady_words, self.STEADY)
 
@@ -802,18 +836,18 @@ class Framed(Gated):
     def show_wait(self) -> None:
         wait = self.wait
 
-        if wait is None or wait.elapsed() < SHOW_AFTER:
+        if wait is None or not (wait.retry or wait.elapsed() >= SHOW_AFTER):
             return
 
         self.tick += 1
+        self.set_class(bool(wait.retry), "-retrying")
         dragging = self.drag_from is not None
         self.put_status(wait_line(wait, self.tick, dragging), self.WAITING)
 
     # ------------------------------------------------------------------------
-    def show_retrying(self, words: str) -> None:
-        """A request sent again after its connection failed: a wait of its
-        own, so no key takes it off the line (#584)."""
-        self.put_status(words, self.WAITING)
+    def retrying(self, wait: Wait) -> None:
+        super().retrying(wait)
+        self.show_wait()
 
     # ------------------------------------------------------------------------
     def show_stopping(self, words: str) -> None:
@@ -828,7 +862,8 @@ class Framed(Gated):
         if self.wait is None and self.status_kind == self.WAITING:
             self.put_status(self.steady_words, self.STEADY)
 
-        self.show_status(words)
+        if words:
+            self.show_status(words)
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
@@ -949,13 +984,18 @@ class Framed(Gated):
         then: str = "",
         in_place: bool = False,
         also: str = "",
+        retry_key: str = "",
+        once: bool = False,
     ) -> None:
         """A request that failed where only the user can go on: said in
         full in a popup over the screen, and ``short`` left on the status
         line, until the next key after it closes; or nowhere, where the
         screen says it ``in_place``. ``again`` names the key that tries
         again; ``then``, how to go on, where no key does (#584); ``also``,
-        what the popup adds to either."""
+        what the popup adds to either; ``retry_key``, the key the status
+        line names after a failed connection where ``then`` has the
+        popup's words; ``once``, no popup where one has said that the
+        connection failed and nothing has been read since (#599)."""
         self.mailctl.failed(
             self,
             exc,
@@ -965,6 +1005,8 @@ class Framed(Gated):
             then,
             in_place=in_place,
             also=also,
+            retry_key=retry_key,
+            once=once,
         )
 
     # ------------------------------------------------------------------------
@@ -980,6 +1022,11 @@ class Framed(Gated):
     # ------------------------------------------------------------------------
     def on_screen_resume(self) -> None:
         self.mailctl.row_moved()
+
+        # Not where a menu closed on the way to another section.
+        if self.app.screen is self:
+            self.come_back()
+            self.mailctl.show_owed()
 
     # ------------------------------------------------------------------------
     def on_screen_suspend(self) -> None:

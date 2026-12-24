@@ -19,6 +19,7 @@ or moved (:mod:`.change`), and a folder is created or renamed
 from typing import ClassVar
 
 from rich.text import Text
+from textual import events
 from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.containers import Horizontal, ScrollableContainer, Vertical
@@ -43,6 +44,7 @@ from .offer import (
     command,
     key_words,
 )
+from .scroll import ScrollPane
 from .text import in_quotes, one_line
 
 __all__ = [
@@ -65,6 +67,10 @@ __all__ = [
 # How much of a filter's or a filter set's name a popup shows, so each fits
 # 60 columns by 20 rows.
 NAME_WIDTH = 30
+
+# The rows of a popup that are not its words: its border, and its buttons
+# under a blank row.
+AROUND = 4
 
 
 # ----------------------------------------------------------------------------
@@ -222,10 +228,24 @@ class ErrorScreen(Popup):
     asked as its heading, mailctl's words, and how to go on (#584). With
     ``check``, where a server may not be answering, it offers the check of
     the connection, and is dismissed with ``"check"`` for it: the menus do
-    not open over a popup (#527)."""
+    not open over a popup (#527). Words too long for the screen scroll, so
+    the buttons are always on it (#599)."""
 
     SCREEN = ERROR
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(ERROR)]
+
+    DEFAULT_CSS = """
+    ErrorScreen ScrollPane {
+        height: auto;
+    }
+    ErrorScreen ScrollPane > Static {
+        margin: 1 0 0 0;
+    }
+    """
+
+    # Whether it is about a read no screen asked for, the first read of the
+    # filters, so one about the screen shown takes its place (#599).
+    of_none = False
 
     # ------------------------------------------------------------------------
     def __init__(
@@ -243,6 +263,17 @@ class ErrorScreen(Popup):
             ((("check", f"{item.description}  {item.key}"),) if check else ()),
         )
         self.check = check
+
+    # ------------------------------------------------------------------------
+    def compose_lines(self) -> ComposeResult:
+        with ScrollPane(can_focus=False):
+            yield from super().compose_lines()
+
+    # ------------------------------------------------------------------------
+    def on_resize(self, event: events.Resize) -> None:
+        self.query_one(ScrollPane).styles.max_height = max(
+            1, event.size.height - AROUND
+        )
 
     # ------------------------------------------------------------------------
     def check_action(
@@ -269,14 +300,24 @@ class ErrorScreen(Popup):
 # ----------------------------------------------------------------------------
 def error_words(exc: ApiError | ApiGone, again: str = "") -> tuple[str, str]:
     """What the error popup says of ``exc``: what happened, in mailctl's
-    words, and how to go on, ``again`` the key that tries again."""
+    words, and how to go on, ``again`` the key that tries again. After a
+    failed connection they name no server, since its code does not say
+    which it was; mailctl's words do (#591)."""
     then = f"{again} tries again." if again else ""
 
     if isinstance(exc, ApiError) and retry.connection_failed(exc):
+        steps = ["Check the network."]
+
+        if exc.tries > 1:
+            steps.insert(0, f"mailctl tried {exc.tries} times.")
+
+        if then:
+            # The key does nothing while the popup is open.
+            steps.append(f"Close this, then {then}")
+
         return (
-            "mailctl couldn't connect to the mail server: "
-            f"{render.error_message(exc)}",
-            f"Check the network; {then}" if then else "Check the network.",
+            f"The connection failed: {render.error_message(exc)}",
+            " ".join(steps),
         )
 
     return render.failure(exc), then
@@ -285,12 +326,15 @@ def error_words(exc: ApiError | ApiGone, again: str = "") -> tuple[str, str]:
 # ----------------------------------------------------------------------------
 def short_words(exc: ApiError | ApiGone, short: str, again: str = "") -> str:
     """What the status line keeps of ``exc`` once its popup closes:
-    ``short``, what could not be done, and why in a word."""
+    ``short``, what could not be done, and why in a word; after a failed
+    connection, short enough for 60 columns (#599)."""
     if render.part_way(exc):
         why = "it stopped part way"
 
     elif retry.connection_failed(exc):
-        why = "couldn't connect to the mail server"
+        return f"{short}: no connection." + (
+            f" {again} retries." if again else ""
+        )
 
     else:
         why = "mailctl refused"

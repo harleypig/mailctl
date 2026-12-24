@@ -12,7 +12,7 @@ from textual.containers import Vertical
 from textual.message import Message
 from textual.widgets import DataTable, RichLog, Rule, Static
 
-from . import tips
+from . import retry, tips
 from .apply import FiltersApplyScreen
 from .change import (
     GONE,
@@ -682,15 +682,21 @@ class FiltersScreen(Framed):
 
             return
 
+        also = "The change may have been made, so the filters are read again."
+
+        if not self.mailctl.retries.may_send(retry.FILTER):
+            also = (
+                "The change may have been made; "
+                f"{key_words(str(command(FILTERS, 'reload').key))} reads the "
+                "filters again."
+            )
+
         self.failed(
             exc,
             change.heading,
             change.couldnt,
             change.key,
-            also="The change may have been made, so the filters are read "
-            "again."
-            if agreed
-            else "",
+            also=also if agreed else "",
         )
 
         if agreed and isinstance(exc, ApiError):
@@ -698,7 +704,12 @@ class FiltersScreen(Framed):
 
     # ------------------------------------------------------------------------
     def read_again_saying_so(self) -> None:
-        """Read the filters again, what the tip row says now kept on it."""
+        """Read the filters again, what the tip row says now kept on it;
+        not where a login was not accepted, since this would send it again
+        (#599)."""
+        if not self.mailctl.retries.may_send(retry.FILTER):
+            return
+
         words, attention = self.note_words, self.attention
         self.read_again(lambda: words, attention=attention)
 
@@ -709,7 +720,7 @@ class FiltersScreen(Framed):
         if wait.write:
             self.read_again_saying_so()
 
-        elif wait.call.method.endswith(".plan") and isinstance(result, dict):
+        elif wait.method.endswith(".plan") and isinstance(result, dict):
             self.discarding(str(result.get("plan_id", "")))
 
     # ------------------------------------------------------------------------
@@ -1194,9 +1205,15 @@ class FiltersScreen(Framed):
             else ""
         )
 
+        # This one takes the place of the first read, if it goes on.
+        self.mailctl.end_first_read()
+
         try:
             document = await self.ask(
-                "filter.list", doing="Reading the filters", if_stopped=stale
+                "filter.list",
+                doing="Reading the filters",
+                if_stopped=stale,
+                redo=lambda: self.read_again(say, attention, done),
             )
 
         except Stopped:

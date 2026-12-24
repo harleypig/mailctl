@@ -173,14 +173,14 @@ async def test_an_answer_that_comes_as_the_app_ends_is_no_ones(scene):
     """An app that ends other than by ``q`` cancels no worker first, so an
     answer can come once the screen's widgets are gone; it crashed the app
     with ``NoMatches`` (#584). Break: take the check that the app is
-    running out of ``_ask_once`` and this goes red."""
+    running out of ``send_once`` and this goes red."""
     late: list[bool] = []
 
     class Ending(MailctlApp):
         async def _close_all(self) -> None:
             assert isinstance(self.screen, MailScreen)
             wait = self.screen.wait
-            assert wait is not None
+            assert wait is not None and wait.call is not None
             await self.screen.query("*").remove()
             scene.release()
             await asyncio.wait({wait.call.future}, timeout=10)

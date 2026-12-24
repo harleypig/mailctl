@@ -16,6 +16,7 @@ from mailctl_tui.app import StoppedScreen
 from mailctl_tui.folders import FolderChangeScreen
 from mailctl_tui.frame import KeyMapScreen
 from mailctl_tui.matches import FolderSelect
+from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.tree import FolderTree
 from test_app import ALERT
 from test_delete import uids
@@ -65,6 +66,18 @@ async def folder_question(pilot, app) -> Widget:
     await on_folder(pilot, app, "Lists.GitHub")
     await name_it(pilot, app, "e", "Code")
     await reach(pilot, app, FolderChangeScreen)
+
+    return app.screen.query_one(ScrollableContainer)
+
+
+# ----------------------------------------------------------------------------
+def long_failure(scene) -> None:
+    scene.flow(refuse="filter.list", refusal_message="no answer " * 80)
+
+
+# ----------------------------------------------------------------------------
+async def error_popup(pilot, app) -> Widget:
+    await reach(pilot, app, ErrorScreen)
 
     return app.screen.query_one(ScrollableContainer)
 
@@ -183,6 +196,7 @@ PLACES = {
             },
         ),
     ),
+    "error popup": Place(error_popup, long_failure, (60, 12)),
     "add form": Place(add_form, flow(), (60, 14)),
     "find form": Place(find_form, flow()),
     "save plan": Place(save_plan, flow(plan=LONG_PLAN)),
@@ -247,7 +261,9 @@ async def test_quick_presses_each_move_it(scene, place, move):
 
 
 # ----------------------------------------------------------------------------
-@pytest.mark.parametrize("place", ["key map", "about", "folder question"])
+@pytest.mark.parametrize(
+    "place", ["key map", "about", "folder question", "error popup"]
+)
 async def test_home_and_end_move_a_popups_words(scene, place):
     where = PLACES[place]
     where.scenery(scene)

@@ -622,7 +622,7 @@ async def test_the_walk_reaches_every_kind_of_text(scene):
     assert "mailctl       9.8.7" in joined["about"]
     assert "too old to say its version" in joined["about, too old"]
     assert "mailctl refused: no" in joined["refused"]
-    assert "couldn't connect to the mail server" in joined["no connection"]
+    assert "The connection failed: cannot reach" in joined["no connection"]
     assert "Do both servers answer?" in joined["account"]
     assert "Check the connection  c" in joined["account"]
     assert "After a delay" in joined["account"]
