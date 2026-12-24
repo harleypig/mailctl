@@ -19,6 +19,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any, ClassVar
 
+from rich.console import RenderableType
 from rich.text import Text
 from textual import events, work
 from textual.app import App, ComposeResult
@@ -32,6 +33,7 @@ from textual.widgets import Footer, Input, Label, Static
 
 from . import about, configtest, prefs, retry, tips
 from .account import AccountScreen
+from .badinput import drop_bad_input
 from .checks import CheckScreen, ConnectionCheck, ServersTest
 from .client import NO_METHOD, ApiClient, ApiError, ApiGone, Declined
 from .frame import (
@@ -342,7 +344,34 @@ class MailctlApp(App[None]):
         # the general ones; and which screen's they are.
         self.own_tips: list[tips.Tip] = []
         self.own_for: tuple[tips.Tip, ...] = ()
+        # A fatal error has ended the app; Textual sets its own return code
+        # for one its handlers raise, but not for a ``panic``.
+        self.died = False
+        self.said_dropped = False
         self.client = self.new_client()
+
+    # ------------------------------------------------------------------------
+    def panic(self, *_renderables: RenderableType) -> None:
+        """End the app on a fatal error, saying so in one sentence. What
+        Textual would show is left out, since a traceback may hold what was
+        typed (#666); the error's type is all that is said of it."""
+        if self.died:
+            return
+
+        self.died = True
+        error = sys.exception()
+        kind = f" ({type(error).__name__})" if error else ""
+        super().panic(
+            Text(f"mailctl-tui stopped on an unexpected error{kind}.")
+        )
+
+    # ------------------------------------------------------------------------
+    def _fatal_error(self) -> None:
+        # Textual's own, private, prints a traceback with every local
+        # variable, a password among them. Read against Textual 8.2.8,
+        # where ``_handle_exception`` calls it; test_bad_input.py fails
+        # if that stops being so.
+        self.panic()
 
     # ------------------------------------------------------------------------
     def new_client(self) -> ApiClient:
@@ -978,6 +1007,13 @@ class MailctlApp(App[None]):
         self.restart_row()
 
     # ------------------------------------------------------------------------
+    def input_dropped(self) -> None:
+        """Say, once a run, that a byte that was not UTF-8 was dropped."""
+        if not self.said_dropped:
+            self.said_dropped = True
+            self.notification("Dropped input that was not valid text.")
+
+    # ------------------------------------------------------------------------
     def show_message(self, words: str) -> None:
         """Show an app's or a server's message on the status line of every
         screen, for ``tips.TIP_SECONDS`` (#584)."""
@@ -1278,9 +1314,11 @@ def main(argv: list[str] | None = None) -> int:
     if asked is not None:
         return about.run([*api, *asked])
 
-    MailctlApp([*api, *passed]).run()
+    tui = MailctlApp([*api, *passed])
+    drop_bad_input(tui.driver_class, lambda: tui.call_later(tui.input_dropped))
+    tui.run()
 
-    return 0
+    return 1 if tui.died else tui.return_code or 0
 
 
 if __name__ == "__main__":

@@ -362,6 +362,14 @@ ENHANCEMENTS:
 
 BUG FIXES:
 
+* **The TUI no longer crashes on input that is not valid UTF-8** ([#666]),
+  typed or pasted. The bad byte is dropped, the rest arrives, and the row
+  above the status line says so once a run. Nor does it crash, or press any
+  key, when a terminal rebuilt under it, as by attaching tmux again, sends
+  mouse positions in the old form.
+* **A TUI that ends on an unexpected error exits 1 and shows nothing typed**
+  ([#666]). It exited 0, and its traceback could show a password. It now
+  prints one line naming the kind of error.
 * **An empty or unreadable password, or one given in the wrong place, is
   handled safely** ([#663]). Of the faults below, two could show a whole
   password: one given as the name of a password file, an env file or a
@@ -2711,4 +2719,5 @@ NOTES:
 [#652]: https://github.com/harleypig/mailctl/issues/652
 [#655]: https://github.com/harleypig/mailctl/issues/655
 [#663]: https://github.com/harleypig/mailctl/issues/663
+[#666]: https://github.com/harleypig/mailctl/issues/666
 [#647]: https://github.com/harleypig/mailctl/issues/647
