@@ -1,0 +1,87 @@
+$ mailctl filter extend code-hosts --list-id cli.github.com --dry-run --json
+exit: 0
+--- stdout
+{
+  "version": 2,
+  "plan": {
+    "command": "filter extend",
+    "changes": false,
+    "diff": null,
+    "filter": "code-hosts",
+    "criteria": {
+      "match": "any",
+      "compare": "contains",
+      "terms": [
+        {
+          "header": "List-Id",
+          "value": "cli.github.com"
+        },
+        {
+          "header": "From",
+          "value": "notifications@gitlab.com"
+        }
+      ]
+    },
+    "actions": {
+      "fileinto": "INBOX.Lists",
+      "discard": false,
+      "flags": [],
+      "keep": false,
+      "stop": true
+    },
+    "folder": null,
+    "alias": null,
+    "missing_extensions": [],
+    "placement": {
+      "dead_on_arrival": [],
+      "starves": []
+    },
+    "filterset": "managesieve",
+    "active": "managesieve",
+    "activate": true,
+    "stops": true,
+    "usual_stop": true,
+    "added": [],
+    "present": [
+      {
+        "header": "List-Id",
+        "value": "cli.github.com"
+      }
+    ],
+    "match_changed": false,
+    "effect": "none",
+    "extended": {
+      "filter": {
+        "version": 1,
+        "criteria": {
+          "match": "any",
+          "compare": "contains",
+          "terms": [
+            {
+              "header": "List-Id",
+              "value": "cli.github.com"
+            },
+            {
+              "header": "From",
+              "value": "notifications@gitlab.com"
+            }
+          ]
+        }
+      },
+      "actions": {
+        "move_to": "INBOX.Lists",
+        "stop": true
+      }
+    }
+  }
+}
+
+--- stderr
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls

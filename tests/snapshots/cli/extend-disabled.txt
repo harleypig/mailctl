@@ -1,0 +1,14 @@
+$ mailctl filter extend keep-boss --from a@b.c
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: filter 'keep-boss' cannot be opened for editing: it is switched off
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls

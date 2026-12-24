@@ -89,6 +89,13 @@ SECURITY:
 
 FEATURES:
 
+* **`mailctl filter extend NAME --like UID` adds a message's match to a filter
+  you already have** ([#598]). The match is the message's List-Id, else its
+  sender, or one given outright (`--from`, `--list-id`, and the rest). The
+  filter keeps its name, its place, and what it does. The plan says whether
+  the filter then takes more mail or less, and adds nothing the filter already
+  looks for. `--dry-run` and `--json` are taken; it asks nothing, as `filter
+  add` does. The API has it as `filter.extend`.
 * **`mailctl mail move UID [UID ...] FOLDER` moves one message or several,
   and `mailctl mail delete UID [UID ...]` deletes one or several** ([#547],
   [#548], [#647]). `move` puts the messages in another folder, which must
@@ -3106,6 +3113,7 @@ NOTES:
 [#704]: https://github.com/harleypig/mailctl/issues/704
 [#711]: https://github.com/harleypig/mailctl/issues/711
 [#591]: https://github.com/harleypig/mailctl/issues/591
+[#598]: https://github.com/harleypig/mailctl/issues/598
 [#529]: https://github.com/harleypig/mailctl/issues/529
 [#689]: https://github.com/harleypig/mailctl/issues/689
 [#725]: https://github.com/harleypig/mailctl/issues/725

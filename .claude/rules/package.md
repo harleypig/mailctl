@@ -71,6 +71,9 @@ layer may call.
   - `baseline.py` — a saved probe per host, and drift from it: the
     comparison is a pure function over two probe records and what the
     active script requires.
+  - `extend.py` — matches added to a saved filter, given outright or taken
+    from a message, and which of them it already has. `disabled_extensions`
+    is held to what is added, not to what the filter already held.
   - `flags.py` — marking messages read, flagged, or with keywords: a
     read-only plan of what changes per message, then separate add and
     remove writes.

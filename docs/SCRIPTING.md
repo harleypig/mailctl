@@ -88,6 +88,15 @@ exit status. `server probe --json` prints its own versioned document (see
   folder they are moved to, `""` where `discard` is `true`; and
   `in_trash`, whether `folder` is the trash folder, where a plain delete
   is for good. Both plans always change something.
+* A `filter extend` plan is a `filter add` plan for the filter as it would be,
+  with `folder` and `alias` always `null`: the folder it files into is neither
+  checked nor created. It also holds `added`, the matches the filter gains,
+  and `present`, the filter's own rows that already do what was asked, each a
+  list of `{"header", "value"}` with `header` `null` for a body match;
+  `match_changed`, `true` where its one match was saved as needing every one
+  and any one is now enough; `effect`, `widens`, `narrows`, or `none`; and
+  `extended`, the whole filter, as `document` in `filter list`. `changes` is
+  `false` where `added` is empty.
 * A `filter optimize` plan lists `removals` (`{"filter", "covered_by"}`),
   `reorders` (`{"filter", "before"}`), `merges` (`{"into", "absorbed",
   "header", "match_type", "keys"}`), and `uncertain` (`{"kind", "filters",

@@ -1,0 +1,14 @@
+$ mailctl filter extend phantom --from a@b.c
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: no filter named 'phantom' in filter set 'managesieve'. Known filters: code-hosts, both, one-row
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('logout',)
+--- imap calls

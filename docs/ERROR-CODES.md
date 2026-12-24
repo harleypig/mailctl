@@ -87,12 +87,12 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 
 | Code | Means |
 |------|-------|
-| `no_criteria` | no criteria were given |
+| `no_criteria` | no criteria were given; or the message `filter extend` was to take a match from has none of the headers asked for, and `fields` then names the `filter`, the `folder`, and the `uid` |
 | `header_name_empty` | a criterion has no header name |
 | `criterion_empty` | a criterion has an empty value |
 | `match_invalid` | the match mode is not one there is |
 | `compare_invalid` | the comparison is not one there is |
-| `body_compare` | a body criterion was combined with a comparison other than a substring test |
+| `body_compare` | a body criterion was combined with a comparison other than a substring test; `fields.filter` names the filter where the comparison is a saved one's |
 | `date_invalid` | a date is not a real `YYYY-MM-DD` |
 | `age_invalid` | an age is not a whole number of days or weeks, at least one day |
 | `date_range_empty` | the since date is not before the before date |
@@ -161,7 +161,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `rule_name_taken` | a rename's new name is already a filter's |
 | `filter_name_empty` | a filter's new name is empty |
 | `filter_name_invalid` | a name that cannot be written as a filter name and read back the same |
-| `filter_not_modelled` | `filter apply --name` cannot act as the saved filter does: it is switched off, or uses a test or action mailctl's criteria and actions cannot say; `fields.why` says which; and `filter list --json` gives such a filter, or one with no name of its own or that mailctl would write another way, no `document`, carrying this code in `document_error` rather than refusing |
+| `filter_not_modelled` | `filter apply --name` cannot act as the saved filter does: it is switched off, or uses a test or action mailctl's criteria and actions cannot say; `fields.why` says which; and `filter list --json` gives such a filter, or one with no name of its own or that mailctl would write another way, no `document`, carrying this code in `document_error` rather than refusing; `filter extend` refuses such a filter |
 | `filter_unnamed` | the filter has no name written in the filter set to change |
 | `filter_cannot_disable` | the filter's shape does not let it be switched off |
 | `filter_cannot_enable` | the filter's shape does not let it be switched back on |

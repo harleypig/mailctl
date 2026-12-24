@@ -1496,6 +1496,14 @@ SCRIPT_WRITES = {
         "gh",
         "# rule:[gh]",
     ),
+    "extend": (
+        "filter.extend",
+        {"name": "github", "like": {"uid": 2}},
+        TWO_FILTERS,
+        "filter extend",
+        "github",
+        '"noreply@github.com", header :contains "From" "boss@example.com"',
+    ),
     "disable": (
         "filter.disable",
         {"name": "github"},
@@ -1701,6 +1709,11 @@ def test_a_filter_set_write_runs_only_its_own_plan_by_its_id(start, case):
             {"name": "github", "new_name": "github"},
             TWO_FILTERS,
         ),
+        (
+            "filter.extend",
+            {"name": "github", "like": {"uid": 1}},
+            TWO_FILTERS,
+        ),
         ("filter.optimize", {}, TWO_FILTERS),
     ],
 )
@@ -1794,6 +1807,8 @@ def test_a_command_the_provider_does_not_declare_is_refused_unread(
             "x",
         ),
         ("filter.rename", {"name": "nosuch", "new_name": "gh"}, "nosuch"),
+        ("filter.extend", {"name": "nosuch", "like": {"uid": 1}}, "nosuch"),
+        ("filter.extend", {"name": "github"}, "no criteria"),
         ("filter.rename", {"name": "github", "new_name": " "}, "empty"),
     ],
 )
@@ -1828,6 +1843,17 @@ def test_filter_set_write_parameters_are_refused_as_parameters(start):
         ("filter.move.plan", {"name": "github"}),
         ("filter.move.plan", {"name": "github", "placement": {"where": "up"}}),
         ("filter.rename.plan", {"name": "github"}),
+        ("filter.extend.plan", {"like": {"uid": 1}}),
+        ("filter.extend.plan", {"name": "github", "like": {}}),
+        ("filter.extend.plan", {"name": "github", "terms": ["x"]}),
+        (
+            "filter.extend.plan",
+            {"name": "github", "body": ["x"], "folder": "INBOX"},
+        ),
+        (
+            "filter.extend.plan",
+            {"name": "github", "body": ["x"], "compare": "is"},
+        ),
         ("filter.disable.plan", {"name": "github", "yes": True}),
     ]
 
@@ -1836,6 +1862,56 @@ def test_filter_set_write_parameters_are_refused_as_parameters(start):
             method,
             params,
         )
+
+
+# ----------------------------------------------------------------------------
+def test_filter_extend_says_what_it_adds_and_gives_the_whole_filter(start):
+    """``extended`` is what ``filter.list`` gives as ``document`` once the
+    plan has run. Red if the two shapes or their contents part, or if a
+    match given outright, or one already there, is reported wrongly."""
+    client = initialized(
+        start,
+        scripts={"managesieve": TWO_FILTERS},
+        sieve_caps="fileinto imap4flags mailbox body",
+    )
+    result = client.request(
+        "filter.extend.plan",
+        {
+            "name": "github",
+            "like": {"uid": 1},
+            "folder": "INBOX",
+            "terms": [{"header": "subject", "value": "Release"}],
+            "body": ["changelog"],
+        },
+    )["result"]
+    plan = result["document"]["plan"]
+
+    assert plan["changes"] is True
+    assert plan["added"] == [
+        {"header": "Subject", "value": "Release"},
+        {"header": None, "value": "changelog"},
+    ]
+    assert plan["present"] == [
+        {"header": "From", "value": "noreply@github.com"}
+    ]
+    assert plan["effect"] == "widens"
+    assert plan["match_changed"] is False
+
+    client.request("filter.extend.execute", {"plan_id": result["plan_id"]})
+    listed = client.request("filter.list")["result"]["filters"]
+
+    assert listed[-1]["name"] == "github"
+    assert listed[-1]["document"] == plan["extended"]
+
+
+# ----------------------------------------------------------------------------
+def test_filter_extend_reads_mail_only_for_a_message(start):
+    client = initialized(start, scripts={"managesieve": TWO_FILTERS})
+    given = {"terms": [{"header": "From", "value": "a@b.c"}]}
+
+    client.request("filter.extend.plan", {"name": "github", **given})
+
+    assert client.read_state().get("imap_connects", 0) == 0
 
 
 # ----------------------------------------------------------------------------

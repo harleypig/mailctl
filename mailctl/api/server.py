@@ -46,9 +46,10 @@ from ..config import (
     load_config,
     password_refused,
 )
-from ..criteria import Criteria, dump_filter, load_filter
+from ..criteria import FILTER_VERSION, Criteria, dump_filter, load_filter
 from ..json_output import PROTOCOL_VERSION
 from ..utilities.events import ScriptBackedUp, ServerAlert
+from ..utilities.extend import ExtendRequest, LikeMessage
 from ..utilities.folders import FolderPlan
 from ..utilities.mail import (
     DEFAULT_MAX_MESSAGES,
@@ -101,7 +102,11 @@ KINDS = {
 }
 
 # A list's type, as an error names it, by the type of its items.
-LIST_KINDS = {str: "a list of strings", int: "a list of whole numbers"}
+LIST_KINDS = {
+    str: "a list of strings",
+    int: "a list of whole numbers",
+    dict: "a list of objects",
+}
 
 _ABSENT = object()
 
@@ -771,14 +776,14 @@ def mail_search(server: Server, params: Params, _ident: object) -> dict:
     criteria = None if document is None else filter_criteria(document)
 
     if like is not None:
-        given = Params(like)
-        uid = given.take("uid", int)
-        uidvalidity = given.take("uidvalidity", int, None)
-        derive = given.take("derive", str, "auto")
-        given.done()
-
+        named = like_message(like, folder)
         derived = utilities.mail.criteria_like(
-            session, folder, uid, criteria, derive, uidvalidity
+            session,
+            named.folder,
+            named.uid,
+            criteria,
+            named.derive,
+            named.uidvalidity,
         )
         derived.criteria.require_terms()
         folder, criteria = derived.message.folder, derived.criteria
@@ -1145,6 +1150,49 @@ def filter_rename_plan(server: Server, params: Params, _ident: object) -> dict:
     return {
         "plan_id": server._keep("filter rename", plan),
         "document": json_output.rename_plan(plan),
+    }
+
+
+# ----------------------------------------------------------------------------
+def filter_extend_plan(server: Server, params: Params, _ident: object) -> dict:
+    """Plan ``filter extend``: the matches ``like`` (as ``mail.search``
+    takes it), ``terms``, and ``body`` (as a filter document holds them)
+    make, added to the saved filter ``name``."""
+    session, config = server._open()
+    name = params.take("name", str)
+    like = params.take("like", dict, None)
+    folder = params.take("folder", str, None)
+    given = {
+        key: value
+        for key, items in (("terms", dict), ("body", str))
+        if (value := params.take(key, list, None, items=items)) is not None
+    }
+    filterset = params.take("filterset", str, None)
+    activate = params.take("activate", bool, False)
+    params.done()
+
+    if folder is not None and like is None:
+        raise RpcError(
+            INVALID_PARAMS, "'folder' is the 'like' message's; give 'like'"
+        )
+
+    request = ExtendRequest(
+        name=name,
+        matches=filter_criteria({"version": FILTER_VERSION, "criteria": given})
+        if given
+        else Criteria(),
+        like=None
+        if like is None
+        else like_message(like, folder or config.source_folder),
+        script=filterset,
+        activate=activate,
+    )
+    utilities.extend.check_extend(config, request)
+    plan = utilities.extend.plan_extend(session, config, request)
+
+    return {
+        "plan_id": server._keep("filter extend", plan),
+        "document": json_output.extend_plan(plan),
     }
 
 
@@ -1972,6 +2020,21 @@ def filter_criteria(document: dict) -> Criteria:
 
 
 # ----------------------------------------------------------------------------
+def like_message(given: dict, folder: str) -> LikeMessage:
+    """The message ``like`` names in ``folder``, and what to take from it."""
+    values = Params(given)
+    message = LikeMessage(
+        uid=values.take("uid", int),
+        folder=folder,
+        derive=values.take("derive", str, "auto"),
+        uidvalidity=values.take("uidvalidity", int, None),
+    )
+    values.done()
+
+    return message
+
+
+# ----------------------------------------------------------------------------
 def action_spec(given: dict, *, stop: bool = True) -> tuple[ActionSpec, list]:
     """What a filter does, from ``actions``, and the actions named that
     the CLI refuses by name, for the provider to refuse.
@@ -2060,6 +2123,12 @@ METHODS: dict[str, Callable[[Server, Params, object], Any]] = {
     "filter.move.plan": filter_move_plan,
     "filter.move.execute": script_execute(
         "filter move", lambda plan: plan.rule
+    ),
+    "filter.extend.plan": filter_extend_plan,
+    "filter.extend.execute": script_execute(
+        "filter extend",
+        lambda plan: plan.name,
+        utilities.extend.execute_extend,
     ),
     "filter.rename.plan": filter_rename_plan,
     "filter.rename.execute": script_execute(

@@ -102,6 +102,15 @@ script's own bytes. An unknown OLD, an empty or taken NEW (coded
 `rule_name_taken`), and a NEW the dialect cannot read back as itself are
 refused before any upload.
 
+**`filter extend NAME` adds matches to a saved filter and changes nothing else
+in it** ([#598 - extend a filter][i598]). It takes `filter add`'s match options
+and `--like`. How the rows are combined and compared, what the filter does, and
+where it sits are its own, so `--match`, `--compare`, `--filter`, the actions,
+and the placement options are not options of it. The one change it makes to
+them: a filter with a single row saved as "every" becomes "any". It asks
+nothing, as `filter add` does, so a filter that will take less mail is also a
+warning on stderr. Its plan opens no mail connection without `--like`.
+
 **`mail view` stays read-only; `mail mark` is its write twin.** `mail mark
 UID...` takes `--read`, `--unread`, `--flag`, `--unflag`, `--keyword K`, and
 `--no-keyword K`, several at once, over separate add-flag and remove-flag
@@ -199,5 +208,6 @@ stands, exit 2's usage block and error line end with a coded JSON line
 [i608]: https://github.com/harleypig/mailctl/issues/608
 [i647]: https://github.com/harleypig/mailctl/issues/647
 [i679]: https://github.com/harleypig/mailctl/issues/679
+[i598]: https://github.com/harleypig/mailctl/issues/598
 [i680]: https://github.com/harleypig/mailctl/issues/680
 [i704]: https://github.com/harleypig/mailctl/issues/704
