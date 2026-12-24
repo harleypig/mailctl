@@ -644,6 +644,11 @@ BUG FIXES:
   connected once more to check the `uidvalidity`. That sent a refused
   password again, and the last failure hid the first, so a refused login
   could be reported as a server that cannot be reached.
+* **Escape during a drag in the TUI calls off the drag, whatever is still
+  loading** ([#705]). While a message was opening or a list was being read,
+  Escape stopped that instead, and the folder column, or the line under the
+  filter list, stayed where it had been dragged. Now the drag is undone
+  and the loading goes on; Escape again stops it.
 
 NOTES:
 
@@ -2880,6 +2885,7 @@ NOTES:
 [#666]: https://github.com/harleypig/mailctl/issues/666
 [#690]: https://github.com/harleypig/mailctl/issues/690
 [#696]: https://github.com/harleypig/mailctl/issues/696
+[#705]: https://github.com/harleypig/mailctl/issues/705
 [#681]: https://github.com/harleypig/mailctl/issues/681
 [#683]: https://github.com/harleypig/mailctl/issues/683
 [#647]: https://github.com/harleypig/mailctl/issues/647

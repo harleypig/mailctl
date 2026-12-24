@@ -144,16 +144,23 @@ class Gated(ClosesOnce):
     # The request this screen waits on, if any: one at a time.
     wait: Wait | None = None
 
+    # What a drag of the screen's line started from, while one is on.
+    drag_from: int | None = None
+
     # ------------------------------------------------------------------------
     def check_action(
         self, action: str, parameters: tuple[object, ...]
     ) -> bool | None:
         # Escape is Stop while a wait is on and Back otherwise, and only
-        # the one in force is offered, so the footer says which (#514).
-        if action == "stop":
-            return self.wait is not None
+        # the one in force is offered, so the footer says which (#514). A
+        # drag comes before the wait: Escape calls it off, and the wait
+        # goes on (#705).
+        stops = self.wait is not None and self.drag_from is None
 
-        if action == "back" and self.wait is not None:
+        if action == "stop":
+            return stops
+
+        if action == "back" and stops:
             return False
 
         for item in COMMANDS:

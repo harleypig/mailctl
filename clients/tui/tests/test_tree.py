@@ -504,6 +504,31 @@ async def test_escape_during_a_drag_puts_the_width_back(scene):
 
 
 # ----------------------------------------------------------------------------
+async def test_escape_during_a_drag_leaves_a_message_opening(scene):
+    """Escape calls off the drag, not the message on its way; once the
+    drag is over it stops that (#705). Break: offer Stop while a drag is
+    on, and the column stays where it was dragged."""
+    scene.flow(folders=folders("INBOX"), hold="mail.view")
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        mail = await shown_small(pilot, app)
+        await settle(pilot, lambda: mail.opening)
+        await pilot.mouse_down(None, offset=(10, 5))
+        await pilot.hover(None, offset=(20, 5))
+        await settle(pilot, lambda: width(app) == 20)
+        await pilot.press("escape")
+        await settle(pilot, lambda: width(app) == 10)
+
+        assert app.mouse_captured is None
+        assert mail.drag_from is None
+        assert mail.opening
+
+        await pilot.press("escape")
+        await settle(pilot, lambda: not mail.opening)
+
+
+# ----------------------------------------------------------------------------
 async def test_a_double_click_on_the_divider_resets_the_width(scene):
     """Check 16. Break: drop the divider's chained click and this goes
     red."""
