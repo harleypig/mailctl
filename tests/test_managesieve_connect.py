@@ -68,7 +68,9 @@ def serve():
     return its port and the lines it received."""
     with contextlib.ExitStack() as stack:
 
-        def start(answer: Answer) -> tuple[int, list[bytes]]:
+        def start(
+            answer: Answer, greeting: bytes = GREETING
+        ) -> tuple[int, list[bytes]]:
             received: list[bytes] = []
             listener = stack.enter_context(socket.create_server((LOOPBACK, 0)))
 
@@ -79,7 +81,7 @@ def serve():
 
                     with client:
                         client.settimeout(HOLD)
-                        client.sendall(GREETING)
+                        client.sendall(greeting)
                         answer(client, received)
 
             thread = threading.Thread(target=run, daemon=True)
@@ -205,6 +207,46 @@ def test_a_refused_starttls_is_not_a_refused_login(serve):
     assert not password_refused(caught.value)
     assert "STARTTLS" in str(caught.value)
     assert received == [b"STARTTLS\r\n"]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("tls", "code"), [("starttls", "tls_failed"), ("none", "auth_failed")]
+)
+def test_a_refusal_that_gives_no_reason_is_still_a_refusal(serve, tls, code):
+    """RFC 5804 lets a ``NO`` stand alone. Red if reading its missing text
+    fails, which was an unexpected error, not a refusal."""
+    port, _ = serve(reply(b"NO\r\n"))
+
+    with pytest.raises(MailctlError) as caught:
+        session(port, tls=tls).open()
+
+    assert caught.value.code == code
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("tls", ["starttls", "ssl"])
+def test_a_handshake_never_answered_is_a_tls_failure(serve, tls):
+    """Red if it is coded ``connection_failed``: the server was reached,
+    and TLS is what did not start."""
+
+    def silent(client: socket.socket, _received: list[bytes]) -> None:
+        if tls == "starttls":
+            client.recv(4096)
+            client.sendall(b"OK\r\n")
+
+        while client.recv(4096):
+            pass
+
+    # Implicit TLS starts with the handshake, so the greeting has to go too.
+    port, _ = serve(silent, greeting=GREETING * (tls == "starttls"))
+    started = time.monotonic()
+
+    with pytest.raises(SieveConnectionError) as caught:
+        session(port, tls=tls, timeout=STALL).open()
+
+    assert STALL <= time.monotonic() - started < HOLD / 2
+    assert caught.value.code == "tls_failed"
 
 
 # ----------------------------------------------------------------------------
