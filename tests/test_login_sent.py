@@ -45,6 +45,12 @@ SIEVE_GREETING = b'"SASL" "PLAIN"\r\n"STARTTLS"\r\nOK\r\n'
 # inside a TLS connection, or sends a line.
 CLOSE, RESET, SILENCE, GARBLE = "close", "reset", "silence", "garble"
 
+# How each server says it is hanging up: a line answering no command.
+BYES = {
+    "mail": b"* BYE Too many connections\r\n",
+    "filter": b'BYE "Too many connections"\r\n',
+}
+
 
 # ----------------------------------------------------------------------------
 @pytest.fixture(autouse=True)
@@ -128,10 +134,13 @@ def mail_server(
                 logins.append(line)
 
             if command == b"LOGIN" or step == "capability":
-                return finish(
-                    secure,
-                    tag + b" " + how if isinstance(how, bytes) else how,
-                )
+                if isinstance(how, bytes):
+                    how = b"".join(
+                        line if line.startswith(b"* ") else tag + b" " + line
+                        for line in how.splitlines(keepends=True)
+                    )
+
+                return finish(secure, how)
 
             secure.sendall(
                 b"* CAPABILITY IMAP4rev1\r\n" + tag + b" OK done\r\n"
@@ -386,25 +395,39 @@ def test_a_failed_handshake_says_no_login_was_sent(serve, half):
 
 
 # ----------------------------------------------------------------------------
-@pytest.mark.parametrize("how", [CLOSE, RESET, SILENCE])
+@pytest.mark.parametrize("how", [CLOSE, RESET, SILENCE, "bye"])
 @both_halves
-def test_a_hang_up_or_silence_after_the_login_never_says_none_was_sent(
+def test_a_hang_up_or_silence_after_the_login_is_not_a_refusal(
     serve, half, how
 ):
-    """Red if a client that retries automatically could resend a login the
-    server may have judged. Today a hang-up by the mail server is reported
-    as a refused login (#621)."""
-    port, logins = serve(SERVERS[half], "login", how)
+    """#621. Red if it is reported as a refused login, which sends the user
+    after a password nobody refused and drops one typed at a prompt; or if
+    a client that retries automatically could resend the login."""
+    port, logins = serve(
+        SERVERS[half], "login", BYES[half] if how == "bye" else how
+    )
     error = failure(half, port)
 
     assert len(logins) == 1
-    assert error.code == "auth_failed" or (
-        error.code == "connection_failed"
-        and error.fields["login_sent"] is True
-    )
+    assert error.code == "connection_failed"
+    assert error.fields["login_sent"] is True
 
-    if half == "filter" or how == SILENCE:
-        assert error.code == "connection_failed"
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("how", [CLOSE, RESET, BYES["mail"]])
+def test_a_mail_server_that_hangs_up_at_the_login_is_said_to(serve, how):
+    """#621. Red if the message does not say the connection was lost, or
+    advises checking the host and port of a server that was reached."""
+    port, _ = serve(mail_server, "login", how)
+    error = failure("mail", port)
+
+    assert str(error).startswith(
+        f"lost the connection to {LOOPBACK}:{port} during the login -- "
+    )
+    assert "advice" not in error.fields
+
+    if how == BYES["mail"]:
+        assert "Too many connections" in str(error)
 
 
 # ----------------------------------------------------------------------------
@@ -449,13 +472,68 @@ def test_an_unreadable_answer_to_the_login_says_it_was_sent(serve):
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("then_hangs_up", [False, True])
 @both_halves
-def test_a_refused_password_is_still_a_refused_login(serve, half):
-    port, _ = serve(SERVERS[half], "login", b'NO "no"\r\n')
+def test_a_refused_password_is_still_a_refused_login(
+    serve, half, then_hangs_up
+):
+    port, _ = serve(
+        SERVERS[half],
+        "login",
+        b'NO "no"\r\n' + (BYES[half] if then_hangs_up else b""),
+    )
     error = failure(half, port)
 
     assert error.code == "auth_failed"
     assert "login_sent" not in error.fields
+
+
+# ----------------------------------------------------------------------------
+def test_a_mail_server_that_says_bye_before_its_refusal_is_read_as_hung_up(
+    serve,
+):
+    """#621. A known limit, not what a user would want: imaplib stops at the
+    BYE, so the NO after it is never read. ``login_sent`` is what still keeps
+    a client from sending the password again unasked."""
+    port, _ = serve(mail_server, "login", BYES["mail"] + b'NO "no"\r\n')
+    error = failure("mail", port)
+
+    assert error.code == "connection_failed"
+    assert error.fields["login_sent"] is True
+
+
+# ----------------------------------------------------------------------------
+def test_an_unreadable_answer_to_the_mail_login_is_not_a_lost_connection(
+    serve,
+):
+    """Red if the message says the connection was lost, or quotes the
+    answer, which may repeat what the server was sent."""
+    port, _ = serve(mail_server, "login", b"hello there\r\n")
+    error = failure("mail", port)
+
+    assert error.code == "connection_failed"
+    assert error.fields["login_sent"] is True
+    assert "lost the connection" not in str(error)
+    assert "could not be read" in str(error)
+    assert "hello" not in str(error)
+
+
+# ----------------------------------------------------------------------------
+@both_halves
+def test_a_refusal_met_while_handling_a_lost_connection_is_a_refusal(
+    serve, half
+):
+    """#621. Python chains the error being handled to any raised meanwhile.
+    Red if that earlier loss is taken for the reason the login failed."""
+    port, _ = serve(SERVERS[half], "login", b'NO "no"\r\n')
+
+    try:
+        raise ConnectionResetError("an earlier connection")
+
+    except ConnectionResetError:
+        error = failure(half, port)
+
+    assert error.code == "auth_failed"
 
 
 # ############################################################################
@@ -464,15 +542,26 @@ def test_a_refused_password_is_still_a_refused_login(serve, half):
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("half", "how", "command"),
+    [
+        ("filter", CLOSE, ["filterset", "list"]),
+        ("mail", CLOSE, ["folder", "list"]),
+        ("mail", BYES["mail"], ["folder", "list"]),
+    ],
+    ids=["filter-close", "mail-close", "mail-bye"],
+)
 def test_the_json_error_says_a_login_was_sent(
-    serve, monkeypatch, tmp_path, capsys
+    serve, monkeypatch, tmp_path, capsys, half, how, command
 ):
-    """The field is in the JSON, and the message's words do not mention it."""
-    port, _ = serve(filter_server, "login", CLOSE)
+    """The field is in the JSON, and the message's words do not mention it.
+    Red for the mail server if a hang-up is a refused login (#621)."""
+    port, _ = serve(SERVERS[half], "login", how)
 
     for name, value in {
         "MAILCTL_HOST": LOOPBACK,
         "MAILCTL_USER": "user@example.com",
+        "MAILCTL_IMAP_PORT": str(port),
         "MAILCTL_SIEVE_PORT": str(port),
         "MAILCTL_SIEVE_TLS": "none",
         "MAILCTL_PASSWORD": PASSWORD,
@@ -480,7 +569,7 @@ def test_the_json_error_says_a_login_was_sent(
     }.items():
         monkeypatch.setenv(name, value)
 
-    assert main(["filterset", "list", "--json"]) == 1
+    assert main([*command, "--json"]) == 1
 
     shown = capsys.readouterr()
     error = json.loads(shown.err)["error"]
