@@ -22,6 +22,7 @@ IMAP: connected
                 here.
 
 Baseline:  not checked -- the mail server refused the login for 'user@example.com' (password set). [[AUTHENTICATIONFAILED] Authentication failed.]
+The filter server's own test was not run.
 
 --- stderr
 mailctl: the mail server refused the login for 'user@example.com' (password set). [[AUTHENTICATIONFAILED] Authentication failed.]

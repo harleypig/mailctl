@@ -357,11 +357,17 @@ was shown is what runs.
   fails is listed in `subscription_errors` and the next one is tried. If a
   change fails with `auth_failed`, `connection_failed`, or `tls_failed`, no
   other change is tried, so a refused password is not sent once per folder.
-  `subscriptions_not_attempted` then lists the changes left, each
-  `{"folder", "subscribe"}`, where `subscribe` is `false` for a folder still
-  to be unsubscribed; otherwise it is empty. The account is not read back,
-  so `ok` is `false`, and `checks` holds one failed check for each change
-  that failed or was not tried, with the command that makes it.
+  `subscriptions_not_attempted`, otherwise empty, then lists the changes
+  left, each `{"folder", "subscribe"}`. `subscribe` is `false` for a folder
+  still to be unsubscribed. The account is not read back, so `ok` is
+  `false`. `checks` holds one failed check saying so, with no command, then
+  one for each change that failed or was not tried, with the command that
+  makes it. Those commands fail until mailctl can log in again.
+* **A `folder.rename.execute` that fails after the folder is renamed**, as
+  `rename_interrupted` or `rename_not_activated`, lists the subscription
+  changes that failed or were not tried in the error's
+  `fields.subscriptions_not_made`, in the same form. It is empty where every
+  change was made.
 * `filter.apply.execute`, `mail.move.execute`, and `mail.delete.execute`
   hold the plan to its own ceiling again. Those three and
   `mail.mark.execute` also check the folder's UIDVALIDITY again. A refusal

@@ -2369,7 +2369,9 @@ def report_folder_rename(result) -> int:
     for error in result.subscription_errors:
         warn(error)
 
-    print("\nChecked after the rename:")
+    done = "Checked" if result.read_back else "Not checked"
+
+    print(f"\n{done} after the rename:")
 
     for check in result.checks:
         mark = "ok  " if check.ok else "FAIL"
@@ -2380,6 +2382,13 @@ def report_folder_rename(result) -> int:
             detail = f"{detail}; '{fix}' fixes it"
 
         print(f"  {mark}  {check.label}{detail}")
+
+    if not result.read_back:
+        print(
+            f"\nFirst make sure that '{command_for('server test')}' can log "
+            f"in. Then run each command above; until then, each "
+            f"one fails and may send the refused password again."
+        )
 
     if result.ok:
         return 0
@@ -2579,7 +2588,8 @@ def print_baseline_summary(config, args) -> None:
 
     Warn-only: 'test' neither fails nor stops over drift, or over a
     baseline it cannot check; the line says which it was. A refused
-    password is raised once said, since going on would send it again.
+    password is reported here and then raised, since going on would send it
+    again.
     """
     try:
         if utilities.baseline.find_baseline(config) is None:
@@ -2594,6 +2604,8 @@ def print_baseline_summary(config, args) -> None:
         print(f"\nBaseline:  not checked -- {reason}")
 
         if password_refused(exc):
+            print("The filter server's own test was not run.")
+
             raise
 
         return
@@ -6469,8 +6481,9 @@ def flag_for(setting: str) -> str:
 # ----------------------------------------------------------------------------
 def command_for(operation: str, arguments: tuple[str, ...] = ()) -> str:
     """The command line that runs ``operation`` with ``arguments``; the
-    core names the operation, never the command (#183)."""
-    return " ".join(("mailctl", operation, *arguments))
+    core names the operation, never the command (#183). Each argument is
+    quoted where a shell needs it, so the command can be pasted."""
+    return " ".join(("mailctl", operation, *map(shlex.quote, arguments)))
 
 
 # The flag that sets each of 'senders' settings; --min is not its name.
@@ -6774,9 +6787,9 @@ ERROR_TEXT = {
         f"filter set is active.{fields['saved']}"
     ),
     "rename_interrupted": lambda _, fields: (
-        f"{fields['before']} To undo it, run "
-        f"'{command_for(fields['operation'], fields['arguments'])}'; then the "
-        f"rename can be tried again."
+        f"{fields['before']} To undo the rename, run "
+        f"'{command_for(fields['operation'], fields['arguments'])}'; then it "
+        f"can be tried again."
     ),
     "baseline_unreadable": lambda _, fields: (
         f"{fields['before']} run '{command_for(fields['operation'])}' to take "

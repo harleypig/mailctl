@@ -22,7 +22,7 @@ from pathlib import Path
 from .. import MailctlError
 from ..config import Config
 from ..engine import Session
-from ..providers.base import DisplayDiff, FolderListing, same_folder
+from ..providers.base import RULES, DisplayDiff, FolderListing, same_folder
 from .events import (
     EventSink,
     FolderRenamed,
@@ -285,9 +285,9 @@ def plan_folder_rename(
 # Carrying it out
 # ############################################################################
 
-# What a connection that could not be made, or logged in, fails with. The
-# next call would send the same login again, and a server may lock an
-# account out after a few refused ones (#704).
+# The error codes for failing to connect or to log in. The next call would
+# send the same login again, and a server may lock an account out after a
+# few refused ones (#704).
 LOGIN_FAILURES = frozenset({"auth_failed", "connection_failed", "tls_failed"})
 
 
@@ -327,7 +327,8 @@ class FolderRenameResult:
     not stop the rename: the folder has moved, and its rules still need
     to follow it. ``not_attempted`` are the changes left once the server
     could not be reached or refused the login; the account is then not
-    read back either. ``backup`` is None when no rule changed.
+    read back either, and ``read_back`` is False. ``backup`` is None when
+    no rule changed.
     """
 
     plan: FolderRenamePlan
@@ -337,6 +338,7 @@ class FolderRenameResult:
     subscription_errors: tuple[str, ...]
     checks: tuple[PostCondition, ...]
     not_attempted: tuple[SubscriptionChange, ...] = ()
+    read_back: bool = True
 
     # ------------------------------------------------------------------------
     @property
@@ -353,6 +355,24 @@ def _rules_left(plan: FolderRenamePlan) -> str:
 
 
 # ----------------------------------------------------------------------------
+def _unmade_text(unmade: tuple[SubscriptionChange, ...]) -> str:
+    """The sentence naming ``unmade``, or nothing where there are none."""
+    if not unmade:
+        return ""
+
+    changes = ", ".join(
+        f"{_verb(change)} {change.folder!r}" for change in unmade
+    )
+
+    return f" These subscription changes were not made: {changes}."
+
+
+# ----------------------------------------------------------------------------
+def _verb(change: SubscriptionChange) -> str:
+    return "subscribe to" if change.subscribe else "unsubscribe from"
+
+
+# ----------------------------------------------------------------------------
 def _interrupted(
     session: Session,
     plan: FolderRenamePlan,
@@ -360,13 +380,15 @@ def _interrupted(
     renamed: bool,
     backup: Path | None,
     unmade: tuple[SubscriptionChange, ...],
+    halted: bool,
 ) -> MailctlError:
     """The error for a rename stopped part-way: what failed, what state the
     account is in, and how to finish or undo it. Nothing is retried.
 
-    ``unmade`` are the subscription changes not made because mailctl could
-    not log in again. After such a failure, there or in ``error``, the
-    filter set is not read back: that could send the login once more.
+    ``unmade`` are the subscription changes that failed or were not tried,
+    and ``halted`` whether a failed login stopped them. After one, the
+    filter set is read back only over a connection still open; after one in
+    ``error`` it is not read at all. Reading would send the login again.
     """
     saved = f" The filter set was backed up to {backup}." if backup else ""
 
@@ -384,8 +406,15 @@ def _interrupted(
         )
 
     stored = None
+    left = _unmade_text(unmade)
+    not_made = [
+        {"folder": change.folder, "subscribe": change.subscribe}
+        for change in unmade
+    ]
 
-    if not unmade and error.code not in LOGIN_FAILURES:
+    if error.code not in LOGIN_FAILURES and (
+        not halted or RULES in session.opened
+    ):
         with suppress(MailctlError):
             stored = session.transport.read_rule_set(plan.script) == plan.after
 
@@ -393,7 +422,7 @@ def _interrupted(
         before = (
             f"{error}\n{plan.old!r} was renamed to {plan.new!r} and the "
             f"rewritten filter set was stored as {plan.script!r}, but it "
-            f"could not be activated."
+            f"could not be activated.{left}"
         )
 
         return MailctlError(
@@ -403,6 +432,7 @@ def _interrupted(
                 "before": before,
                 "saved": saved,
                 "operation": "filterset list",
+                "subscriptions_not_made": not_made,
             },
         )
 
@@ -416,24 +446,18 @@ def _interrupted(
         f"{error}\n{plan.old!r} was renamed to {plan.new!r}, but the filter "
         f"set {plan.script!r} {state}: {_rules_left(plan)} still file into "
         f"the old name, so mail they match cannot be filed there.{saved}"
+        f"{left}"
     )
 
-    if unmade:
-        changes = ", ".join(
-            f"{'subscribe to' if change.subscribe else 'unsubscribe from'} "
-            f"{change.folder!r}"
-            for change in unmade
-        )
-        before += f" These subscription changes were not made: {changes}."
-
     return MailctlError(
-        f"{before} To undo it, rename {plan.new!r} back to {plan.old!r}; "
-        f"then the rename can be tried again.",
+        f"{before} To undo the rename, rename {plan.new!r} back to "
+        f"{plan.old!r}; then it can be tried again.",
         code="rename_interrupted",
         fields={
             "before": before,
             "operation": "folder rename",
             "arguments": (plan.new, plan.old),
+            "subscriptions_not_made": not_made,
         },
     )
 
@@ -458,9 +482,7 @@ def _subscription_changes(
 
 # ----------------------------------------------------------------------------
 def _not_carried(change: SubscriptionChange, error: MailctlError) -> str:
-    verb = "subscribe to" if change.subscribe else "unsubscribe from"
-
-    return f"could not {verb} folder {change.folder!r} -- {error}"
+    return f"could not {_verb(change)} folder {change.folder!r} -- {error}"
 
 
 # ----------------------------------------------------------------------------
@@ -485,8 +507,9 @@ def execute_folder_rename(
     tried, on a fresh connection if that one was lost. Where the
     connection cannot be made again (``LOGIN_FAILURES``), the rest are
     recorded as not attempted. Any other failure raises, naming the state
-    the account is left in; nothing is retried. The account is then read
-    back (:func:`verify_folder_rename`), unless it could not be reached.
+    the account is left in; nothing is retried. Last, the account is read
+    back (:func:`verify_folder_rename`), unless mailctl could not connect
+    or log in again.
     """
     emit = on_event or (lambda event: None)
     transport = session.transport
@@ -566,10 +589,10 @@ def execute_folder_rename(
             move_folders()
 
     except MailctlError as exc:
-        unmade = (*failed, *not_attempted) if halted else ()
+        unmade = (*failed, *not_attempted)
 
         raise _interrupted(
-            session, plan, exc, renamed, backup, unmade
+            session, plan, exc, renamed, backup, unmade, halted
         ) from exc
 
     return FolderRenameResult(
@@ -582,6 +605,7 @@ def execute_folder_rename(
         if halted
         else verify_folder_rename(session, plan),
         not_attempted=tuple(not_attempted),
+        read_back=not halted,
     )
 
 
@@ -598,14 +622,16 @@ def _unread(
     in again: one failed check for that, and one for each subscription
     change not known to have been made, with the command that makes it."""
     unmade = [(change, "the change failed") for change in failed]
-    unmade += [(change, "not attempted") for change in not_attempted]
+    unmade += [
+        (change, "the change was not attempted") for change in not_attempted
+    ]
 
     return (
         PostCondition(
             "the folder list could be read",
             False,
-            "not attempted, since mailctl could not log in again; nothing "
-            "else was checked",
+            "mailctl could not connect or log in again, so nothing was "
+            "checked",
         ),
         *(
             PostCondition(
@@ -818,7 +844,8 @@ def verify_folder_rename(
                     PostCondition(
                         f"the filters in {plan.script!r} could be read",
                         False,
-                        "not attempted, since mailctl could not log in again",
+                        "mailctl could not connect or log in again, so they "
+                        "were not read",
                     )
                 )
 

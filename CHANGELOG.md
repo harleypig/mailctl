@@ -645,15 +645,22 @@ BUG FIXES:
   password again, and the last failure hid the first, so a refused login
   could be reported as a server that cannot be reached.
 * **`folder rename` no longer sends a refused password once per folder**
-  ([#704]). This needed the connection to drop just after the rename and the
-  password to be refused when mailctl connected again. mailctl then logged
+  ([#704]). It could happen when the connection dropped just after the rename
+  and the server then refused the password. mailctl then logged
   in again for every subscription left to change, and once or twice more to
   read the account back, which could be enough for a server to lock the
   account. Now it stops at the first change that fails because mailctl
   cannot connect or log in. It lists each subscription still to change, with
-  the command for it. The filters are still updated. Any other failure still
-  lets the next change go on. In the API's result, the new
-  `subscriptions_not_attempted` lists the changes that were not tried.
+  the command for it. The filters are updated as before, and any other
+  failure still lets the next change go ahead. In the API's result, the new
+  `subscriptions_not_attempted` lists the changes that were not tried. The
+  errors `rename_interrupted` and `rename_not_activated` now list the
+  subscription changes not made, in the message and in
+  `fields.subscriptions_not_made`.
+* **A command mailctl suggests can be pasted when a name in it needs
+  quoting** ([#704]). For a folder named `My Lists`, `folder rename`
+  suggested `mailctl folder subscribe INBOX.My Lists`, which fails. The name
+  is now quoted, there and in every other suggested command.
 * **`server test` stops when the password is refused while it checks the
   saved baseline** ([#704]). It used to go on to the filter server with the
   same password. It now exits 1, where before it exited 0 if the filter

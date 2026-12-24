@@ -37,12 +37,14 @@ Backed up the current filter set to <TMP>/config/mailctl/backups/managesieve-<ST
 Renamed folder 'INBOX.Lists' to 'INBOX.Archive', with the 1 folder under it
 Uploaded and activated filter set 'managesieve'
 
-Checked after the rename:
-  FAIL  the folder list could be read -- not attempted, since mailctl could not log in again; nothing else was checked
+Not checked after the rename:
+  FAIL  the folder list could be read -- mailctl could not connect or log in again, so nothing was checked
   FAIL  'INBOX.Archive' is subscribed, as 'INBOX.Lists' was -- the change failed; 'mailctl folder subscribe INBOX.Archive' fixes it
   FAIL  'INBOX.Lists' is off the subscription list -- the change failed; 'mailctl folder unsubscribe INBOX.Lists' fixes it
-  FAIL  'INBOX.Archive.GitHub' is subscribed, as 'INBOX.Lists.GitHub' was -- not attempted; 'mailctl folder subscribe INBOX.Archive.GitHub' fixes it
-  FAIL  'INBOX.Lists.GitHub' is off the subscription list -- not attempted; 'mailctl folder unsubscribe INBOX.Lists.GitHub' fixes it
+  FAIL  'INBOX.Archive.GitHub' is subscribed, as 'INBOX.Lists.GitHub' was -- the change was not attempted; 'mailctl folder subscribe INBOX.Archive.GitHub' fixes it
+  FAIL  'INBOX.Lists.GitHub' is off the subscription list -- the change was not attempted; 'mailctl folder unsubscribe INBOX.Lists.GitHub' fixes it
+
+First make sure that 'mailctl server test' can log in. Then run each command above; until then, each one fails and may send the refused password again.
 
 --- stderr
 warning: 'Archive' is a name the mail server's documentation gives its archive folder, so the server may treat 'INBOX.Archive' as one. See https://docs.mxroute.com/docs/default-folders.html. Set folder_alias_notice to false to stop this warning.

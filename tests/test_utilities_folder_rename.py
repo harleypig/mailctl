@@ -748,6 +748,63 @@ def test_an_upload_failing_after_a_refused_login_reads_nothing_back(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("step", "code", "text"),
+    [
+        ("put_script", "rename_interrupted", "is still the old one"),
+        ("set_active", "rename_not_activated", "could not be activated"),
+    ],
+)
+def test_an_open_filter_connection_still_tells_what_was_stored(
+    dropping, sieve, imap_config, monkeypatch, step, code, text
+):
+    """Red if a refused mail login keeps the filter set from being read
+    over the filter server's open connection, which needs no login: the
+    error would have another code and say the wrong thing (#704)."""
+    planned = plan(dropping.session)
+    dropping.cut("subscribe_folder", RESET)
+    dropping.refuse(LoginError("no"))
+
+    def refuse(*_args):
+        raise MailctlError("NO over quota")
+
+    monkeypatch.setattr(sieve, step, refuse)
+
+    with pytest.raises(MailctlError) as caught:
+        execute_folder_rename(dropping.session, imap_config, planned)
+
+    assert dropping.logins == ["mail"]
+    assert caught.value.code == code
+    assert text in str(caught.value)
+    assert text in error_text(caught.value)
+    assert caught.value.fields["subscriptions_not_made"] == [
+        {"folder": folder, "subscribe": subscribe}
+        for folder, subscribe in CHANGES
+    ]
+
+    for message in (str(caught.value), error_text(caught.value)):
+        assert "unsubscribe from 'INBOX.Lists.Python'" in message
+
+
+# ----------------------------------------------------------------------------
+def test_an_interrupted_rename_names_a_subscription_the_server_refused(
+    dropping, sieve, imap_config
+):
+    """Red if only the changes a failed login stopped are named."""
+    planned = plan(dropping.session)
+    dropping.cut("subscribe_folder", IMAPClientError("NO quota"))
+    sieve.fail_put = True
+
+    with pytest.raises(MailctlError) as caught:
+        execute_folder_rename(dropping.session, imap_config, planned)
+
+    assert caught.value.code == "rename_interrupted"
+    assert caught.value.fields["subscriptions_not_made"] == [
+        {"folder": "INBOX.Archive", "subscribe": True}
+    ]
+
+
+# ----------------------------------------------------------------------------
 def test_a_filter_server_refusing_the_login_is_not_asked_again(
     dropping, sieve, imap_config, monkeypatch
 ):
@@ -771,8 +828,9 @@ def test_a_filter_server_refusing_the_login_is_not_asked_again(
 def test_reading_back_stops_at_a_refused_login(
     dropping, sieve, mailbox, monkeypatch
 ):
-    """Red if the filter set is read after the mail login was refused: that
-    connection may be gone too, and would log in again (#704)."""
+    """Red if the filter set is read after the mail login was refused: the
+    filter server's connection may be gone too, and reading would log in
+    again (#704)."""
     planned = plan(dropping.session)
     mailbox.rename_folder("INBOX.Lists", "INBOX.Archive")
     dropping.session.transport.read_folders()
