@@ -362,6 +362,20 @@ ENHANCEMENTS:
 
 BUG FIXES:
 
+* **Connecting to the filter server no longer waits for minutes, blames the
+  password for a TLS failure, or gives up on a slow login** ([#690]).
+  * An address of the filter server that does not answer is given up on after
+    15 seconds, as the mail server's is. The wait was the operating system's,
+    over two minutes on Linux, and the API answered nothing else meanwhile.
+  * A server that refuses STARTTLS is reported as `tls_failed`, and a
+    password typed at the prompt is kept. It was reported as `auth_failed`,
+    though no login had been sent, and the password was asked for again. A
+    failed TLS handshake with the filter server is now `tls_failed` too, as
+    documented; it was `connection_failed`.
+  * The filter server has 30 seconds to answer the login, not 5. After a
+    wrong password a server may hold back its next answer for longer than
+    that, so a refused login, and even a correct one, was reported as
+    `connection_failed`.
 * **An empty or unreadable password, or one given in the wrong place, is
   handled safely** ([#663]). Of the faults below, two could show a whole
   password: one given as the name of a password file, an env file or a
@@ -2711,4 +2725,5 @@ NOTES:
 [#652]: https://github.com/harleypig/mailctl/issues/652
 [#655]: https://github.com/harleypig/mailctl/issues/655
 [#663]: https://github.com/harleypig/mailctl/issues/663
+[#690]: https://github.com/harleypig/mailctl/issues/690
 [#647]: https://github.com/harleypig/mailctl/issues/647

@@ -1,0 +1,284 @@
+"""How long connecting to the filter server may wait, and what a failure on
+the way is called (#690).
+
+What is under test is a wait on a real socket ending, which a scripted one
+cannot show, so these tests connect to a loopback port. The limits are a
+fraction of a second, injected through the session's own arguments.
+"""
+
+import contextlib
+import signal
+import socket
+import threading
+import time
+from collections.abc import Callable
+
+import pytest
+
+from mailctl import MailctlError
+from mailctl.components.managesieve.client import (
+    SieveAuthenticationError,
+    SieveConnectionError,
+    SieveSession,
+)
+from mailctl.config import Secret, password_refused
+
+# Seconds. STALL is the limit a test expects to be reached, LATE an answer
+# that comes after it, and HOLD a limit no test should reach.
+STALL = 0.3
+LATE = 0.8
+HOLD = 8.0
+
+GREETING = b'"IMPLEMENTATION" "x"\r\n"SASL" "PLAIN"\r\n"STARTTLS"\r\nOK\r\n'
+LOOPBACK = "127.0.0.1"
+
+Answer = Callable[[socket.socket, list[bytes]], None]
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture(autouse=True)
+def no_network():
+    """Replaces the suite's guard: these tests need a socket, and every
+    address in them is the loopback one."""
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture(autouse=True)
+def no_hang():
+    """Fail the test, rather than stall the suite, if a wait has no end."""
+
+    def hung(_signum, _frame):
+        raise AssertionError(f"still waiting after {HOLD}s")
+
+    previous = signal.signal(signal.SIGALRM, hung)
+    signal.setitimer(signal.ITIMER_REAL, HOLD)
+
+    yield
+
+    signal.setitimer(signal.ITIMER_REAL, 0)
+    signal.signal(signal.SIGALRM, previous)
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture
+def serve():
+    """Start a server that greets one client, then does what it is given;
+    return its port and the lines it received."""
+    with contextlib.ExitStack() as stack:
+
+        def start(answer: Answer) -> tuple[int, list[bytes]]:
+            received: list[bytes] = []
+            listener = stack.enter_context(socket.create_server((LOOPBACK, 0)))
+
+            def run() -> None:
+                # The client hanging up first is how several tests end.
+                with contextlib.suppress(OSError):
+                    client, _ = listener.accept()
+
+                    with client:
+                        client.settimeout(HOLD)
+                        client.sendall(GREETING)
+                        answer(client, received)
+
+            thread = threading.Thread(target=run, daemon=True)
+            thread.start()
+            stack.callback(thread.join, HOLD)
+
+            return listener.getsockname()[1], received
+
+        yield start
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture
+def unanswered():
+    """The port of an address that never answers a connection attempt.
+
+    Its accept queue is kept full, and Linux drops an attempt on a full
+    queue without a word, as a firewall that discards packets does.
+    """
+    with contextlib.ExitStack() as stack:
+        listener = stack.enter_context(socket.socket())
+        listener.bind((LOOPBACK, 0))
+        listener.listen(0)
+
+        for _ in range(4):
+            waiting = stack.enter_context(socket.socket())
+            waiting.setblocking(False)
+            waiting.connect_ex(listener.getsockname())
+
+        time.sleep(0.05)
+
+        yield listener.getsockname()[1]
+
+
+# ----------------------------------------------------------------------------
+def session(
+    port: int,
+    tls: str = "none",
+    timeout: float = HOLD,
+    connect_timeout: float = HOLD,
+    login_timeout: float = HOLD,
+) -> SieveSession:
+    return SieveSession(
+        LOOPBACK,
+        port,
+        "user@example.com",
+        lambda: Secret("not-a-real-password"),
+        tls=tls,
+        timeout=timeout,
+        connect_timeout=connect_timeout,
+        login_timeout=login_timeout,
+    )
+
+
+# ----------------------------------------------------------------------------
+def reply(line: bytes, after: float = 0.0) -> Answer:
+    """Answer the one command that comes with ``line``, then wait for the
+    client to say more or go."""
+
+    def answer(client: socket.socket, received: list[bytes]) -> None:
+        received.append(client.recv(4096))
+        time.sleep(after)
+        client.sendall(line)
+
+        while said := client.recv(4096):
+            received.append(said)
+
+    return answer
+
+
+# ############################################################################
+# Connecting
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def test_an_address_that_never_answers_is_given_up_on(unanswered):
+    """Red if the wait is left to the operating system, whose own limit is
+    over two minutes."""
+    started = time.monotonic()
+
+    with pytest.raises(SieveConnectionError) as caught:
+        session(unanswered, connect_timeout=STALL).open()
+
+    assert STALL <= time.monotonic() - started < HOLD / 2
+    assert caught.value.code == "connection_failed"
+
+
+# ----------------------------------------------------------------------------
+def test_each_address_is_given_the_limit(serve, unanswered, monkeypatch):
+    """Red if one address that never answers uses up the wait of the next,
+    which would have logged in."""
+    port, _ = serve(reply(b"OK\r\n"))
+
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *_args, **_kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", (LOOPBACK, at))
+            for at in (unanswered, port)
+        ],
+    )
+
+    with session(port, timeout=STALL, connect_timeout=STALL) as opened:
+        assert opened.client is not None
+
+
+# ############################################################################
+# STARTTLS
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def test_a_refused_starttls_is_not_a_refused_login(serve):
+    """Red if it is coded ``auth_failed``: no login was sent, and the
+    password would be forgotten and asked for again."""
+    port, received = serve(reply(b'NO "TLS is not available"\r\n'))
+
+    with pytest.raises(MailctlError) as caught:
+        session(port, tls="starttls").open()
+
+    assert caught.value.code == "tls_failed"
+    assert not password_refused(caught.value)
+    assert "STARTTLS" in str(caught.value)
+    assert received == [b"STARTTLS\r\n"]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("tls", ["starttls", "ssl"])
+def test_a_failed_handshake_is_a_tls_failure(serve, tls):
+    """The server answers the handshake with something that is not TLS. Red
+    if it is coded ``connection_failed``, as an unreachable server is."""
+    received = []
+
+    def not_tls(client: socket.socket, _received: list[bytes]) -> None:
+        if tls == "starttls":
+            received.append(client.recv(4096))
+            client.sendall(b"OK\r\n")
+
+        received.append(client.recv(4096))
+        client.sendall(b"this is not TLS\r\n")
+
+    port, _ = serve(not_tls)
+
+    with pytest.raises(MailctlError) as caught:
+        session(port, tls=tls).open()
+
+    assert caught.value.code == "tls_failed"
+    assert b"AUTHENTICATE" not in b"".join(received)
+
+
+# ############################################################################
+# The login
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def test_a_login_refused_late_is_a_refused_login(serve):
+    """Red if it is ``connection_failed``: Dovecot holds back its answer to
+    a login that follows a refused one."""
+    port, _ = serve(reply(b'NO "Authentication failed."\r\n', after=LATE))
+
+    with pytest.raises(SieveAuthenticationError) as caught:
+        session(port, timeout=STALL).open()
+
+    assert caught.value.code == "auth_failed"
+
+
+# ----------------------------------------------------------------------------
+def test_a_login_accepted_late_is_logged_in(serve):
+    port, _ = serve(reply(b"OK\r\n", after=LATE))
+
+    with session(port, timeout=STALL) as opened:
+        assert opened.client is not None
+
+
+# ----------------------------------------------------------------------------
+def test_a_login_never_answered_is_a_lost_connection(serve):
+    """The login's wait has an end too, and its own."""
+    port, _ = serve(reply(b""))
+    started = time.monotonic()
+
+    with pytest.raises(SieveConnectionError) as caught:
+        session(port, login_timeout=STALL).open()
+
+    assert STALL <= time.monotonic() - started < HOLD / 2
+    assert caught.value.code == "connection_failed"
+
+
+# ----------------------------------------------------------------------------
+def test_only_the_login_is_given_the_longer_wait(serve):
+    """Red if a server that goes silent after the login is waited for as
+    long as the login was."""
+    port, received = serve(reply(b"OK\r\n"))
+
+    with session(port, timeout=STALL) as opened:
+        started = time.monotonic()
+
+        with pytest.raises(MailctlError, match="LISTSCRIPTS failed"):
+            opened.list_scripts()
+
+        assert STALL <= time.monotonic() - started < HOLD / 2
+
+    assert b"LISTSCRIPTS\r\n" in received
