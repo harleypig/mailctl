@@ -526,25 +526,27 @@ mailctl filter rename "Herrschners Spam" "Yarn shops"
 filter set stays a flat list of filters. `--skip` takes `redundant`, `reorder`,
 or `merge`, and is repeatable.
 
-`filter extend` adds matches to one filter and keeps its name, its place, what
-it does, and every other filter. It takes the match options `filter add`
-takes, and `--like` with `--folder`, `--derive`, and `--uidvalidity`:
+`filter extend` adds matches to one filter. Its name, its place, and what it
+does stay the same, and so does every other filter. It takes the match options
+`filter add` takes, and `--like` with `--folder`, `--derive`, and
+`--uidvalidity`.
 
 * **How the matches are combined and compared is the filter's own**, so
   `--match`, `--compare`, and `--filter` are refused, as are the actions and
   the placement options. `filter add --replace` changes those. The value
   `--like` adds is one that works under the filter's comparison.
-* **The `effect:` line says what it does to your mail.** Where any one match
-  is enough, the filter takes more mail than before. Where every match is
-  needed, it takes less, and a warning on stderr says so too.
-* **A filter with one match that needs "every" one becomes "any"**, and a
-  `match:` line says so. With one match the two mean the same, and some mail
-  programs save it that way. Left as it was, the filter would take almost
-  nothing.
-* **A match already there is not added again.** For `--like`, that is any row
-  that already matches the message on the same header. For one given outright,
-  it is the same header and value, ignoring case. With nothing left to add,
-  nothing is uploaded and the exit is 0.
+* **The `effect:` line says what the new match does to your mail.** Where any
+  one match is enough, the filter takes more mail than before. Where every
+  match is needed, it takes less, and a warning on stderr says so too.
+* **A filter with a single match, saved as needing every match, is changed to
+  need any one**, and a `match:` line says so. With one match the two mean the
+  same, and some mail programs save it that way. Left as it was, the filter
+  would take almost nothing.
+* **A match already there is not added again**, and a `had:` line names it.
+  For `--like`, a match is already there when one of the filter's own on the
+  same header matches the message. For one given outright, it is the same
+  header and value, ignoring case. With nothing left to add, nothing is
+  uploaded and the exit is 0.
 * A filter that is switched off, or that mailctl cannot write back as it is,
   is refused.
 

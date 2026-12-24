@@ -3,7 +3,7 @@ exit: 0
 --- stdout
 Filter 'code-hosts' in filter set 'managesieve':
   added:  List-Id contains 'other.example.com'
-  already there: List-Id contains 'cli.github.com'
+  had:    List-Id contains 'cli.github.com'
   when:   List-Id contains 'cli.github.com' OR From contains 'notifications@gitlab.com' OR List-Id contains 'other.example.com'
   then:   files the message into 'INBOX.Lists'; stops
   effect: takes more mail than before: any one match is enough

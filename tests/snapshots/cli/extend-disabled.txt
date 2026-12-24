@@ -3,7 +3,7 @@ exit: 1
 --- stdout
 
 --- stderr
-mailctl: filter 'keep-boss' cannot be opened for editing: it is switched off
+mailctl: filter 'keep-boss' cannot be extended: it is switched off; enable it first
 
 --- sieve calls
 ('connect',)

@@ -251,10 +251,20 @@ def _saved(
             fields={"filter": name},
         )
 
-    return (
-        filter_document(session, report, rule),
-        creates_folder(session, rule),
-    )
+    try:
+        document = filter_document(session, report, rule)
+
+    except MailctlError as exc:
+        why = exc.fields["why"]
+        hint = "; enable it first" if rule.disabled else ""
+
+        raise MailctlError(
+            f"filter {name!r} cannot be extended: {why}{hint}",
+            code=exc.code,
+            fields=exc.fields,
+        ) from exc
+
+    return document, creates_folder(session, rule)
 
 
 # ----------------------------------------------------------------------------

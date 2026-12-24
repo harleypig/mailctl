@@ -1905,6 +1905,52 @@ def test_filter_extend_says_what_it_adds_and_gives_the_whole_filter(start):
 
 
 # ----------------------------------------------------------------------------
+def test_filter_extend_reads_the_folder_and_writes_the_set_it_is_given(start):
+    """INBOX holds another message under the same UID, and the active set
+    another filter of the same name. Red if ``folder``, ``filterset``, or
+    ``activate`` is dropped, or a stale ``uidvalidity`` is planned on."""
+    client = initialized(
+        start,
+        scripts={"managesieve": TWO_FILTERS, "spare": TWO_FILTERS},
+        mail={"INBOX": {"1": GITHUB_MAIL}, "INBOX.Lists": {"1": BOSS_MAIL}},
+        uidvalidity={"INBOX.Lists": 7},
+    )
+    given = {"name": "github", "folder": "Lists", "filterset": "spare"}
+    like = {"uid": 1, "uidvalidity": 7}
+
+    stale = client.request(
+        "filter.extend.plan", {**given, "like": {"uid": 1, "uidvalidity": 6}}
+    )
+
+    assert refusal(stale)["code"] == "uidvalidity_changed"
+
+    def stored(**extra) -> dict:
+        plan = client.request(
+            "filter.extend.plan", {**given, "like": like, **extra}
+        )["result"]
+
+        assert plan["document"]["plan"]["added"] == [
+            {"header": "From", "value": "boss@example.com"}
+        ]
+
+        client.request("filter.extend.execute", {"plan_id": plan["plan_id"]})
+
+        return client.read_state()
+
+    state = stored()
+
+    assert state["scripts"]["managesieve"] == TWO_FILTERS
+    assert (
+        '"boss@example.com"' in state["scripts"]["spare"].split("github]")[1]
+    )
+    assert state["active"] == "managesieve"
+
+    client.write_state({**state, "scripts": {"spare": TWO_FILTERS}})
+
+    assert stored(activate=True)["active"] == "spare"
+
+
+# ----------------------------------------------------------------------------
 def test_filter_extend_reads_mail_only_for_a_message(start):
     client = initialized(start, scripts={"managesieve": TWO_FILTERS})
     given = {"terms": [{"header": "From", "value": "a@b.c"}]}

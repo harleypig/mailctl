@@ -37,7 +37,7 @@ Mail already delivered was not touched; to act on it, run:
   mailctl filter apply --name both
 
 --- stderr
-warning: 'both' now takes LESS mail: every match is needed
+warning: with this match added, 'both' takes LESS mail, since every match is needed
 
 --- sieve calls
 ('connect',)

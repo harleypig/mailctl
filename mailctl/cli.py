@@ -124,7 +124,7 @@ NO_CRITERIA = (
 # 'filter extend' takes no --filter: a document says how a filter's rows are
 # combined and compared, which is the saved filter's own.
 NO_MATCH = (
-    "no match given to add -- use --from/--to/--cc/--subject/--list-id/"
+    "no match to add was given -- use --from/--to/--cc/--subject/--list-id/"
     "--header/--body, or --like UID"
 )
 
@@ -3425,7 +3425,10 @@ def cmd_extend(args) -> int:
             warn_missing_extensions(list(plan.missing_extensions))
 
         if plan.effect == utilities.extend.NARROWS:
-            warn(f"{plan.name!r} now takes LESS mail: every match is needed")
+            warn(
+                f"with this match added, {plan.name!r} takes LESS mail, "
+                f"since every match is needed"
+            )
 
         if args.json:
             return emit_json(args, json_output.extend_plan(plan))
@@ -3456,9 +3459,10 @@ def cmd_extend(args) -> int:
     # filter as extended only there.
     if plan.activate:
         apply = command_for("filter apply", ("--name", plan.name))
-        line = f"{line}; to act on it, run:\n  {apply}"
+        print(f"{line}; to act on it, run:\n  {apply}")
 
-    print(line)
+    else:
+        print(f"{line}.")
 
     return 0
 
@@ -3470,10 +3474,13 @@ def print_extension(plan) -> None:
     print(f"  added:  {safe_line(plan.added.describe())}")
 
     if plan.present:
-        print(f"  already there: {safe_line(plan.present.describe())}")
+        print(f"  had:    {safe_line(plan.present.describe())}")
 
     if plan.match_changed:
-        print("  match:  any one match is now enough; it had one match before")
+        print(
+            "  match:  any one match is now enough; the filter was saved as "
+            "needing every match"
+        )
 
     print(f"  when:   {safe_line(plan.extended.criteria.describe())}")
     print(f"  then:   {describe_steps(plan.steps)}")
@@ -5644,10 +5651,10 @@ def build_parser(
         "stay as they are, and so does every other filter. How its matches "
         "are combined and compared is the filter's own, so there is no "
         "--match or --compare here; 'mailctl filter add --replace' changes "
-        "those. A filter with one match that had to match every one takes "
-        "mail matching any one from then on. The diff is shown, the filter "
-        "set is backed up, and the new one uploaded; you are not asked to "
-        "confirm. Mail already delivered is left alone.",
+        "those. A filter that has a single match and is saved as needing "
+        "every match is changed to need any one. The diff is shown, the "
+        "filter set is backed up, and the new one uploaded; you are not "
+        "asked to confirm. Mail already delivered is left alone.",
     )
     extend.add_argument("rule_name", metavar="NAME")
     extend.add_argument(

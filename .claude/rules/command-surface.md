@@ -69,10 +69,11 @@ and shows it in the plan. The folder creation is dropped only where the
 **Dates and message state select delivered mail only** ([#152][i152]).
 `--since`, `--before`, `--older-than`, `--unread`, and `--flagged` are
 `mail search`, `mail senders`, and `filter apply` criteria, always ANDed with
-the rest. `filter add` refuses them before connecting, from flags or a
-`--filter` document, because a message being delivered is new, unread, and
-unflagged; and `filter add` has no date `--before`, since its `--before NAME`
-places the rule. `--body` is in all four, and is always a substring test.
+the rest. `filter add` and `filter extend` refuse them before connecting, from
+flags or, for `filter add`, a `--filter` document, because a message being
+delivered is new, unread, and unflagged; and `filter add` has no date
+`--before`, since its `--before NAME` places the rule. `--body` is in all of
+these, and is always a substring test.
 
 **The split was decided over a recorded objection** (operator, 2026-09-28):
 it puts the tool's two halves, the rule and the existing mail, in two
@@ -102,14 +103,17 @@ script's own bytes. An unknown OLD, an empty or taken NEW (coded
 `rule_name_taken`), and a NEW the dialect cannot read back as itself are
 refused before any upload.
 
-**`filter extend NAME` adds matches to a saved filter and changes nothing else
-in it** ([#598 - extend a filter][i598]). It takes `filter add`'s match options
-and `--like`. How the rows are combined and compared, what the filter does, and
-where it sits are its own, so `--match`, `--compare`, `--filter`, the actions,
-and the placement options are not options of it. The one change it makes to
-them: a filter with a single row saved as "every" becomes "any". It asks
-nothing, as `filter add` does, so a filter that will take less mail is also a
-warning on stderr. Its plan opens no mail connection without `--like`.
+**`filter extend NAME` adds matches to a saved filter** ([#598 - extend a
+filter][i598]) and keeps its name, its place, what it does, and how its rows
+are compared. It takes `filter add`'s match options and `--like`; `--match`,
+`--compare`, `--filter`, the actions, and the placement options are not
+options of it. How the rows are combined changes in one case: a filter whose
+single row was saved as "every" becomes "any" when a match is added. A match
+already there is not added again, and with none left to add nothing is
+uploaded. A filter that is switched off, or that mailctl cannot write back as
+it is, is refused. It asks nothing, as `filter add` does, so where the filter
+will take less mail it also warns on stderr. Without `--like` it opens no
+mail connection.
 
 **`mail view` stays read-only; `mail mark` is its write twin.** `mail mark
 UID...` takes `--read`, `--unread`, `--flag`, `--unflag`, `--keyword K`, and
@@ -204,10 +208,10 @@ stands, exit 2's usage block and error line end with a coded JSON line
 [i160]: https://github.com/harleypig/mailctl/issues/160
 [i151]: https://github.com/harleypig/mailctl/issues/151
 [i374]: https://github.com/harleypig/mailctl/issues/374
+[i598]: https://github.com/harleypig/mailctl/issues/598
 [i612]: https://github.com/harleypig/mailctl/issues/612
 [i608]: https://github.com/harleypig/mailctl/issues/608
 [i647]: https://github.com/harleypig/mailctl/issues/647
 [i679]: https://github.com/harleypig/mailctl/issues/679
-[i598]: https://github.com/harleypig/mailctl/issues/598
 [i680]: https://github.com/harleypig/mailctl/issues/680
 [i704]: https://github.com/harleypig/mailctl/issues/704

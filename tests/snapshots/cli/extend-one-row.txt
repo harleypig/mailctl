@@ -3,7 +3,7 @@ exit: 0
 --- stdout
 Filter 'one-row' in filter set 'managesieve':
   added:  From contains 'ceo@x.org'
-  match:  any one match is now enough; it had one match before
+  match:  any one match is now enough; the filter was saved as needing every match
   when:   From contains 'boss@example.com' OR From contains 'ceo@x.org'
   then:   files the message into 'INBOX.Boss'; stops
   effect: takes more mail than before: any one match is enough

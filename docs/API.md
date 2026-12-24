@@ -390,21 +390,21 @@ was shown is what runs.
   the plan's `diff` shows it. `redirect`, `notify`, and `vacation` are
   taken as strings and refused, with the same pointer the command line
   gives.
-* **`filter.extend.plan`** adds matches to the saved filter `name` and
-  changes nothing else in it. `like` is `mail.search`'s, a message in
-  `folder`; `terms` and `body` are matches given outright, as a filter
-  document's `criteria` holds them. At least one of the three is needed, or it
-  is refused with `no_criteria`, as it is where the message has none of the
-  headers `derive` names. A term on the header `like` picks replaces what it
-  picks. The filter's own `match` and `compare` apply, so neither is taken,
-  and the value `like` adds is one that works under that `compare`. The
-  plan's `added`, `present`, `match_changed`, `effect`, and `extended` are in
-  [*Output for scripts*][scripting]; `extended` is what `filter.add.plan`
-  takes, as `filter` and `actions`, so a client can open the filter for
-  editing with the match filled in. A name no filter has is refused with
-  `no_such_filter`, and a filter that is off, or that mailctl cannot write
-  back as it is, with `filter_not_modelled`. `folder` without `like` is
-  refused with `-32602`.
+* **`filter.extend.plan`** adds matches to the saved filter `name` and changes
+  nothing else in it. `like` is `mail.search`'s, a message in `folder`;
+  `terms` and `body` are matches given outright, as a filter document's
+  `criteria` holds them. At least one of the three is needed. With none, or
+  where the message has none of the headers `derive` names, the plan is
+  refused with `no_criteria`. Where `terms` has one on the same header `like`
+  would use, that term is used instead of the message's. The filter's own
+  `match` and `compare` apply, so neither is taken, and the value `like` adds
+  is one that works under that `compare`. The plan's `added`, `present`,
+  `match_changed`, `effect`, and `extended` are in [*Output for
+  scripts*][scripting]; `extended` is what `filter.add.plan` takes, as
+  `filter` and `actions`, so a client can open the filter for editing with the
+  match filled in. A name no filter has is refused with `no_such_filter`, and
+  a filter that is off, or that mailctl cannot write back as it is, with
+  `filter_not_modelled`. `folder` without `like` is refused with `-32602`.
 * **`filter.apply.plan`** acts on mail already delivered and saves no
   filter. Its `actions` are `filter.add.plan`'s without `stop`, which
   means nothing to a message already in a folder. `folder` is the folder

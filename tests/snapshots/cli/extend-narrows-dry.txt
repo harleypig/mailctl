@@ -34,7 +34,7 @@ Note: the filter set on the server is not in mailctl's formatting, so uploading 
 [dry-run] the filter set was NOT uploaded.
 
 --- stderr
-warning: 'both' now takes LESS mail: every match is needed
+warning: with this match added, 'both' takes LESS mail, since every match is needed
 
 --- sieve calls
 ('connect',)

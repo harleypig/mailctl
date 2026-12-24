@@ -3024,6 +3024,35 @@ SCENARIOS = {
         ],
         EXTENDABLE,
     ),
+    # Both sets hold the filter, so writing the wrong one would succeed.
+    "extend-other-set": (
+        [
+            *("filter", "extend", "code-hosts", "--like", "7"),
+            *("--filterset", "spare"),
+        ],
+        {**EXTENDABLE, "others": {"spare": EXTENDABLE["script"]}},
+    ),
+    "extend-other-set-activate": (
+        [
+            *("filter", "extend", "code-hosts", "--like", "7"),
+            *("--filterset", "spare", "--activate"),
+        ],
+        {**EXTENDABLE, "others": {"spare": EXTENDABLE["script"]}},
+    ),
+    "extend-stale-uidvalidity": (
+        [
+            *("filter", "extend", "code-hosts", "--like", "7"),
+            *("--uidvalidity", STALE),
+        ],
+        EXTENDABLE,
+    ),
+    "extend-derive": (
+        [
+            *("filter", "extend", "code-hosts", "--like", "7"),
+            *("--derive", "subject,cc", "--dry-run"),
+        ],
+        EXTENDABLE,
+    ),
     "extend-narrows-dry": (
         ["filter", "extend", "both", "--like", "7", "--dry-run"],
         EXTENDABLE,

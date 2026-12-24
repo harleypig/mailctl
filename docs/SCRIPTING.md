@@ -91,12 +91,12 @@ exit status. `server probe --json` prints its own versioned document (see
 * A `filter extend` plan is a `filter add` plan for the filter as it would be,
   with `folder` and `alias` always `null`: the folder it files into is neither
   checked nor created. It also holds `added`, the matches the filter gains,
-  and `present`, the filter's own rows that already do what was asked, each a
-  list of `{"header", "value"}` with `header` `null` for a body match;
-  `match_changed`, `true` where its one match was saved as needing every one
-  and any one is now enough; `effect`, `widens`, `narrows`, or `none`; and
-  `extended`, the whole filter, as `document` in `filter list`. `changes` is
-  `false` where `added` is empty.
+  and `present`, the filter's own matches that already do what was asked. Each
+  is a list of `{"header", "value"}`, with `header` `null` for a body match.
+  `match_changed` is `true` where the filter's one match was saved as needing
+  every match and any one is now enough. `effect` is `widens`, `narrows`, or
+  `none`. `extended` is the whole filter, in the form `filter list --json`
+  gives as `document`. `changes` is `false` where `added` is empty.
 * A `filter optimize` plan lists `removals` (`{"filter", "covered_by"}`),
   `reorders` (`{"filter", "before"}`), `merges` (`{"into", "absorbed",
   "header", "match_type", "keys"}`), and `uncertain` (`{"kind", "filters",
