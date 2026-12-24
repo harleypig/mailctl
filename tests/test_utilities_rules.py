@@ -13,7 +13,12 @@ from dataclasses import replace
 from datetime import date
 
 import pytest
-from utilities_support import FakeSieveSession, criteria, mxroute
+from utilities_support import (
+    NO_MAILBOX,
+    FakeSieveSession,
+    criteria,
+    mxroute,
+)
 
 from mailctl import MailctlError, utilities
 from mailctl.cli import error_text
@@ -25,6 +30,11 @@ from mailctl.providers.mxroute.sieve import (
     merge_rule,
     parse_script,
     render_script,
+)
+from mailctl.utilities.folders import (
+    FOLDER_EXISTS,
+    FOLDER_MISSING,
+    FOLDER_SIEVE_CREATES,
 )
 from mailctl.utilities.rules import (
     COPY,
@@ -947,3 +957,171 @@ def test_renaming_in_an_empty_script_is_refused():
 
     with pytest.raises(MailctlError, match="is empty"):
         utilities.rules.plan_rename(empty, "keep-boss", "The boss")
+
+
+# ############################################################################
+# A filter that creates its folder keeps doing so (#679)
+# ############################################################################
+
+
+# "made" creates its folder as mail arrives; "plain" does not.
+CREATING = """require ["fileinto","mailbox"];
+# rule:[made]
+if anyof (header :contains "From" "a@example.com")
+{
+\tfileinto :create "INBOX.Lists";
+\tstop;
+}
+# rule:[plain]
+if anyof (header :contains "From" "b@example.com")
+{
+\tfileinto "INBOX.Lists";
+\tstop;
+}
+"""
+
+
+# ----------------------------------------------------------------------------
+def replacing(session, config, name: str, folder: str, **plan_options):
+    """Filter ``name`` planned again, filing into ``folder``, as an edit
+    that says nothing of creating it sends it."""
+    request = RuleRequest(
+        criteria(), ActionSpec(fileinto=folder), name=name, replace=True
+    )
+    planned = utilities.folders.plan_folder(
+        session, config, folder, **plan_options
+    )
+
+    return utilities.rules.plan_rule(session, config, request, planned)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("folder", "status"),
+    [
+        pytest.param("INBOX.Lists", FOLDER_EXISTS, id="there"),
+        pytest.param("INBOX.Gone", FOLDER_SIEVE_CREATES, id="not-there"),
+    ],
+)
+def test_a_replaced_filter_goes_on_creating_its_folder(
+    imap_session, imap_config, folder, status
+):
+    """Red if a replace drops ``:create`` or its ``require``, or says a
+    folder the filter creates is missing."""
+    script = CREATING.replace("INBOX.Lists", folder)
+    session = mxroute(FakeSieveSession(script=script), imap_session)
+
+    plan = replacing(session, imap_config, "made", folder)
+
+    assert f'fileinto :create "{folder}";' in plan.after
+    assert '"mailbox"' in plan.after
+    assert plan.folder.status == status
+    assert plan.steps[0] == ActionStep(FILEINTO, folder, creates=True)
+
+
+# ----------------------------------------------------------------------------
+def test_a_replaced_filter_creates_the_new_folder_it_is_pointed_at(
+    imap_session, imap_config
+):
+    """The filter goes on creating whichever folder it files into, and the
+    plan says so. Red if a change of folder drops ``:create``."""
+    session = mxroute(FakeSieveSession(script=CREATING), imap_session)
+
+    plan = replacing(session, imap_config, "made", "INBOX.Elsewhere")
+
+    assert 'fileinto :create "INBOX.Elsewhere";' in plan.after
+    assert plan.folder.status == FOLDER_SIEVE_CREATES
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("name", ["plain", "new"])
+def test_a_replace_adds_create_to_no_filter_that_lacked_it(
+    imap_session, imap_config, name
+):
+    """Red if ``:create`` is taken from another filter, or given to every
+    replaced one."""
+    session = mxroute(FakeSieveSession(script=CREATING), imap_session)
+
+    plan = replacing(session, imap_config, name, "INBOX.Elsewhere")
+
+    assert 'fileinto "INBOX.Elsewhere";' in plan.after
+    assert plan.folder.status == FOLDER_MISSING
+
+
+# ----------------------------------------------------------------------------
+def test_a_replaced_filter_drops_create_only_where_a_setting_says(
+    imap_session, imap_config
+):
+    """With ``mailbox`` disabled the rule is plain, and the plan names the
+    setting; a server without it gives a plain rule too. Red if a rule the
+    setting forbids is written, or the drop names nothing."""
+    imap_config.disabled_extensions = frozenset({"mailbox"})
+    session = mxroute(FakeSieveSession(script=CREATING), imap_session)
+
+    plan = replacing(session, imap_config, "made", "INBOX.Lists")
+
+    assert ":create" not in plan.after
+    assert plan.folder.mailbox_disabled_by is not None
+
+    imap_config.disabled_extensions = frozenset()
+    session = mxroute(
+        FakeSieveSession(script=CREATING, caps=NO_MAILBOX), imap_session
+    )
+
+    assert (
+        ":create"
+        not in replacing(session, imap_config, "made", "INBOX.Lists").after
+    )
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "rewrite",
+    [
+        pytest.param(
+            lambda script: MxrouteDialect.rename_rule(script, "made", "new"),
+            id="rename",
+        ),
+        pytest.param(
+            lambda script: MxrouteDialect.move_rule(
+                script, "plain", Placement(PLACE_FIRST)
+            ),
+            id="move",
+        ),
+        pytest.param(
+            lambda script: MxrouteDialect.disable_rule(script, "made"),
+            id="disable",
+        ),
+        pytest.param(
+            lambda script: MxrouteDialect.enable_rule(
+                MxrouteDialect.disable_rule(script, "made"), "made"
+            ),
+            id="enable",
+        ),
+        pytest.param(
+            lambda script: MxrouteDialect.remove_rule(script, "plain"),
+            id="remove-another",
+        ),
+    ],
+)
+def test_every_other_rewrite_keeps_create(rewrite):
+    """Red if a change to one filter, or to its neighbour, drops
+    ``:create`` or the ``require`` it needs."""
+    after = rewrite(CREATING)
+
+    assert after != CREATING
+    assert 'fileinto :create "INBOX.Lists";' in after
+    assert '"mailbox"' in after
+
+
+# ----------------------------------------------------------------------------
+def test_a_disabled_filter_replaced_keeps_create_and_stays_off(
+    imap_session, imap_config
+):
+    script = MxrouteDialect.disable_rule(CREATING, "made")
+    session = mxroute(FakeSieveSession(script=script), imap_session)
+
+    after = replacing(session, imap_config, "made", "INBOX.Lists").after
+
+    assert 'fileinto :create "INBOX.Lists";' in after
+    assert MxrouteDialect.read_rules(after)[0].disabled

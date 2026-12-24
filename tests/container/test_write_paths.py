@@ -305,6 +305,44 @@ def test_the_uploaded_rule_files_new_mail(account):
 
 
 # ----------------------------------------------------------------------------
+def test_a_replaced_filter_still_creates_its_folder_on_delivery(account):
+    """A filter filing with ``:create`` into a folder that does not exist,
+    replaced with new criteria: the next matching message still makes the
+    folder and lands in it (#679).
+
+    Red if the replace drops ``:create``: Pigeonhole then fails the
+    delivery into the folder and leaves the message in the inbox.
+    """
+    account.seed_script(
+        ROUNDCUBE_NAME,
+        'require ["fileinto","mailbox"];\n# rule:[github]\n'
+        'if anyof (header :contains "From" "old@github.com")\n'
+        '{\n\tfileinto :create "Made";\n\tstop;\n}\n',
+    )
+
+    replaced = account.run(
+        "filter",
+        "add",
+        "--from",
+        GITHUB,
+        "--name",
+        "github",
+        "--move-to",
+        "Made",
+        "--replace",
+    )
+
+    assert replaced.code == 0, replaced.err
+    assert "Made" not in folder_state(account)[0]
+
+    account.deliver(message(GITHUB, "new pull request"), GITHUB)
+
+    filed = mail_in(account, "Made")
+
+    assert [subject for subject, _ in filed.values()] == ["new pull request"]
+
+
+# ----------------------------------------------------------------------------
 def test_remove_rule_takes_out_one_rule_and_leaves_the_rest(account):
     """Red if the wrong rule goes, if the other rule is rewritten on the
     way through, or if the server keeps the old script."""

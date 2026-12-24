@@ -359,7 +359,9 @@ was shown is what runs.
   `first`, `last`, `before`, or `after`, and `filter` names the filter the
   last two are relative to. `actions` is `{"move_to"?, "discard"?,
   "flags"?, "mark_read"?, "keep"?, "stop"?}`, meaning what the same
-  actions mean to `filter add`. `redirect`, `notify`, and `vacation` are
+  actions mean to `filter add`. With `replace`, a filter that creates its
+  folder as mail arrives goes on doing so: no parameter says it, and the
+  plan's `diff` shows it. `redirect`, `notify`, and `vacation` are
   taken as strings and refused, with the same pointer the command line
   gives.
 * **`filter.apply.plan`** acts on mail already delivered and saves no

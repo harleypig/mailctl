@@ -783,7 +783,9 @@ def show_folder_plan(plan: utilities.folders.FolderPlan) -> None:
 
 
 # ----------------------------------------------------------------------------
-def prepare_folder(sessions, config, args) -> utilities.folders.FolderPlan:
+def prepare_folder(
+    sessions, config, args, request: RuleRequest
+) -> utilities.folders.FolderPlan:
     """Plan the rule's target folder, say what it is, and settle it."""
     plan = utilities.folders.plan_folder(
         sessions,
@@ -792,6 +794,9 @@ def prepare_folder(sessions, config, args) -> utilities.folders.FolderPlan:
         create=args.create_folder,
         subscribe=not args.no_subscribe,
         delimiter=args.delimiter,
+    )
+    plan = utilities.rules.keep_delivery_create(
+        sessions, config, request, plan
     )
 
     show_folder_plan(plan)
@@ -821,6 +826,15 @@ def settle_folder(sessions, plan: utilities.folders.FolderPlan, args) -> None:
             f"may be lost; pass --create-folder to create it."
         )
 
+    elif plan.status == utilities.folders.FOLDER_EXISTS:
+        if plan.mailbox_disabled_by is not None:
+            print(
+                f"  The filter in place creates its folder as mail arrives, "
+                f"and the new one will not: "
+                f"{utilities.folders.DELIVERY_CREATE} is disabled by mailctl "
+                f"({plan.mailbox_disabled_by.describe()})."
+            )
+
     elif plan.status == utilities.folders.FOLDER_SIEVE_CREATES:
         print(
             f"Folder {plan.folder!r} will be created by the filter, when "
@@ -828,8 +842,10 @@ def settle_folder(sessions, plan: utilities.folders.FolderPlan, args) -> None:
         )
 
         if plan.subscribe:
-            # Only reached under --no-mail: with an IMAP session the folder
-            # is created and subscribed over IMAP as well (#40). Here Sieve
+            # Reached under --no-mail, and where a replaced filter's
+            # :create is kept for a folder not there now (#679 - edit
+            # drops :create): --create-folder with a mail connection makes
+            # and subscribes it over IMAP as well (#40). Here Sieve
             # creates it at delivery time, when mailctl is not running and
             # cannot subscribe to it. Whether the server does so itself is
             # genuinely unknown -- RFC 5490 says :create creates the mailbox
@@ -3166,15 +3182,14 @@ def cmd_add(args) -> int:
 
             print()
 
-        folder = prepare_folder(sessions, config, args)
+        request = rule_request(args, criteria, spec)
+        folder = prepare_folder(sessions, config, args, request)
 
         missing = utilities.rules.missing_extensions(sessions, spec, folder)
 
         warn_missing_extensions(missing)
 
-        plan = utilities.rules.plan_rule(
-            sessions, config, rule_request(args, criteria, spec), folder
-        )
+        plan = utilities.rules.plan_rule(sessions, config, request, folder)
 
         if args.json:
             return emit_json(

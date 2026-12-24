@@ -79,7 +79,14 @@ from ..providers.base import (
 from ..providers.registry import provider_for
 from ..rules import Analysis, Rule, Shadow, analyze_placement, audit
 from .events import EventSink
-from .folders import FolderPlan, check_folder, realize_folder
+from .folders import (
+    FOLDER_MISSING,
+    FOLDER_SIEVE_CREATES,
+    FolderPlan,
+    check_folder,
+    folder_alias,
+    realize_folder,
+)
 from .scripts import (
     DEFAULT_SCRIPT_NAME,
     activates,
@@ -260,8 +267,9 @@ def filter_documents(
 
     A document is given only where it is checked: the rule it writes
     with ``replace``, read back, is the one there now, and reads back as
-    the same document. A ``fileinto :create`` is the exception allowed,
-    since ``filter add`` writes ``:create`` only for a folder it creates.
+    the same document. A ``fileinto :create`` is written back as it is:
+    the document has no key for it, and a replace keeps it
+    (:func:`keep_delivery_create`).
     """
     documents: list[FilterDocument | MailctlError] = []
 
@@ -294,7 +302,9 @@ def _filter_document(
         source,
         rule.name,
         criteria,
-        dialect.translate_actions(spec, spec.fileinto or "", False),
+        dialect.translate_actions(
+            spec, spec.fileinto or "", _creates_folder(session, rule)
+        ),
         replace=True,
         placement=None,
     )
@@ -307,7 +317,7 @@ def _filter_document(
         )
 
     reread, respec = dialect.read_filter(after, rule.name)
-    same_rule = _without_create(rewritten[rule.index]) == _without_create(rule)
+    same_rule = rewritten[rule.index] == rule
     same_document = (reread, replace(respec, stop=rule.stops)) == (
         criteria,
         spec,
@@ -317,19 +327,6 @@ def _filter_document(
         raise _not_modelled(rule.name, "mailctl would write it differently")
 
     return FilterDocument(criteria, spec)
-
-
-# ----------------------------------------------------------------------------
-def _without_create(rule: Rule) -> Rule:
-    """``rule`` as compared once written back: ``:create`` aside."""
-    return replace(
-        rule,
-        effects=tuple(item.replace(" :create", "") for item in rule.effects),
-        commands=tuple(
-            tuple(part for part in command if part != ":create")
-            for command in rule.commands
-        ),
-    )
 
 
 # ----------------------------------------------------------------------------
@@ -662,6 +659,70 @@ def placement_analysis(
 
 
 # ----------------------------------------------------------------------------
+def _creates_folder(session: Session, rule: Rule) -> bool:
+    """Whether a read rule creates the folder it files into as mail
+    arrives."""
+    return any(step.creates for step in describe_rule(session, rule))
+
+
+# ----------------------------------------------------------------------------
+def keep_delivery_create(
+    session: Session,
+    config: Config,
+    request: RuleRequest,
+    folder: FolderPlan,
+    source: str | None = None,
+) -> FolderPlan:
+    """``folder`` as a replace leaves it: where the rule being replaced
+    creates its folder as mail arrives, so does the new one (#679 - edit
+    drops :create).
+
+    Nothing a front-end sends says whether a rule creates its folder, so
+    it is read off the rule in place rather than asked for. It is dropped
+    only where ``disabled_extensions`` or the server rules it out, and
+    ``mailbox_disabled_by`` then names the setting.
+
+    :func:`plan_rule` settles this itself, from ``source``, the rule set
+    it read. A front-end that reports the folder before planning calls it
+    without ``source``, which reads the rule set. Read-only.
+    """
+    if not request.replace or not folder.folder or folder.use_create:
+        return folder
+
+    if source is None:
+        _, source, _ = fetch_active(session, request.script)
+
+    name = request.name or default_rule_name(request.criteria)
+    replaced = next(
+        (
+            rule
+            for rule in session.dialect.read_rules(source)
+            if rule.name == name
+        ),
+        None,
+    )
+
+    if replaced is None or not _creates_folder(session, replaced):
+        return folder
+
+    delivery = session.dialect.delivery_create(
+        config, session.transport.rules_capabilities()
+    )
+
+    if not delivery.usable:
+        return replace(folder, mailbox_disabled_by=delivery.disabled_by)
+
+    if folder.status != FOLDER_MISSING:
+        return replace(folder, keeps_create=True)
+
+    return replace(
+        folder,
+        status=FOLDER_SIEVE_CREATES,
+        alias=folder_alias(session, folder.folder, folder.delimiter),
+    )
+
+
+# ----------------------------------------------------------------------------
 def plan_rule(
     session: Session,
     config: Config,
@@ -678,6 +739,9 @@ def plan_rule(
     ``mailbox``, was already dropped by :func:`plan_folder`. Criteria the
     host's rules cannot test -- a body test on a server without the
     feature, say -- are refused too, since a test has no fallback.
+
+    The plan's ``folder`` is ``folder`` as :func:`keep_delivery_create`
+    leaves it.
     """
     check_rule(config, request, session)
     request.criteria.require_terms()
@@ -694,6 +758,13 @@ def plan_rule(
     )
     name = request.name or default_rule_name(request.criteria)
     script, before, active = fetch_active(session, request.script)
+
+    # Translated again only now: the refusals above come before the rule
+    # set is read, and only the rule set says what a replace keeps.
+    folder = keep_delivery_create(session, config, request, folder, before)
+    actions = dialect.translate_actions(
+        settled, folder.folder, folder.use_create
+    )
 
     after = dialect.add_rule(
         before,
