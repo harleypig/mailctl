@@ -21,6 +21,7 @@ from utilities_support import Checkpoint, Stopped, checked, criteria
 from mailctl import MailctlError, utilities
 from mailctl.criteria import Criteria
 from mailctl.providers.base import FetchedMessage, MessageSummary
+from mailctl.providers.mxroute import MxrouteDialect
 from mailctl.utilities.rules import (
     ActionSpec,
 )
@@ -476,6 +477,90 @@ def test_a_missing_header_is_reported_as_skipped_not_raised():
         empty.criteria.require_terms()
 
 
+# A message holding each header --like can build from, in the forms that
+# hold more than the part worth matching on: names, brackets, a folded
+# line, an encoded word, raw 8-bit text, and wildcard characters.
+FULL_HEADERS = (
+    "From: GitHub <noreply@github.com>\r\n"
+    'To: "Doe, J" <j+tag@x.org>,\r\n\tB <b@x.org>\r\n'
+    "Cc: =?utf-8?q?J=C3=B6rg?= <jorg@x.org>\r\n"
+    "Sender: Jörg <sender@x.org>\r\n"
+    "Reply-To: <reply@x.org>\r\n"
+    'List-Id: The "x" list\r\n <l.example.com>\r\n'
+    "Subject: [a] what*? is\r\n\tthis \\ thing\r\n"
+    "Delivered-To: me@x.org\r\n"
+    "\r\n"
+).encode()
+
+DERIVABLE = [
+    "from",
+    "to",
+    "cc",
+    "sender",
+    "reply-to",
+    "list-id",
+    "subject",
+    "delivered-to",
+]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("compare", ["contains", "is", "matches"])
+@pytest.mark.parametrize("header", DERIVABLE)
+def test_derived_criteria_match_the_message_they_came_from(header, compare):
+    """Every header and comparison, against that message's own headers and
+    read back from the saved filter (#680). Red if a value leaves out part
+    of what the comparison tests, keeps a line break, or holds a live
+    wildcard."""
+    message = email.message_from_bytes(FULL_HEADERS)
+    criteria = utilities.mail.derive_criteria(
+        message, header, compare=compare
+    ).criteria
+
+    assert criteria.matches(utilities.mail.header_values(message))
+    assert "\n" not in criteria.terms[0].value
+
+    script = MxrouteDialect.add_rule(
+        "", "it", criteria, [("keep",)], replace=False, placement=None
+    )
+
+    assert MxrouteDialect.read_filter(script, "it")[0] == criteria
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("header", "compare", "value"),
+    [
+        ("from", "contains", "noreply@github.com"),
+        ("from", "is", "GitHub <noreply@github.com>"),
+        ("from", "matches", "*noreply@github.com*"),
+        ("cc", "is", "Jörg <jorg@x.org>"),
+        ("list-id", "contains", "l.example.com"),
+        ("list-id", "is", 'The "x" list <l.example.com>'),
+        ("list-id", "matches", "*l.example.com*"),
+        ("subject", "is", "[a] what*? is this \\ thing"),
+        ("subject", "matches", "[a] what\\*\\? is this \\\\ thing"),
+    ],
+)
+def test_a_derived_value_suits_the_comparison(header, compare, value):
+    message = email.message_from_bytes(FULL_HEADERS)
+    derived = utilities.mail.derive_criteria(message, header, compare=compare)
+
+    assert derived.criteria.terms[0].value == value
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("compare", ["contains", "is", "matches"])
+def test_a_raw_8_bit_header_that_does_not_match_is_only_a_miss(compare):
+    """Red if the header's raw form, which is not text, is compared: every
+    pass over a folder holding one such message then crashed (#680)."""
+    message = email.message_from_bytes("From: Jörg <j@x.org>\r\n\r\n".encode())
+    criteria = Criteria(compare=compare)
+    criteria.add("from", "someone@else.org")
+
+    assert not criteria.matches(utilities.mail.header_values(message))
+
+
 # ############################################################################
 # Criteria like a message (search --like)
 # ############################################################################
@@ -539,7 +624,7 @@ def test_explicit_criteria_override_and_extend_what_is_derived(
     )
 
     assert like.criteria == criteria_of(
-        ("From", "dev@x.org"),
+        ("From", "Dev <dev@x.org>"),
         ("List-Id", "other.x.org"),
         ("Subject", "Digest"),
         match="all",

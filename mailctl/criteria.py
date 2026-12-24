@@ -43,6 +43,7 @@ __all__ = [
     "Criteria",
     "Term",
     "dump_filter",
+    "escape_sieve_pattern",
     "escape_sieve_string",
     "load_filter",
     "merge_criteria",
@@ -223,6 +224,12 @@ def sieve_pattern_to_regex(pattern: str) -> re.Pattern:
     out.append("\\Z")
 
     return re.compile("".join(out), re.IGNORECASE)
+
+
+# ----------------------------------------------------------------------------
+def escape_sieve_pattern(value: str) -> str:
+    """``value`` as a ``:matches`` pattern that matches only itself."""
+    return re.sub(r"([\\*?])", r"\\\1", value)
 
 
 # ----------------------------------------------------------------------------
