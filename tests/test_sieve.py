@@ -10,7 +10,6 @@ the failure is loud.
 
 import argparse
 import re
-from importlib.metadata import version
 
 import pytest
 
@@ -2130,9 +2129,9 @@ def test_a_merge_that_would_change_what_is_filed_is_refused(second):
 
 
 # ----------------------------------------------------------------------------
-# Keys holding a quote and a backslash, each ending in an escaped quote:
-# sievelib 1.5 cut the closing quote off such a key in a list, so the
-# script it rendered no longer parsed (#242).
+# Keys holding a quote and a backslash, each ending in an escaped quote. A
+# renderer that cuts the closing quote off such a key in a list, as sievelib
+# has done, leaves a script that no longer parses (#242).
 QUOTED_KEYS = '["say \\"hi\\"", "back\\\\slash \\"q\\""]'
 QUOTED_BODY = ' {\n    fileinto "Trash";\n}\n'
 LISTED_KEYS_SCRIPT = (
@@ -2144,8 +2143,7 @@ LISTED_KEYS_SCRIPT = (
 
 # ----------------------------------------------------------------------------
 def test_a_merge_keeps_keys_ending_in_an_escaped_quote(reparse):
-    """Red under sievelib 1.5 without the fix: ``"say \\"hi\\"`` came out
-    with its closing quote gone."""
+    """Red if ``"say \\"hi\\""`` comes out with its closing quote gone."""
     first, second = QUOTED_KEYS[1:-1].split(", ")
     source = (
         'require ["fileinto"];\n'
@@ -2203,8 +2201,8 @@ def flagged_rule(name: str, flags: str = QUOTED_FLAGS) -> str:
 
 # ----------------------------------------------------------------------------
 def test_a_read_rule_holds_its_actions_as_the_script_writes_them():
-    """Red under sievelib 1.5 without the fix: the effect read
-    ``"say \\"hi\\"]`` with its closing quote gone."""
+    """Red if the effect reads ``"say \\"hi\\"]``, its closing quote
+    gone."""
     source = 'require ["fileinto", "imap4flags"];\n' + flagged_rule("a")
 
     (rule,) = read_rules(script_module.parse_script(source))
@@ -2214,7 +2212,7 @@ def test_a_read_rule_holds_its_actions_as_the_script_writes_them():
 
 # ----------------------------------------------------------------------------
 def test_the_merge_compares_actions_as_the_script_writes_them():
-    """Red under sievelib 1.5 without the fix, for the same reason."""
+    """Red if a listed string loses its closing quote here too."""
     (entry,) = script_module.parse_script(
         'require ["fileinto", "imap4flags"];\n' + flagged_rule("a")
     ).filters
@@ -2497,15 +2495,7 @@ def test_a_value_ending_in_a_quote_reads_back_whole():
         ("either", "either of two"),
         ("mixed", "one match type"),
         ("reject", "'reject' action"),
-        pytest.param(
-            "held",
-            "in a variable",
-            marks=pytest.mark.skipif(
-                tuple(map(int, version("sievelib").split(".")[:2])) < (1, 6),
-                reason="sievelib 1.5 parses away the variable's name, so "
-                "the rule reads as adding its flags",
-            ),
-        ),
+        ("held", "in a variable"),
     ],
 )
 def test_a_rule_the_criteria_cannot_say_is_refused_saying_why(name, why):

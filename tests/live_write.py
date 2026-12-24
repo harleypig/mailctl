@@ -97,10 +97,10 @@ __all__ = [
 class SievelibClient(_SievelibBase):
     """sievelib's own client, sending a script exactly as it is given.
 
-    sievelib 1.6 rewrites every LF to CRLF before PUTSCRIPT
+    sievelib rewrites every LF to CRLF before PUTSCRIPT
     (tonioo/sievelib#141), so a script put back through it would not be
     the capture. Every command is still sievelib's; only the literal it
-    frames the script in is built here, as sievelib 1.5 builds it.
+    frames the script in is built here.
     """
 
     # ------------------------------------------------------------------------

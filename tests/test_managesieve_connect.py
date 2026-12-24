@@ -1,5 +1,5 @@
 """How long connecting to the filter server may wait, and what a failure on
-the way is called (#690).
+the way is called (#690), and what is refused before TLS starts (#693).
 
 These tests check that a wait on a real socket ends. A scripted socket
 cannot show that, so they connect to a loopback port. The limits are a
@@ -7,16 +7,25 @@ fraction of a second, injected through the session's own arguments.
 """
 
 import contextlib
+import hashlib
+import inspect
+import json
+import os
 import signal
 import socket
+import ssl
+import subprocess
+import sys
 import threading
 import time
 import traceback
 from collections.abc import Callable
 
 import pytest
+from sievelib.managesieve import Client
 
 from mailctl import MailctlError
+from mailctl.cli import main
 from mailctl.components.managesieve.client import (
     SieveAuthenticationError,
     SieveConnectionError,
@@ -67,7 +76,9 @@ def serve():
     return its port and the lines it received."""
     with contextlib.ExitStack() as stack:
 
-        def start(answer: Answer) -> tuple[int, list[bytes]]:
+        def start(
+            answer: Answer, greeting: bytes = GREETING
+        ) -> tuple[int, list[bytes]]:
             received: list[bytes] = []
             listener = stack.enter_context(socket.create_server((LOOPBACK, 0)))
 
@@ -78,7 +89,7 @@ def serve():
 
                     with client:
                         client.settimeout(HOLD)
-                        client.sendall(GREETING)
+                        client.sendall(greeting)
                         answer(client, received)
 
             thread = threading.Thread(target=run, daemon=True)
@@ -207,6 +218,46 @@ def test_a_refused_starttls_is_not_a_refused_login(serve):
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("tls", "code"), [("starttls", "tls_failed"), ("none", "auth_failed")]
+)
+def test_a_refusal_that_gives_no_reason_is_still_a_refusal(serve, tls, code):
+    """RFC 5804 lets a ``NO`` stand alone. Red if reading its missing text
+    raises an unexpected error instead."""
+    port, _ = serve(reply(b"NO\r\n"))
+
+    with pytest.raises(MailctlError) as caught:
+        session(port, tls=tls).open()
+
+    assert caught.value.code == code
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("tls", ["starttls", "ssl"])
+def test_a_handshake_never_answered_is_a_tls_failure(serve, tls):
+    """Red if it is coded ``connection_failed``: the server was reached,
+    and TLS is what did not start."""
+
+    def silent(client: socket.socket, _received: list[bytes]) -> None:
+        if tls == "starttls":
+            client.recv(4096)
+            client.sendall(b"OK\r\n")
+
+        while client.recv(4096):
+            pass
+
+    # Implicit TLS starts with the handshake, so the greeting has to go too.
+    port, _ = serve(silent, greeting=GREETING * (tls == "starttls"))
+    started = time.monotonic()
+
+    with pytest.raises(SieveConnectionError) as caught:
+        session(port, tls=tls, timeout=STALL).open()
+
+    assert STALL <= time.monotonic() - started < HOLD / 2
+    assert caught.value.code == "tls_failed"
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize("tls", ["starttls", "ssl"])
 def test_a_failed_handshake_is_a_tls_failure(serve, tls):
     """The server answers the handshake with something that is not TLS. Red
@@ -228,6 +279,206 @@ def test_a_failed_handshake_is_a_tls_failure(serve, tls):
 
     assert caught.value.code == "tls_failed"
     assert b"AUTHENTICATE" not in b"".join(received)
+
+
+# ----------------------------------------------------------------------------
+def anonymous(protocol: int) -> ssl.SSLContext:
+    """A context for real TLS with no certificate on either side, so that no
+    key has to be kept with the tests."""
+    context = ssl.SSLContext(protocol)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    context.maximum_version = ssl.TLSVersion.TLSv1_2
+    context.set_ciphers("AECDH-AES256-SHA:@SECLEVEL=0")
+
+    return context
+
+
+# ----------------------------------------------------------------------------
+def starts_tls(
+    injected: bytes, inside: list[bytes], greeting: bytes = GREETING
+) -> Answer:
+    """Answer STARTTLS with ``injected`` in the same write as the OK, then
+    say ``greeting`` over TLS, keeping in ``inside`` what the client says
+    there."""
+
+    def answer(client: socket.socket, received: list[bytes]) -> None:
+        received.append(client.recv(4096))
+        client.sendall(b"OK\r\n" + injected)
+
+        context = anonymous(ssl.PROTOCOL_TLS_SERVER)
+
+        with context.wrap_socket(client, server_side=True) as secure:
+            secure.sendall(greeting)
+
+            while said := secure.recv(4096):
+                inside.append(said)
+                secure.sendall(b"OK\r\n")
+
+    return answer
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture
+def trusting(monkeypatch):
+    """Have the client accept :func:`starts_tls`'s server."""
+    monkeypatch.setattr(
+        ssl,
+        "create_default_context",
+        lambda: anonymous(ssl.PROTOCOL_TLS_CLIENT),
+    )
+
+
+# ----------------------------------------------------------------------------
+def test_a_login_goes_out_over_tls(serve, trusting):
+    """The server of the next test accepts a login when nothing is
+    injected, so a refusal there is for the injected text."""
+    inside: list[bytes] = []
+    port, received = serve(starts_tls(b"", inside))
+
+    with session(port, tls="starttls") as opened:
+        assert opened.client is not None
+
+    assert received == [b"STARTTLS\r\n"]
+    assert inside[0].startswith(b"AUTHENTICATE")
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "injected",
+    [
+        b'"IMPLEMENTATION" "forged"\r\n"SASL" "PLAIN"\r\nOK\r\n',
+        b"\r\n",
+        b"f",
+    ],
+    ids=["capabilities", "an-empty-line", "one-byte"],
+)
+def test_text_sent_before_tls_starts_is_refused(serve, trusting, injected):
+    """Red if it is read as the server's first words over TLS, where a
+    forged answer is believed and the login is sent (GHSA-m36c-mjgf-j579),
+    or if the refusal is coded as an ordinary lost connection."""
+    inside: list[bytes] = []
+    port, received = serve(starts_tls(injected, inside))
+
+    with pytest.raises(SieveConnectionError) as caught:
+        session(port, tls="starttls").open()
+
+    assert caught.value.code == "tls_failed"
+    assert "unexpected text arrived before TLS started" in str(caught.value)
+    assert "forged" not in str(caught.value)
+    assert received == [b"STARTTLS\r\n"]
+    assert inside == []
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture
+def tampered(serve, monkeypatch, tmp_path):
+    """The environment of a run whose STARTTLS is answered with more text
+    than the OK."""
+    port, _ = serve(reply(b"OK\r\nforged\r\n"))
+    settings = {
+        "MAILCTL_HOST": LOOPBACK,
+        "MAILCTL_USER": "user@example.com",
+        "MAILCTL_SIEVE_PORT": str(port),
+        "MAILCTL_SIEVE_TLS": "starttls",
+        "MAILCTL_PASSWORD": "not-a-real-password",
+        "XDG_CONFIG_HOME": str(tmp_path),
+    }
+
+    for name, value in settings.items():
+        monkeypatch.setenv(name, value)
+
+
+# ----------------------------------------------------------------------------
+def assert_only_warns(message: str) -> None:
+    assert "somebody may be altering the connection" in message
+    assert message.endswith("Try again from a network you trust.")
+    assert "--sieve-tls" not in message
+    assert "alternative" not in message
+
+
+# ----------------------------------------------------------------------------
+def test_the_cli_gives_no_settings_advice_for_injected_text(tampered, capsys):
+    """Red if the provider's advice follows the warning: it sends the user
+    to a setting, and buries what matters."""
+    assert main(["filterset", "list"]) == 1
+
+    assert_only_warns(capsys.readouterr().err.strip())
+
+
+# ----------------------------------------------------------------------------
+def test_the_json_error_gives_no_settings_advice_for_injected_text(
+    tampered, capsys
+):
+    assert main(["filterset", "list", "--json"]) == 1
+
+    error = json.loads(capsys.readouterr().err)["error"]
+
+    assert error["code"] == "tls_failed"
+    assert "fields" not in error
+    assert_only_warns(error["message"])
+
+
+# ----------------------------------------------------------------------------
+def test_the_api_gives_no_settings_advice_for_injected_text(tampered):
+    with subprocess.Popen(
+        [sys.executable, "-m", "mailctl.api"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as api:
+        assert api.stdin is not None
+        assert api.stdout is not None
+
+        answer = {}
+
+        for number, method in enumerate(["initialize", "filterset.list"]):
+            request = {"jsonrpc": "2.0", "id": number, "method": method}
+            print(json.dumps(request), file=api.stdin, flush=True)
+            answer = json.loads(api.stdout.readline())
+
+        api.stdin.close()
+
+    error = answer["error"]["data"]["error"]
+
+    assert error["code"] == "tls_failed"
+    assert error["fields"] == {}
+    assert_only_warns(error["message"])
+
+
+# ----------------------------------------------------------------------------
+def test_a_capability_list_refused_over_tls_is_a_failure(serve, trusting):
+    """Red if the refusal is passed over, as sievelib passes it over, and
+    the login is tried with no capabilities known."""
+    inside: list[bytes] = []
+    port, _ = serve(starts_tls(b"", inside, greeting=b"NO\r\n"))
+
+    with pytest.raises(SieveConnectionError, match="after TLS started"):
+        session(port, tls="starttls").open()
+
+    assert inside == []
+
+
+# ----------------------------------------------------------------------------
+# The source of the sievelib method that ``_start_tls`` stands in for.
+STARTTLS_SHA256 = (
+    "ae9b01bf835c9bea2a1b7a26acf3f1c1e9b1e237ed4abf7df4d27fa517c45fc1"
+)
+
+
+@pytest.mark.skipif(
+    not os.environ.get("GITHUB_ACTIONS"),
+    reason="only CI installs the newest sievelib on every run",
+)
+def test_sievelib_has_not_changed_its_own_starttls():
+    """mailctl sends STARTTLS itself, so a fix sievelib makes to its own
+    method does not reach it. Red when a release changes that method."""
+    source = inspect.getsource(vars(Client)["_Client__starttls"])
+
+    assert hashlib.sha256(source.encode()).hexdigest() == STARTTLS_SHA256, (
+        "sievelib changed Client.__starttls: compare with _start_tls in "
+        "mailctl/components/managesieve/client.py, then update the hash"
+    )
 
 
 # ############################################################################

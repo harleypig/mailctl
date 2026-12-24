@@ -216,9 +216,9 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | Code | Means |
 |------|-------|
 | `connection_failed` | the server cannot be reached, or the protocol failed while connecting |
-| `tls_failed` | the TLS handshake failed, or the ManageSieve server refused STARTTLS; no login was sent |
+| `tls_failed` | the TLS handshake failed, the ManageSieve server refused STARTTLS, or unexpected text arrived before TLS started; no login was sent |
 | `starttls_not_offered` | the ManageSieve server does not offer STARTTLS, which the TLS mode asked for; nothing was sent |
-| `auth_failed` | the server refused the login |
+| `auth_failed` | the server refused the login, or the filter server offers no login method mailctl has |
 | `noop_failed` | the mail connection's liveness check failed |
 | `server_identity_failed` | the connection was lost reading the mail server's identity |
 | `folder_list_failed` | listing folders failed |
@@ -278,8 +278,17 @@ seconds to answer the login, because it may hold its answer back for many
 seconds after a wrong password. Past either limit the run fails as
 `connection_failed`.
 
-`connection_failed` and the ManageSieve half's `tls_failed` and
-`starttls_not_offered` carry the provider's advice in `fields.advice`:
+**Unexpected text before TLS starts** means that somebody between mailctl
+and the filter server may be altering the connection. Try again from a
+network you trust. This `tls_failed` carries no advice in `fields`, because
+no setting puts it right.
+
+**A filter server that offers only DIGEST-MD5 cannot be used.** mailctl does
+not have that login method, so it reports `auth_failed` without sending a
+login. MXroute is not affected: it offers PLAIN, which mailctl uses.
+
+`connection_failed` and the ManageSieve half's `starttls_not_offered` and
+every other `tls_failed` carry the provider's advice in `fields.advice`:
 `check_settings`, with the settings to check in `fields.settings`, or
 `try_setting`, with the other value of `fields.setting` to try in
 `fields.value`. The command line also turns the advice into the flags to
