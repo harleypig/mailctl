@@ -23,6 +23,7 @@ from mailctl_tui import app, configtest
 from mailctl_tui.client import ApiClient, ApiError
 from mailctl_tui.render import error_code
 from textual.drivers.headless_driver import HeadlessDriver
+from whole_file import write_whole
 
 SECRET = "stub-Pa55-608"
 PROMPT = b"Password for stub:"
@@ -504,17 +505,15 @@ def real_state(tmp_path, monkeypatch):
     typed(monkeypatch, SECRET)
 
     def write(**changes) -> None:
-        state.write_text(
-            json.dumps(
-                {
-                    "password_sha256": digest(SECRET),
-                    "scripts": {},
-                    "active": "",
-                    "messages": {},
-                    **changes,
-                }
-            ),
-            encoding="utf-8",
+        write_whole(
+            state,
+            {
+                "password_sha256": digest(SECRET),
+                "scripts": {},
+                "active": "",
+                "messages": {},
+                **changes,
+            },
         )
 
     return write

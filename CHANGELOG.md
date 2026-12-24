@@ -678,6 +678,11 @@ BUG FIXES:
   saved baseline** ([#704]). It used to go on to the filter server with the
   same password. It now exits 1, where before it exited 0 if the filter
   server took the password.
+* **A popup opened during a drag in the TUI ends the drag** ([#705]). The
+  drag went on after the button was let go, so the next Escape undid it
+  instead of stopping what was loading. Now the line stays where it was
+  dragged, and Escape stops the loading. While a drag is on, the status line
+  says "Esc undoes the drag" and no longer "Esc stops it".
 
 NOTES:
 

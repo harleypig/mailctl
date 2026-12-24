@@ -56,6 +56,19 @@ def entry(app, words: str) -> str:
 
 
 # ----------------------------------------------------------------------------
+async def searched(pilot, app, scene, number: int) -> None:
+    """``number`` searches have been asked, and the last one answered: until
+    it is, the keys that need its results are off (#705)."""
+    await settle(
+        pilot,
+        lambda: (
+            len(scene.params("mail.search")) == number
+            and not app.mail_screen().busy
+        ),
+    )
+
+
+# ----------------------------------------------------------------------------
 async def open_menu(pilot, app, key: str, name: str) -> None:
     await pilot.press(key)
     await settle(
@@ -162,7 +175,7 @@ async def test_search_again_shows_only_after_a_search_with_criteria(scene):
 
         await close_menu(pilot, app)
         await pilot.press("slash", *"amazon", "enter")
-        await settle(pilot, lambda: len(scene.params("mail.search")) == 2)
+        await searched(pilot, app, scene, 2)
         await open_menu(pilot, app, "alt+s", "Search")
 
         assert entry(app, "Search again").rstrip().endswith("n")
@@ -352,7 +365,7 @@ async def test_slash_finds_from_the_first_value_and_n_asks_again(scene):
         assert app.focused is app.screen.query(MatchValue).first()
 
         await pilot.press(*"amazon", "enter")
-        await settle(pilot, lambda: len(scene.params("mail.search")) == 2)
+        await searched(pilot, app, scene, 2)
         await pilot.press("n")
         await settle(pilot, lambda: len(scene.params("mail.search")) == 3)
 
@@ -498,7 +511,7 @@ async def test_the_key_map_lists_the_new_keys_by_focus(scene):
     async with app.run_test(size=SMALL) as pilot:
         mail = await ready(pilot, app)
         await pilot.press("slash", *"x", "enter")
-        await settle(pilot, lambda: len(scene.params("mail.search")) == 2)
+        await searched(pilot, app, scene, 2)
         mail.query_one("#messages").focus()
         await pilot.pause()
         here = dict(key_map(app, mail))["This screen"]

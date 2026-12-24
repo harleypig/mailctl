@@ -9,7 +9,7 @@ click with a chain of two, as a terminal's two quick clicks are.
 """
 
 import pytest
-from conftest import keep_settings, reach, settle
+from conftest import LISTING, keep_settings, reach, settle
 from mailctl_tui import prefs
 from mailctl_tui.filterview import FilterText
 from mailctl_tui.screens import AddScreen, MailScreen, MessageList, Reader
@@ -219,7 +219,12 @@ async def test_a_double_click_on_a_folder_holding_folders(scene, on):
     if on:
         keep_settings(double_click_folder=True)
 
-    scene.flow(folders=folders("INBOX", "INBOX.Lists", "Archive"))
+    # The answer names the folder asked for: naming one inside it, it would
+    # open the folder again whenever it came after the second click.
+    scene.flow(
+        folders=folders("INBOX", "INBOX.Lists", "Archive"),
+        listing={**LISTING, "folder": "INBOX"},
+    )
     app = scene.app()
 
     async with app.run_test(size=WIDE) as pilot:

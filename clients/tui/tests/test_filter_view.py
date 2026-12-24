@@ -5,11 +5,11 @@ designer's checks 1 to 33), against the stub at 80x24."""
 import copy
 
 import pytest
-from conftest import CAPABILITIES, reach, settle
+from conftest import CAPABILITIES, grab_twice, reach, settle
 from mailctl_tui.filterview import FilterText
-from mailctl_tui.frame import menu_entries
+from mailctl_tui.frame import KeyMapScreen, menu_entries
 from mailctl_tui.screens import AddScreen, MailScreen
-from mailctl_tui.sections import CantEditScreen, FiltersScreen
+from mailctl_tui.sections import CantEditScreen, FiltersScreen, ListEdge
 from mailctl_tui.tips import LISTS
 from rich.style import Style
 from test_flow import error_popup
@@ -1708,6 +1708,70 @@ async def test_escape_during_a_drag_leaves_a_reload_waiting(scene):
 
         assert screen.drag_from is None
         assert screen.wait is not None
+
+
+# ----------------------------------------------------------------------------
+async def test_a_popup_ends_a_drag_of_the_line(scene):
+    """As on Mail: the drag is over once a popup has the mouse, and Escape
+    is the reload's again (#705). Break: drop the line's
+    ``on_mouse_release``."""
+    scene.write(
+        capabilities=CAPABILITIES,
+        filters=many(30),
+        hold="filter.list",
+        hold_from=2,
+    )
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        screen = await on_filters(pilot, app)
+        await settle(pilot, lambda: list_height(app) == 9)
+        await pilot.press("ctrl+r")
+        await settle(pilot, lambda: screen.wait is not None)
+        edge = screen.query_one("#between", Rule)
+        top = screen.query_one("#filters", DataTable).region.y
+        await pilot.mouse_down(None, offset=(5, edge.region.y))
+        await pilot.hover(None, offset=(5, top + 4))
+        await settle(pilot, lambda: list_height(app) == 4)
+        await pilot.press("question_mark")
+        await reach(pilot, app, KeyMapScreen)
+        await pilot.mouse_up(None, offset=(5, top + 4))
+        await pilot.press("escape")
+        await settle(pilot, lambda: app.screen is screen)
+
+        assert screen.drag_from is None
+        assert screen.wait is not None
+
+        await pilot.press("escape")
+        await settle(pilot, lambda: screen.wait is None)
+
+        assert list_height(app) == 4
+
+
+# ----------------------------------------------------------------------------
+async def test_a_quick_second_grab_drags_the_line(scene):
+    """As on Mail: the first drag's release does not end the second (#705).
+    Break: end the drag on a release while the line has the mouse."""
+    scene.write(capabilities=CAPABILITIES, filters=many(30))
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        screen = await on_filters(pilot, app)
+        await settle(pilot, lambda: list_height(app) == 9)
+        edge = screen.query_one("#between", ListEdge)
+        top = screen.query_one("#filters", DataTable).region.y
+        grab_twice(app, 5, edge.region.y)
+        await pilot.pause()
+
+        assert edge.dragging
+
+        await pilot.hover(None, offset=(5, top + 4))
+        await settle(pilot, lambda: list_height(app) == 4)
+        await pilot.mouse_up(None, offset=(5, top + 4))
+        await settle(pilot, lambda: screen.drag_from is None)
+
+        assert list_height(app) == 4
+        assert app.mouse_captured is None
 
 
 # ----------------------------------------------------------------------------

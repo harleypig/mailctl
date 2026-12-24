@@ -237,6 +237,8 @@ async def test_leaving_mail_while_it_searches_cancels_the_search(scene):
         await settle(pilot, lambda: scene.seen().get("held") == "mail.search")
         await pilot.press("escape")  # out of the field: Stop, not Back
         await settle(pilot, lambda: bool(cancel_ids(scene)))
+        # The end of the app cancels, again, one not yet answered.
+        await settle(pilot, lambda: not app.client.outstanding)
 
     assert cancel_ids(scene) == [request_id(scene, "mail.search")]
 
@@ -251,6 +253,7 @@ async def test_leaving_mail_while_it_searches_cancels_the_search(scene):
         await pilot.press("2")
         await reach(pilot, app, FiltersScreen)
         await settle(pilot, lambda: bool(cancel_ids(scene)))
+        await settle(pilot, lambda: not app.client.outstanding)
 
     assert cancel_ids(scene) == [request_id(scene, "mail.search")]
 
