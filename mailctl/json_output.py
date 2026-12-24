@@ -14,9 +14,10 @@ core returns data). Adding a document or a key is compatible; renaming or
 removing one, or changing what a value means, raises ``JSON_VERSION``.
 """
 
+import argparse
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import datetime
 from pathlib import Path
 
@@ -193,7 +194,7 @@ _IGNORED = re.compile(
 )
 
 _AMBIGUOUS = re.compile(
-    rf"ambiguous option: (\S+) could match ({_NAME}(?:, {_NAME})*)"
+    rf"ambiguous option: --\S+ could match ({_NAME}(?:, {_NAME})*)"
 )
 
 # argparse's messages with no room for anything the user typed: every slot
@@ -211,19 +212,29 @@ _UNRECOGNIZED = "unrecognized arguments: "
 
 
 # ----------------------------------------------------------------------------
-def _option_name(word: str) -> str | None:
-    """The option ``word`` names, or None where it may be a value: a long
-    option up to its '=', a short one only alone, since anything after
-    ``-x`` is a value attached to it."""
-    if word.startswith("--"):
-        name = word.split("=", 1)[0]
+def option_names(parser: argparse.ArgumentParser) -> frozenset[str]:
+    """Every option ``parser`` takes, the ones its help leaves out and those
+    of the commands under it included."""
+    names = set()
 
-        return name if len(name) > 2 else None
+    for action in parser._actions:
+        names.update(action.option_strings)
 
-    if len(word) == 2 and word[0] == "-" and word[1] != "-":
-        return word
+        if isinstance(action, argparse._SubParsersAction):
+            for command in action.choices.values():
+                names |= option_names(command)
 
-    return None
+    return frozenset(names)
+
+
+# ----------------------------------------------------------------------------
+def _option_name(word: str, known: Collection[str]) -> str | None:
+    """The option of ``known`` that ``word`` names, or None where it may be
+    a value: a long option up to its '=', a short one only alone, since
+    anything after ``-x`` is a value attached to it."""
+    name = word.split("=", 1)[0] if word.startswith("--") else word
+
+    return name if name in known else None
 
 
 # ----------------------------------------------------------------------------
@@ -236,7 +247,10 @@ def _may_be_a_value(before: str) -> bool:
 
 # ----------------------------------------------------------------------------
 def rejection(
-    message: str, code: str = "invalid_arguments"
+    message: str,
+    code: str = "invalid_arguments",
+    *,
+    known: Collection[str],
 ) -> tuple[str, str, dict[str, object] | None]:
     """The words, code, and fields for a command line argparse refused
     with ``message``: the CLI's error line and its --json line, and the
@@ -245,9 +259,10 @@ def rejection(
     Built from the kind of refusal rather than copied, since argparse
     quotes what it could not use, and a word it did not recognise may be
     a password that lost its option. What is kept is what names the
-    mistake: an option's name, never a value, so a word that may be the
-    value of the one before it is counted. A message of no known shape
-    is ``REFUSED``, never argparse's text.
+    mistake: the name of one of the ``known`` options, never a value. Any
+    other word is counted, one that starts with ``--`` included, and so is
+    one that may be the value of the word before it. A message of no known
+    shape is ``REFUSED``, never argparse's text.
     """
     if message.startswith(_UNRECOGNIZED):
         words = message[len(_UNRECOGNIZED) :].split()
@@ -255,7 +270,7 @@ def rejection(
             name
             for before, word in zip(["", *words[:-1]], words, strict=True)
             if not _may_be_a_value(before)
-            and (name := _option_name(word)) is not None
+            and (name := _option_name(word, known)) is not None
         ]
         others = len(words) - len(options)
         said = ", ".join(options)
@@ -295,14 +310,11 @@ def rejection(
     ambiguous = _AMBIGUOUS.fullmatch(message)
 
     if ambiguous is not None:
-        option = _option_name(ambiguous.group(1))
-
-        if option is not None:
-            return (
-                f"ambiguous option: {option} could match {ambiguous.group(2)}",
-                code,
-                None,
-            )
+        return (
+            f"ambiguous option: 1 word could match {ambiguous.group(1)}",
+            code,
+            None,
+        )
 
     if _NAMES_ONLY.fullmatch(message):
         return message, code, None

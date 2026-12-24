@@ -69,6 +69,14 @@ SECURITY:
   `fields.login_sent`, as `connection_failed` does. With `true`, the
   password may already have reached the server, so a client must not send it
   again without asking the user. Before, nothing said so.
+* **A refused command line no longer shows an unknown word that starts with
+  `--`** ([#591]). A password that starts with `--`, typed without its
+  option, was taken for an option's name and shown in the error, the
+  `--json` line, and `mailctl-api`'s answer. Now only options mailctl has
+  are named, and any other word is counted. So a misspelt option is counted
+  too: `--pasword` alone reads `unrecognized arguments: 1 word`.
+  * **For scripts**, only the message changed; the code is still
+    `invalid_arguments` and the exit status 2.
 
 FEATURES:
 

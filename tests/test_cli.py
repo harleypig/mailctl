@@ -269,7 +269,7 @@ def test_bad_input_fails_before_any_login(argv, fake_imap, monkeypatch):
         ),
         pytest.param(
             ["mail", "search", "--search", "ALL"],
-            "unrecognized arguments: --search",
+            "unrecognized arguments: 2 words",
             id="search-flag",
         ),
     ],

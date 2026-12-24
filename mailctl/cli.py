@@ -6520,7 +6520,10 @@ class Parser(argparse.ArgumentParser):
 
     # ------------------------------------------------------------------------
     def error(self, message: str) -> NoReturn:
-        self._reject(*json_output.rejection(message))
+        # Built again because a command's own parser knows only its options,
+        # and one of another command is a mistake worth naming.
+        known = json_output.option_names(build_parser())
+        self._reject(*json_output.rejection(message, known=known))
 
     # ------------------------------------------------------------------------
     def refuse(self, message: str, code: str = ARGUMENTS) -> NoReturn:

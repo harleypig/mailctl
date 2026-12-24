@@ -162,13 +162,14 @@ saves it to history. mailctl warns when you use it.
 
 A command line mailctl rejects never quotes a word it could not use, so a
 password typed after a misspelt option, or given to a command that does
-not take one, is not shown back. The error names a long option up to its
-`=`, and a short one only when it stands alone, and counts the other
-words: `unrecognized arguments: --pasword and 1 other word`. A word
-straight after an option, or after `--`, is counted and never named, since
-it may be that option's value. An invalid value is dropped from the
-message, and an error of any other shape reads `the command line was
-refused`. The same holds for the `--json` line and for `mailctl-api`.
+not take one, is not shown back. The error names only options mailctl has,
+a long one up to its `=` and a short one when it stands alone. It counts
+every other word, a misspelt option included:
+`unrecognized arguments: --folder and 2 other words`. A word straight after
+an option, or after `--`, is counted too, since it may be that option's
+value. An invalid value is dropped from the message, and an error of any
+other shape reads `the command line was refused`. The same holds for the
+`--json` line and for `mailctl-api`.
 
 ## Turning off a Sieve extension
 
