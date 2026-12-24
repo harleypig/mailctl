@@ -74,9 +74,9 @@ def imap_session(
     full-address username MXroute expects, where the user setting is not
     one (:func:`login_refused`), the port-to-TLS rule, or the settings that
     name the server. One that says somebody may be altering the connection
-    gains none, since no setting mends it. A ``connection_failed`` also says
-    in ``fields`` whether the login was sent. If it was not, the caller can
-    try again without repeating a password the server may have refused.
+    gains none, since no setting mends it. A ``connection_failed`` or a
+    ``tls_failed`` also says in ``fields`` whether the login was sent. If it
+    was not, trying again repeats no password the server may have refused.
     """
     session = new_imap_session(config, progress)
     login_sent = False
@@ -106,6 +106,7 @@ def imap_session(
         raise MailctlError(
             f"{exc} Port 993 is implicit TLS; port 143 uses STARTTLS.",
             code="tls_failed",
+            fields={"login_sent": login_sent},
         ) from exc
 
     except ImapConnectionError as exc:

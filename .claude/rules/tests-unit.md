@@ -69,8 +69,8 @@ docstring. Read the file before adding to it.
     differs between Python versions. Look for the advice by its words,
     never by `993`: the message holds a random port that may contain it.
   - `test_login_sent.py` — `fields.login_sent` on either half, for a server
-    that hangs up or goes silent at each step: `false` only where no login
-    went out ([#599 - login_sent][i599]).
+    that hangs up, goes silent, or breaks TLS at each step: `false` only
+    where no login went out ([#599 - login_sent][i599]).
 - `config` — the settings ladder, `Secret` rendering `<redacted>`, and
   `MAILCTL_BACKUP_ROOT` taken from the environment only. The utilities'
   half of the backup root is `test_utilities_backup.py`.

@@ -64,6 +64,11 @@ SECURITY:
     TLS and before TLS starts,** on every Python version. The run ends as
     `tls_failed`, and no login is sent. Anything sent before the server
     agreed is ignored.
+* **A TLS failure says whether the login had been sent** ([#591]). Every
+  `tls_failed` error, in the API and under `--json`, now has
+  `fields.login_sent`, as `connection_failed` does. With `true`, the
+  password may already have reached the server, so a client must not send it
+  again without asking the user. Before, nothing said so.
 
 FEATURES:
 
@@ -3002,3 +3007,4 @@ NOTES:
 [#704]: https://github.com/harleypig/mailctl/issues/704
 [#711]: https://github.com/harleypig/mailctl/issues/711
 [#689]: https://github.com/harleypig/mailctl/issues/689
+[#591]: https://github.com/harleypig/mailctl/issues/591
