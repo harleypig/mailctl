@@ -32,18 +32,27 @@ OLD_MOUSE_SO_FAR = re.compile(
     rb"(?<=\x1b\[M)(?:[\x20-\xff]{3}|[\x20-\xff]{1,2}\Z)"
 )
 
-# The start of a paste's mark or of a mouse report, its bytes made safe,
-# that a read ends with.
+# Matches a read that ends partway through a paste's mark or a mouse
+# report, the report's bytes having been made safe.
 BEGUN = re.compile(rb"\x1b(?:\[(?:M!{0,2}|2(?:0[01]?)?)?)?\Z")
 
 # How ``surrogateescape`` marks a byte that is not UTF-8.
 BAD = re.compile("[\udc80-\udcff]")
 
 
+# ----------------------------------------------------------------------------
+def begun_in(part: bytes, ends: bool) -> bytes:
+    """The sequence ``part`` stops partway through, unless it ``ends``
+    there, a mark or the end of the input being next."""
+    found = None if ends else BEGUN.search(part)
+
+    return found[0] if found else b""
+
+
 class Decoder:
     """Decodes as UTF-8 and leaves out what is not. It then calls
-    ``dropped``, without saying what was left out or how much: only which
-    paste, counted from 1, it was in, or 0 for none.
+    ``dropped`` with the number of the paste it was in, counted from 1, or
+    0 for none, and says nothing of what was left out or how much.
 
     In a paste only the bad bytes go. Outside one the whole read does,
     since a bad byte may be part of a character in another encoding or of
@@ -99,19 +108,19 @@ class Decoder:
                 self.dropped(self.pastes)
 
         else:
-            # Textual reads a report whole and ignores it, once its bytes
-            # are ones it can decode.
+            # Once Textual can decode a report's bytes, it reads the report
+            # whole and ignores it.
             part = OLD_MOUSE_SO_FAR.sub(lambda m: b"!" * len(m[0]), part)
             good = self.utf8.decode(part, ends)
 
             if BAD.search(good):
                 self.utf8.reset()
                 self.dropped(0)
+                # A sequence the read ends partway through is kept: without
+                # its start, the rest would be read as keys.
+                good = given.decode() + begun_in(part, ends).decode()
 
-                return given.decode()
-
-        if found := BEGUN.search(part):
-            self.begun = found[0]
+        self.begun = begun_in(part, ends)
 
         return good
 

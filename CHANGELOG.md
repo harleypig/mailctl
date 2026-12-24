@@ -363,8 +363,8 @@ ENHANCEMENTS:
 BUG FIXES:
 
 * **The TUI no longer crashes on input that is not valid UTF-8** ([#666]),
-  typed or pasted. It drops a byte that is not valid, and, outside a paste,
-  any keys that arrived with it, and says so once a run on the row above the
+  typed or pasted. It drops a byte that is not valid and, outside a paste,
+  any keys that arrived with it. It says so once a run, on the row above the
   status line. At the password prompt it clears the field and asks for the
   password again. Attaching tmux again can make the terminal send mouse
   positions in an older format. The TUI now ignores those: they no longer
@@ -372,9 +372,9 @@ BUG FIXES:
 * **A TUI that ends on an unexpected error exits 1 and shows nothing you
   typed** ([#666]). It used to exit 0, with a traceback that could show a
   password. It now prints one line naming the kind of error.
-* **The TUI needs Textual 8.2.5 to 8.2.x** ([#666]). It allowed 8.2.0 to
-  8.2.4, on which it does not start, and later releases, on which the two
-  fixes above might not hold.
+* **The TUI needs Textual 8.2.5 or a later 8.2 release** ([#666]). It used
+  to allow 8.2.0 to 8.2.4, on which it does not start, and releases after
+  8.2, on which the two fixes above might not hold.
 * **An empty or unreadable password, or one given in the wrong place, is
   handled safely** ([#663]). Of the faults below, two could show a whole
   password: one given as the name of a password file, an env file or a

@@ -33,7 +33,7 @@ from textual.widgets import Input
 
 SECRET = "stub-Pa55-666"
 HALF = SECRET[:6].encode()
-AGAIN = "Some of that was not valid text."
+AGAIN = "Some of the password was not valid text. Type it again."
 FOLDERS = {"version": 2, "delimiter": ".", "folders": []}
 DROPPED = "Dropped input that was not valid text."
 STOPPED = "mailctl-tui stopped on an unexpected error"
@@ -316,8 +316,8 @@ def test_a_password_altered_is_not_sent(terminal, scene, reads, size, gap):
     ids=["typed", "pasted", "pasted-with-a-mouse-report"],
 )
 def test_the_field_is_cleared_without_enter(terminal, scene, read):
-    """Typed again as soon as the popup says so, a password is taken the
-    first time, with nothing left before it."""
+    """A password typed as soon as the popup asks for it again is accepted,
+    with nothing left over in front of it."""
     run = terminal()
     run.type(HALF)
     run.type(read)
@@ -427,6 +427,16 @@ MOUSE = b"\x1b[MC\xc8*"
         ),
         ([PASTE + b"a" + MOUSE + b"b" + END], ["paste:ab"], [1]),
         ([b"\xff" + PASTE + b"a" + END], ["paste:a"], [0]),
+        (
+            [b"\xff" + PASTE[:4], PASTE[4:] + b"Yes\r" + END],
+            ["paste:Yes\r"],
+            [0],
+        ),
+        (
+            [b"\xff" + PASTE[:1], PASTE[1:] + b"Yes\r" + END],
+            ["paste:Yes\r"],
+            [0],
+        ),
     ],
     ids=[
         "ascii",
@@ -453,10 +463,13 @@ MOUSE = b"\x1b[MC\xc8*"
         "second-paste",
         "old-mouse-in-a-paste",
         "bad-before-a-paste",
+        "bad-before-a-paste-begun",
+        "bad-before-a-paste-begun-at-its-escape",
     ],
 )
 def test_what_textual_is_given(monkeypatch, reads, keys, dropped):
-    # Slow enough a machine and a split sequence would be two.
+    # On a slow machine, the default delay could run out between two reads
+    # and split one sequence into two.
     monkeypatch.setattr(constants, "ESCAPE_DELAY", 20)
     calls = []
 
@@ -580,12 +593,12 @@ def test_an_error_before_the_interface_opens_says_one_line(
 def test_a_textual_without_the_method_overridden_is_refused(
     monkeypatch, capsys
 ):
-    """Under one, a crash would print every local variable."""
+    """With such a Textual, a crash would print every local variable."""
     monkeypatch.delattr(App, "_fatal_error")
     monkeypatch.setattr(app, "MailctlApp", None)
 
     assert app.main([]) == 1
     assert capsys.readouterr().err == (
-        "mailctl-tui: this version of Textual is not supported; "
-        "reinstall mailctl-tui.\n"
+        "mailctl-tui: the installed version of the Textual library is "
+        "not supported; reinstall mailctl-tui.\n"
     )

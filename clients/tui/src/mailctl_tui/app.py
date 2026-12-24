@@ -146,7 +146,7 @@ class PasswordScreen(ModalScreen[str | None], ClosesOnce):
 
             yield Label(
                 Text(
-                    "Some of that was not valid text. Type the password again."
+                    "Some of the password was not valid text. Type it again."
                 ),
                 id="altered",
             )
@@ -381,9 +381,11 @@ class MailctlApp(App[None]):
         # Whether a fatal error has ended the app. Textual sets a return
         # code for an error raised in a handler, but not for a ``panic``.
         self.died = False
-        # Input dropped as not UTF-8 (#666): how many times, set on the
-        # driver's input thread ahead of the keys that follow; the pastes it
-        # was in, and the pastes seen, each counted from 1.
+        # For input dropped as not UTF-8 (#666). ``drops`` counts the drops;
+        # the driver's input thread raises it before it sends the keys that
+        # follow. ``altered_pastes`` holds the numbers of the pastes that
+        # lost something, the first paste being 1. ``pastes`` counts the
+        # pastes seen.
         self.drops = 0
         self.altered_pastes: set[int] = set()
         self.pastes = 0
@@ -1063,7 +1065,8 @@ class MailctlApp(App[None]):
             self.altered_pastes.add(paste)
 
         elif self.event_loop is not None:
-            # As the driver sends a key, so it keeps its place among them.
+            # Sent the way the driver sends a key, so that it keeps its
+            # place among the keys.
             asyncio.run_coroutine_threadsafe(
                 self.tell_dropped(self.drops), self.event_loop
             )
@@ -1399,8 +1402,8 @@ def main(argv: list[str] | None = None) -> int:
     if not hasattr(App, "_fatal_error"):
         # MailctlApp overrides it to keep what was typed off the screen.
         print(
-            "mailctl-tui: this version of Textual is not supported; "
-            "reinstall mailctl-tui.",
+            "mailctl-tui: the installed version of the Textual library is "
+            "not supported; reinstall mailctl-tui.",
             file=sys.stderr,
         )
 
