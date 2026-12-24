@@ -110,7 +110,12 @@ def load() -> dict:
 
 # ----------------------------------------------------------------------------
 def save(state: dict) -> None:
-    STATE.write_text(json.dumps(state), encoding="utf-8")
+    """Write the state whole: a test may read it at any moment, and a file
+    rewritten in place is empty, then partial, while it is written
+    (#701)."""
+    staged = STATE.with_name(f"{STATE.name}.{os.getpid()}")
+    staged.write_text(json.dumps(state), encoding="utf-8")
+    os.replace(staged, STATE)
 
 
 # ----------------------------------------------------------------------------
