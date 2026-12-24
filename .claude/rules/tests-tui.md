@@ -165,7 +165,7 @@ Add a new file to its row.
 | Drawing, themes, and what is kept between runs | `legibility`, `settings` |
 | Keys faster than the screen is drawn | `quick_scroll`, `quick_places`, `double_dismiss`, `typed_over` |
 | The folder tree, and choosing or changing a folder | `tree`, `refresh_folders`, `folder_actions`, `folder_alias`, `folder_choice`, `subfolder`, `no_match` |
-| Finding, listing, and reading mail | `find`, `leave_search`, `load_more`, `reload`, `follow`, `every_header`, `double_click` |
+| Finding, listing, and reading mail | `find`, `find_message`, `leave_search`, `load_more`, `reload`, `follow`, `every_header`, `double_click` |
 | A read whose connection failed tried again by itself, and every retry stopped once a login is not accepted | `retry` |
 | Changing mail | `mark_read`, `flag`, `delete`, `delete_all`, `move_all` |
 | Filters | `filter_view`, `filter_change`, `form`, `radio`, `save_apply` |

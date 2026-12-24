@@ -26,6 +26,7 @@ from textual.widgets._select import SelectCurrent, SelectOverlay
 from textual.widgets.option_list import Option
 
 from . import render
+from .fit import cut
 from .offer import ADD, enter_binding, key_words
 from .text import one_line
 from .themes import Radio
@@ -116,22 +117,20 @@ OVERLAY_WIDTH = 60
 NAME_WIDTH = 17
 TEXT_WIDTH = OVERLAY_WIDTH - 4
 
+# The columns an entry has beside a scroll bar and its own padding, so that
+# each is one line with a scroll bar or without (#639).
+LINE_WIDTH = TEXT_WIDTH - 4
+
 # A choice: its value, the words in the cell, and the dim words beside it
 # in the list.
 Choice = tuple[str, str, str]
 
 
-# The divider's entry, one row even beside a scroll bar.
-LINE: Choice = (DIVIDER, "─" * (TEXT_WIDTH - 4), "")
+LINE: Choice = (DIVIDER, "─" * LINE_WIDTH, "")
 
 # The account's folders, the server's own and the user's
 # (``tree.folder_groups``).
 FolderGroups = tuple[list[str], list[str]]
-
-
-# ----------------------------------------------------------------------------
-def cut(words: str, width: int) -> str:
-    return words if len(words) <= width else words[: width - 1] + "…"
 
 
 # ----------------------------------------------------------------------------
@@ -280,6 +279,16 @@ class FindingOverlay(SelectOverlay):
         if not self.typed or not query.startswith(self.typed):
             self.before = self.highlighted
 
+        found = self.look_for(query)
+        self.typed = query
+        self.found = found
+        self.missed = found is None
+
+        return found
+
+    # ------------------------------------------------------------------------
+    def look_for(self, query: str) -> int | None:
+        """The entry ``query`` is found in, if any."""
         found = super()._find_search_match(query)
 
         # A note comes after every name, so one is found only where no name
@@ -302,10 +311,6 @@ class FindingOverlay(SelectOverlay):
                 ),
                 None,
             )
-
-        self.typed = query
-        self.found = found
-        self.missed = found is None
 
         return found
 
@@ -403,6 +408,7 @@ class ListSelect(Select[str]):
     PROMPT: ClassVar[str] = ""
     UNFOUND: ClassVar[str] = "No folder here has that name."
     NAME_WIDTH: ClassVar[int] = NAME_WIDTH
+    OVERLAY: ClassVar[type[FindingOverlay]] = FindingOverlay
 
     DEFAULT_CSS = f"""
     ListSelect > SelectOverlay {{
@@ -424,7 +430,7 @@ class ListSelect(Select[str]):
     # ------------------------------------------------------------------------
     def compose(self) -> ComposeResult:
         yield SelectCurrent(self.prompt)
-        yield FindingOverlay(
+        yield self.OVERLAY(
             [words for _, words, _ in self.entries],
             self.UNFOUND,
             [
@@ -467,7 +473,7 @@ class ListSelect(Select[str]):
 
             if beside:
                 prompt.append(" " * (width - prompt.cell_len))
-                prompt.append(cut(beside, TEXT_WIDTH - width), style="dim")
+                prompt.append(cut(beside, LINE_WIDTH - width), style="dim")
 
             listed.append(Option(prompt, disabled=key == DIVIDER))
 
@@ -749,10 +755,11 @@ class MatchRow(Horizontal):
     ``anywhere``, the one it has for "appears anywhere in it"; and
     ``wanted``, whether the row is empty until mailctl gives its value.
     ``NAME`` and ``VALUE`` are the fields it is made of, whose Enter is
-    the form's."""
+    the form's, and ``HEADER`` its drop-down."""
 
     NAME: ClassVar[type[HeaderName]] = HeaderName
     VALUE: ClassVar[type[MatchValue]] = MatchValue
+    HEADER: ClassVar[type[HeaderSelect]] = HeaderSelect
 
     DEFAULT_CSS = """
     MatchRow {
@@ -801,7 +808,7 @@ class MatchRow(Horizontal):
             )
 
         else:
-            yield HeaderSelect(self.entries, self.header, classes="header")
+            yield self.HEADER(self.entries, self.header, classes="header")
 
         yield self.VALUE(
             value=self.value, placeholder="text to look for", classes="value"

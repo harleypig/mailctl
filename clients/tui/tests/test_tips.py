@@ -233,7 +233,7 @@ def test_every_tip_is_58_columns_at_most_and_the_times_are_the_designs():
         "general": 8,
         "mail": 7,
         "mail-tree": 3,
-        "mail-list": 9,
+        "mail-list": 10,
         "mail-message": 3,
         "filters": 4,
         "filters-list": 3,

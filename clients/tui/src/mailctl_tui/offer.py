@@ -779,6 +779,8 @@ COMMANDS: tuple[Command, ...] = (
     # Mail's search form, on the filter form's keys where they do the same;
     # clearing lists the folder whole (#584).
     Command(FIND, "escape", "back", "Close"),
+    # While a value picked from the message is read (#639).
+    Command(FIND, "escape", "stop", "Stop"),
     Command(FIND, "ctrl+s", "search", "Search"),
     Command(FIND, "ctrl+l", "clear", "Clear the search"),
     Command(FIND, "ctrl+n", "add_match", "Add a match"),

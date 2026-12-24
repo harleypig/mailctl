@@ -45,7 +45,7 @@ from textual.widgets import (
 )
 from textual.worker import Worker
 
-from . import folders, popup, render, retry, tips
+from . import derived, folders, popup, render, retry, tips
 from .apply import ApplyScreen
 from .checks import ConnectionCheck
 from .client import ApiError, ApiGone
@@ -510,6 +510,11 @@ class MailScreen(Framed):
         # What was last asked for, and what the listing shown came from:
         # a search refused, stopped or on its way is only the first (#636).
         self.searched: dict | None = None
+        # The criteria last sent from Find, and which of their terms hold a
+        # value picked from a message and never edited, by place among
+        # them; and Find itself, while it is open (#639).
+        self.find_picks: tuple[object, tuple[int, ...]] = (None, ())
+        self.finding: FindScreen | None = None
         self.listed: dict = {}
         # How many messages the open folder held when it was listed; None
         # until that is known (#600).
@@ -1188,17 +1193,28 @@ class MailScreen(Framed):
         """The search form over Mail, holding the search in force, one
         refused or stopped too, in the folder listed (#584)."""
         searched = self.searched or {}
+        asked: dict = searched.get("filter") or {}
         document = self.mailctl.folders
+        criteria, picks = self.find_picks
         form = FindScreen(
             {"folder": self.listing.get("folder"), **searched},
             mail_folders(document) if isinstance(document, dict) else None,
+            self.message,
+            picks if criteria == asked.get("criteria") else (),
         )
+        self.finding = form
         self.app.push_screen(form, lambda answer: self.found(form, answer))
 
     # ------------------------------------------------------------------------
     def found(self, form: FindScreen, answer: str | None) -> None:
         """The search form closed: run what it asks, if anything."""
+        self.finding = None
+
         if answer is not None:
+            self.find_picks = (
+                (form.asked.get("filter") or {}).get("criteria"),
+                form.picks,
+            )
             self.search(form.asked)
 
     # ------------------------------------------------------------------------
@@ -2439,6 +2455,10 @@ class MailScreen(Framed):
         )
         self.source = None
         self.pane_words = ""
+
+        if self.finding is not None:
+            self.finding.know(self.message)
+
         self.show_message()
         self.show_where()
         self.refresh_bindings()
@@ -4354,24 +4374,9 @@ class MailScreen(Framed):
                 headers=[
                     item for item in headers or [] if isinstance(item, dict)
                 ],
-                like=like_params(self.message),
+                like=derived.like_params(self.message),
             )
         )
-
-
-# ----------------------------------------------------------------------------
-def like_params(message: dict) -> dict:
-    """What asks mailctl for the filter for mail like ``message``."""
-    params: dict = {
-        "folder": message.get("folder"),
-        "like": {"uid": message.get("uid")},
-        "build_filter": True,
-    }
-
-    if message.get("uidvalidity") is not None:
-        params["like"]["uidvalidity"] = message["uidvalidity"]
-
-    return params
 
 
 # ----------------------------------------------------------------------------
@@ -4390,7 +4395,7 @@ async def like_filter(screen: Gated, message: dict) -> tuple[dict | None, str]:
     try:
         document = await screen.ask(
             "mail.search",
-            like_params(message),
+            derived.like_params(message),
             doing="Working out what to match",
         )
 
@@ -4629,9 +4634,6 @@ class AddScreen(Framed):
 
     # What it says while values are on their way, whole at 60 columns.
     READING = "Reading values."
-
-    # What a value from the message that no field can show leaves.
-    CANT_SHOW = "A value can't be shown here; type one yourself."
 
     # Why it cannot be saved while its values are on their way (#689).
     STILL_READING = "the values are still being read."
@@ -5081,18 +5083,12 @@ class AddScreen(Framed):
         """Ask mailctl for each row's value from its header under
         ``compare``. Without them the comparison goes back to the one the
         values fit, so the two never disagree."""
-        params = {
-            **(self.like or {}),
-            "filter": {
-                "version": self.version,
-                # mailctl refuses criteria that test nothing, so a
-                # comparison cannot go alone. Nothing is listed, and only
-                # the headers' values are read from the answer.
-                "criteria": {"compare": compare, "unread": True},
-            },
-        }
-        names = dict.fromkeys(header for _match, header in asked)
-        params["like"] = {**params["like"], "derive": ",".join(names)}
+        params = derived.value_params(
+            self.like or {},
+            self.version,
+            compare,
+            [header for _match, header in asked],
+        )
 
         try:
             document = await self.ask(
@@ -5124,13 +5120,7 @@ class AddScreen(Framed):
         that a value the user had seen changed, or that one is missing. A
         header it lacks leaves its row as it is; a value no field can show
         leaves it empty, to be typed."""
-        criteria = (
-            document.get("criteria") if isinstance(document, dict) else None
-        )
-        values = {
-            str(term.get("header")).lower(): str(term.get("value"))
-            for term in (criteria or {}).get("terms", [])
-        }
+        values = derived.values_in(document)
         replaced = unshown = False
         untouched = self.when.untouched_rows()
 
@@ -5140,14 +5130,13 @@ class AddScreen(Framed):
 
             value = values.get(header.lower(), match.text())
             old = match.text()
-            # Only a character no field can show makes the two differ.
-            shows = one_line(value) == " ".join(value.split())
+            shows = derived.shows(value)
             match.fill(value if shows else "")
             replaced = replaced or bool(old and match.text() != old)
             unshown = unshown or not shows
 
         if unshown:
-            return self.CANT_SHOW
+            return derived.CANT_SHOW
 
         return (
             "The values were changed to fit; check them." if replaced else ""
@@ -5170,34 +5159,23 @@ class AddScreen(Framed):
     # ------------------------------------------------------------------------
     def not_fitted(self, exc: ApiError | ApiGone, header_only: bool) -> None:
         """Say that the values could not be read, and how to go on."""
-        if isinstance(exc, ApiError) and (
-            exc.halted == retry.DECLINED
-            or render.error_code(exc) == "password_declined"
-        ):
+        if derived.declined(exc):
             # No key asks again here, so the usual words would mislead.
             self.show_status(
-                "No password given; type the value yourself."
+                derived.NO_PASSWORD
                 if header_only
-                else "No password given; the comparison is back as it was.",
+                else derived.NO_PASSWORD_COMPARISON,
                 attention=True,
             )
 
         elif header_only:
-            self.failed(
-                exc,
-                "Read the header's value",
-                "Couldn't read its value",
-                then="The header is chosen, and its value is empty. Type "
-                "the value yourself.",
-            )
+            heading, then = derived.READ_FAILED
+            self.failed(exc, heading, "Couldn't read its value", then=then)
 
         else:
+            heading, then = derived.COMPARISON_FAILED
             self.failed(
-                exc,
-                "Change the comparison",
-                "Couldn't change the comparison",
-                then="The comparison is back as it was. To change it "
-                "anyway, type the values yourself, then choose it again.",
+                exc, heading, "Couldn't change the comparison", then=then
             )
 
     # ------------------------------------------------------------------------

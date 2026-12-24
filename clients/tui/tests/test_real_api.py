@@ -19,6 +19,7 @@ from conftest import (
     SIZE,
     digest,
     name_it,
+    open_find,
     opened,
     pick,
     put_folder,
@@ -31,6 +32,7 @@ from mailctl_tui.folders import FolderChangeScreen, FolderNameScreen
 from mailctl_tui.frame import menu_entries
 from mailctl_tui.matches import MatchRow
 from mailctl_tui.offer import COMMANDS
+from mailctl_tui.parts import PartOverlay, PartSelect
 from mailctl_tui.screens import (
     AddScreen,
     FolderTree,
@@ -73,6 +75,14 @@ GITHUB_MAIL = (
     "\r\n"
     "All green.\r\n"
 )
+
+# The same, from a list and to two people.
+LIST_MAIL = GITHUB_MAIL.replace(
+    "To: user@example.com\r\n",
+    "To: Amy Example <amy@example.com>, Ben <ben@example.com>\r\n"
+    "List-Id: repo <repo.github.com>\r\n",
+)
+BOTH = "Amy Example <amy@example.com>, Ben <ben@example.com>"
 
 
 # ----------------------------------------------------------------------------
@@ -530,3 +540,67 @@ async def test_a_folder_changed_through_the_real_api(tmp_path, action):
             for path in (tmp_path / "backups").rglob("*")
             if path.is_file()
         ] == [ROUNDCUBE]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("header", "compare", "value"),
+    [
+        ("From", "contains", "noreply@github.com"),
+        ("From", "is", "GitHub <noreply@github.com>"),
+        ("From", "matches", "*noreply@github.com*"),
+        ("List-Id", "contains", "repo.github.com"),
+        ("List-Id", "is", "repo <repo.github.com>"),
+        ("List-Id", "matches", "*repo.github.com*"),
+        ("To", "contains", BOTH),
+        ("To", "is", BOTH),
+        ("To", "matches", f"*{BOTH}*"),
+    ],
+)
+async def test_a_value_picked_in_find_finds_its_message(
+    tmp_path, header, compare, value
+):
+    """#639's check 44: what mailctl gives for a header, put in the row,
+    finds the message it came from, and no other. Break: put in the header
+    as the list shows it, and a pattern finds nothing."""
+    app = real_api(tmp_path)
+    state = tmp_path / "state.json"
+    other = GITHUB_MAIL.replace("noreply@github.com", "boss@example.com")
+    write_whole(
+        state,
+        {
+            **json.loads(state.read_text(encoding="utf-8")),
+            "messages": {"1": other, "2": LIST_MAIL},
+        },
+    )
+
+    async with app.run_test(size=SIZE) as pilot:
+        await reach(pilot, app, PasswordScreen)
+        await pilot.press(*PASSWORD_KEYS)
+        await pilot.press("enter")
+        await reach(pilot, app, MailScreen)
+        await settle(pilot, lambda: len(rows(app)) == 2)
+        mail = app.screen
+        assert isinstance(mail, MailScreen)
+        await settle(pilot, lambda: mail.message.get("uid") == 2)
+        form = await open_find(pilot, app)
+        pick(form, "#compare", compare)
+        await pilot.pause()
+
+        match = next(iter(form.query(MatchRow).results(MatchRow)))
+        overlay = match.query_one(PartOverlay)
+        match.query_one(PartSelect).focus()
+        await pilot.press("enter")
+        await settle(pilot, lambda: overlay.has_focus)
+        overlay.highlighted = [each[0] for each in overlay.entries].index(
+            header
+        )
+        await pilot.press("right", "enter")
+        await settle(pilot, lambda: match.text() == value)
+
+        assert match.chosen() == ("header", header)
+
+        await pilot.press("ctrl+s")
+        await reach(pilot, app, MailScreen)
+        await settle(pilot, lambda: not mail.busy and len(rows(app)) == 1)
+        await settle(pilot, lambda: mail.message.get("uid") == 2)
