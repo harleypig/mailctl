@@ -29,12 +29,15 @@ Two entries of the unit tier's list ([tests-unit.md](tests-unit.md)).
   made (`imap_opened`) and closed (`imap_closed`), so it sees how many
   are still open ([#349][i349]); where its `unreachable` is set, makes
   either server refuse the connection, or fail its TLS handshake where
-  it is `"tls"` ([#352][i352]); records what the IMAP double
-  is asked to write (`imap_writes`); reads UIDVALIDITY afresh on every
-  SELECT, so a folder can be renumbered between plan and execute;
-  refuses CHECKSCRIPT where its `checkscript` is false; advertises its
-  `imap_caps`; and, where its `hold` counts a double's call (`fetch`,
-  `create_folder`, `getscript_bytes`, `checkscript`, `putscript`),
+  it is `"tls"` ([#352][i352]), `only` keeping that to one half; refuses
+  every login on the halves `refuses` names; scripts how each of the next
+  mail connections goes (`mail_connections`: `drops`, `refuses`, `silent`,
+  `unreachable`), so a test can drop one and refuse the login after it;
+  records what the IMAP double is asked to write (`imap_writes`); reads
+  UIDVALIDITY afresh on every SELECT, so a folder can be renumbered between
+  plan and execute; refuses CHECKSCRIPT where its `checkscript` is false;
+  advertises its `imap_caps`; and, where its `hold` counts a double's call
+  (`fetch`, `create_folder`, `getscript_bytes`, `checkscript`, `putscript`),
   notes it in `held` and holds it until the API has a line from the
   client it has not yet read, so a test knows a request was mid-way
   when its cancel arrived ([#280][i280]). `MAILCTL_TEST_DECLINE` names
@@ -94,7 +97,9 @@ Two entries of the unit tier's list ([tests-unit.md](tests-unit.md)).
   reported and the test going on, and the report redacted;
   `config.test` returning `server.test`'s settings and mail parts
   unchanged and the filter half only as connected, and refused, coded
-  as `server.test` is, where a half cannot be reached ([#440][i440]);
+  as `server.test` is, where a half cannot be reached ([#440][i440]),
+  while with `partial` each half's failure is in the document
+  ([#608 - partial check][i608]);
   `server.baseline.save` writing once and refusing a file changed since
   the plan, `show` and `check` reading it, `no_baseline` coded; and
   `config.migrate` moving the old directory once, refusing a clash, a
@@ -122,6 +127,11 @@ Two entries of the unit tier's list ([tests-unit.md](tests-unit.md)).
   and an answer holding no password each refused; the prompt asked again
   after a decline or a refused login, never for a refused password from
   a file; and a request sent while the prompt waits answered after it.
+  A connection lost as a pinned message is read, then a login refused or
+  unanswered: that failure is the error, with its `login_sent`, and no
+  further connection is made ([#599 - login_sent][i599]). A folder rename
+  whose login is refused part-way names what it left undone
+  ([#704 - refused login repeated][i704]).
   Parameters: an action the provider will not emit, criteria a delivered
   message cannot meet, a malformed parameter, and a plan's own content
   sent to its execute are each refused, every value refusal with a code.
@@ -232,3 +242,6 @@ Two entries of the unit tier's list ([tests-unit.md](tests-unit.md)).
 [i232]: https://github.com/harleypig/mailctl/issues/232
 [i362]: https://github.com/harleypig/mailctl/issues/362
 [i377]: https://github.com/harleypig/mailctl/issues/377
+[i599]: https://github.com/harleypig/mailctl/issues/599
+[i608]: https://github.com/harleypig/mailctl/issues/608
+[i704]: https://github.com/harleypig/mailctl/issues/704

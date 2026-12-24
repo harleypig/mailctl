@@ -55,7 +55,16 @@ and `--compare` count as flags, since the document carries its own — and both
 take `--like UID`, which pre-fills the criteria from a message in `--folder`.
 `--like` merges with criteria flags exactly as `mail search --like` does, and
 is refused with `--filter`, since each supplies the whole set. Every one of
-these refusals is made before connecting.
+these refusals is made before connecting. The value `--like` takes depends
+on the comparison, so that the criteria match the message they came from
+([#680 - like under is][i680]): the address or List-Id for `contains`, the
+same between wildcards for `matches`, the whole header for `is`.
+
+**`filter add --replace` keeps a filter creating its folder on delivery**
+([#679 - edit drops :create][i679]). No flag or API parameter says whether
+the filter in place does, so it is read off that filter
+(`rules.keep_delivery_create`) and shown in the plan. It is dropped only
+where the `mailbox` extension is disabled or not offered.
 
 **Dates and message state select delivered mail only** ([#152][i152]).
 `--since`, `--before`, `--older-than`, `--unread`, and `--flagged` are
@@ -104,8 +113,26 @@ transport operations ([#150][i150]).
 falls back to an expunge. `--discard`, `delete_mode = "discard"`, and
 deleting from the trash folder itself are for good, and the prompt says so.
 `--trash` overrides the setting and never deletes for good. A missing UID
-or more than `--max-messages` refuses the whole command. `mail move` takes
-one UID ([#547][i547]).
+or more than `--max-messages` refuses the whole command.
+
+**`mail move UID... FOLDER` refuses in the same way**, and a folder that does
+not exist is refused, never made ([#547][i547],
+[#647 - move several][i647]). One UID keeps the `--json` plan with its one
+`message`, which scripts read; several get `count` and `messages`. In the
+API the parameter decides, `uid` or `uids`, whatever the list's length.
+
+**`folder rename` reports what it could not finish, and exits non-zero.** A
+subscription change that fails is reported and the next one tried. After a
+refused login or a failed connection no other is tried, the account is not
+read back, and each change left is listed with the command that makes it,
+after the advice to check first that `server test` can log in
+([#704 - refused login repeated][i704]). The API's result lists them in
+`subscriptions_not_attempted`. A rename that fails after the folder has
+moved lists the changes not made in the error's
+`fields.subscriptions_not_made`.
+
+**A suggested command can be pasted.** `cli.command_for` quotes each
+argument a shell would split, so build every suggestion with it.
 
 **A UID from an earlier run can carry its folder's UIDVALIDITY**
 ([#204][i204]). `mail search` shows the value, and `mail view`, `mail mark`,
@@ -119,6 +146,12 @@ is used; a bare UID is still taken unchecked.
 by the same code, then one line saying whether the filter server
 connected. It exits as `server test` does.
 
+**`server test` stops at a refused password**, its baseline check included:
+it exits 1 there rather than send the same password to the filter server
+([#704 - refused login repeated][i704]). Drift from the baseline, or any
+other reason it cannot be checked, is one line and does not change the exit
+code.
+
 **`mail senders` counts a folder's mail by address, domain, or List-Id and
 never writes** ([#160][i160]): one search, then headers a page per FETCH,
 refused above `--max-messages` (default 5000) before any header is read.
@@ -130,7 +163,10 @@ exit code. The API's `server.test` returns a document of its own instead,
 built from the same probes by `utilities.server_test`, never from the CLI's
 text. `config.test` returns that document's settings and mail parts, and
 `rules` saying only that the filter server connected; one that cannot
-connect is an error, coded as `server.test`'s is. On a write
+connect is an error, coded as `server.test`'s is. With `partial: true` it
+answers with the document whatever the servers do, each server's own error
+in it. It tries both, but neither without a password, nor one that lacks a
+setting it needs ([#608 - partial check][i608]). On a write
 command `--json` prints the `--dry-run` plan and is refused without
 `--dry-run`, since a document on stdout leaves no room for a prompt; stdout
 holds the document alone, and a failure is one JSON line, the last on
@@ -160,3 +196,8 @@ stands, exit 2's usage block and error line end with a coded JSON line
 [i151]: https://github.com/harleypig/mailctl/issues/151
 [i374]: https://github.com/harleypig/mailctl/issues/374
 [i612]: https://github.com/harleypig/mailctl/issues/612
+[i608]: https://github.com/harleypig/mailctl/issues/608
+[i647]: https://github.com/harleypig/mailctl/issues/647
+[i679]: https://github.com/harleypig/mailctl/issues/679
+[i680]: https://github.com/harleypig/mailctl/issues/680
+[i704]: https://github.com/harleypig/mailctl/issues/704

@@ -93,6 +93,32 @@ tests/container/test_image.py` ([#387][i387]).
   the backup holds the script's exact bytes, the stored script keeps the
   Roundcube rule beside the new one, new mail is filed by it on delivery,
   and the password is on no line of stdout and not on stderr.
+- **Logging in.** `test_starttls_login.py` shows that a real server sends
+  nothing between its OK to STARTTLS and the handshake, so the refusal of
+  such text stops no ordinary login ([#694 - text before mail TLS][i694]).
+  `test_held_login.py` shows that mailctl waits out the answer Dovecot holds
+  back after a refused login ([#690 - filter server connect][i690]), and
+  `test_api_config_test.py` that `config.test` with `partial` reports each
+  server for itself. Dovecot counts refused logins by address, not by
+  test, so one test's refused login can hold back the next test's; a login
+  that succeeds clears the count, which is how `test_held_login.py` ends.
+- **Messages and folders by hand.** `test_move_delete.py` finds each
+  message by its Message-ID, never by the UID mailctl was given: moved, one
+  or a group past one batch, deleted to the trash folder or for good, and a
+  refused group moved not at all ([#548][i548], [#647 - move several][i647]).
+  `test_api_folder_list.py` has another client change the folders between
+  two answers on one connection ([#681 - stale folder list][i681]).
+- **More write paths**, in `test_write_paths.py`: a filter made with
+  `--like` files the message it came from, for each comparison and header
+  ([#680 - like under is][i680]); a replaced filter still creates its folder
+  on delivery ([#679 - edit drops :create][i679]); and `filter apply` over
+  several folders, or all of them but trash, junk, and drafts, under one
+  ceiling. `test_filterset_activation.py` shows by delivered mail which
+  filter set runs ([#551 - activate a filter set][i551]).
+- **Submission** (`test_submission.py`, [#530 - submission server][i530]).
+  Postfix, on 587 and 465, checks logins against this Dovecot and delivers
+  into it. mailctl sends nothing, so these tests send with `smtplib`: they
+  prove the server that sending code will be tested against, not mailctl.
 - **The oracle is not mailctl.** Each test reads the server back with
   sievelib's and IMAPClient's own clients, and a byte-exact claim with the
   script file on the container's disk, so a write that mailctl both gets
@@ -153,7 +179,8 @@ tests/container/test_image.py` ([#387][i387]).
   MXroute ever sends one is unknown; and `redirect` is **not** refused by
   the server, which MXroute's is (mailctl refuses it itself). IMAP runs on
   implicit TLS only: mailctl treats only port 143 as STARTTLS, and
-  Docker's port is not 143.
+  Docker's port is not 143. `test_starttls_login.py` is the exception: it
+  patches the provider's `STARTTLS_PORT` to Docker's.
 - **The certificate and the password.** The container makes a fresh
   self-signed certificate at start (`localhost` / `127.0.0.1`), and only
   the certificate is copied out, for `SSL_CERT_FILE`. The password is
@@ -202,3 +229,12 @@ tests/container/test_image.py` ([#387][i387]).
 [i230]: https://github.com/harleypig/mailctl/issues/230
 [i347]: https://github.com/harleypig/mailctl/issues/347
 [i388]: https://github.com/harleypig/mailctl/issues/388
+[i530]: https://github.com/harleypig/mailctl/issues/530
+[i548]: https://github.com/harleypig/mailctl/issues/548
+[i551]: https://github.com/harleypig/mailctl/issues/551
+[i647]: https://github.com/harleypig/mailctl/issues/647
+[i679]: https://github.com/harleypig/mailctl/issues/679
+[i680]: https://github.com/harleypig/mailctl/issues/680
+[i681]: https://github.com/harleypig/mailctl/issues/681
+[i690]: https://github.com/harleypig/mailctl/issues/690
+[i694]: https://github.com/harleypig/mailctl/issues/694

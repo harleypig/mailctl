@@ -68,23 +68,23 @@ checking nothing.
   execute. A search sends what was typed, leaves an empty folder to the API,
   and names the folder as the API spelt it; a message is read in the listing's
   folder under its UIDVALIDITY, its text keeping its lines with markup shown
-  as characters and control characters escaped, and a key pressed while
-  `mail.view` is held unanswered sends nothing and leaves the search screen, a
-  refused one giving its keys back ([#401][i401]); an alert reaches the panel
-  over another screen. The form is filled in by `mail.search`'s `like`, never
-  from the message's headers, with criteria it has no field for carried as
-  sent; an API refusing `like` or `build_filter` as unknown opens an empty
-  form that says so, and any other -32602 is shown in the API's own words. A
-  key pressed while `like` is held unanswered, by the stub's `hold`, sends
-  nothing and leaves the message screen ([#381][i381]). The plan is shown as
-  the document has it, saving sends `filter.add.execute` the plan's id alone
-  and shows each `event` and where the backup went, Escape sends
-  `plan.discard`, a plan that changes nothing offers no save, and a refused
-  plan or a failed save says so. The form offers only what the provider
-  declares, one capability withheld at a time removing exactly its options;
-  the filter list's keys are not offered over another screen; `subscribe` is
-  sent only beside `create_folder`, and what the user left alone is not sent;
-  and the form opens focused on the first field there is something to give.
+  as characters and control characters escaped. A read held unanswered holds
+  nothing up: Enter asks for nothing more, Escape stops the read, and a
+  refused one is worded in the pane ([#401][i401]). An alert reaches the
+  status line over another screen, and the panel on Filters. The form is
+  filled in by `mail.search`'s `like`, never from the message's headers, with
+  criteria it has no field for carried as sent; an API refusing `like` or
+  `build_filter` as unknown opens an empty form that says so, and any other
+  -32602 is shown in the API's own words. A key pressed while `like` is held
+  unanswered, by the stub's `hold`, sends nothing and leaves the message
+  screen ([#381][i381]). The plan is shown as the document has it, saving
+  sends `filter.add.execute` the plan's id alone and shows each `event` and
+  where the backup went, Escape sends `plan.discard`, a plan that changes
+  nothing offers no save, and a refused plan or a failed save says so. The
+  form offers only what the provider declares, one capability withheld at a
+  time removing exactly its options; `subscribe` is sent only beside
+  `create_folder`, and what the user left alone is not sent; and the form
+  opens focused on Name.
 - **Against the real API** (`test_real_api.py`) — the TUI started on
   mailctl's own `tests/api_child.py`, the real API with its two protocol
   clients replaced by doubles, so this is the stub's contract checked
@@ -96,7 +96,8 @@ checking nothing.
   search, read, a form filled in by the real `like`, plan and execute,
   a backup on disk holding the filter set as it was, the new filter
   stored beside the webmail's, the password asked once, and afterwards
-  no container the app holds it (a `gc` scan). Only the child process
+  no container the app holds it (a `gc` scan). Each change to a filter and
+  to a folder made from the lists runs here too. Only the child process
   imports mailctl.
 - **The guards** (`test_guards.py`) — the two lines ADR 0009 holds the TUI
   to. **It imports nothing from mailctl**: every module of the package is
@@ -119,16 +120,15 @@ checking nothing.
   the walk is checked to reach every module.
 - **The frame** (`test_frame.py`, [#513][i513]) — the acceptance checks
   of the agreed design for the screens the frame has, against the stub:
-  the four sections named on every screen with the current one marked,
-  each kept as it was left; the key map (`?`) listing the screen's keys
-  and the global ones; the command list found by the user's words or the
-  CLI's command path, and reaching a section; Enter in the footer where
-  it acts; Escape back on every screen; a key not usable now dimmed and
+  the sections (`offer.SECTIONS`) named in the Go menu on every one, the
+  current one marked, each kept as it was left; the key map (`?`) listing the
+  screen's keys and the global ones; the command list found by the user's
+  words or the CLI's command path, and reaching a section; Enter in the footer
+  where it acts; Escape back on every screen; a key not usable now dimmed and
   saying why; the quit keys quitting from every screen and `q` and the
-  numbers typing in a text field; the header, the notice line shown only
-  when there is a notice, and the status line cut to one line; leaving
-  Mail while a message opens stopping it; the whole frame by keyboard
-  alone; and no provider word on its screens.
+  numbers typing in a text field; the header, and the status line cut to
+  one line; leaving Mail while a message opens stopping it; the whole
+  frame by keyboard alone; and no provider word on its screens.
 - **The wording guard** (`test_wording.py`, [#259][i259]) — no provider
   word, and no *rule* outside a quoted name, in anything the TUI writes
   on any screen of the first scope: labels, statuses, table cells, form
@@ -139,6 +139,46 @@ checking nothing.
   every screen, a planted "script" line turns it red, and the pattern is
   checked against each word and against the user's words and content.
 
+**Every other file is one subject, most against the stub.** Its docstring says
+what it holds and which design's checks its tests number; read it before
+adding to it. Some checks cover every place by a list kept by hand, so a new
+one is added there: a screen or popup to what `test_wording.py` visits,
+anything that scrolls to `PLACES` in `test_quick_places.py`, and a list
+searched by typing to `LISTS` in `test_no_match.py`.
+
+| Subject | Files, `test_` and `.py` left off |
+|---|---|
+| Menus, keys, and the bottom rows | `menus`, `keys_menus`, `band`, `tips`, `errors`, `waits`, `about` |
+| Drawing, themes, and what is kept between runs | `legibility`, `settings` |
+| Keys faster than the screen is drawn | `quick_scroll`, `quick_places`, `double_dismiss`, `typed_over` |
+| The folder tree, and choosing or changing a folder | `tree`, `folder_actions`, `folder_alias`, `folder_choice`, `subfolder`, `no_match` |
+| Finding, listing, and reading mail | `find`, `leave_search`, `load_more`, `reload`, `follow`, `every_header`, `double_click` |
+| Changing mail | `mark_read`, `flag`, `delete`, `delete_all`, `move_all` |
+| Filters | `filter_view`, `filter_change`, `form`, `radio`, `save_apply` |
+| Account and the connection checks | `account`, `checks`, `config_test`, over `check_documents.py` |
+| A real terminal | `bad_input` |
+
+**What a test of time or speed needs:**
+
+- **Move the clock; do not wait for it.** The tips run on `test_tips.py`'s
+  `Clock` and the mark-read countdown on `test_mark_read.py`'s `by_hand`;
+  each file sets its own, since Textual has no clock to fake
+  ([#597 - tips][i597], [#670 - countdown by hand][i670]).
+- **Post quick keys together.** Pilot's `press` lets the app settle after
+  each key, so it never shows a press lost between two redraws
+  ([#652 - quick key presses][i652]).
+- **Wait for the state, not for a pause.** Mail reads the highlighted
+  message by itself soon after the list is up, so a test that needs no
+  read in flight waits for the message to show
+  ([#676 - first read in flight][i676]).
+- **While a line is dragged, Escape calls off the drag, not a read in
+  flight**: `test_tree.py` and `test_filter_view.py` hold each half with the
+  stub's `hold` ([#705 - drag and Escape][i705]).
+- **What a crash or bad input prints needs a real terminal**, which Pilot
+  is not: `test_bad_input.py` runs the TUI on a pseudo-terminal, and a
+  failure there gives the output's length, never its text, since it may hold
+  a password ([#666 - input not UTF-8][i666]).
+
 [adr9]: ../../adr/0009-python-textual-tui-as-a-separate-package.md
 [i351]: https://github.com/harleypig/mailctl/issues/351
 [i348]: https://github.com/harleypig/mailctl/issues/348
@@ -148,3 +188,9 @@ checking nothing.
 [i513]: https://github.com/harleypig/mailctl/issues/513
 [i641]: https://github.com/harleypig/mailctl/issues/641
 [i674]: https://github.com/harleypig/mailctl/issues/674
+[i597]: https://github.com/harleypig/mailctl/issues/597
+[i652]: https://github.com/harleypig/mailctl/issues/652
+[i666]: https://github.com/harleypig/mailctl/issues/666
+[i670]: https://github.com/harleypig/mailctl/issues/670
+[i676]: https://github.com/harleypig/mailctl/issues/676
+[i705]: https://github.com/harleypig/mailctl/issues/705
