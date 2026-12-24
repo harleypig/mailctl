@@ -144,6 +144,10 @@ LIKE_PARAMETERS = ("like", "build_filter")
 # TODO: #601 - follow_after (advanced): seconds of rest
 FOLLOW_AFTER = 0.2
 
+# After a click on the line beside the folders, or a drag along it, which
+# set no width: whoever did it wanted to scroll (#600).
+WHEEL_HINT = "The wheel scrolls the folders; drag sideways for width."
+
 # How long each second of the countdown before a message is marked read
 # lasts (#519). Tests patch it, for the same reason.
 COUNT_EVERY = 1.0
@@ -510,6 +514,9 @@ class MailScreen(Framed):
         # How many messages the open folder held when it was listed; None
         # until that is known (#600).
         self.total_then: int | None = None
+        # Whether the folders have been read since: an older count says
+        # nothing of the list (#600).
+        self.counted = False
         # Whether what was last asked for is new, its results not shown
         # yet: asked again, it starts at the top (#646).
         self.unshown = True
@@ -636,11 +643,13 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def compose_body(self) -> ComposeResult:
+        tree = FolderTree("Folders", id="tree")
+
         with Horizontal(id="mail"):
             with Vertical(id="folder-pane"):
-                yield FolderTree("Folders", id="tree")
+                yield tree
 
-            yield Divider(id="divider")
+            yield Divider(tree, id="divider")
             # Not "+", which marks a closed folder.
             yield TreeStrip("›", id="tree-strip", markup=False)  # noqa: RUF001
 
@@ -763,6 +772,10 @@ class MailScreen(Framed):
         self.show_status(f"Folder column: back to {usual}.")
 
     # ------------------------------------------------------------------------
+    def tree_scrolls(self) -> bool:
+        return self.query_one("#tree", FolderTree).more_than_fits()
+
+    # ------------------------------------------------------------------------
     def on_divider_drag(self, event: Divider.Drag) -> None:
         """The divider dragged: the width follows the pointer, within its
         limits; let go, it is kept."""
@@ -775,7 +788,12 @@ class MailScreen(Framed):
         if event.x is None:
             self.drag_from = None
             self.refresh_bindings()
-            self.keep_width()
+
+            if not event.sideways and self.tree_scrolls():
+                self.show_status(WHEEL_HINT)
+
+            else:
+                self.keep_width()
 
             return
 
@@ -1450,6 +1468,7 @@ class MailScreen(Framed):
                 not again
                 or isinstance(exc, ApiGone)
                 or retry.never_connected(exc)
+                or retry.tls_unsafe(exc)
                 or retry.login_unaccepted(exc)
             ):
                 self.follow_on()
@@ -1585,6 +1604,8 @@ class MailScreen(Framed):
     def note_total(self) -> None:
         """The folders have been read: the first count after the list is
         the one the list goes with, where the list has not everything."""
+        self.counted = True
+
         if self.total_then is None and self.listing:
             self.total_then = self.total_now()
 
@@ -1595,7 +1616,8 @@ class MailScreen(Framed):
         total = self.total_now()
 
         return (
-            not self.in_search
+            self.counted
+            and not self.in_search
             and None not in (total, self.total_then)
             and total != self.total_then
         )
@@ -1900,6 +1922,7 @@ class MailScreen(Framed):
         self.total_then = (
             None if listing.get("more") else len(listing.get("messages", []))
         )
+        self.counted = False
 
         if self.unshown and not self.in_search:
             self.mailctl.refresher.due_now()

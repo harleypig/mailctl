@@ -127,6 +127,13 @@ def never_connected(exc: BaseException) -> bool:
 
 
 # ----------------------------------------------------------------------------
+def tls_unsafe(exc: BaseException) -> bool:
+    """Whether ``exc`` is TLS failing before a login was sent, which
+    mailctl says not to try again by itself."""
+    return _code(exc) == "tls_failed" and _login_unsent(exc)
+
+
+# ----------------------------------------------------------------------------
 def may_be_silent(exc: BaseException) -> bool:
     """Whether ``exc`` can mean a server is not answering, so that the
     check of the connection would say more; not where the check would send
@@ -277,6 +284,18 @@ def _servers(method: str) -> frozenset[str]:
         return frozenset({MAIL})
 
     return frozenset()
+
+
+# ----------------------------------------------------------------------------
+def mail_answered(call: Call, answer: object) -> bool:
+    """Whether the mail server did what ``call`` asked of it."""
+    if call.method == "config.test":
+        test = answer.get("test") if isinstance(answer, dict) else None
+        half = test.get("mail") if isinstance(test, dict) else None
+
+        return isinstance(half, dict) and half.get("connected") is True
+
+    return MAIL in _servers(call.method) and not isinstance(answer, ApiError)
 
 
 class Retries:

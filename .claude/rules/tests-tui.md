@@ -182,10 +182,11 @@ Add a new file to its row.
   `test_retry.py`'s `pauses` holds each pause before a retry until the test
   ends it, and what was sent is counted from the stub's own record
   ([#599 - retries][i599]).
-- **No test but `test_refresh_folders.py` has the folders read again by
-  themselves.** `conftest.py`'s `no_refresh` stops it, so a test that counts
-  requests has only its own; that file turns it on, and makes one due with
-  `again` ([#600 - folder refresh][i600]).
+- **Only `test_refresh_folders.py` lets the TUI refresh the folders by
+  itself.** Everywhere else `conftest.py`'s `no_refresh` stops the refresh,
+  so a test that counts requests has only its own. `test_refresh_folders.py`
+  turns the refresh back on, and makes one due with `again`
+  ([#600 - folder refresh][i600]).
 - **Post quick keys together.** Pilot's `press` lets the app settle after
   each key, so it never shows a press lost between two redraws
   ([#652 - quick key presses][i652]). `conftest.grab_twice` does the same

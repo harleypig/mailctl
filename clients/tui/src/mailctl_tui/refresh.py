@@ -53,6 +53,7 @@ now: Callable[[], datetime] = datetime.now
 # lost part way, or that could not be sent, was not refused.
 LOGIN = {retry.REFUSED: "Login refused", retry.DECLINED: "Login needed"}
 LOGIN_FAILED = "Login failed"
+NO_CONNECTION = "No connection"
 
 
 class Refresher:
@@ -78,6 +79,9 @@ class Refresher:
         self.read_at: datetime | None = None
         self.failed = False
         self.uncounted = False
+        # TLS with the mail server failed before a login, which is not for
+        # a program to try again; until that server answers something.
+        self.insecure = False
         self.said = ""
         self.timer = None
 
@@ -93,6 +97,12 @@ class Refresher:
         retries = self.app.retries
 
         return "" if retries.may_repeat(retry.MAIL) else retries.why
+
+    # ------------------------------------------------------------------------
+    @property
+    def halted(self) -> bool:
+        """Whether only the user may have the folders read again."""
+        return bool(self.login) or self.insecure
 
     # ########################################################################
     # When
@@ -133,7 +143,7 @@ class Refresher:
         if max(self.due, self.acted_at + QUIET) - monotonic() > SLACK:
             self.arm()
 
-        elif self.held or self.login or not self.on_mail():
+        elif self.held or self.halted or not self.on_mail():
             return
 
         elif self.others_wait():
@@ -206,11 +216,14 @@ class Refresher:
             self.give_way()
 
     # ------------------------------------------------------------------------
-    def answered(self) -> None:
+    def answered(self, call: Call, answer: object) -> None:
         """mailctl has answered something, which may have been a login."""
+        if retry.mail_answered(call, answer):
+            self.insecure = False
+
         self.restate()
 
-        if self.timer is None and not self.login:
+        if self.timer is None and not self.halted:
             self.arm()
 
     # ------------------------------------------------------------------------
@@ -238,7 +251,7 @@ class Refresher:
             if self.wait is wait:
                 self.wait = None
                 self.unread(exc)
-                self.say_login(exc)
+                self.say_halted(exc)
 
             return
 
@@ -303,9 +316,10 @@ class Refresher:
         if self.read_at is None or isinstance(exc, ApiGone):
             return
 
-        # A login not accepted has words of its own.
+        self.insecure = self.insecure or retry.tls_unsafe(exc)
+        # What stops the refreshes has words of its own.
         self.failed = self.failed or not (
-            exc.halted or retry.login_unaccepted(exc)
+            exc.halted or self.insecure or retry.login_unaccepted(exc)
         )
         self.put_off()
 
@@ -331,7 +345,11 @@ class Refresher:
         return render.short_date(self.read_at.isoformat(), now())
 
     # ------------------------------------------------------------------------
-    def login_words(self) -> str:
+    def halted_by(self) -> str:
+        """How the words start for what stopped the refreshes."""
+        if not self.login:
+            return NO_CONNECTION
+
         return LOGIN.get(self.login, LOGIN_FAILED)
 
     # ------------------------------------------------------------------------
@@ -355,13 +373,13 @@ class Refresher:
         if self.every is None or self.read_at is None:
             return ""
 
-        if self.login and self.same_password():
+        if self.same_password():
             return (
-                f"{self.login_words()}; {self.what()} from {self.read_when()}."
+                f"{self.halted_by()}; {self.what()} from {self.read_when()}."
             )
 
-        if self.login:
-            return f"{self.login_words()}; Ctrl+R tries again."
+        if self.halted:
+            return f"{self.halted_by()}; Ctrl+R tries again."
 
         if self.failed:
             what = self.what().capitalize()
@@ -371,17 +389,17 @@ class Refresher:
         return ""
 
     # ------------------------------------------------------------------------
-    def say_login(self, exc: ApiError) -> None:
-        """On the tip row, once, that the refresh's own login was not
-        accepted; another request's has had its popup or prompt."""
-        if exc.halted or not self.login or (mail := self.mail) is None:
+    def say_halted(self, exc: ApiError) -> None:
+        """On the tip row, once, what stopped the refreshes, where it was
+        the refresh's own; another request's has had its popup or prompt."""
+        if exc.halted or not self.halted or (mail := self.mail) is None:
             return
 
         mail.show_status(
             halted_words("", self.login, "Ctrl+R", False)
             if self.same_password()
             else (
-                f"{self.login_words()}; {self.what()} are from "
+                f"{self.halted_by()}; {self.what()} are from "
                 f"{self.read_when()}. Ctrl+R retries."
             ),
             attention=True,

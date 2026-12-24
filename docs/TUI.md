@@ -41,9 +41,9 @@ and the highlighted message under them.
 ### The folders
 
 Enter opens the highlighted folder. The number beside a folder is how many
-messages it holds, read and unread. Where the column is too narrow for a
-number of 1000 or more, it is shortened and rounded down: `1k`, `12k`, `2m`.
-A folder with no number is empty, or its row has no room for one. The marks
+messages it holds, read and unread. A number of 1000 or more is shortened
+and rounded down where the column is too narrow for it: `1k`, `12k`, `2m`. A
+folder with no number is empty, or its row has no room for one. The marks
 beside a name mean:
 
 | Mark | Meaning |
@@ -59,7 +59,9 @@ and type its name again.
 
 `t` hides the folders and shows them again. `>` and `<` make their column
 wider and narrower, and `=` gives it its usual width; you can also drag its
-edge. `v` puts the message beside the list instead of under it.
+edge. With more folders than fit, the thick part of that edge shows which
+are in view, and the wheel or the arrow keys scroll them. `v` puts the
+message beside the list instead of under it.
 
 You can change your folders with these keys in the folder tree, or with the
 Folder menu from anywhere in Mail:
@@ -80,8 +82,8 @@ on Mail, so new mail shows without a key. This waits until you have pressed
 nothing for three seconds, stops for anything you do, and moves nothing you
 are looking at. The list of messages is not read again: when the open folder
 holds more or fewer messages than when you opened it, the lower of the two
-bottom lines says `Folder changed; Ctrl+R lists it.` To read them more or
-less often, or never, set `refresh_folders_every` in
+bottom lines says `Folder changed; Ctrl+R lists it.` To have the folders
+read more or less often, or never, set `refresh_folders_every` in
 [your settings file](#your-settings-file).
 
 Making or renaming a folder shows what it does, then asks. Enter or Escape
@@ -327,10 +329,18 @@ what the screen was reading; a save is left to finish.
 
 ## When something goes wrong
 
-**If the folders cannot be read again**, no popup opens. The lower line says
+**If a later read of the folders fails**, no popup opens. The lower line says
 how old the numbers are, such as `Counts from 14:05; retrying.`, until a read
-works. After a login that was refused, or may have been, they are not read
-again by themselves until a login works.
+works. Two failures are not tried again by themselves:
+
+* **After a login that was refused, or may have been**, the TUI does not read
+  the folders again by itself until a login works. The line says
+  `Login refused; Ctrl+R tries again.`, or `Login failed` where the server
+  did not say why. Where the password came from a file, a command or a
+  setting, it says `Login refused; counts from 14:05.`
+* **After a secure connection to the mail server fails**, the TUI does not
+  read them again by itself until that server answers. The line says
+  `No connection; Ctrl+R tries again.`
 
 **A connection that fails is tried again**, up to three times, after 2, 4
 and 8 seconds, as long as mailctl had not yet sent your login. The lower line

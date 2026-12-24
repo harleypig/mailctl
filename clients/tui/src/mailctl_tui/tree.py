@@ -17,6 +17,9 @@ room for it beside the name: the whole number, or one from 1000 up
 shortened, or none (#600). The count is the folder's own messages, never
 those of the folders inside it; an empty folder, or one the server gave no
 count for, shows none (#584).
+
+The tree has no scroll bar, which would take two columns from every row:
+the line beside it shows which of the folders are in view (#600).
 """
 
 from dataclasses import dataclass, field
@@ -326,6 +329,7 @@ class FolderTree(Tree[str]):
     DEFAULT_CSS = """
     FolderTree {
         overflow-x: hidden;
+        scrollbar-size-vertical: 0;
     }
     """
 
@@ -530,6 +534,31 @@ class FolderTree(Tree[str]):
             self.post_message(self.Changed())
 
         self.point_at(folder)
+
+    # ------------------------------------------------------------------------
+    def in_view(self) -> tuple[int, int, int]:
+        """The first row in view, how many are, and how many there are."""
+        return (
+            self.scroll_offset.y,
+            self.scrollable_content_region.height,
+            self.virtual_size.height,
+        )
+
+    # ------------------------------------------------------------------------
+    def more_than_fits(self) -> bool:
+        _, height, rows = self.in_view()
+
+        return rows > height
+
+    # ------------------------------------------------------------------------
+    def wheel(self, turns: int) -> None:
+        """Scroll as the wheel does over the folders; down where ``turns``
+        is above 0."""
+        self.scroll_to(
+            y=self.scroll_target_y + turns * self.app.scroll_sensitivity_y,
+            animate=False,
+            immediate=True,
+        )
 
     # ------------------------------------------------------------------------
     def room(self) -> int:
@@ -751,10 +780,32 @@ class FolderTree(Tree[str]):
             self.set_open(folder.name, folder.name not in self.open)
 
 
+# ----------------------------------------------------------------------------
+def mark_place(first: int, height: int, rows: int) -> tuple[int, int]:
+    """Where the mark for the rows in view starts on a line ``height``
+    rows long, and how long it is, ``first`` being the first in view of
+    ``rows``. It touches an end of the line only where the first or the
+    last row is in view."""
+    size = max(1, height * height // rows)
+    free, hidden = height - size, rows - height
+
+    if first <= 0:
+        return 0, size
+
+    if first >= hidden:
+        return free, size
+
+    start = max(1, min(round(free * first / hidden), free - 1))
+
+    return min(start, free), size
+
+
 class Divider(Widget):
     """The line right of the folder tree, which a drag widens or narrows
-    the tree by, and a double click puts back to its usual width. Heavy
-    while the pointer is on it or it is being dragged."""
+    the tree by, and a double click puts back to its usual width. Where
+    not every folder fits, a mark on it shows which are in view, and the
+    wheel over it scrolls them (#600). Heavy while the pointer is on it or
+    it is being dragged."""
 
     # A press on it must not start a text selection.
     ALLOW_SELECT = False
@@ -771,27 +822,53 @@ class Divider(Widget):
     class Drag(Message):
         """The divider is being dragged: ``x`` is the pointer's column on
         the screen, ``None`` once the button is let go; ``start`` on the
-        press."""
+        press. ``sideways``, whether the pointer has left the column it
+        was pressed in, and so may be setting the width."""
 
-        def __init__(self, x: int | None, start: bool = False) -> None:
+        def __init__(
+            self, x: int | None, start: bool = False, sideways: bool = False
+        ) -> None:
             super().__init__()
             self.x = x
             self.start = start
+            self.sideways = sideways
 
     class Reset(Message):
         """A double click: the usual width."""
 
     # ------------------------------------------------------------------------
-    def __init__(self, **kwargs) -> None:
+    def __init__(self, folders: FolderTree, **kwargs) -> None:
         super().__init__(**kwargs)
+        self.folders = folders
         self.hot = False
         self.dragging = False
+        self.pressed_at = 0
+        self.sideways = False
+
+    # ------------------------------------------------------------------------
+    def on_mount(self) -> None:
+        for changes in ("scroll_y", "virtual_size"):
+            self.watch(self.folders, changes, self.redraw, init=False)
+
+    # ------------------------------------------------------------------------
+    def redraw(self) -> None:
+        self.refresh()
 
     # ------------------------------------------------------------------------
     def render(self) -> Text:
-        glyph = "┃" if self.hot or self.dragging else "│"
+        heavy = self.hot or self.dragging
+        line, mark = ("┃", "█") if heavy else ("│", "▐")
+        start, size = 0, 0
 
-        return Text("\n".join(glyph for _ in range(self.size.height)))
+        if self.folders.more_than_fits():
+            start, size = mark_place(*self.folders.in_view())
+
+        return Text(
+            "\n".join(
+                mark if start <= row < start + size else line
+                for row in range(self.size.height)
+            )
+        )
 
     # ------------------------------------------------------------------------
     def on_enter(self, event: events.Enter) -> None:
@@ -808,6 +885,8 @@ class Divider(Widget):
         event.stop()
         self.capture_mouse()
         self.dragging = True
+        self.pressed_at = event.screen_x
+        self.sideways = False
         self.refresh()
         self.post_message(self.Drag(event.screen_x, start=True))
 
@@ -817,14 +896,19 @@ class Divider(Widget):
         # reports the button held, Textual's Pilot reports none.
         if self.dragging:
             event.stop()
-            self.post_message(self.Drag(event.screen_x))
+
+            if event.screen_x != self.pressed_at:
+                self.sideways = True
+
+            if self.sideways:
+                self.post_message(self.Drag(event.screen_x, sideways=True))
 
     # ------------------------------------------------------------------------
     def on_mouse_up(self, event: events.MouseUp) -> None:
         if self.dragging:
             event.stop()
             self.end()
-            self.post_message(self.Drag(None))
+            self.post_message(self.Drag(None, sideways=self.sideways))
 
     # ------------------------------------------------------------------------
     def on_mouse_release(self, event: events.MouseRelease) -> None:
@@ -834,7 +918,23 @@ class Divider(Widget):
         # then has the mouse, and the new drag goes on.
         if self.dragging and self.app.mouse_captured is not self:
             self.end()
-            self.post_message(self.Drag(None))
+            self.post_message(self.Drag(None, sideways=self.sideways))
+
+    # ------------------------------------------------------------------------
+    def on_mouse_scroll_down(self, event: events.MouseScrollDown) -> None:
+        self.turn_wheel(event, 1)
+
+    # ------------------------------------------------------------------------
+    def on_mouse_scroll_up(self, event: events.MouseScrollUp) -> None:
+        self.turn_wheel(event, -1)
+
+    # ------------------------------------------------------------------------
+    def turn_wheel(self, event: events.MouseEvent, turns: int) -> None:
+        event.stop()
+
+        # With either held, the wheel scrolls sideways, as Textual has it.
+        if not (event.ctrl or event.shift):
+            self.folders.wheel(turns)
 
     # ------------------------------------------------------------------------
     def on_click(self, event: events.Click) -> None:

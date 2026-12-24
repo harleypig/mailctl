@@ -487,7 +487,7 @@ class MailctlApp(App[None]):
     # ------------------------------------------------------------------------
     def api_answered(self, call: Call, answer: object) -> None:
         self.retries.answered(call, answer)
-        self.refresher.answered()
+        self.refresher.answered(call, answer)
 
     # ------------------------------------------------------------------------
     async def on_mount(self) -> None:
