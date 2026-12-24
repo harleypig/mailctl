@@ -244,17 +244,16 @@ async def test_a_drag_keeps_the_width_in_the_state_file(scene):
 
 # ----------------------------------------------------------------------------
 async def test_the_next_run_carries_on_from_the_next_tip(scene):
-    """Check 28's second half: Show a tip, quit, start again, and the tip
-    after it is the first shown. Break: start each run from tip 1 and this
-    goes red."""
+    """Check 28's second half: quit, start again, and the general tip
+    after the last one shown is the first. Break: start each run from tip 1
+    and this goes red."""
     scene.flow(folders=FOLDERS)
     app = scene.app()
 
     async with app.run_test(size=SMALL) as pilot:
         await ready(pilot, app)
-        app.action_show_tip()
         shown_last = app.notice
-        after = app.next_tip
+        after = 1
 
     assert state()["next_tip"] == after
 

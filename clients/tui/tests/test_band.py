@@ -4,8 +4,8 @@ line; and the tip row's turns, a notification clearing, a blank turn,
 then one whole tip at a time.
 
 Textual has no clock a test can move, so the tests shorten
-``tips.TIP_SECONDS`` before the app is built; one plain check pins its
-real value.
+``tips.TIP_SECONDS`` before the app is built. Which tip shows, and when,
+is test_tips.py's.
 """
 
 import asyncio
@@ -15,12 +15,10 @@ from conftest import CAPABILITIES, name_it, reach, settle
 from mailctl_tui import tips
 from mailctl_tui.account import AccountScreen
 from mailctl_tui.client import ApiError
-from mailctl_tui.frame import KeyMapScreen, MenuScreen
-from mailctl_tui.offer import MAIL
+from mailctl_tui.frame import MenuScreen
 from mailctl_tui.screens import AddScreen, MailScreen
 from mailctl_tui.sections import FiltersScreen
-from mailctl_tui.tips import TIPS, fits
-from test_filter_view import five, on_filters
+from mailctl_tui.tips import LISTS, TIPS, fits
 from test_flow import open_form
 
 SMALL = (80, 24)
@@ -62,12 +60,6 @@ async def listed(pilot, app) -> MailScreen:
 # ############################################################################
 # The band
 # ############################################################################
-
-
-# ----------------------------------------------------------------------------
-def test_a_turn_is_fifteen_seconds():
-    """The tests below shorten it; this holds the real value."""
-    assert tips.TIP_SECONDS == 15.0
 
 
 # ----------------------------------------------------------------------------
@@ -124,16 +116,6 @@ async def test_the_band_on_every_section_and_the_form(scene):
 
 
 # ----------------------------------------------------------------------------
-def test_every_tip_fits_80_columns_and_names_a_bound_key():
-    """A tip too long for 80 columns would never be shown there, which
-    looks like working; a tip naming a key no command has would lie."""
-    for tip in TIPS:
-        assert fits(tip.text(), 80), tip.text()
-        assert tip.text().startswith("Tip: ")
-        assert "None" not in tip.text()
-
-
-# ----------------------------------------------------------------------------
 async def test_a_notification_clears_then_a_blank_turn_then_a_tip(
     scene, quick
 ):
@@ -181,144 +163,24 @@ async def test_a_newer_notification_starts_the_clock_again(scene, monkeypatch):
 
 
 # ----------------------------------------------------------------------------
-async def test_tips_turn_one_whole_tip_at_a_time(scene):
-    """Check 24: a whole round, each one tip from the list, in order, and
-    never two joined."""
-    scene.flow(folders=FOLDERS)
-    app = scene.app()
-
-    async with app.run_test(size=SMALL) as pilot:
-        await listed(pilot, app)
-        await settle(pilot, lambda: app.filters is not None)
-        texts = [tip.text() for tip in TIPS]
-        seen = []
-
-        for _ in TIPS:
-            app.action_show_tip()
-            seen.append(app.notice)
-
-        for words in seen:
-            assert words in texts
-            assert words.count("Tip:") == 1
-            assert fits(words, 80)
-
-        assert sorted(seen) == sorted(texts)
-
-
-# ----------------------------------------------------------------------------
-@pytest.mark.parametrize("over", [False, True], ids=["", "under a popup"])
-async def test_no_tip_names_a_key_that_does_something_else_here(scene, over):
-    """A round in Filters, where ``t``, ``a``, ``u``, ``m`` and Delete are
-    not Mail's (#521); in Mail each is shown. Break: show every tip in every
-    section, or judge it by the popup on top."""
-    scene.write(capabilities=CAPABILITIES, filters=five())
-    app = scene.app()
-    wrong = {
-        tip.text()
-        for tip in TIPS
-        for screen, action in tip.keys
-        if (screen, action)
-        in {(MAIL, a) for a in ("tree", "add_like", "delete", "source")}
-    }
-
-    assert len(wrong) == 4
-
-    def a_round() -> set[str]:
-        seen = set()
-
-        for _ in range(len(TIPS) * 2):
-            app.action_show_tip()
-            seen.add(app.notice)
-
-        return seen
-
-    async with app.run_test(size=SMALL) as pilot:
-        await settle(pilot, lambda: app.filters is not None)
-
-        assert wrong <= a_round()
-
-        await on_filters(pilot, app)
-
-        if over:
-            await pilot.press("question_mark")
-            await reach(pilot, app, KeyMapScreen)
-
-        seen = a_round()
-
-        assert not seen & wrong
-        # Its own keys, and one of Mail's that it does not use.
-        assert any("In Filters, x applies" in each for each in seen)
-        assert any("deletes every message listed" in each for each in seen)
-
-
-# ----------------------------------------------------------------------------
-async def test_a_tip_wrong_in_the_next_section_goes_with_the_key(scene):
-    """Break: leave Mail's tip on the row until its time is up."""
-    scene.write(capabilities=CAPABILITIES, filters=five())
-    app = scene.app()
-
-    async with app.run_test(size=SMALL) as pilot:
-        await settle(pilot, lambda: app.filters is not None)
-        app.next_tip = next(
-            i
-            for i, tip in enumerate(TIPS)
-            if "hides the folder tree" in tip.words
-        )
-        app.reminders = []
-        app.action_show_tip()
-
-        assert "hides the folder tree" in app.notice
-
-        await on_filters(pilot, app)
-
-        assert "hides the folder tree" not in app.notice
-        assert app.notice.startswith("Tip:")
-
-
-# ----------------------------------------------------------------------------
-async def test_a_tip_too_wide_for_the_row_is_skipped(scene):
-    """Check 25: at 60 columns a tip of more than 58 characters is never
-    shown, and the next that fits takes its turn. Break: cut the tip to
-    the row and this goes red."""
-    long = [tip.text() for tip in TIPS if not fits(tip.text(), 60)]
-
-    assert long, "no tip is too wide for 60 columns: the check reads nothing"
-
-    scene.flow(folders=FOLDERS)
-    app = scene.app()
-
-    async with app.run_test(size=(60, 24)) as pilot:
-        await listed(pilot, app)
-        seen = []
-
-        for _ in range(len(TIPS) * 2):
-            app.action_show_tip()
-            seen.append(app.notice)
-
-        assert seen and all(words and fits(words, 60) for words in seen)
-        assert not set(seen) & set(long)
-
-
-# ----------------------------------------------------------------------------
-async def test_a_resize_replaces_a_tip_that_no_longer_fits(scene):
-    """Break: leave the tip to be cut by the narrower row."""
+async def test_a_row_too_narrow_for_a_tip_shows_one_that_fits(scene):
+    """A tip is shown whole or not at all, even on a terminal narrower than
+    the tips are written for. Break: leave the tip to be cut by the
+    narrower row, or show the next whatever its width."""
     scene.flow(folders=FOLDERS)
     app = scene.app()
 
     async with app.run_test(size=WIDE) as pilot:
         await listed(pilot, app)
-        long = next(
-            i for i, tip in enumerate(TIPS) if not fits(tip.text(), 60)
-        )
-        app.next_tip = long
-        app.action_show_tip()
-
-        assert app.notice == TIPS[long].text()
-
-        await pilot.resize_terminal(60, 24)
+        await pilot.resize_terminal(50, 24)
         await pilot.pause()
 
-        assert app.notice and fits(app.notice, 60)
+        assert app.notice != TIPS[0].text()
+
+        for _ in range(30):
+            assert app.notice and fits(app.notice, 50)
+
+            app.action_show_tip()
 
 
 # ----------------------------------------------------------------------------
@@ -358,7 +220,6 @@ async def test_help_show_a_tip_shows_the_next_at_once(scene):
 
     async with app.run_test(size=SMALL) as pilot:
         await listed(pilot, app)
-        before = app.next_tip
         app.record("something happened")
         await pilot.press("alt+h")
         await reach(pilot, app, MenuScreen)
@@ -369,7 +230,7 @@ async def test_help_show_a_tip_shows_the_next_at_once(scene):
         await pilot.press(*["down"] * index, "enter")
         await settle(pilot, lambda: app.notice.startswith("Tip: "))
 
-        assert app.notice == TIPS[before].text()
+        assert app.notice == LISTS["mail-list"][0].text()
 
 
 # ----------------------------------------------------------------------------

@@ -73,6 +73,10 @@ DEFAULT_API = "mailctl-api"
 # goes to the status line alone, so a burst raises one toast (R18).
 TOAST_SECONDS = 5.0
 
+# The row's time counts as up when no more than this many seconds of it
+# are left.
+SLACK = 0.01
+
 # The global commands the "mailctl stopped" screen leaves on: only the way
 # out, since nothing else has an API to talk to (section 3.10).
 WHILE_STOPPED = {"quit", "quit_now"}
@@ -359,25 +363,41 @@ class MailctlApp(App[None]):
         # out, while it does.
         self.event_sink: Callable[[dict], None] | None = None
         # What is remembered from run to run: the folder column's width as
-        # chosen, the folders open, and the tip to show next (#584).
+        # chosen, the folders open, and where each list of tips has got to
+        # (#584, #597).
         self.folder_width = self.prefs.folder_width
         # The filter list's height as chosen; 0 is under the last filter.
         self.filter_list = self.prefs.filter_list
         self.open_folders: set[str] = set(self.prefs.open_folders)
-        self.next_tip = self.prefs.next_tip
+        self.turns = tips.Turns(
+            {tips.GENERAL: [self.prefs.next_tip], **self.prefs.tip_lists}
+        )
         # The tip row: a notification, then blank, then the tips in turn,
-        # each for tips.TIP_SECONDS; and the reminders a round starts with.
+        # each for tips.TIP_SECONDS; and the reminders that go before the
+        # next tip.
         self.notice_is_tip = False
-        # The tip on the row; None for a reminder, or nothing.
+        # The tip on the row, None for a reminder or nothing; and the last
+        # one shown, which is not shown again next.
         self.tip: tips.Tip | None = None
+        self.last_tip: tips.Tip | None = None
         self.row_state = "tip"
         self.row_timer: Timer | None = None
         self.message_timer: Timer | None = None
         self.reminders: list[str] = []
-        # The tips of the screen shown, still to come this round, ahead of
-        # the general ones; and which screen's they are.
-        self.own_tips: list[tips.Tip] = []
-        self.own_for: tuple[tips.Tip, ...] = ()
+        # ``row_age`` is how long the row had shown its words when its time
+        # last started or stopped. ``row_since`` is when its time last
+        # started, or None while it is stopped.
+        self.row_age = 0.0
+        self.row_since: float | None = None
+        # The screen and pane the focus is in, and since when; and those
+        # whose tips have been shown this run (#597).
+        self.place: tuple[str, str] | None = None
+        self.place_since = 0.0
+        self.arrived: set[tuple[str, str]] = set()
+        # Whether the user has pressed a key or clicked yet.
+        self.acted = False
+        # Set as the app quits, so that no timer starts again (#696).
+        self.quitting = False
         # Whether a fatal error has ended the app. Textual sets a return
         # code for an error raised in a handler, but not for a ``panic``.
         self.died = False
@@ -439,7 +459,7 @@ class MailctlApp(App[None]):
         # stack, and an Input mounting then asks for a screen there is
         # none of, in a real terminal though not under Pilot.
         await self.switch_mode("mail")
-        self.action_show_tip()
+        self.show_tip()
         self.start()
 
     # ------------------------------------------------------------------------
@@ -904,7 +924,8 @@ class MailctlApp(App[None]):
         self.prefs.folder_width = self.folder_width
         self.prefs.filter_list = self.filter_list
         self.prefs.open_folders = sorted(self.open_folders)
-        self.prefs.next_tip = self.next_tip
+        self.prefs.tip_lists = dict(self.turns.places)
+        self.prefs.next_tip = self.prefs.tip_lists.pop(tips.GENERAL)[0]
 
         try:
             prefs.save_state(self.state_path, self.prefs, self.prefs_path)
@@ -1024,15 +1045,20 @@ class MailctlApp(App[None]):
         self.push_screen(MenuScreen(screen, name))
 
     # ------------------------------------------------------------------------
-    def on_resize(self, event: events.Resize) -> None:
+    def on_resize(self) -> None:
         """A menu open is closed, rather than left where its title was; a
         tip the row has become too narrow for gives way to one that fits,
         where a notification is cut instead (#584)."""
         if isinstance(self.screen, MenuScreen):
             self.screen.dismiss()
 
-        if self.notice_is_tip and not tips.fits(self.notice, event.size.width):
-            self.show_tip()
+        # Later, once the app's own size is the new one.
+        self.call_later(self.refit_tip)
+
+    # ------------------------------------------------------------------------
+    def refit_tip(self) -> None:
+        if self.notice_is_tip and not tips.fits(self.notice, self.size.width):
+            self.show_tip(reminders=False)
 
     # ------------------------------------------------------------------------
     async def saved(self) -> None:
@@ -1066,10 +1092,7 @@ class MailctlApp(App[None]):
         """Show ``words`` on the tip row at once, in place of what was
         there, for ``tips.TIP_SECONDS``; one too long is cut, never
         skipped (#584)."""
-        self.notice_is_tip = False
-        self.notice = words
-        self.row_state = "notification"
-        self.restart_row()
+        self.put_row(words, "notification")
 
     # ------------------------------------------------------------------------
     def dropped(self, paste: int) -> None:
@@ -1127,14 +1150,138 @@ class MailctlApp(App[None]):
         self.reminders = self.reminders_now()
 
     # ------------------------------------------------------------------------
-    def restart_row(self) -> None:
+    def put_row(
+        self, words: str, state: str, tip: tips.Tip | None = None
+    ) -> None:
+        """Put ``words`` on the row, from the start of their time."""
+        self.notice_is_tip = state != "notification"
+        self.notice = words
+        self.row_state = state
+        self.tip = tip
+        self.row_age = 0.0
+        self.row_since = time.monotonic() if self.row_runs() else None
+        self.time_row()
+
+    # ------------------------------------------------------------------------
+    def framed(self) -> Framed | None:
+        """The framed screen shown, under a popup or not."""
+        for screen in reversed(self.screen_stack):
+            if isinstance(screen, Framed):
+                return screen
+
+        return None
+
+    # ------------------------------------------------------------------------
+    def row_runs(self) -> bool:
+        """Whether the row's time runs: a tip's, or a reminder's, only
+        while nothing covers it, a popup or a menu included (#597)."""
+        if self.row_state != "tip":
+            return True
+
+        framed = self.framed()
+
+        return (
+            framed is not None
+            and framed is self.screen
+            and not framed.note_words
+            and not framed.prompt_words
+        )
+
+    # ------------------------------------------------------------------------
+    def row_shown(self) -> float:
+        """How long the row has shown what it shows, in seconds."""
+        if self.row_since is None:
+            return self.row_age
+
+        return self.row_age + time.monotonic() - self.row_since
+
+    # ------------------------------------------------------------------------
+    def row_moved(self) -> None:
+        """The screen, the focus, or what covers the row may have changed:
+        see where the user is, take off a tip that is not true there, and
+        time the row again."""
+        framed = self.framed()
+
+        if framed is None or not self.is_running or self.quitting:
+            return
+
+        now = time.monotonic()
+        pane = framed.pane_with_focus()
+
+        # A screen with panes, none with the focus: still where it was.
+        if pane or framed.SCREEN not in tips.PANES:
+            place = (framed.SCREEN, pane)
+
+            if not self.acted:
+                # Where the TUI starts is not an arrival, and the screen
+                # moves the focus about as it mounts.
+                self.arrived = {place}
+
+            if place != self.place:
+                self.place, self.place_since = place, now
+
+        if self.tip is not None and not tips.stays(
+            self.tip, framed.SCREEN, framed.takes_text()
+        ):
+            self.show_tip(reminders=False)
+
+            return
+
+        if self.row_runs() == (self.row_since is None):
+            self.row_age = self.row_shown()
+            self.row_since = now if self.row_since is None else None
+            # Whatever covered the row restarts the wait on arriving, so the
+            # focus must rest again from now.
+            self.place_since = now
+
+        self.time_row()
+
+    # ------------------------------------------------------------------------
+    def arriving(self) -> bool:
+        """Whether a tip is on the row, and the user is where no tip of
+        the place's has been shown this run."""
+        return (
+            tips.SHOW_TIPS
+            and self.tip is not None
+            and self.place is not None
+            and self.place[0] in tips.SCREENS
+            and self.place not in self.arrived
+        )
+
+    # ------------------------------------------------------------------------
+    def row_due(self) -> float:
+        """The seconds until the row changes: when its time is up, or
+        sooner on an arrival, once the focus has rested and the tip has
+        had its least time."""
+        due = tips.TIP_SECONDS - self.row_shown()
+
+        if self.arriving():
+            rested = time.monotonic() - self.place_since
+            due = min(
+                due,
+                max(
+                    tips.REST_SECONDS - rested,
+                    tips.LEAST_SECONDS - self.row_shown(),
+                ),
+            )
+
+        return due
+
+    # ------------------------------------------------------------------------
+    def time_row(self) -> None:
         if self.row_timer is not None:
             self.row_timer.stop()
+            self.row_timer = None
 
-        self.row_timer = self.set_timer(tips.TIP_SECONDS, self.row_turn)
+        if self.row_since is not None and not self.quitting:
+            self.row_timer = self.set_timer(
+                max(SLACK, self.row_due()), self.row_turn
+            )
 
     # ------------------------------------------------------------------------
     def stop_timers(self) -> None:
+        self.quitting = True
+
         for timer in (self.row_timer, self.message_timer):
             if timer is not None:
                 timer.stop()
@@ -1145,28 +1292,32 @@ class MailctlApp(App[None]):
     def row_turn(self) -> None:
         """The row's time is up: a notification clears, and the row stays
         blank for a turn before the tips come back, the reminders first;
-        after that, the next tip."""
+        after that, the next tip. Or a tip gives way to one of the place
+        the user has arrived in."""
         # The app is closing and its screens may be gone (#696).
         if not self.is_running:
             return
 
+        # Something changed as the timer ran out: covered, or a new time.
+        if self.row_since is None or self.row_due() > SLACK:
+            self.time_row()
+
+            return
+
         if self.row_state == "notification":
-            self.notice_is_tip = True
-            self.notice = ""
-            self.tip = None
-            self.row_state = "blank"
+            self.put_row("", "blank")
             self.reminders = self.reminders_now()
 
         else:
-            self.show_tip()
-
-        self.restart_row()
+            # A reminder does not cut a tip short.
+            up = tips.TIP_SECONDS - self.row_shown() <= SLACK
+            self.show_tip(reminders=up)
 
     # ------------------------------------------------------------------------
     def reminders_now(self) -> list[str]:
-        """What a round of tips starts with, so a notification cleared is
-        not lost: the server's alerts this session, and the old name's
-        line."""
+        """What comes before the next tip once a notification or a message
+        clears, so that it is not lost: the server's alerts this session,
+        and the old name's line."""
         found = []
 
         if count := len(self.alerts):
@@ -1181,87 +1332,63 @@ class MailctlApp(App[None]):
         return found
 
     # ------------------------------------------------------------------------
-    def tip_applies(self, tip: tips.Tip) -> bool:
-        """Whether ``tip`` is true of the framed screen shown, under a
-        popup or not."""
-        framed = [s for s in self.screen_stack if isinstance(s, Framed)]
+    def show_tip(self, reminders: bool = True, asked: bool = False) -> None:
+        """The next reminder, where ``reminders`` may come first, or else
+        the next tip; the row is blank where there is neither. With the
+        tips off, a tip only where the user ``asked`` for one."""
+        while reminders and self.reminders:
+            words = self.reminders.pop(0)
 
-        return tip.applies(
+            if tips.fits(words, self.size.width):
+                self.put_row(words, "tip")
+
+                return
+
+        tip = self.next_tip() if tips.SHOW_TIPS or asked else None
+        self.put_row(tip.text() if tip else "", "tip", tip)
+
+        if tip is not None:
+            # The next run carries on from the next tip.
+            self.keep_state()
+
+    # ------------------------------------------------------------------------
+    def next_tip(self) -> tips.Tip | None:
+        framed = self.framed()
+
+        if framed is None:
+            return None
+
+        # In a place not shown a tip of its own yet, the round starts there.
+        if self.place is not None and self.place not in self.arrived:
+            self.arrived.add(self.place)
+            self.turns.turn = tips.Turns.PANE
+
+        here = tips.Here(
+            framed.SCREEN,
+            framed.pane_with_focus(),
+            framed.tip_states(),
             self.capabilities,
-            self.filters is not None,
-            framed[-1].SCREEN if framed else "",
+            self.size.width,
+            framed.takes_text(),
         )
+        tip = self.turns.take(here, self.last_tip)
 
-    # ------------------------------------------------------------------------
-    def check_tip(self) -> None:
-        """Another screen is shown: a tip that is wrong there makes way for
-        the next (#521)."""
-        if (
-            self.notice_is_tip
-            and self.tip is not None
-            and not self.tip_applies(self.tip)
-        ):
-            self.show_tip()
+        if self.turns.round_over:
+            self.turns.round_over = False
+            self.reminders = self.reminders_now()
 
-    # ------------------------------------------------------------------------
-    def show_tip(self) -> None:
-        """The next reminder or tip that applies here and fits the row
-        whole; the row is blank where none does."""
-        columns = self.size.width
-        tried = 0
+        self.last_tip = tip or self.last_tip
 
-        if (own := tips.own(self.screen)) is not self.own_for:
-            # Another screen: its own tips come next.
-            self.own_for = own
-            self.own_tips = list(own)
-
-        self.tip = None
-
-        while tried <= len(tips.TIPS) + len(self.reminders) + len(own):
-            tried += 1
-
-            if self.reminders:
-                words = self.reminders.pop(0)
-
-                if tips.fits(words, columns):
-                    break
-
-                continue
-
-            if self.own_tips:
-                tip = self.own_tips.pop(0)
-
-            else:
-                tip = tips.TIPS[self.next_tip % len(tips.TIPS)]
-                self.next_tip = (self.next_tip + 1) % len(tips.TIPS)
-
-                if self.next_tip == 0:
-                    # A round is over; the next starts with the reminders,
-                    # then the screen's own tips.
-                    self.reminders = self.reminders_now()
-                    self.own_tips = list(own)
-
-            words = tip.text()
-
-            if self.tip_applies(tip) and tips.fits(words, columns):
-                self.tip = tip
-
-                break
-
-        else:
-            words = ""
-
-        self.notice_is_tip = True
-        self.notice = words
-        self.row_state = "tip"
-        # The next run carries on from the next tip.
-        self.keep_state()
+        return tip
 
     # ------------------------------------------------------------------------
     def action_show_tip(self) -> None:
-        """The next tip, now, for a whole turn."""
-        self.show_tip()
-        self.restart_row()
+        """The next tip, now, for a whole turn; a reminder that was due,
+        or that a notification cut short now owes, comes after it."""
+        if self.row_state == "notification":
+            self.reminders = self.reminders_now()
+
+        self.show_tip(reminders=False, asked=True)
 
     # ------------------------------------------------------------------------
     async def action_quit(self) -> None:

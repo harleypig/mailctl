@@ -18,7 +18,7 @@ from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.screens import FolderTree, MailScreen
 from mailctl_tui.scroll import TextPane
 from mailctl_tui.sections import FiltersScreen
-from mailctl_tui.tips import TIPS
+from mailctl_tui.tips import LISTS
 from test_delete import SMALL, idle, sent
 from test_flow import shown
 from test_follow import MESSAGES, listing
@@ -1034,7 +1034,12 @@ async def test_account_is_3_and_4_is_no_key(scene):
 
         assert "Go to Account" in entries
         assert not [words for words in entries if "Folders" in words]
-        assert not [tip for tip in TIPS if "Folders" in tip.text()]
+        assert not [
+            tip
+            for tips in LISTS.values()
+            for tip in tips
+            if "Folders" in tip.text()
+        ]
 
 
 # ############################################################################

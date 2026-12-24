@@ -240,7 +240,6 @@ class FiltersScreen(Framed):
     SCREEN = FILTERS
     SECTION = "filters"
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(FILTERS)]
-    TIPS = tips.FILTERS_TIPS
 
     # The list's columns: what the filter is and does share the width, and
     # its number and its state keep theirs, never cut (R19, D5, D7).
@@ -383,6 +382,19 @@ class FiltersScreen(Framed):
             return FILTER_LIST
 
         return FILTER_PANE if isinstance(focused, FilterText) else ""
+
+    # ------------------------------------------------------------------------
+    def tip_states(self) -> frozenset[str]:
+        # Composing: the list is not there yet.
+        if not self.query("#filters"):
+            return frozenset()
+
+        holds = {
+            tips.BROKEN: any(self.broken_rows()),
+            tips.OFF: bool(self.highlighted_filter()) and not self.filter_on,
+        }
+
+        return frozenset(name for name, held in holds.items() if held)
 
     # ------------------------------------------------------------------------
     def on_descendant_focus(self) -> None:
