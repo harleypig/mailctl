@@ -22,7 +22,7 @@ from textual.widgets.option_list import Option
 from . import render
 from .client import ApiError, ApiGone
 from .frame import Framed
-from .offer import APPLY, FILTERS, bindings, command, key_words
+from .offer import APPLY, FILTERS, MAIL, bindings, command, key_words
 from .popup import CeilingScreen
 from .scroll import ScrollPane
 from .wait import Stopped, Wait
@@ -267,6 +267,7 @@ class ApplyScreen(Framed):
                 command(FILTERS, "apply").description.rstrip("."),
                 "Couldn't find the mail",
                 "Enter",
+                also=self.how_to_create(exc),
             )
 
             return
@@ -278,6 +279,17 @@ class ApplyScreen(Framed):
 
         if self.plan.get("over_limit"):
             self.over_limit(self.count(), self.plan.get("max_messages"))
+
+    # ------------------------------------------------------------------------
+    def how_to_create(self, exc: ApiError | ApiGone) -> str:
+        """How to make the folder take mail, where ``exc`` says that it
+        holds only folders; empty otherwise (#711)."""
+        if render.error_code(exc) != render.PARENT_ONLY:
+            return ""
+
+        key = key_words(command(MAIL, "screen.new_folder").key or "")
+
+        return f"To create it, press {key} in Mail and give the same name."
 
     # ------------------------------------------------------------------------
     def choose(self, words: str = "") -> None:
@@ -494,6 +506,7 @@ class ApplyScreen(Framed):
                     command(FILTERS, "apply").description.rstrip("."),
                     "Nothing was changed",
                     "p",
+                    also=self.how_to_create(exc),
                 )
 
             return

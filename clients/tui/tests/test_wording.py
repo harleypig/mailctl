@@ -39,7 +39,12 @@ from mailctl_tui.checks import (
 )
 from mailctl_tui.client import NO_METHOD, ApiError
 from mailctl_tui.find import FindScreen
-from mailctl_tui.folders import FolderNameScreen, creation, renaming
+from mailctl_tui.folders import (
+    FolderNameScreen,
+    creation,
+    creation_for_mail,
+    renaming,
+)
 from mailctl_tui.frame import KeyMapScreen, MenuBar, menu_entries, menus_shown
 from mailctl_tui.popup import (
     CeilingScreen,
@@ -272,6 +277,9 @@ def folder_changes() -> dict:
         },
         "create a folder": creation(
             {**create, "missing_parents": ["Lists"]}, "New", True
+        ),
+        "create a folder to move mail to": creation_for_mail(
+            create, "Move to folder", moves=True
         ),
         "rename a folder": renaming(rename, "Junk"),
         "rename a folder, re-indented": renaming(

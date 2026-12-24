@@ -99,7 +99,11 @@ its settings when it starts, so start the TUI again after changing one.
   Escape moves nothing. mailctl moves at most 500 messages in one run
   unless you raise that limit, and the TUI says so when your choice is over
   it. Nothing marks which messages arrived in a move, so to undo one, open
-  the folder they went to, search for them, and press `M` there.
+  the folder they went to, search for them, and press `M` there. A folder
+  with `only folders` beside it can't take mail yet: choose it, and the TUI
+  asks whether to create it. `y` creates it, and after `m` moves the message
+  too; after `M` the usual question follows. The folders inside it stay as
+  they are.
 * **Delete** the message (`Delete`), or every message listed (`X`); `X`
   asks first. When more match than are listed, `X` counts them and asks
   which you mean: the ones listed, which it starts on, or all of them. A
@@ -116,12 +120,18 @@ its settings when it starts, so start the TUI again after changing one.
   provider declares: where the filter goes, letting later filters see the
   mail, showing a new folder in webmail, and each action. In the list of
   folders, "New subfolder..." lets you name a new one inside a folder you
-  have, and adds the mail server's separator for you.
+  have, and adds the mail server's separator for you. Choosing a folder with
+  `only folders` beside it ticks "Create the folder if it is missing", so
+  that it can take mail.
 * **See what would change** (`Ctrl+S`): what the filter matches and does,
   any filter that would keep it from firing, the folder it would create,
   and the diff. `y` saves it, backing the filter set up first and saying
   where; Escape cancels, and nothing is saved. The mail already
   delivered is left alone; `mailctl filter apply` acts on that.
+
+In the folder tree, a `/` after a name marks a folder that holds only other
+folders, not mail. Enter on it opens or closes it. To make it take mail as
+well, press `N` and give its own place and name.
 
 You can also change your folders, with the cursor in Mail's folder tree or,
 from anywhere in Mail, with the Folder menu:

@@ -89,6 +89,7 @@ from .prefs import NEVER
 from .remove import (
     DELETING,
     MOVING,
+    MOVING_TO_NEW,
     DeleteScreen,
     MoveListedScreen,
     MoveListedToScreen,
@@ -108,6 +109,8 @@ from .tree import (
     Folder,
     FolderTree,
     folder_groups,
+    mail_folders,
+    only_folders,
     recounted,
     widest,
 )
@@ -1137,7 +1140,7 @@ class MailScreen(Framed):
         document = self.mailctl.folders
         form = FindScreen(
             {"folder": self.listing.get("folder"), **searched},
-            folder_groups(document) if isinstance(document, dict) else None,
+            mail_folders(document) if isinstance(document, dict) else None,
         )
         self.app.push_screen(form, lambda answer: self.found(form, answer))
 
@@ -1539,14 +1542,16 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def open_folder(self, folder: str) -> None:
-        """List ``folder``'s messages, its newest first; a folder the server
-        does not list holds folders, not mail, so it is opened or closed
-        instead."""
+        """List ``folder``'s messages, its newest first; one that holds
+        folders, not mail, is opened or closed instead, where any are inside
+        it."""
         tree = self.query_one("#tree", FolderTree)
         found = tree.folders.get(folder)
 
         if found is not None and not found.listed:
-            tree.set_open(folder, folder not in tree.open)
+            if found.children:
+                tree.set_open(folder, folder not in tree.open)
+
             self.show_status(
                 f"{one_line(found.part)} holds folders, not mail."
             )
@@ -3123,7 +3128,8 @@ class MailScreen(Framed):
         self, params: dict, removal: Removal, doing: str
     ) -> tuple[str, dict]:
         """The id and plan of ``removal``. One over the limit offers to
-        raise it for this run; declined, ``Stopped`` is raised."""
+        raise it for this run, which ``params`` then says, so a second plan
+        does not ask again; declined, ``Stopped`` is raised."""
         while True:
             try:
                 reply = await self.ask(
@@ -3153,7 +3159,7 @@ class MailScreen(Framed):
 
                     raise Stopped from None
 
-                params = {**params, "max_messages": count}
+                params["max_messages"] = count
 
             else:
                 plan = (reply.get("document") or {}).get("plan") or {}
@@ -3164,14 +3170,16 @@ class MailScreen(Framed):
     @work(group="remove")
     async def moving(self, params: dict, message: dict) -> None:
         """Ask for the folder, then move the message there: choosing it is
-        the decision, so nothing more is asked."""
+        the decision, so nothing more is asked, unless the folder has to be
+        created first (#711)."""
         document = self.mailctl.folders
         form = MoveScreen(
             message,
             str(params["folder"]),
             folder_groups(document) if isinstance(document, dict) else None,
+            only_folders(document),
         )
-        changing = False
+        changing = created = False
 
         try:
             destination = await self.app.push_screen_wait(form)
@@ -3180,11 +3188,23 @@ class MailScreen(Framed):
                 return
 
             doing = f"Moving the message to {render.quoted(destination)}"
-            reply = await self.ask(
-                "mail.move.plan",
-                {**params, "destination": destination},
-                doing=doing,
-            )
+            params = {**params, "destination": destination}
+
+            try:
+                reply = await self.ask("mail.move.plan", params, doing=doing)
+
+            except ApiError as exc:
+                if render.error_code(exc) != render.PARENT_ONLY:
+                    raise
+
+                created = await self.create_for_mail(exc, "move_message")
+                reply = await self.ask(
+                    "mail.move.plan",
+                    params,
+                    doing=doing,
+                    if_stopped=MOVING_TO_NEW.if_stopped if created else "",
+                )
+
             changing = True
             self.carrying_out = "move_message"
             self.removed(
@@ -3196,11 +3216,15 @@ class MailScreen(Framed):
                 )
             )
 
+            if created:
+                self.read_folders_quietly()
+
         except Stopped:
-            return
+            if created:
+                self.read_folders_quietly()
 
         except (ApiError, ApiGone) as exc:
-            self.remove_failed(exc, "move_message", changing)
+            self.remove_failed(exc, "move_message", changing, created)
 
         finally:
             self.done_removing()
@@ -3210,15 +3234,16 @@ class MailScreen(Framed):
     async def moving_listed(self, params: dict) -> None:
         """Ask for the folder, then once whether to move there the messages
         ``params`` names, every one listed, or, where more match, those or
-        all that match (#647)."""
+        all that match (#647). A folder that has to be created first is
+        asked about before that (#711)."""
         document = self.mailctl.folders
         form = MoveListedToScreen(
             len(params["uids"]),
             str(params["folder"]),
             folder_groups(document) if isinstance(document, dict) else None,
+            only_folders(document),
         )
-        changing = False
-        left = None
+        changing = created = False
 
         try:
             destination = await self.question(form)
@@ -3227,27 +3252,20 @@ class MailScreen(Framed):
                 return
 
             params = {**params, "destination": destination}
-            scope = (
-                await self.choose_scope(params, MOVING)
-                if self.listing.get("more")
-                else None
-            )
 
-            if scope is not None:
-                plan_id, plan, left = scope.plan_id, scope.plan, scope.left
+            try:
+                agreed = await self.move_agreed(params, MOVING)
 
-            else:
-                plan_id, plan = await self.plan_removal(
-                    params, MOVING, MOVING.looking
+            except ApiError as exc:
+                if render.error_code(exc) != render.PARENT_ONLY:
+                    raise
+
+                created = await self.create_for_mail(exc, "move_listed")
+                agreed = await self.move_agreed(
+                    params, MOVING_TO_NEW if created else MOVING
                 )
-                answer = await self.question(MoveListedScreen(plan), plan_id)
 
-                if answer != "move":
-                    self.discarding(plan_id)
-                    self.show_status(MOVING.nothing)
-
-                    return
-
+            plan_id, plan, left = agreed
             count = int(plan.get("count") or 0)
             changing = True
             self.carrying_out = "move_listed"
@@ -3261,14 +3279,109 @@ class MailScreen(Framed):
                 left=left,
             )
 
+            if created:
+                self.read_folders_quietly()
+
         except Stopped:
-            return
+            if created:
+                # A question that could not open says that nothing was
+                # changed, but the folder was created.
+                if self.note_words == NOTHING_CHANGED:
+                    self.show_status(MOVING_TO_NEW.nothing)
+
+                self.read_folders_quietly()
 
         except (ApiError, ApiGone) as exc:
-            self.remove_failed(exc, "move_listed", changing)
+            self.remove_failed(exc, "move_listed", changing, created)
 
         finally:
             self.done_removing()
+
+    # ------------------------------------------------------------------------
+    async def move_agreed(
+        self, params: dict, removal: Removal
+    ) -> tuple[str, dict, int | None]:
+        """The id and plan of the move the user says yes to, of every
+        message listed or every match, and how many matches it leaves, where
+        that was asked about. Declined, ``Stopped`` is raised."""
+        if self.listing.get("more"):
+            scope = await self.choose_scope(params, removal)
+
+            if scope is not None:
+                return scope.plan_id, scope.plan, scope.left
+
+        plan_id, plan = await self.plan_removal(
+            params, removal, removal.looking
+        )
+
+        if await self.question(MoveListedScreen(plan), plan_id) != "move":
+            self.discarding(plan_id)
+            self.show_status(removal.nothing)
+
+            raise Stopped
+
+        return plan_id, plan, None
+
+    # ------------------------------------------------------------------------
+    async def create_for_mail(self, refused: ApiError, action: str) -> bool:
+        """Offer to create the folder that the move ``action`` was
+        ``refused`` for, since it holds only folders, and create it on a
+        yes (#711). False where it takes mail by now, so there was nothing
+        to create. Declined or failed, the tip row says that nothing was
+        moved, and ``Stopped`` is raised."""
+        plan_id = ""
+        changing = False
+
+        try:
+            reply = await self.ask(
+                "folder.create.plan",
+                {"folder": render.error_fields(refused).get("folder")},
+                doing="Planning the change",
+                if_stopped=MOVING.nothing,
+            )
+            plan_id = str(reply.get("plan_id", ""))
+            plan = (reply.get("document") or {}).get("plan") or {}
+
+            if not plan.get("changes"):
+                self.discarding(plan_id)
+
+                return False
+
+            question = folders.creation_for_mail(
+                plan, heading(action), moves=action == "move_message"
+            )
+
+            if await self.question(question, plan_id) != "carry_out":
+                self.discarding(plan_id)
+                self.show_status(MOVING.nothing)
+
+                raise Stopped
+
+            changing = True
+            await self.ask(
+                "folder.create.execute",
+                {"plan_id": plan_id},
+                doing="Creating the folder",
+                write=True,
+            )
+
+        except (ApiError, ApiGone) as exc:
+            self.failed(exc, heading(action), "Couldn't create the folder")
+
+            if isinstance(exc, ApiError):
+                # A password not given has no popup to say so.
+                if render.error_code(exc) != "password_declined":
+                    self.show_status(
+                        "Couldn't create the folder. Nothing was moved.",
+                        attention=True,
+                    )
+
+                if changing:
+                    self.read_folders_quietly()
+
+            raise Stopped from None
+
+        return True
 
     # ------------------------------------------------------------------------
     def done_removing(self) -> None:
@@ -3284,11 +3397,16 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def remove_failed(
-        self, exc: ApiError | ApiGone, action: str, changing: bool
+        self,
+        exc: ApiError | ApiGone,
+        action: str,
+        changing: bool,
+        created: bool = False,
     ) -> None:
         """Say why a delete or a move failed, and how to go on. A list out
         of date is read again, and so is one whose change had begun, the
-        folders first where it failed part way."""
+        folders first where it failed part way; and the folders where the
+        one to move to was ``created`` for it (#711)."""
         code = render.error_code(exc)
         part_way = render.part_way(exc)
         stale = code in LIST_STALE
@@ -3342,6 +3460,7 @@ class MailScreen(Framed):
             key_words(command(MAIL, action).key or ""),
             then,
             first=first,
+            also="The folder was created." if created else "",
         )
 
         if not may_read:
@@ -3350,7 +3469,12 @@ class MailScreen(Framed):
         if part_way:
             self.read_what_is_left()
 
-        elif stale or changing:
+            return
+
+        if created:
+            self.read_folders_quietly()
+
+        if stale or changing:
             self.list_again(self.listed)
 
     # ------------------------------------------------------------------------
@@ -4042,7 +4166,8 @@ class FormField(Input):
 
 class MoveTo(FolderCell):
     """Move it to: one of the account's folders, none, or a new one typed
-    (#523), or named in a popup as a folder inside another (#634).
+    (#523), or named in a popup as a folder inside another (#634). One that
+    holds only folders says so in the list, and is one to create (#711).
 
     The popup's name and parent are kept while the form is open, its
     parent only until another folder is chosen from the list.
@@ -4055,7 +4180,8 @@ class MoveTo(FolderCell):
     TYPED = "the new folder's name"
 
     class Added(Message):
-        """A subfolder new to the account was named."""
+        """A folder the filter's save has to create was named in the popup,
+        or chosen."""
 
     # ------------------------------------------------------------------------
     def __init__(
@@ -4073,7 +4199,11 @@ class MoveTo(FolderCell):
     def entries(self, folders: FolderGroups) -> list[Choice]:
         nests = bool((self.document or {}).get("delimiter"))
 
-        return folder_choices(folders, subfolders=nests and any(folders))
+        return folder_choices(
+            folders,
+            subfolders=nests and any(folders),
+            only=only_folders(self.document),
+        )
 
     # ------------------------------------------------------------------------
     async def on_select_changed(self, event: Select.Changed) -> None:
@@ -4082,6 +4212,9 @@ class MoveTo(FolderCell):
 
         if chosen not in (self.chosen, NEW_FOLDER):
             self.popup_parent = ""
+
+            if chosen in only_folders(self.document):
+                self.post_message(self.Added())
 
     # ------------------------------------------------------------------------
     def on_folder_select_subfolder_asked(
@@ -4106,8 +4239,9 @@ class MoveTo(FolderCell):
 
     # ------------------------------------------------------------------------
     async def use(self, folder: str) -> None:
-        """Choose ``folder`` where the account has it, else type it."""
-        if self.lists(folder):
+        """Choose ``folder`` where the account has it and it takes mail,
+        else type it."""
+        if self.lists(folder) and folder not in only_folders(self.document):
             self.chosen = folder
             self.query_one(FolderSelect).value = folder
 
@@ -4600,8 +4734,9 @@ class AddScreen(Framed):
 
     # ------------------------------------------------------------------------
     def tick_create(self) -> None:
-        """A folder new to the account is one to create: ticked for the
-        person, who can untick it; nothing after changes it."""
+        """A folder new to the account, or one that holds only folders, is
+        one to create: ticked for the person, who can untick it; nothing
+        after changes it."""
         for toggle in self.query("#create_folder").results(Toggle):
             toggle.value = True
 

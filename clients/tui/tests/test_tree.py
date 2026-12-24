@@ -303,13 +303,13 @@ async def test_a_parent_the_server_does_not_list_holds_folders(scene):
     async with app.run_test(size=WIDE) as pilot:
         await ready(pilot, app)
 
-        assert tree_rows(app) == [" INBOX", "+Lists"]
+        assert tree_rows(app) == [" INBOX", "+Lists/"]
 
         await on_tree(pilot, app, "Lists")
         await pilot.press("enter")
         await pilot.pause(0.2)
 
-        assert tree_rows(app) == [" INBOX", "-Lists", "  GitHub"]
+        assert tree_rows(app) == [" INBOX", "-Lists/", "  GitHub"]
         assert len(scene.params("mail.search")) == 1
         assert note(app) == "Lists holds folders, not mail."
 
