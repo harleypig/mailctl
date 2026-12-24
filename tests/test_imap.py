@@ -273,6 +273,57 @@ def test_the_namespace_prefix_never_changes_an_existing_folders_lookup(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("parents", "expected"),
+    [
+        pytest.param([], "Finances", id="the-name-as-listed-first"),
+        pytest.param(
+            ["Finances"], "INBOX.Finances", id="one-that-holds-mail-first"
+        ),
+        pytest.param(
+            ["Finances", "INBOX.Finances"], "Finances", id="neither-holds-mail"
+        ),
+    ],
+)
+def test_a_name_two_folders_match_finds_the_one_that_holds_mail(
+    parents, expected
+):
+    """#591. Red if a folder that only holds others hides the real one."""
+    known = ["Finances", "Finances.2026", "INBOX.Finances", "INBOX"]
+
+    assert normalize_folder("Finances", ".", known, "", parents) == expected
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("prefix", ["", "INBOX.", None])
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        pytest.param("Work/2027", "Work.2027", id="top-level-parent"),
+        pytest.param("Work/2026/May", "Work.2026.May", id="deepest-parent"),
+        pytest.param("Work/2027/May", "Work.2027.May", id="missing-between"),
+        pytest.param("Lists/New", "INBOX.Lists.New", id="parent-under-inbox"),
+        pytest.param("Both/New", "Both.New", id="parent-as-listed-first"),
+    ],
+)
+def test_a_new_folder_goes_under_the_parent_that_exists(
+    name, expected, prefix
+):
+    """#591. Red if the namespace prefix, or the guess made without one,
+    puts it under a second parent of the same name."""
+    known = [
+        "INBOX",
+        "Work",
+        "Work.2026",
+        "INBOX.Lists",
+        "Both",
+        "INBOX.Both",
+    ]
+
+    assert normalize_folder(name, ".", known, prefix) == expected
+
+
+# ----------------------------------------------------------------------------
 def test_case_variants_are_the_folders_that_differ_only_in_case():
     """#56: what exact matching would otherwise hide from the user."""
     known = ["INBOX", "INBOX.Lists", "INBOX.LISTS", "INBOX.spam"]

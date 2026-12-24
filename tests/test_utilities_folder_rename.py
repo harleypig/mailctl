@@ -122,6 +122,52 @@ def test_the_plan_names_every_folder_that_moves(live):
 
 
 # ----------------------------------------------------------------------------
+@pytest.fixture
+def parent(fake_imap, sieve):
+    """Money, listed only as the parent of Money.Shop, beside INBOX.Money,
+    which holds mail. The server has no count for a folder that is not
+    there, so asking for one fails, as Dovecot's STATUS does."""
+    fake_imap.listing += [
+        ((b"\\Noselect",), b".", b"Money"),
+        ((), b".", b"Money.Shop"),
+        ((), b".", b"INBOX.Money"),
+    ]
+    asked = fake_imap.folder_status
+
+    def status(folder, what=None):
+        if folder in ("Money", "Cash"):
+            raise IMAPClientError(f"Mailbox doesn't exist: {folder}")
+
+        return asked(folder, what)
+
+    fake_imap.folder_status = status
+    sieve.script = 'require ["fileinto"];\r\n'
+
+    return fake_imap
+
+
+# ----------------------------------------------------------------------------
+def test_a_folder_that_only_holds_folders_is_renamed(
+    parent, sieve, imap_session, imap_config
+):
+    """#591. Red if its messages are counted, before or after: it has none,
+    and the server refuses to count them. Red too if the name finds
+    INBOX.Money, since a rename can act on either."""
+    session = mxroute(sieve=sieve, imap=imap_session)
+    planned = plan_folder_rename(session, "Money", "INBOX/Cash")
+
+    assert (planned.old, planned.new) == ("Money", "INBOX.Cash")
+    assert [move.old for move in planned.moves] == ["Money", "Money.Shop"]
+    assert (planned.messages, planned.parent_only) == (0, True)
+
+    result = execute_folder_rename(session, imap_config, planned)
+
+    assert ("rename_folder", "Money", "INBOX.Cash") in parent.calls
+    assert all(check.ok for check in result.checks), result.checks
+    assert not any("message" in check.label for check in result.checks)
+
+
+# ----------------------------------------------------------------------------
 def test_the_plan_says_the_new_name_is_an_alias(live):
     """#616. Red if the old name is looked at, or a resembling or nested one
     taken."""

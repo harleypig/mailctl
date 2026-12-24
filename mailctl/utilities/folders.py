@@ -266,7 +266,7 @@ def plan_subscription(
     require_capability(session, "folder_visibility")
 
     listing = session.transport.list_folders()
-    folder = session.dialect.normalize(name, listing)
+    folder = session.dialect.normalize(name, listing, parent_ok=not subscribe)
     subscribed_now = listing.is_subscribed(folder)
 
     hint = case_variant_hint(listing.case_variants(folder))
@@ -446,7 +446,9 @@ def plan_folder(
 
     else:
         assumed = listing.delimiter
-        folder = session.dialect.normalize(requested, listing)
+        folder = session.dialect.normalize(
+            requested, listing, parent_ok=create
+        )
 
     shape = {
         "requested": requested,
@@ -647,7 +649,7 @@ def plan_folder_creation(
     """
     shown = shows_by_subscription(session, subscribe)
     listing = session.transport.list_folders()
-    folder = session.dialect.normalize(name, listing)
+    folder = session.dialect.normalize(name, listing, parent_ok=True)
     delimiter = listing.delimiter
 
     shape = {

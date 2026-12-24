@@ -758,6 +758,19 @@ BUG FIXES:
   does the same for a header you then pick from the list. A value you typed
   is left alone. If the values cannot be read, or you press Escape, the
   comparison goes back to what it was.
+* **A typed folder name finds the folder that can hold mail** ([#591]). With
+  a real `INBOX.Finances`, and a top-level `Finances` listed only as the
+  parent of `Finances.2026`, `Finances` named the second: a move there was
+  refused, and a search failed. Now it names `INBOX.Finances`. `folder
+  create`, `folder rename`, `folder unsubscribe`, and `--create-folder` can
+  act on either, so they still take the name as listed.
+* **A new folder goes under the parent you name, wherever that parent is**
+  ([#591]). `Lists/New` made a second, top-level `Lists` where the real one
+  is `INBOX.Lists`. On a server that puts new folders under `INBOX`, a new
+  folder under a top-level parent went under `INBOX` instead.
+* **`folder rename` renames a folder that only holds other folders**
+  ([#591]). It failed with the mail server's error, because mailctl asked
+  for the folder's message count and such a folder has none.
 
 NOTES:
 

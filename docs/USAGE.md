@@ -452,7 +452,9 @@ mailctl folder rename Lists/Old Lists/Archive
 ```
 
 Folder names are normalized against the server's own: `Lists/GitHub` and
-`INBOX.Lists.GitHub` name the same folder. `INBOX` cannot be renamed, and the
+`INBOX.Lists.GitHub` name the same folder. A new folder goes under the parent
+you name wherever that parent is: with `INBOX.Lists` there, `Lists/New` makes
+`INBOX.Lists.New`. `INBOX` cannot be renamed, and the
 new name must not exist yet. A name that differs from an existing folder only
 in case is refused by `folder create` and `folder rename`. Both warn, and go
 on, when the new folder sits at the top level or directly under the inbox and
@@ -466,6 +468,11 @@ alone leaves `Finances` only as its parent, and mail cannot be moved or filed
 there. `mailctl folder create Finances` makes it a folder that can hold mail,
 and keeps the folders under it. If another folder's name differs from it only
 in case, `folder create` warns and goes on, since `Finances` is listed already.
+
+Where `INBOX.Finances` exists too and holds mail, `Finances` means that one.
+The exceptions are what can act on a folder that only holds others: `folder
+create`, `folder rename`, `folder unsubscribe`, and anything given
+`--create-folder`. There `Finances` is the folder listed by that name.
 
 ## Manage the filters
 

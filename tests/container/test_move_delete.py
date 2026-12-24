@@ -286,6 +286,25 @@ def test_a_folder_that_only_holds_folders_is_refused_until_created(
 
 
 # ----------------------------------------------------------------------------
+def test_a_name_that_is_also_such_a_folder_finds_the_one_with_mail(
+    account, parent
+):
+    """#591. Red if 'Money' is taken as the top-level parent, which mail
+    cannot go to, where INBOX.Money exists."""
+    with account.imap() as client:
+        client.create_folder("INBOX.Money")
+
+    raw, ident = message("one")
+    uid = str(account.append("INBOX", raw))
+
+    moved = account.run("mail", "move", uid, "Money", "--yes")
+
+    assert moved.code == 0, moved.err
+    assert held(account, "INBOX.Money") == {ident}
+    assert held(account, "Money.Shop") == {parent}
+
+
+# ----------------------------------------------------------------------------
 def test_apply_makes_such_a_folder_only_when_told_to(account, parent):
     """#711. Red if 'filter apply' sends the move for the server to refuse,
     or --create-folder leaves the parent as it is."""

@@ -314,9 +314,15 @@ class MxrouteDialect(Dialect):
 
     # ------------------------------------------------------------------------
     @classmethod
-    def normalize(cls, name: str, listing: FolderListing) -> str:
+    def normalize(
+        cls, name: str, listing: FolderListing, *, parent_ok: bool = False
+    ) -> str:
         return normalize_folder(
-            name, listing.delimiter, listing.folders, listing.prefix
+            name,
+            listing.delimiter,
+            listing.folders,
+            listing.prefix,
+            () if parent_ok else listing.unselectable,
         )
 
     # ------------------------------------------------------------------------
