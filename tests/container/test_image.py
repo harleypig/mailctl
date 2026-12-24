@@ -177,14 +177,16 @@ def test_a_prefix_of_backup_dir_is_refused_as_a_command_line(image, mount):
     ``filter remove`` rather than ``filterset backup``, because it offers
     ``--json``: under a command without it, ``--json`` would be refused
     too and the exit would be 2 whatever became of the prefix. The path
-    is not quoted back (#364), being after the ``=``."""
+    is not quoted back (#364), nor the prefix itself, since a word that is
+    no option may be a password (#591)."""
     argv = ["filter", "remove", "x", "--dry-run", "--json"]
     argv.append(f"--backup={OUTSIDE}")
 
     result = run_image(image, mount, *argv)
 
     assert result.returncode == 2, result.stderr
-    assert "unrecognized arguments: --backup" in result.stderr
+    assert "unrecognized arguments: 1 word" in result.stderr
+    assert "--backup=" not in result.stderr
     assert OUTSIDE not in result.stderr
     assert result.stdout == ""
 

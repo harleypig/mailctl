@@ -1,4 +1,4 @@
-"""Whether a failed connection says that a login had been sent (#599).
+"""Whether a failed connection says that a login had been sent (#599, #591).
 
 A front-end may try a failed connection again by itself only where no login
 was sent, or a wrong password would be sent over and over. So each failure
@@ -6,12 +6,13 @@ here is met on a real socket, against a server on the loopback address that
 hangs up, or says nothing more, at the step a test names.
 
 The mail server speaks implicit TLS, as port 993 does. The filter server
-speaks plainly, since what is tested is not its TLS.
+speaks plainly, except where a test is of TLS failing.
 """
 
 import contextlib
 import functools
 import json
+import os
 import signal
 import socket
 import ssl
@@ -25,7 +26,7 @@ import pytest
 from mailctl import MailctlError
 from mailctl.cli import main
 from mailctl.components.imap.client import ImapSession
-from mailctl.components.managesieve.client import SieveSession
+from mailctl.components.managesieve.client import SieveClient, SieveSession
 from mailctl.config import Config, Secret
 from mailctl.providers.mxroute import imap as mxroute_imap
 from mailctl.providers.mxroute import managesieve as mxroute_managesieve
@@ -40,8 +41,9 @@ PASSWORD = "made-up-Pa55word-599"
 SIEVE_GREETING = b'"SASL" "PLAIN"\r\n"STARTTLS"\r\nOK\r\n'
 
 # What a server does, before or after it reads a login: it closes the
-# connection, resets it, says nothing more, or sends a line.
-CLOSE, RESET, SILENCE = "close", "reset", "silence"
+# connection, resets it, says nothing more, sends bytes that are not TLS
+# inside a TLS connection, or sends a line.
+CLOSE, RESET, SILENCE, GARBLE = "close", "reset", "silence", "garble"
 
 
 # ----------------------------------------------------------------------------
@@ -90,6 +92,12 @@ def finish(client: socket.socket, how: str | bytes) -> None:
         )
 
     elif how == SILENCE:
+        while client.recv(4096):
+            pass
+
+    elif how == GARBLE:
+        os.write(client.fileno(), b"this is not a TLS record")
+
         while client.recv(4096):
             pass
 
@@ -144,6 +152,17 @@ def filter_server(
             logins.append(line)
 
     finish(client, how)
+
+
+# ----------------------------------------------------------------------------
+def filter_server_over_tls(
+    client: socket.socket, step: str, how: str | bytes, logins: list[bytes]
+) -> None:
+    """:func:`filter_server`, over implicit TLS."""
+    context = anonymous(ssl.PROTOCOL_TLS_SERVER)
+
+    with context.wrap_socket(client, server_side=True) as secure:
+        filter_server(secure, step, how, logins)
 
 
 # ----------------------------------------------------------------------------
@@ -271,6 +290,12 @@ def failure(half: str, port: int, sieve_tls: str = "none") -> MailctlError:
 SERVERS = {"mail": mail_server, "filter": filter_server}
 both_halves = pytest.mark.parametrize("half", list(SERVERS))
 
+SERVERS_OVER_TLS = {"mail": mail_server, "filter": filter_server_over_tls}
+
+# How each half codes bytes that are not TLS, read once TLS has started. The
+# filter half reports any failed read as a lost connection.
+GARBLED_CODES = {"mail": "tls_failed", "filter": "connection_failed"}
+
 
 # ############################################################################
 # Before the login
@@ -333,6 +358,28 @@ def test_an_unreadable_refusal_before_the_login_says_none_was_sent(serve):
     assert error.fields["login_sent"] is False
 
 
+# ----------------------------------------------------------------------------
+@both_halves
+def test_a_tls_failure_before_the_login_says_none_was_sent(serve, half):
+    """#591. Red if ``tls_failed`` lacks the field."""
+    port, logins = serve(SERVERS_OVER_TLS[half], "greeting", GARBLE)
+    error = failure(half, port, sieve_tls="ssl")
+
+    assert error.code == GARBLED_CODES[half]
+    assert error.fields["login_sent"] is False
+    assert logins == []
+
+
+# ----------------------------------------------------------------------------
+@both_halves
+def test_a_failed_handshake_says_no_login_was_sent(serve, half):
+    port, _ = serve(filter_server, "greeting", b"no TLS here\r\n")
+    error = failure(half, port, sieve_tls="ssl")
+
+    assert error.code == "tls_failed"
+    assert error.fields["login_sent"] is False
+
+
 # ############################################################################
 # After the login
 # ############################################################################
@@ -358,6 +405,38 @@ def test_a_hang_up_or_silence_after_the_login_never_says_none_was_sent(
 
     if half == "filter" or how == SILENCE:
         assert error.code == "connection_failed"
+
+
+# ----------------------------------------------------------------------------
+@both_halves
+def test_a_tls_failure_after_the_login_says_it_was_sent(serve, half):
+    """#591. Red if ``tls_failed`` lacks the field, or says no login went
+    out: a client could then send the password again without asking."""
+    port, logins = serve(SERVERS_OVER_TLS[half], "login", GARBLE)
+    error = failure(half, port, sieve_tls="ssl")
+
+    assert len(logins) == 1
+    assert error.code == GARBLED_CODES[half]
+    assert error.fields["login_sent"] is True
+
+
+# ----------------------------------------------------------------------------
+def test_a_filter_login_tls_cannot_send_says_it_may_have_been_sent(
+    serve, monkeypatch
+):
+    """#591. Red if the filter server's ``tls_failed`` lacks the field. TLS
+    failing on a write is not something a server can be made to do on cue,
+    so the write is replaced."""
+
+    def fail(*_args):
+        raise ssl.SSLError("the write failed")
+
+    monkeypatch.setattr(SieveClient, "_Client__authenticate", fail)
+    port, _ = serve(filter_server_over_tls, "login", CLOSE)
+    error = failure("filter", port, sieve_tls="ssl")
+
+    assert error.code == "tls_failed"
+    assert error.fields["login_sent"] is True
 
 
 # ----------------------------------------------------------------------------

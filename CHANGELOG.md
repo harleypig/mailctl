@@ -64,6 +64,19 @@ SECURITY:
     TLS and before TLS starts,** on every Python version. The run ends as
     `tls_failed`, and no login is sent. Anything sent before the server
     agreed is ignored.
+* **A TLS failure says whether the login had been sent** ([#591]). Every
+  `tls_failed` error, in the API and under `--json`, now has
+  `fields.login_sent`, as `connection_failed` does. With `true`, the
+  password may already have reached the server, so a client must not send it
+  again without asking the user. Before, nothing said so.
+* **A refused command line no longer shows an unknown word that starts with
+  `--`** ([#591]). A password that starts with `--`, typed without its
+  option, was taken for an option's name and shown in the error, the
+  `--json` line, and `mailctl-api`'s answer. Now only options mailctl has
+  are named, and any other word is counted. So a misspelt option is counted
+  too: `--pasword` alone reads `unrecognized arguments: 1 word`.
+  * **For scripts**, only the message changed; the code is still
+    `invalid_arguments` and the exit status 2.
 
 FEATURES:
 
@@ -753,6 +766,31 @@ BUG FIXES:
   does the same for a header you then pick from the list. A value you typed
   is left alone. If the values cannot be read, or you press Escape, the
   comparison goes back to what it was.
+* **A typed folder name finds the folder that can hold mail** ([#591]). With
+  a real `INBOX.Finances`, and a top-level `Finances` listed only as the
+  parent of `Finances.2026`, `Finances` named the second: a move there was
+  refused, and a search failed. Now it names `INBOX.Finances`. `folder
+  create`, `folder rename`, `folder unsubscribe`, and `--create-folder` can
+  act on either, so they still take the name as listed; all but `folder
+  unsubscribe` warn that the other folder is there.
+* **A new folder goes under the parent you name, wherever that parent is**
+  ([#591]). `Lists/New` made a second, top-level `Lists` where the real one
+  is `INBOX.Lists`. On a server that puts new folders under `INBOX`, a new
+  folder under a top-level parent went under `INBOX` instead.
+* **`folder rename` renames a folder that only holds other folders**
+  ([#591]). It failed with the mail server's error, because mailctl asked
+  for the folder's message count and such a folder has none.
+* **A path that cannot be one is refused with a code** ([#591]). A path that
+  names the home directory of a user who does not exist, such as
+  `~nobody-here/pw`, or that holds a NUL character, ended as `unexpected
+  RuntimeError` or `unexpected ValueError` with no code, and stopped
+  `mailctl config test` from reporting anything. The message now says what is
+  wrong with it.
+  * **For scripts**, the code is the one the same setting already had:
+    `password_file_unreadable`, `env_file_unreadable`, `backup_unreadable`,
+    `file_unwritable`, or, for `backup_dir` and `MAILCTL_BACKUP_ROOT`,
+    `setting_invalid`. A password command that holds a NUL character is
+    `password_command_invalid`. The exit status is still 1.
 
 NOTES:
 
@@ -3002,3 +3040,4 @@ NOTES:
 [#704]: https://github.com/harleypig/mailctl/issues/704
 [#711]: https://github.com/harleypig/mailctl/issues/711
 [#689]: https://github.com/harleypig/mailctl/issues/689
+[#591]: https://github.com/harleypig/mailctl/issues/591

@@ -407,7 +407,7 @@ class FakeDialect(Dialect):
     # -- folders -------------------------------------------------------------
 
     @classmethod
-    def normalize(cls, name, listing):
+    def normalize(cls, name, listing, *, parent_ok=False):
         name = name.replace("/", listing.delimiter)
 
         return name if name.startswith("INBOX") else f"INBOX.{name}"

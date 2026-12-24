@@ -412,6 +412,7 @@ class ImapSession:
                     f"somebody may be altering the connection; no login was "
                     f"sent. Try again from a network you trust.",
                     code="tls_failed",
+                    fields={"login_sent": False},
                 )
 
             # Now, because imaplib reads the capabilities over TLS before

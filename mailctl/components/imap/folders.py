@@ -8,6 +8,8 @@ rather than taken on trust. That detection is mandatory, not an
 optimization: guessing wrong files mail into a folder nobody reads.
 """
 
+from collections.abc import Collection
+
 from ... import MailctlError
 
 __all__ = [
@@ -108,24 +110,43 @@ def case_variant_hint(name: str, known: list[str]) -> str:
 
 
 # ----------------------------------------------------------------------------
+def _matches(
+    candidate: str, delimiter: str, known: Collection[str]
+) -> list[str]:
+    """The known folders ``candidate`` may name: itself, then the one of
+    that name under ``INBOX``."""
+    return [
+        folder
+        for option in (candidate, f"INBOX{delimiter}{candidate}")
+        for folder in known
+        if same_folder(folder, option)
+    ]
+
+
+# ----------------------------------------------------------------------------
 def normalize_folder(
     name: str,
     delimiter: str,
     known: list[str] | None = None,
     prefix: str | None = None,
+    parents: Collection[str] = (),
 ) -> str:
     """Return the server's spelling of a user-supplied folder name.
 
     When the folder list is available the answer is looked up rather than
     guessed. The lookup is exact except for ``INBOX`` (``same_folder``),
     so a folder whose case differs is not a match -- ``case_variants``
-    finds those.
+    finds those. A typed ``Work`` can match both ``Work`` and
+    ``INBOX.Work``, and the first is taken, unless it is one of
+    ``parents``, the folders that only hold others, and the second is not.
 
-    A folder that does not exist yet goes under ``prefix``, the personal
-    namespace prefix the server reports (RFC 2342): ``""`` puts it at the
-    root, ``INBOX.`` under ``INBOX``. ``None`` means the server did not
-    say, and only then is the layout guessed: under ``INBOX`` when the
-    delimiter is ``.`` (Maildir++), a top-level sibling otherwise.
+    A folder that does not exist yet goes under the deepest parent it names
+    that does, looked up the same way, ``parents`` included. With none, it
+    goes under ``prefix``, the personal namespace prefix the server reports
+    (RFC 2342): ``""`` puts it at the root, ``INBOX.`` under ``INBOX``.
+    ``None`` means the server did not say, and only then is the layout
+    guessed: under ``INBOX`` when the delimiter is ``.`` (Maildir++), a
+    top-level sibling otherwise.
     """
     components = split_path(name, delimiter)
 
@@ -136,11 +157,20 @@ def normalize_folder(
         components = ["INBOX", *components[1:]]
 
     candidate = delimiter.join(components)
+    matches = _matches(candidate, delimiter, known or ())
 
-    for option in (candidate, f"INBOX{delimiter}{candidate}"):
-        for folder in known or ():
-            if same_folder(folder, option):
-                return folder
+    if matches:
+        return next(
+            (name for name in matches if name not in parents), matches[0]
+        )
+
+    for depth in range(len(components) - 1, 0, -1):
+        above = _matches(
+            delimiter.join(components[:depth]), delimiter, known or ()
+        )
+
+        if above:
+            return delimiter.join([above[0], *components[depth:]])
 
     if prefix is None:
         parent = ["INBOX"] if delimiter == "." else []
