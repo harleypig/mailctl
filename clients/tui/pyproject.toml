@@ -15,6 +15,7 @@ license = { text = "MIT" }
 dependencies = [
   # Below 8.3: the TUI overrides or replaces two private names of Textual's
   # (badinput.py; MailctlApp._fatal_error), checked against 8.2.8.
+  # Before raising it, look for a new way it logs keys (__init__.py).
   "textual>=8.2.5,<8.3",
   # Imported for Text, the plain-text renderable; Textual depends on it
   # but bounds it from below only.

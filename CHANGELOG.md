@@ -77,6 +77,15 @@ SECURITY:
   too: `--pasword` alone reads `unrecognized arguments: 1 word`.
   * **For scripts**, only the message changed; the code is still
     `invalid_arguments` and the exit status 2.
+* **The TUI no longer lets Textual, the library it is built on, log what you
+  type** ([#725]). With `TEXTUAL_DEBUG=1` set, every key and paste, the
+  mailbox password included, was added to `keys.log` in the directory
+  `mailctl-tui` was started from. With `TEXTUAL_LOG` set, they went to the
+  file it named. The TUI now ignores both, and `TEXTUAL`, which could send
+  them to Textual's debugging console.
+  * **If you ran `mailctl-tui` with any of these set** and typed your
+    password, delete `keys.log` and the file `TEXTUAL_LOG` named, and change
+    the password.
 
 FEATURES:
 
@@ -3084,3 +3093,4 @@ NOTES:
 [#711]: https://github.com/harleypig/mailctl/issues/711
 [#591]: https://github.com/harleypig/mailctl/issues/591
 [#689]: https://github.com/harleypig/mailctl/issues/689
+[#725]: https://github.com/harleypig/mailctl/issues/725
