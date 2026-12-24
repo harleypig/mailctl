@@ -11,7 +11,8 @@ the other routes and use cases still run.
 What a use case gets, so it needs no framework code of its own:
 
 * ``installed`` -- the route's install, once per run. Its ``run`` starts
-  an installed command and returns its exit status and output.
+  an installed command and returns its exit status and output; its
+  ``on_terminal`` starts one on a terminal of its own, for the TUI.
 * ``mail_config`` -- a config in a temporary ``XDG_CONFIG_HOME`` pointing
   at the test server, in a good form or one of three broken ones.
 * ``dovecot`` -- the container tier's server (``dovecot_support``), started
@@ -54,7 +55,8 @@ import shutil
 import subprocess
 import tomllib
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -66,6 +68,7 @@ from dovecot_support import (
     new_user,
     running_dovecot,
 )
+from terminal import Terminal, terminal
 
 GATE_FLAG = "MAILCTL_E2E"
 GATE_VALUE = "1"
@@ -337,20 +340,7 @@ class Installed:
         if self.image is not None:
             return self._docker_run(command, args, config)
 
-        env = {
-            "PATH": self.path,
-            "HOME": str(self.sandbox / "home"),
-            "XDG_CONFIG_HOME": str(
-                config.xdg if config else self.sandbox / "no-config"
-            ),
-            "XDG_STATE_HOME": str(self.sandbox / "state"),
-            "LANG": "C.UTF-8",
-            "NO_COLOR": "1",
-            "COLUMNS": "80",
-        }
-
-        if config is not None:
-            env["SSL_CERT_FILE"] = str(config.cert_file)
+        env = {**self._env(config), "NO_COLOR": "1", "COLUMNS": "80"}
 
         # A new session has no controlling terminal and stdin is empty, so
         # mailctl has nobody to ask for a password, rather than waiting on
@@ -369,16 +359,76 @@ class Installed:
         return Result(done.returncode, done.stdout, done.stderr)
 
     # ------------------------------------------------------------------------
-    def _docker_run(
-        self, command: str, args: tuple[str, ...], config: MailConfig | None
-    ) -> Result:
-        """``docker run`` the route's image as docs/DOCKER.md says to."""
+    @contextmanager
+    def on_terminal(
+        self,
+        command: str,
+        *args: str,
+        config: MailConfig,
+        never: Iterable[str] = (),
+    ) -> Iterator[Terminal]:
+        """Run an installed ``command`` on a pseudo-terminal of its own.
+
+        On Docker that is ``docker run -it``, as docs/DOCKER.md gives for
+        the TUI. ``never`` is the secrets that must not show on it. The
+        command is stopped on the way out if it has not ended.
+        """
+        if command not in COMMANDS:
+            raise ValueError(f"{command!r} is not an installed command")
+
+        if self.image is None:
+            env = {**self._env(config), "TERM": "xterm-256color"}
+
+            with terminal([command, *args], env, never) as running:
+                yield running
+
+            return
+
+        name = container_name()
+        argv = self._docker_argv(name, command, args, config, "-it")
+
+        # The container outlives a client that is killed.
+        try:
+            with terminal(argv, None, never) as running:
+                yield running
+
+        finally:
+            subprocess.run(["docker", "kill", name], capture_output=True)
+
+    # ------------------------------------------------------------------------
+    def _env(self, config: MailConfig | None) -> dict[str, str]:
+        """A pipx or uv command's environment, built from nothing."""
+        env = {
+            "PATH": self.path,
+            "HOME": str(self.sandbox / "home"),
+            "XDG_CONFIG_HOME": str(
+                config.xdg if config else self.sandbox / "no-config"
+            ),
+            "XDG_STATE_HOME": str(self.sandbox / "state"),
+            "LANG": "C.UTF-8",
+        }
+
+        if config is not None:
+            env["SSL_CERT_FILE"] = str(config.cert_file)
+
+        return env
+
+    # ------------------------------------------------------------------------
+    def _docker_argv(
+        self,
+        name: str,
+        command: str,
+        args: tuple[str, ...],
+        config: MailConfig | None,
+        *options: str,
+    ) -> list[str]:
+        """``docker run`` for the route's image, as docs/DOCKER.md says to."""
         assert self.image is not None
 
-        name = f"mailctl-e2e-run-{uuid.uuid4().hex[:12]}"
         argv = [
             "docker",
             "run",
+            *options,
             "--rm",
             "--name",
             name,
@@ -413,7 +463,15 @@ class Installed:
                     f"MAILCTL_PASSWORD_FILE={PASSWORD_MOUNT}",
                 ]
 
-        argv += [self.image, *DOCKER_WORD[command], *args]
+        return [*argv, self.image, *DOCKER_WORD[command], *args]
+
+    # ------------------------------------------------------------------------
+    def _docker_run(
+        self, command: str, args: tuple[str, ...], config: MailConfig | None
+    ) -> Result:
+        """Run the route's image with no terminal and empty stdin."""
+        name = container_name()
+        argv = self._docker_argv(name, command, args, config)
 
         # The container outlives a client killed by the timeout, so the
         # kill stops it too.
@@ -446,6 +504,11 @@ class Installed:
             return [self.image] if probe.returncode == 0 else []
 
         return [c for c in COMMANDS if shutil.which(c, path=self.path)]
+
+
+# ----------------------------------------------------------------------------
+def container_name() -> str:
+    return f"mailctl-e2e-run-{uuid.uuid4().hex[:12]}"
 
 
 # ----------------------------------------------------------------------------
