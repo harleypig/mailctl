@@ -8,13 +8,18 @@ subscription list alone as RFC 3501 section 6.3.5 says a server's does.
 """
 
 from dataclasses import replace
+from ssl import SSLError
+from types import SimpleNamespace
 
 import pytest
-from imapclient.exceptions import IMAPClientError
+from imapclient.exceptions import IMAPClientError, LoginError
 from utilities_support import FakeSieveSession, mxroute
 
 from mailctl import MailctlError, utilities
 from mailctl.cli import error_text
+from mailctl.components.managesieve import client as sieve_client
+from mailctl.engine import Session
+from mailctl.providers.mxroute import MXROUTE, MxrouteTransport
 from mailctl.utilities.folder_rename import (
     FolderRenamePlan,
     execute_folder_rename,
@@ -532,6 +537,258 @@ def test_an_activation_failure_after_the_store_says_it_was_stored(
 
     with pytest.raises(MailctlError, match="stored as 'managesieve'"):
         execute_folder_rename(live, imap_config, plan(live))
+
+
+# ############################################################################
+# A login refused after the connection drops (#704)
+# ############################################################################
+
+
+class RefusingSieveClient:
+    """A filter server that refuses every login, counting them."""
+
+    login_sent = True
+
+    def __init__(self, logins):
+        self.logins = logins
+
+    def connect(self, *_args, **_kwargs):
+        self.logins.append("rules")
+
+        return False
+
+    def logout(self):
+        pass
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture
+def dropping(sieve, mailbox, imap_config, monkeypatch):
+    """A session that can log in again, with two subscribed folders under
+    INBOX.Lists, and the logins sent after the first one.
+
+    ``cut(name, *errors)`` makes the mail command ``name`` fail with each
+    error in turn; ``refuse(error)`` makes every later mail login fail."""
+    mailbox.listing.append(((), b".", b"INBOX.Lists.Python"))
+    mailbox.subscriptions.append(((), b".", b"INBOX.Lists.Python"))
+
+    logins: list[str] = []
+    accept = mailbox.login
+    refused: list[Exception] = []
+
+    def login(user, password):
+        logins.append("mail")
+
+        if refused:
+            raise refused[0]
+
+        accept(user, password)
+
+    monkeypatch.setattr(mailbox, "login", login)
+    monkeypatch.setattr(
+        sieve_client,
+        "SieveClient",
+        lambda *a, **k: RefusingSieveClient(logins),
+    )
+
+    session = Session(
+        MXROUTE, MxrouteTransport(sieve=sieve, config=imap_config)
+    )
+    session.transport.list_folders()
+    logins.clear()
+
+    def cut(name, *errors):
+        waiting, real = list(errors), getattr(mailbox, name)
+
+        def failing(*args):
+            if waiting:
+                raise waiting.pop(0)
+
+            return real(*args)
+
+        monkeypatch.setattr(mailbox, name, failing)
+
+    return SimpleNamespace(
+        session=session, logins=logins, cut=cut, refuse=refused.append
+    )
+
+
+RESET = ConnectionResetError("connection reset by peer")
+
+# Every subscription change the rename below makes, in order.
+CHANGES = [
+    ("INBOX.Archive", True),
+    ("INBOX.Lists", False),
+    ("INBOX.Archive.GitHub", True),
+    ("INBOX.Lists.GitHub", False),
+    ("INBOX.Archive.Python", True),
+    ("INBOX.Lists.Python", False),
+]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("error", "text"),
+    [
+        (LoginError("no"), "refused the login"),
+        (ConnectionRefusedError("refused"), "cannot reach"),
+        (SSLError("handshake failed"), "TLS failure"),
+    ],
+    ids=["auth_failed", "connection_failed", "tls_failed"],
+)
+def test_a_failed_reconnection_stops_the_subscriptions(
+    dropping, sieve, imap_config, error, text
+):
+    """#704. Red if mailctl connects again for each change left, or to read
+    the account back, or if a change not attempted goes unnamed."""
+    planned = plan(dropping.session)
+    dropping.cut("subscribe_folder", RESET)
+    dropping.refuse(error)
+
+    result = execute_folder_rename(dropping.session, imap_config, planned)
+
+    assert dropping.logins == ["mail"]
+    assert len(result.subscription_errors) == 2
+    assert "'INBOX.Archive'" in result.subscription_errors[0]
+    assert (
+        "unsubscribe from folder 'INBOX.Lists'"
+        in (result.subscription_errors[1])
+    )
+    assert text in result.subscription_errors[1]
+    assert [
+        (change.folder, change.subscribe) for change in result.not_attempted
+    ] == CHANGES[2:]
+
+    # The filters still follow the folder, over the other server.
+    assert sieve.script == planned.after
+
+    # Each change not made names its command, tried or not.
+    assert not result.ok
+    assert [
+        (check.operation, check.arguments)
+        for check in result.checks
+        if check.operation
+    ] == [
+        (f"folder {'' if subscribe else 'un'}subscribe", (folder,))
+        for folder, subscribe in CHANGES
+    ]
+    assert [
+        "not attempted" in check.detail
+        for check in result.checks
+        if check.operation
+    ] == [False, False, True, True, True, True]
+    assert "not-a-real-password" not in repr(result)
+
+
+# ----------------------------------------------------------------------------
+def test_a_dropped_change_reconnects_for_the_next_one(dropping, imap_config):
+    """Red if the loop stops because the connection is gone rather than
+    because it could not be made again (#704)."""
+    planned = plan(dropping.session)
+    dropping.cut("subscribe_folder", RESET)
+
+    result = execute_folder_rename(dropping.session, imap_config, planned)
+
+    assert dropping.logins == ["mail"]
+    assert len(result.subscription_errors) == 1
+    assert result.not_attempted == ()
+    assert result.subscribed == (
+        "INBOX.Archive.GitHub",
+        "INBOX.Archive.Python",
+    )
+    assert len(result.unsubscribed) == 3
+
+
+# ----------------------------------------------------------------------------
+def test_a_refused_change_lets_the_others_go_on(dropping, imap_config):
+    planned = plan(dropping.session)
+    dropping.cut("subscribe_folder", IMAPClientError("NO quota"))
+
+    result = execute_folder_rename(dropping.session, imap_config, planned)
+
+    assert dropping.logins == []
+    assert len(result.subscription_errors) == 1
+    assert result.not_attempted == ()
+    assert len(result.subscribed) == 2
+    assert len(result.unsubscribed) == 3
+
+
+# ----------------------------------------------------------------------------
+def test_an_upload_failing_after_a_refused_login_reads_nothing_back(
+    dropping, sieve, imap_config, monkeypatch
+):
+    """Red if the filter set is read back over a new connection, which sends
+    the refused password to the other server, or if the error leaves out
+    the subscription changes not made (#704)."""
+    planned = plan(dropping.session)
+    dropping.cut("subscribe_folder", RESET)
+    dropping.refuse(LoginError("no"))
+
+    def put(name, content):
+        raise MailctlError(
+            "PUTSCRIPT failed", code="filterset_upload_failed"
+        ) from RESET
+
+    monkeypatch.setattr(sieve, "put_script", put)
+
+    with pytest.raises(MailctlError) as caught:
+        execute_folder_rename(dropping.session, imap_config, planned)
+
+    assert dropping.logins == ["mail"]
+    assert caught.value.code == "rename_interrupted"
+
+    message = error_text(caught.value)
+
+    assert "could not be read back to tell" in message
+
+    for folder, subscribe in CHANGES:
+        verb = "subscribe to" if subscribe else "unsubscribe from"
+
+        assert f"{verb} {folder!r}" in message
+
+
+# ----------------------------------------------------------------------------
+def test_a_filter_server_refusing_the_login_is_not_asked_again(
+    dropping, sieve, imap_config, monkeypatch
+):
+    """Red if a login refused as the filter set is stored is sent again to
+    read the filter set back (#704)."""
+    planned = plan(dropping.session)
+
+    def put(name, content):
+        raise MailctlError("refused", code="auth_failed") from RESET
+
+    monkeypatch.setattr(sieve, "put_script", put)
+
+    with pytest.raises(MailctlError) as caught:
+        execute_folder_rename(dropping.session, imap_config, planned)
+
+    assert dropping.logins == []
+    assert caught.value.code == "rename_interrupted"
+
+
+# ----------------------------------------------------------------------------
+def test_reading_back_stops_at_a_refused_login(
+    dropping, sieve, mailbox, monkeypatch
+):
+    """Red if the filter set is read after the mail login was refused: that
+    connection may be gone too, and would log in again (#704)."""
+    planned = plan(dropping.session)
+    mailbox.rename_folder("INBOX.Lists", "INBOX.Archive")
+    dropping.session.transport.read_folders()
+    dropping.cut("folder_status", RESET)
+    dropping.refuse(LoginError("no"))
+
+    def gone(name):
+        raise MailctlError("GETSCRIPT failed") from RESET
+
+    monkeypatch.setattr(sieve, "get_script", gone)
+
+    checks = verify_folder_rename(dropping.session, planned)
+
+    assert dropping.logins == ["mail"]
+    assert not checks[-1].ok
+    assert checks[-1].label == "the filters in 'managesieve' could be read"
 
 
 # ############################################################################

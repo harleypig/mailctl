@@ -2870,6 +2870,39 @@ def test_folder_rename_repoints_its_filters_backing_the_set_up_first(start):
 
 
 # ----------------------------------------------------------------------------
+def test_folder_rename_names_what_a_refused_login_left_undone(start):
+    """#704: the connection drops at the first subscription change and the
+    login is then refused. Red if the login is sent again to read the
+    account back, or the result does not name what is left to do."""
+    client = initialized(start, folders=["INBOX", "INBOX.Lists"])
+    result = client.request(
+        "folder.rename.plan", {"old": "INBOX.Lists", "new": "INBOX.Feeds"}
+    )["result"]
+    state = client.read_state()
+
+    client.write_state(
+        {
+            **state,
+            "write_drops": "subscribe_folder",
+            "mail_connections": ["refuses"] * 5,
+        }
+    )
+    done = client.request(
+        "folder.rename.execute", {"plan_id": result["plan_id"]}
+    )["result"]["result"]
+
+    assert client.read_state()["logins"] == state["logins"] + 1
+    assert done["ok"] is False
+    assert len(done["subscription_errors"]) == 2
+    assert done["subscriptions_not_attempted"] == []
+    assert [check["operation"] for check in done["checks"]] == [
+        None,
+        "folder subscribe",
+        "folder unsubscribe",
+    ]
+
+
+# ----------------------------------------------------------------------------
 def test_folder_rename_with_no_filter_into_it_leaves_the_set_alone(start):
     client = initialized(start)
     result = client.request(

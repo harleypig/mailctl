@@ -15,6 +15,7 @@ never retried; the error says what state the account is left in and how
 to put it back. What landed is then read back, not assumed.
 """
 
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -284,6 +285,22 @@ def plan_folder_rename(
 # Carrying it out
 # ############################################################################
 
+# What a connection that could not be made, or logged in, fails with. The
+# next call would send the same login again, and a server may lock an
+# account out after a few refused ones (#704).
+LOGIN_FAILURES = frozenset({"auth_failed", "connection_failed", "tls_failed"})
+
+
+@dataclass(frozen=True)
+class SubscriptionChange:
+    """One subscription a rename carries over: ``folder`` subscribed, or
+    dropped from the list. ``counterpart`` is its name on the other side
+    of the rename."""
+
+    folder: str
+    subscribe: bool
+    counterpart: str
+
 
 @dataclass(frozen=True)
 class PostCondition:
@@ -308,7 +325,9 @@ class FolderRenameResult:
     ``subscribed`` and ``unsubscribed`` are the subscription changes made
     after RENAME; ``subscription_errors`` the ones that failed, which do
     not stop the rename: the folder has moved, and its rules still need
-    to follow it. ``backup`` is None when no rule changed.
+    to follow it. ``not_attempted`` are the changes left once the server
+    could not be reached or refused the login; the account is then not
+    read back either. ``backup`` is None when no rule changed.
     """
 
     plan: FolderRenamePlan
@@ -317,6 +336,7 @@ class FolderRenameResult:
     unsubscribed: tuple[str, ...]
     subscription_errors: tuple[str, ...]
     checks: tuple[PostCondition, ...]
+    not_attempted: tuple[SubscriptionChange, ...] = ()
 
     # ------------------------------------------------------------------------
     @property
@@ -339,9 +359,15 @@ def _interrupted(
     error: MailctlError,
     renamed: bool,
     backup: Path | None,
+    unmade: tuple[SubscriptionChange, ...],
 ) -> MailctlError:
     """The error for a rename stopped part-way: what failed, what state the
-    account is in, and how to finish or undo it. Nothing is retried."""
+    account is in, and how to finish or undo it. Nothing is retried.
+
+    ``unmade`` are the subscription changes not made because mailctl could
+    not log in again. After such a failure, there or in ``error``, the
+    filter set is not read back: that could send the login once more.
+    """
     saved = f" The filter set was backed up to {backup}." if backup else ""
 
     # Refused before anything was sent, and already saying so; wrapped, it
@@ -357,11 +383,11 @@ def _interrupted(
             fields={"cause": error.code, "backup": backup},
         )
 
-    try:
-        stored = session.transport.read_rule_set(plan.script) == plan.after
+    stored = None
 
-    except MailctlError:
-        stored = None
+    if not unmade and error.code not in LOGIN_FAILURES:
+        with suppress(MailctlError):
+            stored = session.transport.read_rule_set(plan.script) == plan.after
 
     if stored:
         before = (
@@ -392,6 +418,14 @@ def _interrupted(
         f"the old name, so mail they match cannot be filed there.{saved}"
     )
 
+    if unmade:
+        changes = ", ".join(
+            f"{'subscribe to' if change.subscribe else 'unsubscribe from'} "
+            f"{change.folder!r}"
+            for change in unmade
+        )
+        before += f" These subscription changes were not made: {changes}."
+
     return MailctlError(
         f"{before} To undo it, rename {plan.new!r} back to {plan.old!r}; "
         f"then the rename can be tried again.",
@@ -402,6 +436,31 @@ def _interrupted(
             "arguments": (plan.new, plan.old),
         },
     )
+
+
+# ----------------------------------------------------------------------------
+def _subscription_changes(
+    plan: FolderRenamePlan, listing: FolderListing
+) -> list[SubscriptionChange]:
+    """What RENAME left to do to the subscription list, a folder at a
+    time, its new name before its old."""
+    changes = []
+
+    for move in plan.moves:
+        if move.subscribed and not listing.is_subscribed(move.new):
+            changes.append(SubscriptionChange(move.new, True, move.old))
+
+        if listing.is_subscribed(move.old):
+            changes.append(SubscriptionChange(move.old, False, move.new))
+
+    return changes
+
+
+# ----------------------------------------------------------------------------
+def _not_carried(change: SubscriptionChange, error: MailctlError) -> str:
+    verb = "subscribe to" if change.subscribe else "unsubscribe from"
+
+    return f"could not {verb} folder {change.folder!r} -- {error}"
 
 
 # ----------------------------------------------------------------------------
@@ -422,15 +481,21 @@ def execute_folder_rename(
     old name added since would otherwise be left pointing at nothing
     (#332).
 
-    A failed subscription is recorded, not raised. Any other failure
-    raises, naming the state the account is left in; nothing is retried.
-    The account is then read back (:func:`verify_folder_rename`).
+    A failed subscription is recorded, not raised, and the next one is
+    tried, on a fresh connection if that one was lost. Where the
+    connection cannot be made again (``LOGIN_FAILURES``), the rest are
+    recorded as not attempted. Any other failure raises, naming the state
+    the account is left in; nothing is retried. The account is then read
+    back (:func:`verify_folder_rename`), unless it could not be reached.
     """
     emit = on_event or (lambda event: None)
     transport = session.transport
     subscribed: list[str] = []
     unsubscribed: list[str] = []
     errors: list[str] = []
+    failed: list[SubscriptionChange] = []
+    not_attempted: list[SubscriptionChange] = []
+    halted = False
     renamed = False
     backup: Path | None = None
 
@@ -441,6 +506,27 @@ def execute_folder_rename(
             backup = event.path
 
         emit(event)
+
+    def carry(change: SubscriptionChange) -> None:
+        nonlocal halted
+
+        try:
+            if change.subscribe:
+                transport.subscribe(change.folder)
+                subscribed.append(change.folder)
+
+            else:
+                transport.unsubscribe(change.folder)
+                unsubscribed.append(change.folder)
+
+            emit(SubscriptionChanged(change.folder, change.subscribe))
+
+        except MailctlError as exc:
+            failed.append(change)
+            halted = exc.code in LOGIN_FAILURES
+
+            # A failed login does not say which folder it was for.
+            errors.append(_not_carried(change, exc) if halted else str(exc))
 
     def move_folders() -> None:
         nonlocal renamed
@@ -454,24 +540,12 @@ def execute_folder_rename(
 
         listing = transport.list_folders()
 
-        for move in plan.moves:
-            if move.subscribed and not listing.is_subscribed(move.new):
-                try:
-                    transport.subscribe(move.new)
-                    subscribed.append(move.new)
-                    emit(SubscriptionChanged(move.new, True))
+        for change in _subscription_changes(plan, listing):
+            if halted:
+                not_attempted.append(change)
 
-                except MailctlError as exc:
-                    errors.append(str(exc))
-
-            if listing.is_subscribed(move.old):
-                try:
-                    transport.unsubscribe(move.old)
-                    unsubscribed.append(move.old)
-                    emit(SubscriptionChanged(move.old, False))
-
-                except MailctlError as exc:
-                    errors.append(str(exc))
+            else:
+                carry(change)
 
     try:
         if plan.rules_change:
@@ -492,7 +566,11 @@ def execute_folder_rename(
             move_folders()
 
     except MailctlError as exc:
-        raise _interrupted(session, plan, exc, renamed, backup) from exc
+        unmade = (*failed, *not_attempted) if halted else ()
+
+        raise _interrupted(
+            session, plan, exc, renamed, backup, unmade
+        ) from exc
 
     return FolderRenameResult(
         plan=plan,
@@ -500,13 +578,51 @@ def execute_folder_rename(
         subscribed=tuple(subscribed),
         unsubscribed=tuple(unsubscribed),
         subscription_errors=tuple(errors),
-        checks=verify_folder_rename(session, plan),
+        checks=_unread(failed, not_attempted)
+        if halted
+        else verify_folder_rename(session, plan),
+        not_attempted=tuple(not_attempted),
     )
 
 
 # ############################################################################
 # Reading it back
 # ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def _unread(
+    failed: list[SubscriptionChange], not_attempted: list[SubscriptionChange]
+) -> tuple[PostCondition, ...]:
+    """The checks for an account not read back, since mailctl could not log
+    in again: one failed check for that, and one for each subscription
+    change not known to have been made, with the command that makes it."""
+    unmade = [(change, "the change failed") for change in failed]
+    unmade += [(change, "not attempted") for change in not_attempted]
+
+    return (
+        PostCondition(
+            "the folder list could be read",
+            False,
+            "not attempted, since mailctl could not log in again; nothing "
+            "else was checked",
+        ),
+        *(
+            PostCondition(
+                f"{change.folder!r} is subscribed, as "
+                f"{change.counterpart!r} was"
+                if change.subscribe
+                else f"{change.folder!r} is off the subscription list",
+                False,
+                why,
+                operation="folder subscribe"
+                if change.subscribe
+                else "folder unsubscribe",
+                arguments=(change.folder,),
+            )
+            for change, why in unmade
+        ),
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -521,7 +637,8 @@ def verify_folder_rename(
     under it along, and that no rule in the script still files into an
     old name. Read-only; a read that fails is a failed check, not an
     error, so every other check is still reported. The subscription checks
-    are made only where the host shows folders by subscription.
+    are made only where the host shows folders by subscription. Once a
+    login fails (``LOGIN_FAILURES``), nothing more is read.
     """
     transport = session.transport
     checks: list[PostCondition] = []
@@ -695,6 +812,17 @@ def verify_folder_rename(
             checks.append(
                 PostCondition(f"{new!r}'s message count", False, str(exc))
             )
+
+            if exc.code in LOGIN_FAILURES:
+                checks.append(
+                    PostCondition(
+                        f"the filters in {plan.script!r} could be read",
+                        False,
+                        "not attempted, since mailctl could not log in again",
+                    )
+                )
+
+                return tuple(checks)
 
     renames = plan.renames
 

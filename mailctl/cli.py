@@ -33,6 +33,7 @@ from .config import (
     SIEVE_TLS_MODES,
     Config,
     load_config,
+    password_refused,
 )
 from .criteria import (
     COMPARE_OPS,
@@ -2577,7 +2578,8 @@ def print_baseline_summary(config, args) -> None:
     """One line on drift since the saved baseline, where there is one.
 
     Warn-only: 'test' neither fails nor stops over drift, or over a
-    baseline it cannot check; the line says which it was.
+    baseline it cannot check; the line says which it was. A refused
+    password is raised once said, since going on would send it again.
     """
     try:
         if utilities.baseline.find_baseline(config) is None:
@@ -2590,6 +2592,9 @@ def print_baseline_summary(config, args) -> None:
         reason = error_text(exc).split("\n")[0]
 
         print(f"\nBaseline:  not checked -- {reason}")
+
+        if password_refused(exc):
+            raise
 
         return
 

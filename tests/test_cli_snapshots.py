@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from imapclient.exceptions import IMAPClientError
+from imapclient.exceptions import IMAPClientError, LoginError
 from utilities_support import DEFAULT_UIDVALIDITY
 
 from mailctl import __version__, cli, criteria, json_output, utilities
@@ -1398,6 +1398,12 @@ SCENARIOS = {
     "test-baseline-corrupt": (
         ["server", "test"],
         {**BASELINE, "baseline_edit": lambda document: "[]\n"},
+    ),
+    # #704: the password is refused after the mail server's section; it is
+    # not sent again for the filter server's.
+    "test-baseline-login-refused": (
+        ["server", "test"],
+        {**BASELINE, "imap_logins": 1},
     ),
     "senders": (["mail", "senders"], SENDERS),
     "senders-domain": (["mail", "senders", "--by", "domain"], SENDERS),
@@ -3529,6 +3535,11 @@ SCENARIOS = {
         [*RENAME_ARGS, "--yes"],
         {**RENAME, "imap_failures": {"subscribe_folder": "NO quota"}},
     ),
+    # #704: one login refused after the drop, not one for each change left.
+    "rename-folder-login-refused": (
+        [*RENAME_ARGS, "--yes"],
+        {**RENAME, "imap_drops": ["subscribe_folder"], "imap_logins": 1},
+    ),
     # #21: proposals shown, applied, refused, and each kind skipped.
     "optimize-dry": (["filter", "optimize", "--dry-run"], OPTIMIZE),
     "optimize-dry-json": (
@@ -3619,6 +3630,40 @@ def save_baseline(edit, sieve, imap) -> None:
 
 
 # ----------------------------------------------------------------------------
+def drop_once(imap, method, monkeypatch) -> None:
+    """Reset the mail connection at the next ``method``, once."""
+    real = getattr(imap, method)
+
+    def dropping(*args):
+        monkeypatch.setattr(imap, method, real)
+
+        raise ConnectionResetError("connection reset by peer")
+
+    monkeypatch.setattr(imap, method, dropping)
+
+
+# ----------------------------------------------------------------------------
+def refuse_logins_after(accepted, imap, monkeypatch) -> None:
+    """Have the mail server take ``accepted`` logins, then refuse each one,
+    recording it."""
+    real = imap.login
+
+    def login(user, password):
+        nonlocal accepted
+
+        if accepted:
+            accepted -= 1
+
+            return real(user, password)
+
+        imap.calls.append(("login refused", user))
+
+        raise LoginError("[AUTHENTICATIONFAILED] Authentication failed.")
+
+    monkeypatch.setattr(imap, "login", login)
+
+
+# ----------------------------------------------------------------------------
 def run_scenario(argv, options, imap, script, monkeypatch, tmp_path) -> str:
     """Run one invocation and render everything observable as text.
 
@@ -3672,6 +3717,9 @@ def run_scenario(argv, options, imap, script, monkeypatch, tmp_path) -> str:
 
     imap.responses = dict(options.get("imap_responses", {}))
 
+    for method in options.get("imap_drops", ()):
+        drop_once(imap, method, monkeypatch)
+
     monkeypatch.setattr(sieve_client, "SieveClient", lambda *a, **k: sieve)
     if "file" in options:
         restore_file = tmp_path / "restore.sieve"
@@ -3719,6 +3767,9 @@ def run_scenario(argv, options, imap, script, monkeypatch, tmp_path) -> str:
 
     if options.get("presave"):
         save_baseline(options.get("baseline_edit"), sieve, imap)
+
+    if "imap_logins" in options:
+        refuse_logins_after(options["imap_logins"], imap, monkeypatch)
 
     out, err = Stdout(tty=options.get("tty", False)), io.StringIO()
     monkeypatch.setattr(sys, "stdout", out)

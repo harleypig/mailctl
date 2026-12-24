@@ -580,7 +580,9 @@ this account:
 
 The baseline **records and never decides**. Nothing refuses to run because
 of drift; `server baseline check` reports it, and `mailctl server test` adds
-one line saying whether there is any. Refreshing the baseline is `server
+one line saying whether there is any. If the server refuses the password
+during that check, `server test` stops there and exits 1, so the password is
+not sent again. Refreshing the baseline is `server
 baseline save` again, which shows what changed and the file's diff and asks
 first (`--yes` skips the question, `--dry-run` stops before it).
 

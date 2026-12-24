@@ -644,6 +644,20 @@ BUG FIXES:
   connected once more to check the `uidvalidity`. That sent a refused
   password again, and the last failure hid the first, so a refused login
   could be reported as a server that cannot be reached.
+* **`folder rename` no longer sends a refused password once per folder**
+  ([#704]). This needed the connection to drop just after the rename and the
+  password to be refused when mailctl connected again. mailctl then logged
+  in again for every subscription left to change, and once or twice more to
+  read the account back, which could be enough for a server to lock the
+  account. Now it stops at the first change that fails because mailctl
+  cannot connect or log in. It lists each subscription still to change, with
+  the command for it. The filters are still updated. Any other failure still
+  lets the next change go on. In the API's result, the new
+  `subscriptions_not_attempted` lists the changes that were not tried.
+* **`server test` stops when the password is refused while it checks the
+  saved baseline** ([#704]). It used to go on to the filter server with the
+  same password. It now exits 1, where before it exited 0 if the filter
+  server took the password.
 
 NOTES:
 
@@ -2888,3 +2902,4 @@ NOTES:
 [CVE-2026-115559]: https://www.cve.org/CVERecord?id=CVE-2026-115559
 [GHSA-m36c-mjgf-j579]: https://github.com/tonioo/sievelib/security/advisories/GHSA-m36c-mjgf-j579
 [#599]: https://github.com/harleypig/mailctl/issues/599
+[#704]: https://github.com/harleypig/mailctl/issues/704
