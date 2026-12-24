@@ -17,6 +17,7 @@ from ...components.managesieve.client import (
     SieveAuthenticationError,
     SieveConnectionError,
     SieveSession,
+    SieveTextBeforeTLSError,
 )
 from ...components.managesieve.responses import ServerWarning
 from ...config import DEFAULT, DEFAULT_SIEVE_PORT, DEFAULT_SIEVE_TLS, Config
@@ -34,9 +35,10 @@ def sieve_session(
     """Open a ManageSieve session for ``config`` and close it afterwards.
 
     A failure to connect gains MXroute's advice: it documents neither its
-    ManageSieve port nor its TLS mode. A refused login gains the full
-    email address advice only where the user setting is not one
-    (:func:`login_refused`).
+    ManageSieve port nor its TLS mode. One that says somebody may be
+    altering the connection gains none, since no setting mends it. A
+    refused login gains the full email address advice only where the user
+    setting is not one (:func:`login_refused`).
     """
     config.require("host", "user")
 
@@ -51,6 +53,9 @@ def sieve_session(
 
     try:
         session.open()
+
+    except SieveTextBeforeTLSError:
+        raise
 
     except SieveConnectionError as exc:
         raise _advice(config).error(str(exc), exc.code) from exc

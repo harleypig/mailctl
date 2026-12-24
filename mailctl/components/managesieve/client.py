@@ -52,6 +52,7 @@ __all__ = [
     "SieveClient",
     "SieveConnectionError",
     "SieveSession",
+    "SieveTextBeforeTLSError",
     "connection_lost",
 ]
 
@@ -118,8 +119,17 @@ class _TLSFailed(SieveProtocolError):
     handshake failed."""
 
 
+class _TextBeforeTLS(_TLSFailed):
+    """Text arrived after the OK to STARTTLS and before the handshake."""
+
+
 class SieveConnectionError(MailctlError):
     """The server could not be reached, or TLS or the protocol failed."""
+
+
+class SieveTextBeforeTLSError(SieveConnectionError):
+    """Somebody may be altering the connection, so advice to change a
+    setting would be wrong."""
 
 
 class SieveAuthenticationError(MailctlError):
@@ -186,7 +196,8 @@ class SieveClient(Client):
 
     # ------------------------------------------------------------------------
     def _Client__prepare_args(self, args: list[Any]) -> list[bytes]:
-        """Quote and escape every string argument, as GETSCRIPT's name is.
+        """Quote and escape every string argument, the way GETSCRIPT's name is
+        quoted.
 
         sievelib's own does the same, but its error for an argument it
         cannot quote shows the argument. Only a whole literal from
@@ -292,9 +303,8 @@ class SieveClient(Client):
         """sievelib's ``connect``, reading with ``self.timeout`` (S5), and
         with ``self.login_timeout`` while the login is answered.
 
-        sievelib has one timeout for connecting, reading, and the login,
-        where each has its own here. The steps are sievelib's own, in its
-        order.
+        sievelib uses one timeout for connecting, reading, and the login.
+        Here each has its own. The steps are sievelib's own, in its order.
         """
         try:
             self.sock = socket.create_connection(
@@ -328,9 +338,9 @@ class SieveClient(Client):
     def _start_tls(self) -> None:
         """Send STARTTLS, start TLS, and read the capabilities again.
 
-        sievelib's own raises one error for every failure but a refusal,
-        which it returns as it does a refused login. Here each is raised as
-        what it is.
+        sievelib's own method raises the same error for every failure,
+        except a refusal: for that it returns ``False``, as for a refused
+        login. Here each failure has its own error.
         """
         if not self.has_tls_support():
             raise _StartTLSNotOffered("the server does not offer STARTTLS")
@@ -344,20 +354,24 @@ class SieveClient(Client):
 
         # What was read before TLS proves nothing about the server.
         setattr(self, _SIEVELIB_PRIVATE + "capabilities", {})
-        self._private("get_capabilities")()
+
+        if not self._private("get_capabilities")():
+            raise SieveProtocolError(
+                "Failed to read capabilities from server after TLS started"
+            )
 
     # ------------------------------------------------------------------------
     def _Client__enable_ssl(self, **kwargs: str | None) -> None:
         """sievelib's TLS handshake, its failure told apart from any other
         protocol failure, which sievelib raises as the same error.
 
-        Text already read is refused, never cleared: a server says nothing
+        Text already read is refused, never cleared. A server says nothing
         between its OK to STARTTLS and the handshake, so somebody else on
-        the network sent it, and left in the buffer it would be read as the
+        the network sent it. Left in the buffer, it would be read as the
         server's answer over TLS (GHSA-m36c-mjgf-j579).
         """
         if self._private("read_buffer"):
-            raise _TLSFailed(
+            raise _TextBeforeTLS(
                 "unexpected text arrived before TLS started, so somebody "
                 "may be altering the connection; no login was sent"
             )
@@ -505,8 +519,8 @@ def connection_lost(error: BaseException) -> bool:
 
     The client reports a BYE or an EOF as :data:`CONNECTION_CLOSED`, a
     failed send arrives as sievelib's error with the ``OSError`` as its
-    context or as the ``OSError`` itself, and this session wraps any in
-    ``MailctlError`` with the original as its cause.
+    context or as the ``OSError`` itself, and this session wraps each of
+    these in ``MailctlError`` with the original as its cause.
     """
     seen: set[int] = set()
     current: BaseException | None = error
@@ -676,6 +690,13 @@ class SieveSession:
                     f"{where} does not offer STARTTLS, so no TLS could be "
                     f"started on it; nothing was sent.",
                     code="starttls_not_offered",
+                ) from exc
+
+            except _TextBeforeTLS as exc:
+                raise SieveTextBeforeTLSError(
+                    f"TLS failure against {where} -- {exc}. Try again from a "
+                    f"network you trust.",
+                    code="tls_failed",
                 ) from exc
 
             except (_TLSFailed, ssl.SSLError) as exc:

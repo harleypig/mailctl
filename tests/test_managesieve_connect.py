@@ -7,17 +7,25 @@ fraction of a second, injected through the session's own arguments.
 """
 
 import contextlib
+import hashlib
+import inspect
+import json
+import os
 import signal
 import socket
 import ssl
+import subprocess
+import sys
 import threading
 import time
 import traceback
 from collections.abc import Callable
 
 import pytest
+from sievelib.managesieve import Client
 
 from mailctl import MailctlError
+from mailctl.cli import main
 from mailctl.components.managesieve.client import (
     SieveAuthenticationError,
     SieveConnectionError,
@@ -215,7 +223,7 @@ def test_a_refused_starttls_is_not_a_refused_login(serve):
 )
 def test_a_refusal_that_gives_no_reason_is_still_a_refusal(serve, tls, code):
     """RFC 5804 lets a ``NO`` stand alone. Red if reading its missing text
-    fails, which was an unexpected error, not a refusal."""
+    raises an unexpected error instead."""
     port, _ = serve(reply(b"NO\r\n"))
 
     with pytest.raises(MailctlError) as caught:
@@ -287,9 +295,12 @@ def anonymous(protocol: int) -> ssl.SSLContext:
 
 
 # ----------------------------------------------------------------------------
-def starts_tls(injected: bytes, inside: list[bytes]) -> Answer:
+def starts_tls(
+    injected: bytes, inside: list[bytes], greeting: bytes = GREETING
+) -> Answer:
     """Answer STARTTLS with ``injected`` in the same write as the OK, then
-    go on over TLS, keeping in ``inside`` what the client says there."""
+    say ``greeting`` over TLS, keeping in ``inside`` what the client says
+    there."""
 
     def answer(client: socket.socket, received: list[bytes]) -> None:
         received.append(client.recv(4096))
@@ -298,7 +309,7 @@ def starts_tls(injected: bytes, inside: list[bytes]) -> Answer:
         context = anonymous(ssl.PROTOCOL_TLS_SERVER)
 
         with context.wrap_socket(client, server_side=True) as secure:
-            secure.sendall(GREETING)
+            secure.sendall(greeting)
 
             while said := secure.recv(4096):
                 inside.append(said)
@@ -357,6 +368,115 @@ def test_text_sent_before_tls_starts_is_refused(serve, trusting, injected):
     assert "forged" not in str(caught.value)
     assert received == [b"STARTTLS\r\n"]
     assert inside == []
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture
+def tampered(serve, monkeypatch, tmp_path):
+    """The environment of a run whose STARTTLS is answered with more text
+    than the OK."""
+    port, _ = serve(reply(b"OK\r\nforged\r\n"))
+    settings = {
+        "MAILCTL_HOST": LOOPBACK,
+        "MAILCTL_USER": "user@example.com",
+        "MAILCTL_SIEVE_PORT": str(port),
+        "MAILCTL_SIEVE_TLS": "starttls",
+        "MAILCTL_PASSWORD": "not-a-real-password",
+        "XDG_CONFIG_HOME": str(tmp_path),
+    }
+
+    for name, value in settings.items():
+        monkeypatch.setenv(name, value)
+
+
+# ----------------------------------------------------------------------------
+def assert_only_warns(message: str) -> None:
+    assert "somebody may be altering the connection" in message
+    assert message.endswith("Try again from a network you trust.")
+    assert "--sieve-tls" not in message
+    assert "alternative" not in message
+
+
+# ----------------------------------------------------------------------------
+def test_the_cli_gives_no_settings_advice_for_injected_text(tampered, capsys):
+    """Red if the provider's advice follows the warning: it sends the user
+    to a setting, and buries what matters."""
+    assert main(["filterset", "list"]) == 1
+
+    assert_only_warns(capsys.readouterr().err.strip())
+
+
+# ----------------------------------------------------------------------------
+def test_the_json_error_gives_no_settings_advice_for_injected_text(
+    tampered, capsys
+):
+    assert main(["filterset", "list", "--json"]) == 1
+
+    error = json.loads(capsys.readouterr().err)["error"]
+
+    assert error["code"] == "tls_failed"
+    assert error["fields"] == {}
+    assert_only_warns(error["message"])
+
+
+# ----------------------------------------------------------------------------
+def test_the_api_gives_no_settings_advice_for_injected_text(tampered):
+    with subprocess.Popen(
+        [sys.executable, "-m", "mailctl.api"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as api:
+        assert api.stdin is not None
+        assert api.stdout is not None
+
+        for number, method in enumerate(["initialize", "filterset.list"]):
+            request = {"jsonrpc": "2.0", "id": number, "method": method}
+            print(json.dumps(request), file=api.stdin, flush=True)
+            answer = json.loads(api.stdout.readline())
+
+        api.stdin.close()
+
+    error = answer["error"]["data"]["error"]
+
+    assert error["code"] == "tls_failed"
+    assert error["fields"] == {}
+    assert_only_warns(error["message"])
+
+
+# ----------------------------------------------------------------------------
+def test_a_capability_list_refused_over_tls_is_a_failure(serve, trusting):
+    """Red if the refusal is passed over, as sievelib passes it over, and
+    the login is tried with no capabilities known."""
+    inside: list[bytes] = []
+    port, _ = serve(starts_tls(b"", inside, greeting=b"NO\r\n"))
+
+    with pytest.raises(SieveConnectionError, match="after TLS started"):
+        session(port, tls="starttls").open()
+
+    assert inside == []
+
+
+# ----------------------------------------------------------------------------
+# The source of the sievelib method that ``_start_tls`` stands in for.
+STARTTLS_SHA256 = (
+    "ae9b01bf835c9bea2a1b7a26acf3f1c1e9b1e237ed4abf7df4d27fa517c45fc1"
+)
+
+
+@pytest.mark.skipif(
+    not os.environ.get("GITHUB_ACTIONS"),
+    reason="only CI installs the newest sievelib on every run",
+)
+def test_sievelib_has_not_changed_its_own_starttls():
+    """mailctl sends STARTTLS itself, so a fix sievelib makes to its own
+    method does not reach it. Red when a release changes that method."""
+    source = inspect.getsource(vars(Client)["_Client__starttls"])
+
+    assert hashlib.sha256(source.encode()).hexdigest() == STARTTLS_SHA256, (
+        "sievelib changed Client.__starttls: compare with _start_tls in "
+        "mailctl/components/managesieve/client.py, then update the hash"
+    )
 
 
 # ############################################################################
