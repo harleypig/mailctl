@@ -46,7 +46,7 @@ from .offer import (
 )
 from .scroll import ScrollPane
 from .text import in_quotes, one_line
-from .wait import halted_words
+from .wait import halted_words, login_words
 
 __all__ = [
     "NAME_WIDTH",
@@ -69,6 +69,13 @@ __all__ = [
 # 60 columns by 20 rows.
 # TODO: #601 - popup_name (advanced): filter's name shown
 NAME_WIDTH = 30
+
+# What the popup adds to mailctl's words after a refused login, where the
+# TUI was not asked for the password (#529).
+RESTART_WHOLE = (
+    "mailctl reads the password once, when it starts. Close this, correct "
+    "the password, then quit with q and start the TUI again."
+)
 
 # The rows of a popup that are not its words: its border, and its buttons
 # under a blank row.
@@ -308,7 +315,9 @@ def error_words(
     words, and how to go on, ``again`` the key that tries again and
     ``first`` what to do before that. After a
     failed connection they name no server, since its code does not say
-    which it was; mailctl's words do (#591)."""
+    which it was; mailctl's words do (#591). After a refused login they
+    name only a key that asks for the password, not one that sends the
+    same one (#529)."""
     then = f"{again} tries again." if again else ""
 
     if isinstance(exc, ApiError) and retry.connection_failed(exc):
@@ -329,6 +338,18 @@ def error_words(
             " ".join(steps),
         )
 
+    if retry.refusal(exc) and isinstance(exc, ApiError):
+        if exc.asks is None:
+            then = RESTART_WHOLE
+
+        elif again:
+            then = (
+                f"Close this, then {exc.asks or again} asks for the "
+                "password again."
+            )
+
+        return render.failure(exc), " ".join(filter(None, (first, then)))
+
     if first:
         then = f"{first} Close this, then {then}" if then else first
 
@@ -339,15 +360,22 @@ def error_words(
 def short_words(exc: ApiError | ApiGone, short: str, again: str = "") -> str:
     """What the status line keeps of ``exc`` once its popup closes:
     ``short``, what could not be done, and why in a word; after a failed
-    connection, short enough for 60 columns (#599)."""
+    connection, short enough for 60 columns (#599). A refused login says
+    so in their place, and how to go on (#529)."""
+    refused = retry.refusal(exc)
+
     if render.part_way(exc):
         why = "it stopped part way"
 
-    elif retry.connection_failed(exc):
-        halted = exc.halted if isinstance(exc, ApiError) else ""
+        if retry.same_password(exc):
+            again = ""
 
-        if halted:
-            return halted_words(short, halted, again)
+    elif refused and isinstance(exc, ApiError) and (again or exc.asks is None):
+        return login_words(refused, exc.asks or again, exc.asks is not None)
+
+    elif retry.connection_failed(exc):
+        if isinstance(exc, ApiError) and (halted := exc.halted):
+            return halted_words(short, halted, again, exc.asks is not None)
 
         return f"{short}: no connection." + (
             f" {again} retries." if again else ""

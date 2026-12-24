@@ -369,7 +369,7 @@ async def test_each_row_reads_its_state_in_words(scene):
         assert not any("stop" in row[4] for row in got)
         assert got[1][4] == "Move to INBOX.Lists"
         assert got[3][4] == "Mark read"
-        assert got[4][4] == "Delete"
+        assert got[4][4] == "Delete for good"
         assert got[0][4].startswith("Move to INBOX.Lists.")
         assert got[0][4].endswith("…")
 

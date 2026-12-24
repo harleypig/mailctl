@@ -859,7 +859,12 @@ class Framed(Gated):
         """Say so, where what the read last said is not still there."""
         if not self.note_words:
             self.show_status(
-                halted_words("Not read", self.mailctl.retries.why, "Ctrl+R"),
+                halted_words(
+                    "Not read",
+                    self.mailctl.retries.why,
+                    "Ctrl+R",
+                    self.mailctl.asked_password,
+                ),
                 attention=True,
             )
 

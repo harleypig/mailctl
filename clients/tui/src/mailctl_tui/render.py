@@ -588,6 +588,13 @@ def criteria(document: dict) -> str:
 
 
 # ----------------------------------------------------------------------------
+def deletes(document: dict) -> bool:
+    """Whether a filter's ``actions`` lose the mail: one that also keeps it
+    in the inbox deletes nothing (#529)."""
+    return bool(document.get("discard")) and not document.get("keep")
+
+
+# ----------------------------------------------------------------------------
 def actions(document: dict) -> str:
     """A plan's ``actions``, the actions as they were asked for. ``stop``
     null is the provider's own default, so nothing is said of it."""
@@ -612,8 +619,8 @@ def actions(document: dict) -> str:
     if document.get("keep"):
         words.append("keep it in the inbox too")
 
-    if document.get("discard"):
-        words.append("delete it")
+    if deletes(document):
+        words.append("delete it for good")
 
     if document.get("stop") is False:
         words.append("let later filters see it too")
@@ -854,9 +861,18 @@ def runs_line(plan: dict) -> str:
 
 # ----------------------------------------------------------------------------
 def plan_warnings(plan: dict) -> list[str]:
-    """What to check before saving, one ``!`` line per finding: the
-    filter never running, the folder, the extensions, the re-indent."""
-    lines = [
+    """What to check before saving, one ``!`` line per finding: the mail
+    deleted for good, the filter never running, the folder, the
+    extensions, the re-indent."""
+    lines = (
+        [
+            "! Each new message that matches is deleted for good.\n"
+            "  It doesn't go to Trash and can't be brought back."
+        ]
+        if deletes(plan.get("actions") or {})
+        else []
+    )
+    lines += [
         f"! {line.strip().removeprefix('! ')}"
         for line in placement(plan.get("placement")).splitlines()
         if line.strip().startswith("!")

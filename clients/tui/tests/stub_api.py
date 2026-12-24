@@ -15,7 +15,7 @@ API says. ``STUB_SCENE`` names a JSON file holding:
   ``password_on`` lists, from its ``password_from``th request where that is
   given, first asks for the password with ``credentials.prompt`` and
   refuses unless the answer's SHA-256 is this one; once one matches, none
-  asks again;
+  asks again until a method is refused as ``auth_failed`` (``failures``);
 - ``listing``: the ``mail.search`` document, and ``like``: what
   ``mail.search`` returns for ``like`` with ``build_filter``; null or
   absent refuses those parameters, as an API without them does, and
@@ -1070,6 +1070,10 @@ def main() -> int:
         ]
 
         if failing:
+            # As the API forgets a prompted password a server refused.
+            if failing[0]["code"] == "auth_failed":
+                logged_in = False
+
             send(
                 refusal(
                     ident,

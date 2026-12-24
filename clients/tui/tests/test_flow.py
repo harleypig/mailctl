@@ -67,8 +67,8 @@ async def error_popup(pilot, app) -> tuple[str, list[str]]:
 
 
 # ----------------------------------------------------------------------------
-def rows(app) -> list[list[str]]:
-    table = app.screen.query_one("#messages", DataTable)
+def rows(app, screen=None) -> list[list[str]]:
+    table = (screen or app.screen).query_one("#messages", DataTable)
     found = [table.get_row_at(row) for row in range(table.row_count)]
 
     for row in found:
@@ -99,7 +99,9 @@ async def ready(pilot, app) -> None:
 async def search(pilot, app, folder: str = "Lists", sender: str = "") -> None:
     """Search from the form, and let the app work until that search's own
     messages are listed. Mail lists a folder by itself as it starts, so
-    rows alone may be that listing's, about to be replaced (#641)."""
+    rows alone may be that listing's, about to be replaced (#641). The
+    first message is read by itself, and a refusal of that opens a popup
+    over Mail, so its rows are asked of it."""
     await ready(pilot, app)
     mail = app.screen
     form = await find(pilot, app, folder, sender)
@@ -109,7 +111,7 @@ async def search(pilot, app, folder: str = "Lists", sender: str = "") -> None:
         lambda: (
             mail.searched is form.asked
             and not mail.listing_doing
-            and bool(rows(app))
+            and bool(rows(app, mail))
         ),
     )
 

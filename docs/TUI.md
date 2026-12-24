@@ -156,6 +156,11 @@ change the search.
 **A delete that cannot be undone takes a capital `Y`**; a lower-case `y`
 does nothing. To delete every match for good, type their count first.
 
+**These keys work from the list and the message, not from the folder tree**,
+where they do nothing but say so. Tab goes from the tree to the list. While
+you are in the tree, the bottom line is about the folder highlighted there:
+`Trash  Enter opens it.` means that the list still shows another folder.
+
 **`M` and `X` ask which messages you mean** when more match than are listed:
 only the ones listed, which is chosen to begin with, or every one that
 matches. For a folder's own list, that is every message in the folder. The
@@ -218,8 +223,8 @@ Filters opens the form empty.
   a value you typed is left alone. If it cannot read the message, the
   comparison goes back to what it was.
 * **Then** says what it does: move the mail to a folder, mark it read, keep
-  it in the inbox too, or delete it. It also says whether later filters see
-  the mail.
+  it in the inbox too, or delete it for good. It also says whether later
+  filters see the mail.
 * **Where it goes**, for a new filter, is its place among the others.
 
 The form offers only what your mail host supports. To file into a new
@@ -238,6 +243,10 @@ from running. `v` shows the change line by line. Then:
 
 * `y` saves the filter, and says where the backup went. Enter saves it too,
   but only when there is nothing to check first.
+* **A filter that deletes mail for good takes a capital `Y`**; Enter and a
+  lower-case `y` save nothing, and say why. Each new message it matches is
+  gone at once: it does not go to Trash and cannot be brought back. With
+  "Keep it in the inbox too" ticked as well, no mail is lost, and Enter saves.
 * Escape goes back to the form, and nothing is saved.
 
 A saved filter acts on new mail as it arrives. **Enter then goes on to the
@@ -316,7 +325,12 @@ a save or a move, is never sent twice.
 nothing more to either server until you ask, so a wrong password is not sent
 over and over. Where mailctl has no password configured, the TUI asks for it
 in a masked field, hands it to mailctl, and keeps no copy. If the server
-refuses it, the prompt comes back saying so.
+refuses it, the prompt comes back saying so; if it is refused later, `Ctrl+R`
+asks for it again.
+
+Where mailctl has the password from a file, a command or a setting, it reads
+it once, when it starts. **Correct the password, then quit with `q` and start
+the TUI again.** `Ctrl+R` still works, but sends the same password once more.
 
 **With no settings to connect with**, the TUI opens on Account, which names
 the missing ones and says where to give them.

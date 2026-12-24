@@ -187,12 +187,24 @@ def flags_of(argument: object) -> list[str]:
 
 
 # ----------------------------------------------------------------------------
+def lasting_steps(item: dict) -> list[dict]:
+    """The filter's steps, without a delete where it also keeps the mail,
+    which then loses none (#529)."""
+    steps = item.get("steps", []) or []
+
+    if any(step.get("kind") == "keep" for step in steps):
+        return [step for step in steps if step.get("kind") != "discard"]
+
+    return steps
+
+
+# ----------------------------------------------------------------------------
 def then_cell(item: dict) -> str:
     """What the filter does, short, each step joined by ``, ``; a stop is
     never here, since it has a column of its own (D5)."""
     words = []
 
-    for step in item.get("steps", []) or []:
+    for step in lasting_steps(item):
         kind = step.get("kind")
         argument = step.get("argument")
 
@@ -219,7 +231,7 @@ def then_cell(item: dict) -> str:
             words.append("Keep in inbox")
 
         elif kind == "discard":
-            words.append("Delete")
+            words.append("Delete for good")
 
         elif kind != "stop":
             words.append(f"Does {one_line(str(argument))}")
@@ -436,7 +448,7 @@ def then_fields(item: dict) -> list[tuple[str, str]]:
     is told on the section's last line instead."""
     found = []
 
-    for step in item.get("steps", []) or []:
+    for step in lasting_steps(item):
         kind = step.get("kind")
         argument = step.get("argument")
 
@@ -464,7 +476,7 @@ def then_fields(item: dict) -> list[tuple[str, str]]:
             found.append(("Keep it in the inbox too", ""))
 
         elif kind == "discard":
-            found.append(("Delete it", ""))
+            found.append(("Delete it for good", ""))
 
         elif kind != "stop":
             found.append(("Also does", one_line(str(argument))))

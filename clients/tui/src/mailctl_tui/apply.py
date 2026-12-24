@@ -19,7 +19,7 @@ from textual.containers import Horizontal
 from textual.widgets import Button, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
-from . import render
+from . import render, retry
 from .client import ApiError, ApiGone
 from .frame import Framed
 from .offer import APPLY, FILTERS, MAIL, bindings, command, key_words
@@ -488,7 +488,11 @@ class ApplyScreen(Framed):
                 if partway
                 else f"Nothing was changed: {render.failure(exc)}"
             )
-            self.show_prompt("p makes a fresh plan; Esc goes back.")
+            self.show_prompt(
+                "Esc goes back."
+                if retry.same_password(exc)
+                else "p makes a fresh plan; Esc goes back."
+            )
 
             fields = render.error_fields(exc)
 

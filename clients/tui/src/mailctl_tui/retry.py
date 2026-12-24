@@ -36,12 +36,15 @@ __all__ = [
     "PAUSES",
     "REFUSED",
     "SILENT_CODES",
+    "UNSENDABLE",
     "Retries",
     "connection_failed",
     "login_unaccepted",
     "may_be_silent",
     "never_connected",
+    "refusal",
     "retrying_words",
+    "same_password",
 ]
 
 # The seconds waited before each retry, so also how many there are; and
@@ -97,6 +100,8 @@ PASSWORD_CODES = frozenset(
 # what is known of the login that was not accepted, or that may not have
 # been. A password declined has a sentence of its own.
 REFUSED = "login refused"
+UNSENDABLE = "password can't be sent"
+BAD_USERNAME = "bad username"
 DECLINED = "no password given"
 UNSURE = "no connection"
 
@@ -124,8 +129,28 @@ def never_connected(exc: BaseException) -> bool:
 # ----------------------------------------------------------------------------
 def may_be_silent(exc: BaseException) -> bool:
     """Whether ``exc`` can mean a server is not answering, so that the
-    check of the connection would say more."""
-    return _code(exc) in SILENT_CODES
+    check of the connection would say more; not where the check would send
+    the password just refused (#529)."""
+    return _code(exc) in SILENT_CODES and not same_password(exc)
+
+
+# ----------------------------------------------------------------------------
+def refusal(exc: BaseException) -> str:
+    """``REFUSED`` or ``UNSENDABLE`` where ``exc`` means that the password
+    cannot log in, whether it was this request's or stopped it; empty
+    otherwise."""
+    halted = exc.halted if isinstance(exc, ApiError) else ""
+    why = halted or _password_fault(exc)
+
+    return why if why in (REFUSED, UNSENDABLE) else ""
+
+
+# ----------------------------------------------------------------------------
+def same_password(exc: BaseException) -> bool:
+    """Whether asking again after ``exc`` would send the password a server
+    has refused: mailctl read it as it started, so no key asks for another
+    (#529)."""
+    return bool(refusal(exc)) and getattr(exc, "asks", None) is None
 
 
 # ----------------------------------------------------------------------------
@@ -145,12 +170,34 @@ def login_unaccepted(exc: BaseException) -> bool:
 # ----------------------------------------------------------------------------
 def _halted_by(found: list[ApiError]) -> str:
     """Why nothing more is sent, from the errors of one answer."""
-    codes = {_cause(exc) for exc in found} & PASSWORD_CODES
+    faults = {_password_fault(exc) for exc in found}
 
-    if codes - {"password_declined"}:
+    for why in (REFUSED, UNSENDABLE, BAD_USERNAME, DECLINED):
+        if why in faults:
+            return why
+
+    return UNSURE
+
+
+# ----------------------------------------------------------------------------
+def _password_fault(exc: BaseException) -> str:
+    """What was wrong with the login ``exc`` tells of; empty where it does
+    not say. A name that cannot be sent is not the password's fault."""
+    cause = _cause(exc)
+
+    if cause not in PASSWORD_CODES:
+        return ""
+
+    if cause == "auth_failed":
         return REFUSED
 
-    return DECLINED if codes else UNSURE
+    if cause == "password_declined":
+        return DECLINED
+
+    fields = _error(exc).get("fields")
+    which = fields.get("which") if isinstance(fields, dict) else None
+
+    return BAD_USERNAME if which == "username" else UNSENDABLE
 
 
 # ----------------------------------------------------------------------------

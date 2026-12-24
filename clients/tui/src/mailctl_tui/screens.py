@@ -114,7 +114,7 @@ from .tree import (
     recounted,
     widest,
 )
-from .wait import NOTHING_CHANGED, Stopped, Wait
+from .wait import NOTHING_CHANGED, RESTART, Stopped, Wait
 
 __all__ = [
     "FILTER_VERSION",
@@ -167,6 +167,11 @@ NOT_READ = "This message was not read. Enter reads it."
 # What it says while the tree is empty because its read failed (#599).
 FOLDERS_UNREAD = "The folders could not be read. Ctrl+R tries again."
 
+# Both, where no key would send another password than the one refused
+# (#529).
+NOT_READ_REFUSED = "This message was not read: login refused."
+FOLDERS_REFUSED = "The folders could not be read: login refused."
+
 # What the pane says of a message not read yet while more are listed (#623).
 AFTER_LOADING = (
     "This message opens once the list has loaded; Esc stops the loading."
@@ -180,6 +185,18 @@ COUNTS_REFUSED = ("unsupported", "server_capability_missing")
 # The commands on the folder the tree's cursor is on, and the API's methods
 # they are carried out by (#526).
 FOLDER_ACTIONS = ("new_folder", "rename_folder", "toggle_webmail")
+
+# The commands on the message highlighted, or on every one listed, which
+# wait for the list or the message to have the focus (#529).
+ON_MESSAGES = (
+    "delete",
+    "delete_for_good",
+    "delete_listed",
+    "move_message",
+    "move_listed",
+    "toggle_unread",
+    "toggle_flag",
+)
 FOLDER_METHODS = (
     "folder.create",
     "folder.rename",
@@ -1048,20 +1065,12 @@ class MailScreen(Framed):
         if action == "open":
             return self.shown is not None
 
-        if action in ("delete", "toggle_unread", "toggle_flag"):
+        if action in ON_MESSAGES:
             # Not from the tree, where it would read as the folder's.
             return (
                 self.highlighted_key() is not None
                 and self.pane_with_focus() != "folder-pane"
             )
-
-        if action in (
-            "delete_for_good",
-            "delete_listed",
-            "move_message",
-            "move_listed",
-        ):
-            return self.highlighted_key() is not None
 
         if action in ("previous_message", "next_message"):
             return self.step_to(action) is not None or (
@@ -1123,17 +1132,12 @@ class MailScreen(Framed):
         if action == "open":
             return self.nothing_listed()
 
-        if action in (
-            "delete",
-            "delete_for_good",
-            "delete_listed",
-            "move_message",
-            "move_listed",
-            "toggle_unread",
-            "toggle_flag",
-        ):
+        if action in ON_MESSAGES:
             if self.highlighted_key() is None:
                 return self.nothing_listed()
+
+            if action in ("delete_listed", "move_listed"):
+                return "it acts on the list; Tab goes there."
 
             return "it acts on a message; Tab goes to the list."
 
@@ -1553,6 +1557,7 @@ class MailScreen(Framed):
         narrow tree may have cut."""
         event.stop()
         self.show_where()
+        self.restate()
 
     # ------------------------------------------------------------------------
     def on_data_table_row_highlighted(
@@ -1652,7 +1657,9 @@ class MailScreen(Framed):
                     command(MAIL, "leave_search").description,
                     "Couldn't leave the search",
                     again,
-                    f"Close this, then {again} tries again.",
+                    ""
+                    if retry.refusal(exc)
+                    else f"Close this, then {again} tries again.",
                     retry_key=again,
                 )
 
@@ -1942,6 +1949,23 @@ class MailScreen(Framed):
         return f"{folder} is empty. Choose another folder in the tree."
 
     # ------------------------------------------------------------------------
+    def other_folder(self) -> str:
+        """What the status line says of the folder highlighted in the tree,
+        while the tree has the focus and that folder is not the open one;
+        empty otherwise (#529)."""
+        tree = self.query_one("#tree", FolderTree)
+        found = tree.at_cursor()
+
+        if (
+            self.focused is not tree
+            or found is None
+            or found.name == self.listing.get("folder")
+        ):
+            return ""
+
+        return "Enter opens it." if found.listed else "Holds only folders."
+
+    # ------------------------------------------------------------------------
     def listing_steady(self) -> str:
         """The status line while the listing shows: only what the screen
         does not. On the last message, the key that looks for more, first
@@ -1950,7 +1974,11 @@ class MailScreen(Framed):
         holds, where the tree is hidden or too narrow to show it and the
         listing has fewer; and that there may be more than are listed. The
         folder and the count listed are at the line's start, and an empty
-        listing is said in the list pane (#584, #636)."""
+        listing is said in the list pane (#584, #636). None of it beside
+        another folder's name (#529)."""
+        if other := self.other_folder():
+            return other
+
         words = []
         table = self.query_one("#messages", DataTable)
         key = {"list-pane": "down", "reader-pane": "right"}.get(
@@ -1998,8 +2026,9 @@ class MailScreen(Framed):
     # ------------------------------------------------------------------------
     def restate(self) -> None:
         """The steady words again, as the tree's width or the folders read
-        changes what the tree shows; a note or a wait is left standing."""
-        if not self.listing:
+        or the highlight there changes; a note or a wait is left standing."""
+        if not self.query("#tree"):
+            # Composing: the panes are not there yet.
             return
 
         self.show_steady(self.listing_steady())
@@ -2083,13 +2112,23 @@ class MailScreen(Framed):
         self.pane_words = "Opening the message ..." if key else ""
 
         if key is not None and not may_read:
-            self.pane_words = NOT_READ
+            self.pane_words = self.not_read()
 
         elif key is not None:
             self.follow_timer = self.set_timer(FOLLOW_AFTER, self.read_shown)
 
         self.show_message()
         self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def not_read(self) -> str:
+        """What the pane says of a message not read because a login was not
+        accepted."""
+        return (
+            NOT_READ_REFUSED
+            if self.mailctl.login_refused_for(retry.MAIL)
+            else NOT_READ
+        )
 
     # ------------------------------------------------------------------------
     def follow_on(self) -> None:
@@ -2129,7 +2168,7 @@ class MailScreen(Framed):
             self.read_worker = self.view(self.shown)
 
         else:
-            self.pane_words = NOT_READ
+            self.pane_words = self.not_read()
             self.show_message()
 
         self.refresh_bindings()
@@ -2257,8 +2296,11 @@ class MailScreen(Framed):
                     else render.failure(exc, again="Enter")
                 )
 
+                if retry.same_password(exc):
+                    words += f"\n\n{RESTART}"
+
                 # A declined password already says Enter asks again.
-                if "Enter" not in words:
+                elif "Enter" not in words:
                     words += (
                         "\n\nEnter reads it again; the list works as before."
                     )
@@ -2405,7 +2447,11 @@ class MailScreen(Framed):
             return ""
 
         if self.folders_unread:
-            return FOLDERS_UNREAD
+            return (
+                FOLDERS_REFUSED
+                if self.mailctl.login_refused_for(retry.MAIL)
+                else FOLDERS_UNREAD
+            )
 
         return "Choose a folder; the message highlighted in it shows here."
 
@@ -3545,6 +3591,9 @@ class MailScreen(Framed):
 
             if may_read:
                 then = f"{words}, so the list is read again."
+
+            elif retry.refusal(exc):
+                first = f"{words}."
 
             else:
                 first = f"{words}; {reload} reads the list again."
@@ -5466,8 +5515,9 @@ class PlanScreen(Framed):
 
     The Sieve change is behind ``v``. ``y`` carries the plan out with
     ``filter.add.execute``, and so does Enter, unless the plan has
-    something to check first. Once saved, the screen says so, naming the
-    mail server; cancelling discards the plan with ``plan.discard``, so
+    something to check first; one that deletes mail for good takes a
+    capital ``Y`` (#529). Once saved, the screen says so, naming the mail
+    server; cancelling discards the plan with ``plan.discard``, so
     the API holds no plan nobody will use.
     """
 
@@ -5638,6 +5688,12 @@ class PlanScreen(Framed):
         if not self.changes:
             return "Enter applies it to mail already here; Esc goes back."
 
+        if self.deletes:
+            return (
+                "Check the ! lines first. Capital Y saves, v shows the "
+                "change, Esc goes back and saves nothing."
+            )
+
         if render.needs_care(self.plan):
             return (
                 "Check the ! lines first. y saves anyway, v shows the "
@@ -5650,9 +5706,20 @@ class PlanScreen(Framed):
         )
 
     # ------------------------------------------------------------------------
+    @property
+    def deletes(self) -> bool:
+        """Whether the filter deletes mail for good, so that saving it takes
+        a capital Y (#529)."""
+        return render.deletes(self.plan.get("actions") or {})
+
+    # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
-        if action == "save":
-            return self.state == self.WAITING and bool(self.changes)
+        if action in ("save", "save_for_good"):
+            return (
+                self.state == self.WAITING
+                and bool(self.changes)
+                and (action == "save_for_good") is self.deletes
+            )
 
         if action == "back":
             return self.state != self.SAVING
@@ -5671,12 +5738,15 @@ class PlanScreen(Framed):
     ) -> bool | None:
         # Enter is Save on a plan with nothing to check, and Done once it
         # is saved; the one not in force is hidden, so Enter runs the other.
+        # Where only a capital Y saves, it is dimmed, to say so (#529).
         if action == "save_now":
-            return (
-                self.state == self.WAITING
-                and bool(self.changes)
-                and not render.needs_care(self.plan)
-            ) or False
+            if self.state != self.WAITING or not self.changes:
+                return False
+
+            if self.deletes:
+                return None
+
+            return not render.needs_care(self.plan)
 
         if action == "apply":
             return self.can_apply() or False
@@ -5727,6 +5797,10 @@ class PlanScreen(Framed):
 
     # ------------------------------------------------------------------------
     def action_save_now(self) -> None:
+        self.action_save()
+
+    # ------------------------------------------------------------------------
+    def action_save_for_good(self) -> None:
         self.action_save()
 
     # ------------------------------------------------------------------------
@@ -5999,10 +6073,18 @@ class PlanScreen(Framed):
         if self.state == self.SAVING:
             return "the change is being saved."
 
-        if action in ("save", "diff") and self.state == self.WAITING:
-            return "nothing would change, so there is nothing to save."
+        saves = action in ("save", "save_now", "save_for_good")
 
-        if action == "save":
+        if (saves or action == "diff") and self.state == self.WAITING:
+            if not self.changes:
+                return "nothing would change, so there is nothing to save."
+
+            if action == "save_for_good":
+                return "this filter deletes no mail; y saves it."
+
+            return "it deletes mail for good; press capital Y."
+
+        if saves:
             return "it is saved already."
 
         return None
