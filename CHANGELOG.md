@@ -790,6 +790,24 @@ NOTES:
   as any address on its own domain; that imitates the switch MXroute
   documents, not yet checked against MXroute itself. Nothing is sent off
   the container: any other recipient is refused.
+* **TUI: a key pressed just as the list is read again no longer acts on
+  the wrong message** ([#591]). Where the message you were on has gone,
+  the highlight moves to another; the first Delete, `D`, `m`, `U` or `f`
+  after that does nothing and says "Not done: the highlight moved. Check,
+  then press Delete.", naming its own key. The same key again works, and
+  so does the first press once you have moved the highlight or pressed
+  Enter.
+* **TUI: a change you stopped that then failed is no longer said to have
+  finished** ([#591]). It says "It failed before it stopped; something
+  may have changed."
+* **TUI: small faults on the Mail screen** ([#591]). At 60 columns,
+  "Esc stops it", a message's place in the list, and how to go on after a
+  dimmed key stay on screen: the folder's name is cut in its middle
+  instead, and a menu at the right edge keeps its border. A reload leaves
+  a folder you closed closed. An empty list, an empty search, a hidden
+  folder tree, a lost connection, and a value the filter form cannot show
+  each say what is so and what to do. A filter made from a message no
+  longer opens over a menu or the key map.
 
 ## 1.1.0
 
@@ -3002,3 +3020,4 @@ NOTES:
 [#704]: https://github.com/harleypig/mailctl/issues/704
 [#711]: https://github.com/harleypig/mailctl/issues/711
 [#689]: https://github.com/harleypig/mailctl/issues/689
+[#591]: https://github.com/harleypig/mailctl/issues/591

@@ -467,7 +467,7 @@ async def test_u_from_the_list_and_not_from_the_tree(scene):
 
         mail.query_one("#tree").focus()
         await pilot.press("U")
-        await settle(pilot, lambda: "not a folder" in tip(app))
+        await settle(pilot, lambda: "acts on a message" in tip(app))
         await answered(pilot, app)
 
         assert len(marks(scene)) == 3
@@ -1039,3 +1039,22 @@ async def test_against_the_real_api(tmp_path):
     writes = [write[0] for write in found["imap_writes"]]
 
     assert writes == ["add_flags", "remove_flags"]
+
+
+# ----------------------------------------------------------------------------
+async def test_a_tick_after_the_countdown_ended_marks_nothing(scene, by_hand):
+    """Item 116 of #591: ``count`` called with no countdown on, as a tick
+    already on its way calls it. Break: go on to mark the message."""
+    keep_settings(mark_read_after=2)
+    mail_of(scene)
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        mail = await ready(pilot, app)
+        await pilot.press("tab")
+        await settle(pilot, lambda: mail.counting == 2)
+        mail.stop_counting()
+        mail.count()
+        await answered(pilot, app)
+
+        assert marks(scene) == []

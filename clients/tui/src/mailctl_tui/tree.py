@@ -425,16 +425,19 @@ class FolderTree(Tree[str]):
         super().scroll_to_line(line, animate)
 
     # ------------------------------------------------------------------------
-    def mark(self, folder: str, stay: bool = False) -> None:
+    def mark(
+        self, folder: str, stay: bool = False, again: bool = False
+    ) -> None:
         """``folder`` is the one listed: drawn bold, its parents opened so
         it is seen, and the cursor on it; or ``stay``, left where it
-        is."""
+        is. Listed ``again``, a parent the user closed stays closed, and
+        the cursor goes to it (#591)."""
         self.listed = folder
-        opened = self.open_above(folder)
+        opened = not again and self.open_above(folder)
         self.redraw()
 
         if not stay:
-            self.point_at(folder)
+            self.point_at(self.shown_for(folder))
 
         if opened:
             self.post_message(self.Changed())

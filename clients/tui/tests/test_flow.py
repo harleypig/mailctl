@@ -12,6 +12,7 @@ import copy
 import re
 from datetime import datetime
 
+import pytest
 from conftest import (
     CAPABILITIES,
     EVENTS,
@@ -536,7 +537,7 @@ async def test_escape_while_the_like_request_waits_stops_waiting(scene):
         message = app.screen
 
         await settle(
-            pilot, lambda: "Reading what makes mail" in shown(app, "#status")
+            pilot, lambda: "Working out what to match" in shown(app, "#status")
         )
 
         await pilot.press("escape")
@@ -1095,3 +1096,46 @@ async def test_the_form_starts_where_there_is_something_to_give(scene):
             await pilot.press("x")
 
             assert app.screen.query_one(field, Input).value == "x"
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("key", ["question_mark", "alt+m"])
+async def test_a_filter_from_a_message_opens_over_nothing_else(scene, key):
+    """Item 55 of #591: a menu or the key map opened while ``like`` waits
+    keeps the keys. Break: open the form over it."""
+    scene.flow(hold="mail.search", hold_with="like")
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await held_like(pilot, app, scene)
+        mail = app.screen
+        await pilot.press(key)
+        await settle(pilot, lambda: app.screen is not mail)
+        over = app.screen
+        scene.release()
+        await settle(pilot, lambda: mail.wait is None)
+        await pilot.pause(0.1)
+
+        assert app.screen is over
+        assert mail.note_words == "Stopped; nothing was changed."
+
+
+# ----------------------------------------------------------------------------
+async def test_a_lost_connection_is_not_called_a_refusal_in_the_pane(scene):
+    """Item 146 of #591. Break: word every failure as a refusal."""
+    scene.flow(
+        refuse="mail.view",
+        refusal_code="connection_failed",
+        refusal_message="cannot reach the server",
+        refusal_fields={"login_sent": True},
+    )
+    app = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await search(pilot, app)
+        mail = app.mail_screen()
+        await settle(pilot, lambda: "cannot reach" in mail.pane_words)
+
+        assert mail.pane_words.startswith(
+            "The connection failed: cannot reach the server"
+        )

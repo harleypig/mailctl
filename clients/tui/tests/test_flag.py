@@ -577,8 +577,7 @@ async def test_the_tree_and_an_empty_list_say_why_not(scene, size):
         await settle(pilot, lambda: tip(app).startswith("f Flagged: "))
 
         assert mail.note_words == (
-            "f Flagged: it marks a message, not a folder; "
-            "Tab goes to the list."
+            "f Flagged: it acts on a message; Tab goes to the list."
         )
 
         await answered(pilot, app)

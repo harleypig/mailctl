@@ -34,6 +34,7 @@ WHOLE = {
 PATTERN = {"list-id": "*repo.github.com*", "x-reason": "sub*", "from": "*n*"}
 
 CHANGED = "The values were changed to fit; check them."
+CANT_SHOW = "A value can't be shown here; type one yourself."
 STOPPED = "Stopped; nothing was changed."
 BACK = (
     "The comparison is back as it was. To change it anyway, type the "
@@ -299,8 +300,9 @@ async def test_a_value_no_field_can_show_is_left_to_be_typed(scene):
     async with app.run_test(size=(60, 20)) as pilot:
         await open_form(pilot, app)
         await choose(pilot, app, "down")
-        await settle(pilot, lambda: tip(app) == CHANGED)
+        await settle(pilot, lambda: tip(app) == CANT_SHOW)
 
+        assert len(CANT_SHOW) <= ROW
         assert values(app) == [
             ("List-Id", whole["list-id"]),
             ("X-Reason", ""),
@@ -516,7 +518,7 @@ async def test_a_header_whose_value_cannot_be_read_is_empty(scene, size):
         await choose_header(pilot, rows(app)[1], "From")
         heading, lines = await error_popup(pilot, app)
 
-        assert heading == "Choose a header"
+        assert heading == "Read the header's value"
         assert lines[-1] == (
             "The header is chosen, and its value is empty. Type the value "
             "yourself."
@@ -580,3 +582,24 @@ async def test_find_mail_asks_nothing(scene):
         assert not isinstance(app.screen, ErrorScreen)
 
     assert len(scene.params("mail.search")) == sent
+
+
+# ----------------------------------------------------------------------------
+async def test_the_action_row_says_the_values_are_being_read(scene, size):
+    """Item 149 of #591: Save is dimmed meanwhile, so a click on it says
+    nothing. Break: leave the row at "Not saved yet."."""
+    from_message(scene, hold="mail.search", hold_from=3)
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await open_form(pilot, app)
+        await choose(pilot, app, "down")
+        words = "Reading values."
+        await settle(pilot, lambda: shown(app, "#add-status") == words)
+
+        assert words in screen_text(app)
+
+        scene.release()
+        await fitted(pilot, app)
+
+        assert shown(app, "#add-status") == "Not saved yet."

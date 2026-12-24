@@ -714,15 +714,13 @@ class Framed(Gated):
     }
     Framed #place {
         width: auto;
-        /* TODO: #601 - place_share (advanced): share of the status line */
-        max-width: 60%;
         padding: 0 2 0 0;
         text-style: bold;
         text-wrap: nowrap;
         text-overflow: ellipsis;
     }
-    Framed #place.-noted {
-        max-width: 100%;
+    Framed #place.-empty {
+        display: none;
     }
     /* Which retry it is, and how to stop it, need the room (#599). */
     Framed.-retrying #place {
@@ -793,19 +791,24 @@ class Framed(Gated):
     # ------------------------------------------------------------------------
     def place_room(self) -> int:
         """The columns there are for where the screen is: its usual share
-        of the status line, or more where the words after it, as a wait's,
-        leave more (#526)."""
+        of the status line, or more where the words after it leave more
+        (#526); beside a wait, only what its words leave, so that what
+        Escape does is never the part cut off (#591)."""
         # The line's padding, and the gap after where the screen is.
         line = self.app.size.width - 2
         # TODO: #601 - place_share (advanced): share of the status line
         usual = line * 60 // 100 - 2
+        left = line - 2 - cell_len(self.status_shown())
 
-        return max(usual, line - 2 - cell_len(self.status_shown()))
+        return left if self.status_kind == self.WAITING else max(usual, left)
 
     # ------------------------------------------------------------------------
     def show_where(self) -> None:
+        words = self.where_words()
+
         for widget in self.query("#place").results(Static):
-            widget.update(self.where_words())
+            widget.set_class(not words.plain, "-empty")
+            widget.update(words)
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
@@ -870,7 +873,11 @@ class Framed(Gated):
         self.tick += 1
         self.set_class(bool(wait.retry), "-retrying")
         dragging = self.drag_from is not None
-        self.put_status(wait_line(wait, self.tick, dragging), self.WAITING)
+        # The line's padding is two columns.
+        room = self.app.size.width - 2
+        self.put_status(
+            wait_line(wait, self.tick, dragging, room), self.WAITING
+        )
 
     # ------------------------------------------------------------------------
     def retrying(self, wait: Wait) -> None:
@@ -1100,11 +1107,18 @@ class Framed(Gated):
         if active is None or active.enabled:
             return
 
-        reason = self.why(action_name(active.binding.action))
-        self.show_status(
-            f"{key_words(event.key)} {active.binding.description}: "
-            f"{reason or 'not now.'}"
+        reason = self.why(action_name(active.binding.action)) or "not now."
+        key = key_words(event.key)
+        what = active.binding.description
+        words = (
+            f"{key}: {reason}" if what == key else f"{key} {what}: {reason}"
         )
+
+        # Cut, it would lose what to do; the key alone still names it.
+        if cell_len(words) > self.app.size.width - 2:
+            words = f"{key}: {reason}"
+
+        self.show_status(words)
 
 
 # ############################################################################
@@ -1557,7 +1571,8 @@ class MenuScreen(Gated, ModalScreen[None]):
         self.mailctl.menu_open = name
         bar = self.bar()
         start = bar.start_of(name) if bar else 0
-        width = max((len(line) for line in listing.lines()), default=0) + 4
+        # Beside the lines: the cursor's mark, the border and the padding.
+        width = max((len(line) for line in listing.lines()), default=0) + 5
         listing.styles.offset = (
             max(0, min(start, self.size.width - width)),
             1,
