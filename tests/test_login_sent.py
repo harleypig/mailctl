@@ -134,8 +134,11 @@ def mail_server(
                 logins.append(line)
 
             if command == b"LOGIN" or step == "capability":
-                if isinstance(how, bytes) and not how.startswith(b"* "):
-                    how = tag + b" " + how
+                if isinstance(how, bytes):
+                    how = b"".join(
+                        line if line.startswith(b"* ") else tag + b" " + line
+                        for line in how.splitlines(keepends=True)
+                    )
 
                 return finish(secure, how)
 
@@ -486,6 +489,36 @@ def test_a_refused_password_is_still_a_refused_login(
 
 
 # ----------------------------------------------------------------------------
+def test_a_mail_server_that_says_bye_before_its_refusal_is_read_as_hung_up(
+    serve,
+):
+    """#621. A known limit, not what a user would want: imaplib stops at the
+    BYE, so the NO after it is never read. ``login_sent`` is what still keeps
+    a client from sending the password again unasked."""
+    port, _ = serve(mail_server, "login", BYES["mail"] + b'NO "no"\r\n')
+    error = failure("mail", port)
+
+    assert error.code == "connection_failed"
+    assert error.fields["login_sent"] is True
+
+
+# ----------------------------------------------------------------------------
+def test_an_unreadable_answer_to_the_mail_login_is_not_a_lost_connection(
+    serve,
+):
+    """Red if the message says the connection was lost, or quotes the
+    answer, which may repeat what the server was sent."""
+    port, _ = serve(mail_server, "login", b"hello there\r\n")
+    error = failure("mail", port)
+
+    assert error.code == "connection_failed"
+    assert error.fields["login_sent"] is True
+    assert "lost the connection" not in str(error)
+    assert "could not be read" in str(error)
+    assert "hello" not in str(error)
+
+
+# ----------------------------------------------------------------------------
 @both_halves
 def test_a_refusal_met_while_handling_a_lost_connection_is_a_refusal(
     serve, half
@@ -509,15 +542,26 @@ def test_a_refusal_met_while_handling_a_lost_connection_is_a_refusal(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("half", "how", "command"),
+    [
+        ("filter", CLOSE, ["filterset", "list"]),
+        ("mail", CLOSE, ["folder", "list"]),
+        ("mail", BYES["mail"], ["folder", "list"]),
+    ],
+    ids=["filter-close", "mail-close", "mail-bye"],
+)
 def test_the_json_error_says_a_login_was_sent(
-    serve, monkeypatch, tmp_path, capsys
+    serve, monkeypatch, tmp_path, capsys, half, how, command
 ):
-    """The field is in the JSON, and the message's words do not mention it."""
-    port, _ = serve(filter_server, "login", CLOSE)
+    """The field is in the JSON, and the message's words do not mention it.
+    Red for the mail server if a hang-up is a refused login (#621)."""
+    port, _ = serve(SERVERS[half], "login", how)
 
     for name, value in {
         "MAILCTL_HOST": LOOPBACK,
         "MAILCTL_USER": "user@example.com",
+        "MAILCTL_IMAP_PORT": str(port),
         "MAILCTL_SIEVE_PORT": str(port),
         "MAILCTL_SIEVE_TLS": "none",
         "MAILCTL_PASSWORD": PASSWORD,
@@ -525,7 +569,7 @@ def test_the_json_error_says_a_login_was_sent(
     }.items():
         monkeypatch.setenv(name, value)
 
-    assert main(["filterset", "list", "--json"]) == 1
+    assert main([*command, "--json"]) == 1
 
     shown = capsys.readouterr()
     error = json.loads(shown.err)["error"]

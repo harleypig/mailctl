@@ -396,6 +396,15 @@ class ImapSession:
                     self.username, str(exc), code="auth_failed"
                 ) from exc
 
+            # imaplib's abort also covers an answer it cannot parse, told
+            # apart only by its words. That answer may repeat what the
+            # server was sent, so it is not quoted.
+            if str(exc).startswith("command: LOGIN => unexpected response"):
+                raise MailctlError(
+                    f"the answer from {where} to the login could not be read.",
+                    code="connection_failed",
+                ) from None
+
             raise MailctlError(
                 f"lost the connection to {where} during the login -- {exc}.",
                 code="connection_failed",

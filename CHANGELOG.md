@@ -496,10 +496,11 @@ BUG FIXES:
 
 * **A mail server that hangs up during the login is no longer reported as
   refusing the password** ([#621]). The error is now `connection_failed`,
-  not `auth_failed`, and says the connection was lost. `mailctl-api` keeps a
-  password typed at its prompt, where before it asked for it again. The
-  filter server was already reported correctly. Thanks to Vaibhav Lalwani,
-  whose branch had the idea for this fix.
+  not `auth_failed`, and says the connection was lost. After such a hang-up,
+  `mailctl-api` now keeps a password typed at its prompt; before, it asked
+  for the password again. A hang-up by the filter server was already
+  reported correctly. Thanks to Vaibhav Lalwani, whose branch gave us the
+  idea for this fix.
 * **`--like` with `--compare is` or `matches` makes a filter that matches
   the message** ([#680]). It took the bare address or list id, which those
   comparisons never find in a header that also holds a name or angle

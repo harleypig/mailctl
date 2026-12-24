@@ -216,7 +216,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 
 | Code | Means |
 |------|-------|
-| `connection_failed` | the server cannot be reached, it hung up before answering the login, or the protocol failed while connecting; `fields.login_sent` says whether the login had been sent |
+| `connection_failed` | the server cannot be reached, the connection was lost before the server answered the login, or the protocol failed while connecting; `fields.login_sent` says whether the login had been sent |
 | `tls_failed` | the TLS handshake failed, or TLS failed later on the connection; or, with no login sent, the ManageSieve server refused STARTTLS or unexpected text arrived before TLS started. `fields.login_sent` says whether the login had been sent. Do not retry it automatically |
 | `starttls_not_offered` | the ManageSieve server does not offer STARTTLS, which the TLS mode asked for; nothing was sent |
 | `auth_failed` | the server refused the login, or the filter server offers no login method mailctl has |
@@ -315,7 +315,9 @@ mail server or the filter server.
   again automatically.
 * `true`: the login had been sent, or may have been. The server may have
   refused the password without saying so, and trying again would send the same
-  password again. Ask the user first.
+  password again. Ask the user first. `mailctl-api` keeps a password typed at
+  its prompt in this case, so its next request sends that password again
+  without prompting.
 
 Where the field is missing, as from an older mailctl, treat it as `true`.
 
