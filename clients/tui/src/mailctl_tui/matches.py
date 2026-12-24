@@ -77,6 +77,7 @@ ANYWHERE = "contains"
 
 # The headers most filters are made on, first in every drop-down, in the
 # CLI's spelling of them.
+# TODO: #601 - common_headers (simple): headers listed first
 COMMON = ("From", "To", "Cc", "Subject", "List-Id")
 
 # The drop-down's values that name no header. Each holds a space, which no
@@ -110,6 +111,7 @@ ONLY_FOLDERS = "only folders"
 
 # The overlay's width, and the column its values start in, inside its
 # border and padding.
+# TODO: #601 - dropdown_width (advanced): an open drop-down
 OVERLAY_WIDTH = 60
 NAME_WIDTH = 17
 TEXT_WIDTH = OVERLAY_WIDTH - 4
@@ -1048,7 +1050,9 @@ class When(Vertical):
         self.blank_rows = blank_rows
         self.made_of = made_of
         given = dict(criteria)
+        # TODO: #601 - filter_match (simple): a new filter's any or all
         self.match = given.pop("match", "any")
+        # TODO: #601 - filter_compare (simple): a new filter's comparison
         self.compare = given.pop("compare", "contains")
         self.entries = choices(headers)
         self.given, self.carried, self.carried_body = split_criteria(

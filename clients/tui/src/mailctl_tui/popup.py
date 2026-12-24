@@ -67,6 +67,7 @@ __all__ = [
 
 # How much of a filter's or a filter set's name a popup shows, so each fits
 # 60 columns by 20 rows.
+# TODO: #601 - popup_name (advanced): filter's name shown
 NAME_WIDTH = 30
 
 # The rows of a popup that are not its words: its border, and its buttons
@@ -99,6 +100,7 @@ class Popup(Gated, ModalScreen[str | None]):
         }
     }
     Popup > Vertical {
+        /* TODO: #601 - popup_width (advanced): a popup's width */
         width: 74;
         max-width: 100%;
         height: auto;

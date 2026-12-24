@@ -51,10 +51,13 @@ __all__ = [
 
 # How much of a folder's full name a question shows, and the widest a note
 # on the tip row is.
+# TODO: #601 - popup_folder_name (advanced): name shown
 NAME_WIDTH = 48
+# TODO: #601 - folder_note_width (advanced): note on the tip row
 NOTE_WIDTH = 58
 
 # How wide a popup is, where the terminal is wide enough (``Popup``).
+# TODO: #601 - popup_width (advanced): a popup's width
 BOX_WIDTH = 74
 
 # The entry of "Put it under" that is no folder; no folder's name can hold

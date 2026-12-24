@@ -51,6 +51,7 @@ IN_CHECKOUT = ("clients", "tui", "src", "mailctl_tui")
 
 # A commit's whole name, in SHA-1 or SHA-256, and how much of it is shown.
 COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+# TODO: #601 - commit_length (advanced): digits of a commit
 SHOWN = 7
 
 # The name a requirement starts with (PEP 508).

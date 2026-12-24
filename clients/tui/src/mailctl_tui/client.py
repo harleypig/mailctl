@@ -30,9 +30,11 @@ __all__ = [
 
 # A filter set or a message can make a document far longer than asyncio's
 # 64 KiB default line limit, and a line cut short does not parse.
+# TODO: #601 - api_line_limit (advanced): longest answer, bytes
 LINE_LIMIT = 64 * 1024 * 1024
 
 # The stderr lines kept to explain an API that ended unexpectedly.
+# TODO: #601 - api_stderr_lines (advanced): error lines kept
 STDERR_KEPT = 20
 
 # The notification that asks the API to stop a request it has in hand, and
@@ -49,7 +51,9 @@ BAD_PARAMS = -32602
 # How long quitting waits for the API to end before ending it: a moment
 # for a read, which writes nothing, and longer for a change, so one already
 # under way can finish rather than be cut off (#514).
+# TODO: #601 - quit_read_wait (advanced): wait on quitting, a read
 CLOSE_READ = 1.0
+# TODO: #601 - quit_change_wait (advanced): the same, a change
 CLOSE_WRITE = 5.0
 
 Notification = Callable[[str, dict], None]
@@ -270,6 +274,7 @@ class ApiClient:
 
         if not waiting:
             with contextlib.suppress(ApiError, ApiGone, TimeoutError):
+                # TODO: #601 - quit_ask_wait (advanced): seconds
                 await asyncio.wait_for(self.request("shutdown"), timeout=2)
 
         for call in waiting:

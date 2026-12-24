@@ -714,6 +714,7 @@ class Framed(Gated):
     }
     Framed #place {
         width: auto;
+        /* TODO: #601 - place_share (advanced): share of the status line */
         max-width: 60%;
         padding: 0 2 0 0;
         text-style: bold;
@@ -796,6 +797,7 @@ class Framed(Gated):
         leave more (#526)."""
         # The line's padding, and the gap after where the screen is.
         line = self.app.size.width - 2
+        # TODO: #601 - place_share (advanced): share of the status line
         usual = line * 60 // 100 - 2
 
         return max(usual, line - 2 - cell_len(self.status_shown()))
@@ -833,6 +835,7 @@ class Framed(Gated):
         if self.ticker is not None:
             self.ticker.stop()
 
+        # TODO: #601 - wait_tick (advanced): indicator's step, seconds
         self.ticker = self.set_interval(0.1, self.show_wait)
 
     # ------------------------------------------------------------------------
@@ -1198,6 +1201,7 @@ class KeyMapScreen(Gated, ModalScreen[None]):
         align: center middle;
     }
     KeyMapScreen > Vertical {
+        /* TODO: #601 - key_list_width (advanced): the key list's popup */
         width: 76;
         max-width: 100%;
         height: auto;

@@ -73,10 +73,12 @@ __all__ = [
 ]
 
 # How much of a From or a Subject a popup shows: two lines of it.
+# TODO: #601 - popup_message_words (advanced): From, Subject
 ABOUT_WIDTH = 120
 
 # How much of a folder's name a question about a group shows: one line of it
 # at 60 columns, with its quotes and what follows it.
+# TODO: #601 - popup_folder_name (advanced): name shown
 FOLDER_WIDTH = 48
 
 

@@ -45,7 +45,9 @@ __all__ = [
 # The seconds waited before each retry, so also how many there are; and
 # the seconds after a read was first sent past which a try that fails is
 # the last (#599).
+# TODO: #601 - retry_pauses (advanced): seconds, and how many
 PAUSES: tuple[float, ...] = (2.0, 4.0, 8.0)
+# TODO: #601 - retry_limit (advanced): seconds in all
 LIMIT = 60.0
 
 # The codes mailctl gives a server it cannot reach, or a connection lost

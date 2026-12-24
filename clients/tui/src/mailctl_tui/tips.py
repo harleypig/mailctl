@@ -50,18 +50,20 @@ __all__ = [
     "stays",
 ]
 
-# TODO: #601 - make these settings: whether tips show, the three times
-# below, and how often a general tip comes (``Here.lists``).
+# TODO: #601 - show_tips (simple): on or off
 SHOW_TIPS = True
 
 # How long a notification stays, how long the row is then blank, and how
 # long each tip shows.
+# TODO: #601 - tip_seconds (advanced): how long each shows
 TIP_SECONDS = 15.0
 
 # On arriving in another pane or screen: how long the focus rests there
 # before the tip changes to one of that place's, and the least time the tip
 # on the row has shown by then.
+# TODO: #601 - tip_rest_seconds (advanced): rest before a new tip
 REST_SECONDS = 2.0
+# TODO: #601 - tip_least_seconds (advanced): least time of a tip
 LEAST_SECONDS = 5.0
 
 # The states a screen may be in, as its ``tip_states`` reports.
@@ -380,6 +382,7 @@ class Here:
         return (
             PANES.get(self.screen, {}).get(self.pane, screen),
             screen,
+            # TODO: #601 - general_tip_turn (advanced): every third
             GENERAL,
         )
 

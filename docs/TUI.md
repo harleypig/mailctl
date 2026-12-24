@@ -224,6 +224,11 @@ unread, and leaving the message before the end marks nothing.
 to mark a message in a folder, the TUI says so once and stops marking there
 until that folder is listed again.
 
+**Other values may become settings later.** Each one in the TUI's source is
+marked where it sits, with a proposed name and a first guess of simple or
+advanced. `git grep -n 'TODO: #601 - ' -- clients/tui/src`, run in a checkout
+of mailctl, lists them all; [#601][i601] says what each one is.
+
 **Errors show where you are looking**, in mailctl's own words: on the
 form that sent them, until you change a field, or on the status line.
 Where mailctl has no password configured, the TUI asks for it in a masked
@@ -284,3 +289,4 @@ and runs its tests, are in [clients/tui/README.md][tui].
 [tui]: ../clients/tui/README.md
 [uninstall]: ../README.md#uninstalling
 [docker]: DOCKER.md
+[i601]: https://github.com/harleypig/mailctl/issues/601

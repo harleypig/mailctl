@@ -200,6 +200,7 @@ def scroll_keys(screen: str) -> tuple[Command, ...]:
 # Escape stops what a screen waits on while it waits, and is Back the rest
 # of the time: two commands on one key, of which only one is ever offered
 # (``Gated.check_action``), so the footer names what Escape will do (#514).
+# TODO: #601 - keys (advanced): the key of each command
 COMMANDS: tuple[Command, ...] = (
     # The highlighted filter, read whole: Enter on the list, which binds
     # it, so the menu shows it while the list has the focus (#584 D16).
@@ -923,6 +924,7 @@ COMMANDS: tuple[Command, ...] = (
 # What Enter does where a widget acts on it: its own action, described for
 # the footer and the key map (R2). Bound on the widget, so a field or a
 # list keeps Enter while it has the focus.
+# TODO: #601 - keys (advanced): what Enter does
 ENTER: tuple[Command, ...] = (
     Command(FIND, "enter", "submit", "Search"),
     Command(MOVE, "enter", "submit", "Move it there"),
@@ -969,6 +971,7 @@ def step_keys(screen: str, noun: str, suffix: str = "") -> tuple[Command, ...]:
 MESSAGE_STEPS = step_keys(MAIL, "message", "_message")
 # Not the screen's key: in the tree, h closes a folder (#624).
 EVERY_HEADER = Command(MAIL, "h", "screen.every_header", "Every header")
+# TODO: #601 - keys (advanced): the message list's
 LIST_KEYS = (
     *list_keys(MAIL),
     Command(MAIL, "home", "scroll_top", FIRST_LAST),
@@ -993,11 +996,14 @@ def reader_keys(screen: str) -> tuple[Command, ...]:
 # The message's own keys, and the filter shown's; each steps as its list
 # does.
 FILTER_STEPS = step_keys(FILTERS, "filter")
+# TODO: #601 - keys (advanced): the message's
 READER_KEYS = (*reader_keys(MAIL), *MESSAGE_STEPS, EVERY_HEADER)
+# TODO: #601 - keys (advanced): the filter's
 FILTER_KEYS = (*reader_keys(FILTERS), *FILTER_STEPS)
 
 # The folder tree's own keys, bound on the tree so they reach neither a
 # text field nor the list (#584).
+# TODO: #601 - keys (advanced): the folder tree's
 TREE: tuple[Command, ...] = (
     Command(MAIL, "space", "toggle_folder", "Open or close a folder"),
     Command(MAIL, "plus", "unfold", "Open, close a folder"),

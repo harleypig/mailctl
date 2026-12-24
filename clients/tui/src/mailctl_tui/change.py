@@ -41,6 +41,7 @@ __all__ = [
 
 # How much a popup shows of what the filter does, so each fits 60 columns
 # by 20 rows.
+# TODO: #601 - popup_filter_words (advanced): what is shown
 THEN_WIDTH = 120
 
 # The refusals that say the filter to change is no longer there: by its
@@ -90,11 +91,13 @@ class Change:
             document = result if isinstance(result, dict) else {}
             kept = (document.get("result") or {}).get("backup")
 
+            # TODO: #601 - removed_name (advanced): name shown
             return f"{self.done} {short(self.name, 28)}." + (
                 " A backup was kept." if kept else ""
             )
 
         if not stayed:
+            # TODO: #601 - changed_name (advanced): name shown
             return f"{self.done} {short(self.name, 40)}."
 
         other = "off" if self.method == "filter.enable" else "on"
@@ -325,6 +328,7 @@ class PlaceList(Widget, can_focus=True):
     wheel scrolls it, and carrying the filter keeps it in sight, with
     the ones it is between."""
 
+    # TODO: #601 - place_rows (advanced): rows in the move popup
     ROWS = 8
 
     DEFAULT_CSS = """

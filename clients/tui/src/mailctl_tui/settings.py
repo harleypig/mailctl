@@ -52,6 +52,7 @@ class SaveSettingsScreen(Gated, ModalScreen[None]):
         }
     }
     SaveSettingsScreen > Vertical {
+        /* TODO: #601 - popup_width (advanced): a popup's width */
         width: 74;
         max-width: 100%;
         height: auto;
