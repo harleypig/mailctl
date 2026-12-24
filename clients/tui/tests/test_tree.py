@@ -8,6 +8,7 @@ The tree is read as it is drawn: the screen's characters, row by row.
 
 import pytest
 from conftest import reach, settle
+from mailctl_tui.frame import KeyMapScreen
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.tree import FOLDER_WIDTH, Divider, FolderTree
 from textual.events import MouseMove
@@ -517,8 +518,12 @@ async def test_escape_during_a_drag_leaves_a_message_opening(scene):
         await pilot.mouse_down(None, offset=(10, 5))
         await pilot.hover(None, offset=(20, 5))
         await settle(pilot, lambda: width(app) == 20)
+        await settle(
+            pilot, lambda: status(app).endswith("Esc undoes the drag")
+        )
         await pilot.press("escape")
         await settle(pilot, lambda: width(app) == 10)
+        await settle(pilot, lambda: status(app).endswith("Esc stops it"))
 
         assert app.mouse_captured is None
         assert mail.drag_from is None
@@ -526,6 +531,36 @@ async def test_escape_during_a_drag_leaves_a_message_opening(scene):
 
         await pilot.press("escape")
         await settle(pilot, lambda: not mail.opening)
+
+
+# ----------------------------------------------------------------------------
+async def test_a_popup_ends_a_drag(scene):
+    """A popup takes the mouse, so the drag is over where it stood, and the
+    next Escape stops the message opening (#705). Break: drop the divider's
+    ``on_mouse_release``, and Escape puts the width back instead."""
+    scene.flow(folders=folders("INBOX"), hold="mail.view")
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        mail = await shown_small(pilot, app)
+        await settle(pilot, lambda: mail.opening)
+        await pilot.mouse_down(None, offset=(10, 5))
+        await pilot.hover(None, offset=(20, 5))
+        await settle(pilot, lambda: width(app) == 20)
+        await pilot.press("question_mark")
+        await reach(pilot, app, KeyMapScreen)
+        await pilot.mouse_up(None, offset=(20, 5))
+        await pilot.press("escape")
+        await settle(pilot, lambda: app.screen is mail)
+
+        assert mail.drag_from is None
+        assert not mail.query_one(Divider).dragging
+        assert mail.opening
+
+        await pilot.press("escape")
+        await settle(pilot, lambda: not mail.opening)
+
+        assert width(app) == 20
 
 
 # ----------------------------------------------------------------------------

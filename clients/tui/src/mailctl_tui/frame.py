@@ -806,7 +806,8 @@ class Framed(Gated):
             return
 
         self.tick += 1
-        self.put_status(wait_line(wait, self.tick), self.WAITING)
+        dragging = self.drag_from is not None
+        self.put_status(wait_line(wait, self.tick, dragging), self.WAITING)
 
     # ------------------------------------------------------------------------
     def show_retrying(self, words: str) -> None:

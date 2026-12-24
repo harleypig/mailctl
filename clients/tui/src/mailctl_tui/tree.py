@@ -699,6 +699,14 @@ class Divider(Widget):
             self.post_message(self.Drag(None))
 
     # ------------------------------------------------------------------------
+    def on_mouse_release(self, event: events.MouseRelease) -> None:
+        # A popup opened meanwhile takes the mouse, so no button let go is
+        # ever seen here: the drag ends as if it were let go now (#705).
+        if self.dragging:
+            self.end()
+            self.post_message(self.Drag(None))
+
+    # ------------------------------------------------------------------------
     def on_click(self, event: events.Click) -> None:
         event.stop()
 
