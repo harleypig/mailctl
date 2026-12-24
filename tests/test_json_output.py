@@ -300,7 +300,7 @@ def test_an_option_is_never_taken_by_a_prefix_of_its_name(capsys):
 
     assert rejected.value.code == 2
     assert failure["error"] == {
-        "message": "unrecognized arguments: --jso",
+        "message": "unrecognized arguments: 1 word",
         "code": "invalid_arguments",
     }
 
@@ -325,12 +325,19 @@ def test_a_bad_setting_flag_is_a_setting_refusal_naming_it(capsys):
 
 SENTINEL = "Sentinel-Not-A-Real-Password-7f3a"
 
+# Options the refusals below may name, as mailctl's own parser would give.
+KNOWN = frozenset({"--folder", "--json", "-v", "--password"})
+
 
 # Every shape a password can take into a refused command line: an option
 # mistyped (spaced, with '=', or short and attached), a password option
 # given where it is not taken, one that takes the password as the command
 # word, and a value given to an option that takes none or another kind.
 LEAKY_COMMAND_LINES = [
+    ["filter", "list", f"--{SENTINEL}"],
+    ["filter", "list", f"--{SENTINEL}=x"],
+    [f"--{SENTINEL}", "filter", "list"],
+    ["config", "migrate", f"--{SENTINEL}", "--json"],
     ["filter", "list", "--pasword", SENTINEL],
     ["filter", "list", f"--pasword={SENTINEL}"],
     ["filter", "list", "--passwd", SENTINEL],
@@ -582,42 +589,51 @@ def test_a_mutual_exclusion_names_options_only(capsys):
             "argument --sort: invalid choice",
         ),
         (
-            f"ambiguous option: --pass={SENTINEL} could match --password, "
+            f"ambiguous option: --{SENTINEL}=x could match --password, "
             "--password-cmd",
-            "ambiguous option: --pass could match --password, --password-cmd",
+            "ambiguous option: 1 word could match --password, --password-cmd",
         ),
         (
             f"unrecognized arguments: -p{SENTINEL} --{SENTINEL}=x",
             "unrecognized arguments: 2 words",
         ),
         (
-            f"unrecognized arguments: --pasword --{SENTINEL}",
-            "unrecognized arguments: --pasword and 1 other word",
+            f"unrecognized arguments: --{SENTINEL}",
+            "unrecognized arguments: 1 word",
         ),
         (
-            f"unrecognized arguments: --pasword --{SENTINEL}=x",
-            "unrecognized arguments: --pasword and 1 other word",
+            f"unrecognized arguments: --folder=x --{SENTINEL}",
+            "unrecognized arguments: --folder and 1 other word",
         ),
         (
-            "unrecognized arguments: --pasword -S",
-            "unrecognized arguments: --pasword and 1 other word",
+            f"unrecognized arguments: --json --{SENTINEL}=x",
+            "unrecognized arguments: --json and 1 other word",
         ),
         (
-            f"unrecognized arguments: -- --{SENTINEL}",
+            "unrecognized arguments: --folder -v",
+            "unrecognized arguments: --folder and 1 other word",
+        ),
+        (
+            "unrecognized arguments: -v -S",
+            "unrecognized arguments: -v and 1 other word",
+        ),
+        (
+            "unrecognized arguments: -- --json",
             "unrecognized arguments: 2 words",
         ),
         (
-            "unrecognized arguments: --pasword=x --typo",
-            "unrecognized arguments: --pasword, --typo",
+            "unrecognized arguments: --folder=x --json",
+            "unrecognized arguments: --folder, --json",
         ),
     ],
 )
 def test_a_value_argparse_quotes_is_dropped_and_the_names_kept(message, said):
     """Each template that quotes a value keeps what names the mistake. An
-    option is named up to its '=', a short one only alone, and never a
+    option mailctl has is named up to its '=', a short one only alone, and
+    any other counted, since it may be a password (#591); so is a
     word straight after an option or ``--`` with no '=': that word may be
     the option's value, and a password may start with '-'."""
-    assert json_output.rejection(message)[0] == said
+    assert json_output.rejection(message, known=KNOWN)[0] == said
 
 
 # ----------------------------------------------------------------------------
@@ -636,7 +652,7 @@ def test_a_value_argparse_quotes_is_dropped_and_the_names_kept(message, said):
 def test_a_message_naming_only_arguments_is_kept_as_argparse_wrote_it(
     message,
 ):
-    assert json_output.rejection(message) == (
+    assert json_output.rejection(message, known=KNOWN) == (
         message,
         "invalid_arguments",
         None,
@@ -660,7 +676,7 @@ def test_a_message_of_no_known_shape_is_refused_in_general_words(message):
     """#364: a template a later Python rewords, or one never seen, may
     quote a value, so it is never shown. Red if the fallback hands
     argparse's message on."""
-    assert json_output.rejection(message) == (
+    assert json_output.rejection(message, known=KNOWN) == (
         json_output.REFUSED,
         "invalid_arguments",
         None,
@@ -700,15 +716,42 @@ def test_a_message_of_no_known_shape_is_the_general_words_on_both_lines(
 # ----------------------------------------------------------------------------
 def test_an_unrecognised_word_is_counted_and_an_option_named():
     message, code, fields = json_output.rejection(
-        "unrecognized arguments: --pasword=x secret other --flag"
+        "unrecognized arguments: --folder=x secret other --json --pasword",
+        known=KNOWN,
     )
 
     assert message == (
-        "unrecognized arguments: --pasword, --flag and 2 other words"
+        "unrecognized arguments: --folder, --json and 3 other words"
     )
     assert (code, fields) == ("invalid_arguments", None)
-    assert json_output.rejection("unrecognized arguments: a")[0] == (
-        "unrecognized arguments: 1 word"
+
+    message, *_ = json_output.rejection(
+        "unrecognized arguments: a", known=KNOWN
+    )
+
+    assert message == "unrecognized arguments: 1 word"
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("argv", "said"),
+    [
+        (["folder", "list", "--unread=x"], "--unread"),
+        (["folder", "list", "--unreed"], "1 word"),
+        (["--unread", "folder", "list"], "--unread"),
+        (["folder", "list", "--redirect"], "--redirect"),
+    ],
+)
+def test_an_option_of_another_command_is_named_and_an_unknown_one_counted(
+    argv, said, capsys
+):
+    """#591. Red if only the command's own options are known, or only those
+    the help shows: --redirect is a hidden one."""
+    with pytest.raises(SystemExit):
+        cli.main(argv)
+
+    assert capsys.readouterr().err.endswith(
+        f"error: unrecognized arguments: {said}\n"
     )
 
 

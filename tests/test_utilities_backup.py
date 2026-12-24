@@ -44,6 +44,37 @@ def test_a_backup_is_planned_then_written_byte_for_byte(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("rooted", [True, False])
+def test_a_backup_file_name_with_a_nul_is_refused_by_the_plan(
+    sessions, imap_config, tmp_path, rooted
+):
+    """#591. Red if Python's own error escapes, which has no code."""
+    imap_config.backup_root = tmp_path if rooted else None
+
+    with pytest.raises(MailctlError) as caught:
+        utilities.backup.plan_backup(
+            sessions, imap_config, str(tmp_path / "c\0.sieve")
+        )
+
+    assert caught.value.code == "file_unwritable"
+    assert "\0" not in str(caught.value)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("given", "expand"),
+    [("~no-such-user-591/x", True), ("a\0b", True), ("a\0b", False)],
+)
+def test_a_backup_that_cannot_be_a_path_is_unreadable(given, expand):
+    with pytest.raises(MailctlError) as caught:
+        utilities.backup.read_backup_file(given, NO_CREDENTIALS, expand=expand)
+
+    assert caught.value.code == "backup_unreadable"
+    assert caught.value.fields == {"path": given}
+    assert "\0" not in str(caught.value)
+
+
+# ----------------------------------------------------------------------------
 def test_a_named_backup_file_that_exists_is_refused_by_the_plan(
     sessions, imap_config, tmp_path
 ):

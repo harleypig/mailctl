@@ -634,8 +634,8 @@ class SieveSession:
         Raises :class:`SieveConnectionError` when the server cannot be
         reached or the transport fails, and
         :class:`SieveAuthenticationError` when it refuses the login. A
-        ``connection_failed`` says in ``fields`` whether the login was sent.
-        If it was not, the caller can try again without repeating a password
+        ``connection_failed`` or a ``tls_failed`` says in ``fields`` whether
+        the login was sent. If it was not, trying again repeats no password
         the server may have refused.
         """
         where = f"{self.host}:{self.port}"
@@ -711,12 +711,14 @@ class SieveSession:
                     f"TLS failure against {where} -- {exc}. Try again from a "
                     f"network you trust.",
                     code="tls_failed",
+                    fields={"login_sent": client.login_sent},
                 ) from exc
 
             except (_TLSFailed, ssl.SSLError) as exc:
                 raise SieveConnectionError(
                     f"TLS failure against {where} -- {exc}.",
                     code="tls_failed",
+                    fields={"login_sent": client.login_sent},
                 ) from exc
 
             except SieveProtocolError as exc:

@@ -601,7 +601,7 @@ def test_a_new_folder_goes_under_the_servers_namespace_prefix(
         ("Archives", ("Archives", "archive")),
         ("Spammy", None),
         ("Archives/2026", None),
-        ("Lists/Spam", None),
+        ("Work/Spam", None),
         ("Work/Archive", None),
     ],
 )
@@ -632,7 +632,7 @@ def test_a_folder_created_under_an_alias_carries_the_finding(
         ("Sent Items", ("Sent Items", "sent")),
         ("Archives", ("Archives", "archive")),
         ("Spammy", None),
-        ("Lists/Spam", None),
+        ("Work/Spam", None),
     ],
 )
 def test_a_target_folder_to_create_under_an_alias_carries_the_finding(
@@ -722,6 +722,100 @@ def parent_only(request, fake_imap):
     ]
 
     return fake_imap
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture
+def same_name(fake_imap):
+    """Money, listed only as the parent of Money.Shop, and INBOX.Money,
+    which holds mail."""
+    fake_imap.listing += [
+        ((b"\\Noselect",), b".", b"Money"),
+        ((), b".", b"Money.Shop"),
+        ((), b".", b"INBOX.Money"),
+    ]
+
+    return fake_imap
+
+
+# ----------------------------------------------------------------------------
+def test_a_typed_name_means_the_folder_that_can_hold_mail(
+    same_name, sessions, imap_config
+):
+    """#591. Red if 'Money' is refused as a folder no mail can go to, or
+    planned as missing, where INBOX.Money is there to take it."""
+    filed = utilities.folders.plan_folder(sessions, imap_config, "Money")
+    subscribed = utilities.folders.plan_subscription(sessions, "Money", True)
+
+    assert (filed.folder, filed.status) == (
+        "INBOX.Money",
+        utilities.folders.FOLDER_EXISTS,
+    )
+    assert subscribed.folder == "INBOX.Money"
+
+
+# ----------------------------------------------------------------------------
+def test_what_can_act_on_a_parent_takes_the_name_as_listed(
+    same_name, sessions, imap_config
+):
+    """#591. Red if a folder that only holds others can no longer be named,
+    so it could be neither made to hold mail nor taken off the subscription
+    list."""
+    same_name.subscriptions.append(((), b".", b"Money"))
+    sessions.transport.read_folders()
+
+    created = utilities.folders.plan_folder_creation(sessions, "Money")
+    filed = utilities.folders.plan_folder(
+        sessions, imap_config, "Money", create=True
+    )
+    under = utilities.folders.plan_folder_creation(sessions, "Money/New")
+    hidden = utilities.folders.plan_subscription(sessions, "Money", False)
+
+    assert (created.target.folder, created.changes) == ("Money", True)
+    assert (filed.folder, filed.parent_only) == ("Money", True)
+    assert under.target.folder == "Money.New"
+    assert hidden.folder == "Money"
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("name", ["Old.Sub", "Old/Sub"])
+@pytest.mark.parametrize("gone", ["Old.Sub", "INBOX.Old.Sub"])
+def test_a_subscription_whose_folder_is_gone_can_be_removed(
+    fake_imap, sessions, name, gone
+):
+    """#591. Red if the name is only placed among the folders there are:
+    INBOX.Old would take it in, and the stale entry could not be named."""
+    fake_imap.listing.append(((), b".", b"INBOX.Old"))
+    fake_imap.subscriptions.append(((), b".", gone.encode()))
+    sessions.transport.read_folders()
+
+    plan = utilities.folders.plan_subscription(sessions, name, False)
+
+    assert (plan.folder, plan.changes) == (gone, True)
+
+
+# ----------------------------------------------------------------------------
+def test_acting_on_a_parent_names_the_folder_that_holds_mail(
+    same_name, sessions, imap_config
+):
+    """#591. Red if a plan for the parent does not say that INBOX.Money is
+    there, or one for anything else says so."""
+    folders = utilities.folders
+
+    assert (
+        folders.plan_folder_creation(sessions, "Money").target.mail_folder
+        == folders.plan_folder(
+            sessions, imap_config, "Money", create=True
+        ).mail_folder
+        == "INBOX.Money"
+    )
+    assert folders.plan_folder(sessions, imap_config, "Money").mail_folder == (
+        ""
+    )
+    assert (
+        folders.plan_folder_creation(sessions, "Other").target.mail_folder
+        == ""
+    )
 
 
 # ----------------------------------------------------------------------------

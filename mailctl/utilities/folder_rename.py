@@ -29,7 +29,12 @@ from .events import (
     ScriptBackedUp,
     SubscriptionChanged,
 )
-from .folders import FolderAlias, case_variant_hint, folder_alias
+from .folders import (
+    FolderAlias,
+    case_variant_hint,
+    folder_alias,
+    mail_folder_beside,
+)
 from .scripts import (
     activates,
     fetch_active,
@@ -80,6 +85,10 @@ class FolderRenamePlan:
 
     ``alias`` is set where the new name is one of the host's aliases. It is
     a finding, never a refusal.
+
+    ``parent_only`` is set where the folder only holds others. It then has
+    no messages, and the server refuses to count them. ``mail_folder`` is
+    then as in :class:`~.folders.FolderPlan`.
     """
 
     requested_old: str
@@ -97,6 +106,8 @@ class FolderRenamePlan:
     activate: bool
     by_subscription: bool = True
     alias: FolderAlias | None = None
+    parent_only: bool = False
+    mail_folder: str = ""
 
     # ------------------------------------------------------------------------
     @property
@@ -221,11 +232,12 @@ def plan_folder_rename(
     dialect = session.dialect
     listing = transport.list_folders()
     delimiter = listing.delimiter
-    old = dialect.normalize(old_name, listing)
-    new = dialect.normalize(new_name, listing)
+    old = dialect.normalize(old_name, listing, parent_ok=True)
+    new = dialect.normalize(new_name, listing, parent_ok=True)
 
     _check_names(listing, old, new, new_name)
 
+    parent_only = listing.parent_only(old)
     moves = [FolderMove(old, new, listing.is_subscribed(old))]
     moves += [
         FolderMove(
@@ -265,7 +277,7 @@ def plan_folder_rename(
         requested_new=new_name,
         delimiter=delimiter,
         moves=tuple(moves),
-        messages=transport.message_count(old),
+        messages=0 if parent_only else transport.message_count(old),
         missing_parents=tuple(
             parent for parent in parents if not listing.exists(parent)
         ),
@@ -278,6 +290,8 @@ def plan_folder_rename(
         activate=activates(name, active, False),
         by_subscription=session.capabilities.folder_visibility,
         alias=folder_alias(session, new, delimiter),
+        parent_only=parent_only,
+        mail_folder=mail_folder_beside(session, old_name, old, listing),
     )
 
 
@@ -659,7 +673,8 @@ def verify_folder_rename(
 
     Not merely that the new folder exists: that it is subscribed where the
     old one was (webmail draws the subscription list, not the folder
-    list), holds at least the messages the old one did, took the folders
+    list), holds at least the messages the old one did, if it could hold
+    any, took the folders
     under it along, and that no rule in the script still files into an
     old name. Read-only; a read that fails is a failed check, not an
     error, so every other check is still reported. The subscription checks
@@ -817,7 +832,7 @@ def verify_folder_rename(
                 if listing.exists(move.new)
             )
 
-    if listing.exists(new):
+    if listing.exists(new) and not plan.parent_only:
         try:
             count = transport.message_count(new)
 

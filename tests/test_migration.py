@@ -102,6 +102,17 @@ def test_the_old_directory_is_a_finding_while_the_new_one_is_missing(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("value", ["~no-such-user-591/pw", "a\\u0000b"])
+def test_a_password_file_that_cannot_be_a_path_does_not_stop_the_move(
+    old_setup, value
+):
+    """#591. Red if Python's own error escapes, which has no code."""
+    (old_setup / "config.toml").write_text(f'password_file = "{value}"\n')
+
+    assert planned().references == ()
+
+
+# ----------------------------------------------------------------------------
 def test_there_is_no_finding_once_the_new_directory_exists(dirs, old_setup):
     _old, new = dirs
     new.mkdir()

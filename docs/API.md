@@ -616,7 +616,8 @@ connection failure can carry the provider's advice in `fields.advice`:
 `check_settings` or `try_setting`. A `connection_failed` also carries
 `fields.login_sent`, which says whether the login was sent, or may have been.
 Retry automatically only when it is `false`; when it is `true`, ask the user
-first.
+first. A `tls_failed` carries the same field, but do not retry it
+automatically whatever the field says.
 
 ## An exchange
 

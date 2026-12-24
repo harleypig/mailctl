@@ -329,15 +329,16 @@ a script's `--json` line as surely as the core's; and
 `tests/test_core_no_presentation.py` walks every module for one built
 without.
 
-**Every `connection_failed` says in `fields.login_sent` whether the login
-was sent, or may have been** ([#599 - login_sent][i599]). Only `false` lets
-a client try again without asking the user, since otherwise it may resend a
-password the server refused. So the flag is set before the login goes out,
-never after, and a new way to fail while connecting carries it too: the mail
-half sets it in `mxroute/imap.py`, the filter half in
-`managesieve/client.py`. For the same reason, a utility never opens another
-connection to explain one that failed: that can send a refused password
-again, and hides the first error (`uids.read_pinned`).
+**Every `connection_failed` and `tls_failed` says in `fields.login_sent`
+whether the login was sent, or may have been** ([#599 - login_sent][i599],
+[#591 - core faults][i591]). Only `false` lets a client try again without
+asking the user, since otherwise it may resend a password the server refused.
+So the flag is set before the login goes out, never after, and a new way to
+fail while connecting carries it too: the mail half sets it in
+`mxroute/imap.py`, the filter half in `managesieve/client.py`. For the same
+reason, a utility never opens another connection to explain one that failed:
+that can send a refused password again, and hides the first error
+(`uids.read_pinned`).
 
 ## The old name
 
@@ -386,6 +387,7 @@ compatibility:
 [adr6]: ../../adr/0006-two-layer-component-and-provider-architecture.md
 [adr8]: ../../adr/0008-json-rpc-api-interface-for-out-of-process-clients.md
 [adr9]: ../../adr/0009-python-textual-tui-as-a-separate-package.md
+[i591]: https://github.com/harleypig/mailctl/issues/591
 [i599]: https://github.com/harleypig/mailctl/issues/599
 [i681]: https://github.com/harleypig/mailctl/issues/681
 [i694]: https://github.com/harleypig/mailctl/issues/694

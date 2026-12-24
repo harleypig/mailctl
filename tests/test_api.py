@@ -483,6 +483,8 @@ def test_a_bad_argument_answers_initialize_rather_than_ending_the_input(
         ["--pasword", "Sentinel-7f3a"],
         ["--pasword=Sentinel-7f3a"],
         ["--password", "Sentinel-7f3a"],
+        ["--Sentinel-7f3a"],
+        ["--debug", "--Sentinel-7f3a=x"],
         ["--pasword", "--Sentinel-7f3a"],
         ["--password", "--Sentinel-7f3a"],
         ["--", "--Sentinel-7f3a"],
@@ -4565,6 +4567,16 @@ def test_a_partial_check_reports_a_password_file_it_cannot_read(
         "path": None,
     }
     assert report["mail"]["tried"] is report["rules"]["tried"] is False
+
+
+# ----------------------------------------------------------------------------
+def test_a_partial_check_reports_a_password_file_of_an_unknown_user(start):
+    """#591. Red if the whole check is refused, with no code."""
+    client = initialized(start, "--password-file", f"~{SENTINEL}/pw")
+    report = partial(client)
+
+    assert report["password"]["error"]["code"] == "password_file_unreadable"
+    assert SENTINEL not in json.dumps(report)
 
 
 # ----------------------------------------------------------------------------

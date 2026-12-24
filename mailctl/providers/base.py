@@ -620,11 +620,17 @@ class Dialect(ABC):
 
     @classmethod
     @abstractmethod
-    def normalize(cls, name: str, listing: FolderListing) -> str:
+    def normalize(
+        cls, name: str, listing: FolderListing, *, parent_ok: bool = False
+    ) -> str:
         """A user's folder name as the host spells it, against its folders.
 
         An existing folder is looked up in ``listing``; a new one is placed
-        where the listing's delimiter and prefix say it belongs.
+        under the parent it names, or where the listing's delimiter and
+        prefix say it belongs. Where the name fits two folders, one that
+        can hold mail comes before one that only holds others.
+        ``parent_ok`` says the caller can act on either kind, and then the
+        name as listed comes first.
         """
 
     @classmethod

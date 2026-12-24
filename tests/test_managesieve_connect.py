@@ -415,7 +415,7 @@ def test_the_json_error_gives_no_settings_advice_for_injected_text(
     error = json.loads(capsys.readouterr().err)["error"]
 
     assert error["code"] == "tls_failed"
-    assert "fields" not in error
+    assert error["fields"] == {"login_sent": False}
     assert_only_warns(error["message"])
 
 
@@ -442,7 +442,7 @@ def test_the_api_gives_no_settings_advice_for_injected_text(tampered):
     error = answer["error"]["data"]["error"]
 
     assert error["code"] == "tls_failed"
-    assert error["fields"] == {}
+    assert error["fields"] == {"login_sent": False}
     assert_only_warns(error["message"])
 
 
