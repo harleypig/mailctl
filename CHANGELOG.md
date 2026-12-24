@@ -362,6 +362,17 @@ ENHANCEMENTS:
 
 BUG FIXES:
 
+* **`--like` with `--compare is` or `matches` makes a filter that matches
+  the message** ([#680]). It took the bare address or list id, which those
+  comparisons never find in a header that also holds a name or angle
+  brackets, so `filter add` saved a filter that never fired and `filter
+  apply` and `mail search` found nothing. `is` now takes the whole header,
+  and `matches` the address or list id between `*` wildcards; `contains`,
+  the default, is unchanged. The API's `like` does the same.
+  Two related faults are fixed. A header folded over two lines is read as
+  one line, so a value taken from it matches. A header holding raw 8-bit
+  text no longer stops `mail search` or `filter apply` with an unexpected
+  error.
 * **Editing a filter that creates its folder no longer stops it doing so**
   ([#679]). `filter add --replace`, the API's `filter.add` with `replace`,
   and the TUI's edit dropped the part that creates the folder
@@ -2774,6 +2785,7 @@ NOTES:
 [#652]: https://github.com/harleypig/mailctl/issues/652
 [#655]: https://github.com/harleypig/mailctl/issues/655
 [#663]: https://github.com/harleypig/mailctl/issues/663
+[#680]: https://github.com/harleypig/mailctl/issues/680
 [#679]: https://github.com/harleypig/mailctl/issues/679
 [#666]: https://github.com/harleypig/mailctl/issues/666
 [#690]: https://github.com/harleypig/mailctl/issues/690
