@@ -255,11 +255,12 @@ def test_a_bad_byte_is_dropped_and_the_rest_arrives(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("gap", [0, 0.2], ids=["at-once", "apart"])
 @pytest.mark.parametrize("size", [(80, 24), (60, 20)], ids=["80x24", "60x20"])
 @pytest.mark.parametrize(
     "reads",
     [
-        (HALF, b"\xff", HALF),
+        (HALF, b"\xff"),
         (HALF, b"\xe9", b"\r"),
         (HALF + b"\xe9\r",),
         (HALF, b"\x83Y", b"\r"),
@@ -277,9 +278,10 @@ def test_a_bad_byte_is_dropped_and_the_rest_arrives(
         "pasted-in-two-reads",
     ],
 )
-def test_a_password_altered_is_never_sent(terminal, scene, reads, size):
+def test_a_password_altered_is_not_sent(terminal, scene, reads, size, gap):
     """The field is cleared and the popup says so, each time; nothing of
-    the altered one is in the next."""
+    the altered one is in the next. ``gap`` is the time between the reads:
+    with none, the TUI may read several as one."""
     run = terminal(size=size)
 
     for _ in range(2):
@@ -287,6 +289,7 @@ def test_a_password_altered_is_never_sent(terminal, scene, reads, size):
 
         for read in reads:
             run.type(read)
+            run.pause(gap)
 
         run.type(b"\r")
         run.pause()

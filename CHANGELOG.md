@@ -366,10 +366,9 @@ BUG FIXES:
   typed or pasted. It drops a byte that is not valid, and, outside a paste,
   any keys that arrived with it, and says so once a run on the row above the
   status line. At the password prompt it clears the field and asks for the
-  password again, so one with a part missing is never sent. Attaching tmux
-  again can make the terminal send mouse positions in an older format. The
-  TUI now ignores those: they no longer crash it, and are not taken as key
-  presses.
+  password again. Attaching tmux again can make the terminal send mouse
+  positions in an older format. The TUI now ignores those: they no longer
+  crash it, and are not taken as key presses.
 * **A TUI that ends on an unexpected error exits 1 and shows nothing you
   typed** ([#666]). It used to exit 0, with a traceback that could show a
   password. It now prints one line naming the kind of error.
