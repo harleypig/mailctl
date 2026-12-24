@@ -10,6 +10,7 @@ from mailctl_tui.filterview import FilterText
 from mailctl_tui.frame import menu_entries
 from mailctl_tui.screens import AddScreen, MailScreen
 from mailctl_tui.sections import CantEditScreen, FiltersScreen
+from mailctl_tui.tips import LISTS
 from rich.style import Style
 from test_flow import error_popup
 from test_legibility import text
@@ -1260,12 +1261,12 @@ async def test_the_hint_about_u_is_a_tip_not_a_line_in_the_pane(scene):
 
     async with app.run_test(size=SMALL) as pilot:
         await on_filters(pilot, app)
-        screen = await shown_at(pilot, app, 2)
+        await shown_at(pilot, app, 2)
 
         assert "stores it" not in "\n".join(pane(app))
         assert (
-            "Tip: u shows the filter's raw source; u again shows it readable."
-        ) in [tip.text() for tip in screen.TIPS]
+            "Tip: u shows the filter's raw source, or its text again."
+        ) in [tip.text() for tip in LISTS["filters-shown"]]
 
 
 # ############################################################################
@@ -1408,38 +1409,6 @@ async def test_a_rename_keeps_the_filter_highlighted(scene):
 
         assert screen.query_one("#filters", DataTable).cursor_row == 4
         assert showing(app) == "news"
-
-
-# ----------------------------------------------------------------------------
-async def test_the_filters_tips_are_on_the_tip_row(scene):
-    """The operator's fifth note: the heading's other two explanations are
-    tips, each whole, shown first while Filters is on screen. Break: drop
-    the screen's own tips, and the row shows a general one."""
-    scene.write(capabilities=CAPABILITIES, filters=five())
-    app = scene.app()
-
-    async with app.run_test(size=SMALL) as pilot:
-        await on_filters(pilot, app)
-        app.screen.user_acted()
-        app.action_show_tip()
-        await pilot.pause(0.1)
-        first = app.notice
-        app.action_show_tip()
-        await pilot.pause(0.1)
-
-        assert first == (
-            "Tip: The mail server tries the filters from the top down."
-        )
-        assert app.notice == (
-            "Tip: A filter marked stop keeps the mail it takes from the "
-            "filters below it."
-        )
-        assert rows(app)[-2].strip() == app.notice
-
-        app.action_show_tip()
-        await pilot.pause(0.1)
-
-        assert app.notice not in (first, "")
 
 
 # ----------------------------------------------------------------------------

@@ -869,6 +869,8 @@ class Framed(Gated):
     def user_acted(self) -> None:
         """A key pressed or a click: a note of what was done before it is
         no longer what is happening (#584)."""
+        self.mailctl.acted = True
+
         if self.note_kind:
             self.put_note("", "")
 
@@ -908,6 +910,20 @@ class Framed(Gated):
 
         for notice in self.query(Notice).results(Notice):
             notice.show_notice()
+
+        # A tip's time does not run under a note or a prompt.
+        if self.is_attached:
+            self.mailctl.row_moved()
+
+    # ------------------------------------------------------------------------
+    def pane_with_focus(self) -> str:
+        """The pane with the focus; empty where the screen has none."""
+        return ""
+
+    # ------------------------------------------------------------------------
+    def tip_states(self) -> frozenset[str]:
+        """What holds of the screen that a tip depends on (``tips``)."""
+        return frozenset()
 
     # ------------------------------------------------------------------------
     def failed(
@@ -949,7 +965,15 @@ class Framed(Gated):
 
     # ------------------------------------------------------------------------
     def on_screen_resume(self) -> None:
-        self.mailctl.check_tip()
+        self.mailctl.row_moved()
+
+    # ------------------------------------------------------------------------
+    def on_screen_suspend(self) -> None:
+        self.mailctl.row_moved()
+
+    # ------------------------------------------------------------------------
+    def on_descendant_focus(self) -> None:
+        self.mailctl.row_moved()
 
     # ------------------------------------------------------------------------
     def may_ask(self, *plan_ids: str) -> bool:

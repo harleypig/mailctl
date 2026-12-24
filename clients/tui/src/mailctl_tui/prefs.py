@@ -158,6 +158,14 @@ def is_delay(value: object) -> bool:
     )
 
 
+# ----------------------------------------------------------------------------
+def is_places(value: object) -> bool:
+    return isinstance(value, dict) and all(
+        isinstance(item, list) and item and all(map(is_count, item))
+        for item in value.values()
+    )
+
+
 @dataclass(frozen=True)
 class Key:
     """A value the TUI reads: what it may be, said as the user would write
@@ -204,6 +212,14 @@ KEYS: tuple[Key, ...] = (
     ),
     Key("open_folders", is_names, "a list of folder names", False, True),
     Key("next_tip", is_count, "a whole number", False, True),
+    # Where each other list of tips has got to, as ``tips.Turns`` has it.
+    Key(
+        "tip_lists",
+        is_places,
+        "a table of lists of whole numbers",
+        False,
+        True,
+    ),
 )
 
 
@@ -225,6 +241,7 @@ class Prefs:
     mark_read_after: int | str = 0
     open_folders: list[str] = field(default_factory=list)
     next_tip: int = 0
+    tip_lists: dict[str, list[int]] = field(default_factory=dict)
     settings: dict = field(default_factory=dict, compare=False)
     note: str = field(default="", compare=False)
 
@@ -252,6 +269,13 @@ def state_path() -> Path:
 # ----------------------------------------------------------------------------
 def shown(value: object) -> str:
     """``value`` as it is written in the file."""
+    if isinstance(value, dict):
+        items = (
+            f"{shown(key)} = {shown(item)}" for key, item in value.items()
+        )
+
+        return f"{{{', '.join(items)}}}"
+
     return json.dumps(value)
 
 

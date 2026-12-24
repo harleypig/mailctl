@@ -15,7 +15,6 @@ from mailctl_tui import screens
 from mailctl_tui.client import ApiError
 from mailctl_tui.frame import CommandScreen, MenuScreen
 from mailctl_tui.matches import DIVIDER, RadioChoice
-from mailctl_tui.offer import MAIL
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.remove import (
     DeleteScopeScreen,
@@ -29,7 +28,7 @@ from mailctl_tui.remove import (
     Scope,
 )
 from mailctl_tui.screens import MailScreen
-from mailctl_tui.tips import TIPS, fits
+from mailctl_tui.tips import MOVE_ALL, fits
 from mailctl_tui.tree import FolderTree
 from mailctl_tui.wait import PART_WAY
 from rich.cells import cell_len
@@ -1358,9 +1357,7 @@ async def test_a_long_folder_name_keeps_its_end_when_all_are_moved(scene):
 # ----------------------------------------------------------------------------
 def test_the_tip_shows_at_60_columns():
     """Break: put back a word."""
-    tip = next(each for each in TIPS if (MAIL, "move_listed") in each.keys)
-
-    assert fits(tip.text(), 60)
+    assert fits(MOVE_ALL.text(), 60)
 
 
 # ----------------------------------------------------------------------------

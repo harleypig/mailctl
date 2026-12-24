@@ -390,6 +390,14 @@ ENHANCEMENTS:
   a client that does not send it. The API's guide now says what `more`
   means: the limit cut the listing short, which does not always mean that
   more match.
+* **The TUI's tips fit where you are** ([#597]). The tips on the upper of
+  the two bottom lines are now about the screen and the pane you are in,
+  with a general one every third turn. What is highlighted can bring one
+  forward: on a filter that is off, the tip about turning it on. The first
+  time in a run that you go to another pane or screen, the tip changes to
+  one about it. Every tip now fits a terminal 60 columns wide, where about
+  half never showed before. A tip waits while a menu or a popup is open,
+  and the next run carries on where each list of tips stopped.
 
 BUG FIXES:
 
@@ -2801,6 +2809,7 @@ NOTES:
 [#632]: https://github.com/harleypig/mailctl/issues/632
 [#636]: https://github.com/harleypig/mailctl/issues/636
 [#612]: https://github.com/harleypig/mailctl/issues/612
+[#597]: https://github.com/harleypig/mailctl/issues/597
 [#609]: https://github.com/harleypig/mailctl/issues/609
 [#551]: https://github.com/harleypig/mailctl/issues/551
 [#507]: https://github.com/harleypig/mailctl/issues/507

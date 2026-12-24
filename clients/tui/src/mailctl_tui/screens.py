@@ -45,7 +45,7 @@ from textual.widgets import (
 )
 from textual.worker import Worker
 
-from . import folders, popup, render, retry
+from . import folders, popup, render, retry, tips
 from .apply import ApplyScreen
 from .checks import ConnectionCheck
 from .client import ApiError, ApiGone
@@ -818,6 +818,31 @@ class MailScreen(Framed):
                 node = node.parent
 
         return ""
+
+    # ------------------------------------------------------------------------
+    def tip_states(self) -> frozenset[str]:
+        # Composing: the panes are not there yet.
+        if not self.query("#body"):
+            return frozenset()
+
+        messages = self.listing.get("messages")
+        key = self.highlighted_key()
+        folder = self.query_one("#tree", FolderTree).at_cursor()
+        holds = {
+            tips.TREE_SHOWN: self.tree_shown,
+            tips.EMPTY: bool(self.listing)
+            and not messages
+            and not self.in_search,
+            tips.SEARCH: bool(messages) and self.in_search,
+            tips.UNREAD: self.message_unread,
+            tips.READ: key is not None and not self.message_unread,
+            tips.HIDDEN: folder is not None and folder.hidden,
+            tips.CLOSED: folder is not None
+            and bool(folder.children)
+            and folder.name not in self.mailctl.open_folders,
+        }
+
+        return frozenset(name for name, held in holds.items() if held)
 
     # ------------------------------------------------------------------------
     def where_words(self) -> Text:
