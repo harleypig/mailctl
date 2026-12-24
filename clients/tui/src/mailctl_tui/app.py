@@ -290,7 +290,7 @@ class Owed:
     one, starts the read again when they come back."""
 
     popup: ErrorScreen
-    screen: Framed | None
+    screen: Gated | None
     read: bool = False
     redo: Callable[[], object] | None = None
 
@@ -795,7 +795,7 @@ class MailctlApp(App[None]):
     # ------------------------------------------------------------------------
     def failed(
         self,
-        screen: Framed,
+        screen: Gated,
         exc: ApiError | ApiGone,
         heading: str,
         short: str,
@@ -872,7 +872,7 @@ class MailctlApp(App[None]):
         also: str = "",
         short: str = "",
         once: bool = False,
-        screen: Framed | None = None,
+        screen: Gated | None = None,
         first: str = "",
     ) -> None:
         """The error popup, over the screen up now, ``then`` in place of
@@ -882,9 +882,10 @@ class MailctlApp(App[None]):
         would. While a check is up it is a line there instead, after
         ``short``. ``once``, there is none where one has said that the
         connection failed and nothing has been read since. ``screen`` is
-        the one whose request failed. Something else open, a menu say, is
-        left alone, and the popup opens once it closes: it may come long
-        after the key that asked (#599)."""
+        the one whose request failed, which may be a popup itself, as Find
+        is (#639). Something else open, a menu say, is left alone, and the
+        popup opens once it closes: it may come long after the key that
+        asked (#599)."""
         if retry.same_password(exc):
             then = ""
 
@@ -931,7 +932,7 @@ class MailctlApp(App[None]):
 
         popup.of_none = screen is None and once
 
-        if isinstance(self.screen, Framed):
+        if isinstance(self.screen, Framed) or self.screen is screen:
             self.open_error(popup)
 
         else:

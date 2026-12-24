@@ -491,6 +491,11 @@ ENHANCEMENTS:
   * `N` takes its name, where before it said the folder was already there.
   * When applying a filter is refused because of such a folder, the error
     says how to create it.
+* **Find in the TUI can use the headers of the message shown** ([#639]). Open
+  Find with `/`, then the list of headers in any row: each header has the
+  message's value beside it. Enter picks the header alone; Right, then
+  Enter, picks its value too. Nothing is filled in until you pick it. In the
+  filter form's list, a long value now stays on one line.
 
 BUG FIXES:
 
@@ -3106,6 +3111,7 @@ NOTES:
 [#704]: https://github.com/harleypig/mailctl/issues/704
 [#711]: https://github.com/harleypig/mailctl/issues/711
 [#591]: https://github.com/harleypig/mailctl/issues/591
+[#639]: https://github.com/harleypig/mailctl/issues/639
 [#529]: https://github.com/harleypig/mailctl/issues/529
 [#689]: https://github.com/harleypig/mailctl/issues/689
 [#725]: https://github.com/harleypig/mailctl/issues/725
