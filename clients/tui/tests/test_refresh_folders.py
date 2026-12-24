@@ -1,6 +1,6 @@
 """The folder tree read again by itself (#600), against the stub API.
 
-The numbered checks are the design's, 3 to 50. ``folder_lists`` gives the
+The numbered checks are the design's, 3 to 51. ``folder_lists`` gives the
 stub's answer to each ``folder.list`` in turn: the first is the start's,
 and the second the refresh that opening the first folder makes due, after
 which a test is at rest (:func:`at_rest`). From there a test makes one
@@ -1228,6 +1228,101 @@ async def test_37_any_answer_of_the_mail_servers_starts_it_again(scene):
 
 
 # ----------------------------------------------------------------------------
+async def test_37_a_message_that_cannot_be_read_does_not(scene):
+    """The next one, which can, does. Break: let any answer lift it."""
+    unread = fails(2, 2, code="message_not_found", fields={})
+    failures = {
+        "folder.list": [fails(3, 3, code="tls_failed")],
+        "mail.view": [unread],
+    }
+    mail(scene, failures=failures)
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await at_rest(pilot, app, scene)
+        await again(pilot, app, scene)
+        every(app, 0.2)
+        await pilot.press("j")
+        await settle(pilot, lambda: sent(scene, "mail.view") == 2)
+        await quiet(pilot, app)
+        await dismiss(pilot, app)
+        await pilot.pause(0.8)
+
+        assert UNSAFE in bottom(app)
+        assert app.refresher.insecure
+        assert reads(scene) == 3
+
+        await pilot.press("j")
+        await settle(pilot, lambda: reads(scene) >= 4)
+
+        assert "No connection" not in bottom(app)
+
+
+# ----------------------------------------------------------------------------
+async def test_37_another_failure_does_not_lift_it(scene, monkeypatch):
+    """Ctrl+R whose connection could not be made. Break: keep only the
+    last failure's kind, and it is sent every interval."""
+    monkeypatch.setattr("mailctl_tui.retry.PAUSES", (0.01, 0.01, 0.01))
+    failed = [fails(3, 3, code="tls_failed"), fails(4)]
+    mail(scene, failures={"folder.list": failed})
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        await at_rest(pilot, app, scene)
+        await again(pilot, app, scene)
+        await pilot.press("ctrl+r")
+        await settle(pilot, lambda: bool(popups(app)))
+        await dismiss(pilot, app)
+        every(app, 0.1)
+        await pilot.pause(0.8)
+
+        # The reload's own try and its three retries.
+        assert reads(scene) == 7
+        assert app.refresher.insecure
+        assert UNSAFE in bottom(app)
+
+
+# ----------------------------------------------------------------------------
+@SIZES
+@pytest.mark.parametrize("first", ["login", "TLS"])
+async def test_51_a_refused_login_is_said_before_a_tls_failure(
+    scene, size, first
+):
+    """One stops the refresh, the other the Ctrl+R after it. Break: say
+    the TLS failure first, or let it hide that a login was refused."""
+    refused, unsafe = {**REFUSED}, fails(code="tls_failed")
+    one, other = (refused, unsafe) if first == "login" else (unsafe, refused)
+    failed = [{**one, "from": 3, "until": 3}, {**other, "from": 4}]
+    mail(scene, failures={"folder.list": failed})
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await at_rest(pilot, app, scene)
+        await again(pilot, app, scene)
+        await pilot.press("ctrl+r")
+        await settle(pilot, lambda: bool(popups(app)))
+        await dismiss(pilot, app)
+        every(app, 0.1)
+        await pilot.pause(0.8)
+
+        assert reads(scene) == 4
+        assert app.refresher.insecure
+        assert app.refresher.login == retry.REFUSED
+        assert "Login refused; counts from 14:05." in bottom(app)
+        assert "No connection" not in bottom(app)
+
+
+# ----------------------------------------------------------------------------
+async def dismiss(pilot, app) -> None:
+    """Close what is over Mail."""
+    while app.screen is not app.mail_screen():
+        await pilot.press("escape")
+        await pilot.pause()
+
+    await quiet(pilot, app)
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("method", "answer", "mail_did"),
     [
@@ -1750,8 +1845,9 @@ async def test_46_a_drag_from_the_mark_still_sets_the_width(scene, size):
 # ----------------------------------------------------------------------------
 @SIZES
 async def test_48_a_click_or_a_straight_drag_says_what_scrolls(scene, size):
-    """Break: say the width after every press, or the hint wherever the
-    width came out unchanged."""
+    """Nothing is said until the button is let go. Break: say the width
+    after every press or on a straight move, or the hint wherever the width
+    came out unchanged."""
     folders_are(scene, boxes(31))
     app = scene.app()
 
@@ -1759,8 +1855,14 @@ async def test_48_a_click_or_a_straight_drag_says_what_scrolls(scene, size):
         column = await crowded(pilot, app, scene)
 
         for ends_at in (2, 9):
+            said = tip(app)
             await pilot.mouse_down(None, offset=(column, 2))
             await pilot.hover(None, offset=(column, ends_at))
+            await pilot.pause()
+
+            assert the_tree(app).screen.query_one(Divider).dragging
+            assert tip(app) == said
+
             await pilot.mouse_up(None, offset=(column, ends_at))
             await settle(pilot, lambda: tip(app) == HINT)
 
