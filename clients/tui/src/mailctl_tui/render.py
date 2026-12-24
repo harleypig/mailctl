@@ -996,23 +996,29 @@ def apply_discards(plan: dict) -> bool:
 
 
 # ----------------------------------------------------------------------------
+def _them(plan: dict) -> str:
+    return "it" if apply_count(plan) == 1 else "them"
+
+
+# ----------------------------------------------------------------------------
 def apply_effect(plan: dict) -> tuple[str, str]:
     """What applying does to each message, in the actions' own verbs: the
-    phrase for the plan (``moves them to 'Orders'``) and the button's
-    verb (``Move``)."""
+    phrase for the plan (``moves them to 'Orders'``, or ``moves it`` of
+    one) and the button's verb (``Move``)."""
     actions = plan.get("actions") or {}
     folder = quoted(actions.get("fileinto") or "")
     seen = any(str(flag).lower() == SEEN for flag in actions.get("flags", []))
-    marks = "marks them read" if seen else "flags them"
+    them = _them(plan)
+    marks = f"marks {them} read" if seen else f"flags {them}"
 
     if apply_discards(plan):
-        return "deletes them", "Delete"
+        return f"deletes {them}", "Delete"
 
     if actions.get("fileinto") and actions.get("keep"):
-        phrase, verb = f"copies them to {folder}", "Copy"
+        phrase, verb = f"copies {them} to {folder}", "Copy"
 
     elif actions.get("fileinto"):
-        phrase, verb = f"moves them to {folder}", "Move"
+        phrase, verb = f"moves {them} to {folder}", "Move"
 
     else:
         return marks, "Mark"
@@ -1069,6 +1075,10 @@ def apply_lines(plan: dict, now: datetime) -> list[str]:
     sources = apply_sources(plan)
     where = apply_where(plan)
     phrase, _verb = apply_effect(plan)
+    found = (
+        f"{messages_words(count)} {'matches' if count == 1 else 'match'} "
+        f"{where}"
+    )
     lines: list[str] = []
 
     if not plan.get("changes") and not sources:
@@ -1079,7 +1089,7 @@ def apply_lines(plan: dict, now: datetime) -> list[str]:
 
     if plan.get("over_limit"):
         lines += [
-            f"{messages_words(count)} match {where}. mailctl changes at most "
+            f"{found}. mailctl changes at most "
             f"{plan.get('max_messages')} in one run, so as it stands this "
             "run would change none of them."
         ]
@@ -1088,14 +1098,11 @@ def apply_lines(plan: dict, now: datetime) -> list[str]:
         lines.append(f"No message matches {where}. Nothing to do.")
 
     elif not plan.get("changes"):
-        lines.append(
-            f"{messages_words(count)} match {where}, and none would change."
-        )
+        none = "it would not" if count == 1 else "none would"
+        lines.append(f"{found}, and {none} change.")
 
     else:
-        lines.append(
-            f"{messages_words(count)} match {where}. Applying {phrase}."
-        )
+        lines.append(f"{found}. Applying {phrase}.")
 
         if apply_discards(plan):
             lines += [
@@ -1190,7 +1197,7 @@ def apply_prompt(plan: dict, typed: bool = False) -> str:
 def apply_doing(plan: dict) -> str:
     """The wait's words while the plan is carried out."""
     phrase, _verb = apply_effect(plan)
-    doing = phrase.replace(" them", "", 1)
+    doing = phrase.replace(f" {_them(plan)}", "", 1)
 
     return f"Applying: {messages_words(apply_count(plan))}, {doing}"
 

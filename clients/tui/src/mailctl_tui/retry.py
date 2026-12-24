@@ -9,8 +9,10 @@ words (ADR 0008 *Errors keep their codes*).
 **Nothing here may send a password again that a server has not accepted.**
 So only a ``connection_failed`` whose login was not sent is tried again;
 and once any login has been sent and not accepted, to either server, every
-retry stops, since the two share one password. Only a read is sent again:
-a change sent twice could be made twice.
+retry stops, since the two share one password. A ``tls_failed`` may have
+come during the login, so it stops them too, unless it says that none was
+sent (#591). Only a read is sent again: a change sent twice could be made
+twice.
 """
 
 import asyncio
@@ -61,6 +63,10 @@ CONNECTION_CODES = frozenset(
         "filterset_check_failed",
     }
 )
+
+# The codes that can come before the login or during it, and say which in
+# ``login_sent``.
+LOGIN_CODES = frozenset({"connection_failed", "tls_failed"})
 
 # Every code that can mean a server is not answering, or not letting mailctl
 # in: a server that goes silent during a read is reported as that read's
@@ -129,10 +135,10 @@ def login_unaccepted(exc: BaseException) -> bool:
     does not say whether the login was sent, it may have been; an apply
     that stopped part way never says."""
     if _code(exc) == APPLY_STOPPED:
-        return _cause(exc) in PASSWORD_CODES | {"connection_failed"}
+        return _cause(exc) in PASSWORD_CODES | LOGIN_CODES
 
     return _code(exc) in PASSWORD_CODES or (
-        never_connected(exc) and not _login_unsent(exc)
+        _code(exc) in LOGIN_CODES and not _login_unsent(exc)
     )
 
 

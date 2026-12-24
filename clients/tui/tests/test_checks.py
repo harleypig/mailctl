@@ -931,19 +931,30 @@ async def test_declining_the_password_says_not_checked(
 
 # ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
-    "code", ["connection_failed", "credentials_not_ascii"]
+    ("code", "both"),
+    [
+        ("connection_failed", True),
+        ("credentials_not_ascii", True),
+        ("credentials_not_ascii", False),
+        ("credentials_not_utf8", False),
+    ],
 )
-async def test_a_check_that_logged_in_nowhere_reads_nothing_again(scene, code):
+async def test_a_check_that_logged_in_nowhere_reads_nothing_again(
+    scene, code, both
+):
     """A password typed for a check neither server connected in has not
-    logged in, so what a declined prompt left unread stays unread. Break:
-    return the document as an answer and this goes red."""
+    logged in, so what a declined prompt left unread stays unread. Nor has
+    one the mail server cannot be sent, though the filter server took it:
+    mailctl forgets it, so a read would ask again over the answer (#591).
+    Break: return the document as an answer and this goes red."""
     typed = "Pa55-again-527"
     play(
         scene,
         password_sha256=digest(typed),
         password_on=["folder.list", "filter.list", "config.test"],
         config_test=document(
-            mail={**LOST, "code": code}, rules={**LOST, "code": code}
+            mail={**LOST, "code": code},
+            **({"rules": {**LOST, "code": code}} if both else {}),
         ),
     )
     app = scene.app()
@@ -969,6 +980,31 @@ async def test_a_check_that_logged_in_nowhere_reads_nothing_again(scene, code):
 
         assert scene.seen()["methods"][-1] == "config.test"
         assert app.filters is None
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("size", SMALL, ids=["80x24", "60x20"])
+@pytest.mark.parametrize(
+    ("key", "method"), [("c", "config.test"), ("t", "server.test")]
+)
+async def test_an_answer_without_its_document_is_said(
+    scene, key, method, size
+):
+    """An answer the popup cannot word is said so in it, and it can be run
+    again. Break: read ``test`` unasked, and the TUI ends with an error."""
+    play(scene, **{method.replace(".", "_"): {"version": 2}})
+    app = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        await on_account(pilot, app)
+        await pilot.press(key)
+        await says(pilot, app, "mailctl answered, but the TUI can't read")
+
+        assert "may be of different versions" in words(app)
+        assert buttons(app)[-1].endswith("again  Ctrl+R")
+
+        await pilot.press("ctrl+r")
+        await settle(pilot, lambda: len(scene.params(method)) == 2)
 
 
 # ----------------------------------------------------------------------------

@@ -101,6 +101,55 @@ async def test_the_app_starts_with_the_settings_files_theme(scene):
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("key", prefs.KEYS, ids=lambda key: key.name)
+def test_a_note_says_which_setting_before_the_path(tmp_path, key):
+    """The tip row holds 58 columns at 60, and a path can be any length.
+    Break: name the file before what is wrong with it."""
+    where = tmp_path / ("long" * 20) / "tui.toml"
+    where.parent.mkdir()
+    where.write_text(f"{key.name} = -1.5\n", encoding="utf-8")
+    note = (
+        prefs.load(where).note
+        if key.settings
+        else prefs.load(tmp_path / "none", where).note
+    )
+
+    assert note.startswith(f"Not used: {key.name} is -1.5")
+    assert note.index("-1.5") + len("-1.5") <= 58
+    assert note.index(key.allowed) < note.index(str(where))
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("held", "why"),
+    [
+        (b'theme = "dark"\nlayout\n', "Not used: not TOML at line 2, column "),
+        (b'theme = "dark', "Not used: not TOML at "),
+        (b"\xff", "Not used: it is not UTF-8: "),
+    ],
+    ids=["a line", "the end", "bytes"],
+)
+def test_a_note_says_why_a_file_is_not_read_before_its_path(
+    tmp_path, held, why
+):
+    """Break: name the file before the reason."""
+    where = tmp_path / "tui.toml"
+    where.write_bytes(held)
+    note = prefs.load(where).note
+
+    assert note.startswith(why)
+    assert len(why) <= 58
+    assert str(where) in note
+
+
+# ----------------------------------------------------------------------------
+def test_a_folder_in_the_files_place_is_said(tmp_path):
+    note = prefs.load(tmp_path).note
+
+    assert note == f"Not used: Is a directory: {tmp_path}."
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("line", "named"),
     [
@@ -121,7 +170,8 @@ def test_a_bad_value_is_named_with_what_it_may_be(tmp_path, line, named):
     loaded = prefs.load(settings, kept)
     key = line.split()[0]
 
-    assert f"{key} in {settings}" in loaded.note
+    assert loaded.note.startswith(f"Not used: {key} is ")
+    assert str(settings) in loaded.note
     assert named in loaded.note
     assert key not in loaded.settings
     assert settings.read_text(encoding="utf-8") == line + "\n"

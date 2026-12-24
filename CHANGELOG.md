@@ -791,6 +791,28 @@ BUG FIXES:
     `file_unwritable`, or, for `backup_dir` and `MAILCTL_BACKUP_ROOT`,
     `setting_invalid`. A password command that holds a NUL character is
     `password_command_invalid`. The exit status is still 1.
+* **Small faults fixed in the TUI's filters, apply and connection check**
+  ([#591]).
+  * Enter on Back while a filter was being applied closed the screen, and
+    the apply went on unseen. Now the screen stays and says that Esc stops
+    it.
+  * After a secure connection that failed when your login may already have
+    been sent, the TUI no longer tries the other server again by itself.
+    That could have sent a refused password again.
+  * A password with a letter one server cannot be sent no longer brings a
+    second password prompt over the check's answer.
+  * An answer to the check or the test of the servers that the TUI cannot
+    read no longer ends the TUI, nor `mailctl-tui config test`, with an
+    error.
+  * Home and End go to the first and last filter, as `g` and `G` do.
+  * After a folder rename, Ctrl+R on Filters no longer leaves the filters to
+    be read once more on the next visit.
+  * An apply that finds one message says "1 message matches" and "moves
+    it".
+  * What Filters says where it has no filter to show is no longer broken in
+    the middle of a word.
+  * The note at the start about a setting that is not used says which one
+    and why before the file's path, which can be too long for the line.
 
 NOTES:
 
@@ -3039,5 +3061,5 @@ NOTES:
 [#599]: https://github.com/harleypig/mailctl/issues/599
 [#704]: https://github.com/harleypig/mailctl/issues/704
 [#711]: https://github.com/harleypig/mailctl/issues/711
-[#689]: https://github.com/harleypig/mailctl/issues/689
 [#591]: https://github.com/harleypig/mailctl/issues/591
+[#689]: https://github.com/harleypig/mailctl/issues/689
