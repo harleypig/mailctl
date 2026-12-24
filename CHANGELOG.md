@@ -362,6 +362,15 @@ ENHANCEMENTS:
 
 BUG FIXES:
 
+* **In the TUI, a folder name that matches nothing no longer chooses a
+  folder** ([#683]). In "Move to folder", typing a name no folder has and
+  pressing Enter moved the message to the highlighted folder, usually the
+  inbox. Enter now does nothing there: the list stays open and says "No
+  folder has that name." until the letters typed find a folder, or you go
+  to one with the arrow keys or the mouse. The same holds for "Move all
+  listed", the folder lists of the filter form, "Find mail" and the new and
+  renamed folder popups, and the header lists of both forms. Letters from
+  the middle of a long folder name, which the list shortens, now find it.
 * **An empty or unreadable password, or one given in the wrong place, is
   handled safely** ([#663]). Of the faults below, two could show a whole
   password: one given as the name of a password file, an env file or a
@@ -2712,3 +2721,4 @@ NOTES:
 [#655]: https://github.com/harleypig/mailctl/issues/655
 [#663]: https://github.com/harleypig/mailctl/issues/663
 [#647]: https://github.com/harleypig/mailctl/issues/647
+[#683]: https://github.com/harleypig/mailctl/issues/683

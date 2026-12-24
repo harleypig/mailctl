@@ -18,9 +18,10 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.dom import DOMNode
 from textual.message import Message
+from textual.reactive import var
 from textual.widget import Widget
 from textual.widgets import Button, Input, Label, RadioSet, Select, Static
-from textual.widgets._select import SelectOverlay
+from textual.widgets._select import SelectCurrent, SelectOverlay
 from textual.widgets.option_list import Option
 
 from . import render
@@ -211,20 +212,82 @@ def valid_name(name: str) -> bool:
     )
 
 
+class FindingOverlay(SelectOverlay):
+    """The list of a :class:`ListSelect`, of ``names``. While the letters
+    last typed are found in no entry, Enter chooses nothing, and the list's
+    bottom edge says ``unfound``: an open list covers the lines its form or
+    popup says things on (#683)."""
+
+    DEFAULT_CSS = """
+    FindingOverlay {
+        border-subtitle-color: $warning;
+        border-subtitle-style: bold;
+    }
+    """
+
+    missed: var[bool] = var(False)
+
+    # ------------------------------------------------------------------------
+    def __init__(self, names: list[str], unfound: str):
+        super().__init__()
+        self.names = names
+        self.unfound = unfound
+
+    # ------------------------------------------------------------------------
+    def _find_search_match(self, query: str) -> int | None:
+        found = super()._find_search_match(query)
+
+        if found is None:
+            # A long name is listed with part of it cut out.
+            found = next(
+                (
+                    index
+                    for index, name in enumerate(self.names)
+                    if query.lower() in name.lower()
+                ),
+                None,
+            )
+
+        self.missed = found is None
+
+        return found
+
+    # ------------------------------------------------------------------------
+    def validate_highlighted(self, highlighted: int | None) -> int | None:
+        # Textual calls this each time the highlight is put somewhere, by a
+        # key, a click or letters found, even where it already was.
+        self.missed = False
+
+        return super().validate_highlighted(highlighted)
+
+    # ------------------------------------------------------------------------
+    def watch_missed(self, missed: bool) -> None:
+        self.border_subtitle = self.unfound if missed else ""
+
+    # ------------------------------------------------------------------------
+    def action_select(self) -> None:
+        if not self.missed:
+            super().action_select()
+
+
 class ListSelect(Select[str]):
     """The form's drop-down: a divider no cursor, click or search lands
     on, dim words beside an entry, and an overlay wider than the cell, so
     one form has one kind of drop-down (#584). Typing moves to the entry
-    the letters typed are found in, as Textual's ``Select`` does.
+    the letters typed are found in, as Textual's ``Select`` does; letters
+    found in none choose nothing (:class:`FindingOverlay`).
 
     Textual's ``Select`` offers neither a divider nor an option that
-    cannot be chosen, so this overrides two of its private set-up methods,
-    as Textual 8.2 has them; ``OptionList`` under it does both.
+    cannot be chosen, so this overrides two of its private set-up methods
+    and its ``compose``, as Textual 8.2 has them; ``OptionList`` under it
+    does both.
     """
 
-    # What the closed cell says while nothing is chosen, and the width of
-    # an entry's own words in the list before the dim words beside it.
+    # What the closed cell says while nothing is chosen, what the list says
+    # of letters found in no entry, and the width of an entry's own words in
+    # the list before the dim words beside it.
     PROMPT: ClassVar[str] = ""
+    UNFOUND: ClassVar[str] = "No folder has that name."
     NAME_WIDTH: ClassVar[int] = NAME_WIDTH
 
     DEFAULT_CSS = f"""
@@ -243,6 +306,13 @@ class ListSelect(Select[str]):
             value=value if value is not None else Select.NULL,
             **kwargs,
         )
+
+    # ------------------------------------------------------------------------
+    def compose(self) -> ComposeResult:
+        yield SelectCurrent(self.prompt)
+        yield FindingOverlay(
+            [words for _, words, _ in self.entries], self.UNFOUND
+        ).data_bind(compact=Select.compact)
 
     # ------------------------------------------------------------------------
     def _setup_variables_for_options(self, options: Iterable[Any]) -> None:
@@ -286,6 +356,7 @@ class HeaderSelect(ListSelect):
     from a message, its other headers, each value dim beside it."""
 
     PROMPT = "choose a header"
+    UNFOUND = "No header has that name."
 
     # ------------------------------------------------------------------------
     def message_value(self, key: str) -> str:
