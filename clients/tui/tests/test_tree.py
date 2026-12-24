@@ -7,7 +7,7 @@ The tree is read as it is drawn: the screen's characters, row by row.
 """
 
 import pytest
-from conftest import reach, settle
+from conftest import grab_twice, reach, settle
 from mailctl_tui.frame import KeyMapScreen
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.tree import FOLDER_WIDTH, Divider, FolderTree
@@ -561,6 +561,31 @@ async def test_a_popup_ends_a_drag(scene):
         await settle(pilot, lambda: not mail.opening)
 
         assert width(app) == 20
+
+
+# ----------------------------------------------------------------------------
+async def test_a_quick_second_grab_drags_the_divider(scene):
+    """Letting go sends the line a release of the mouse that comes after a
+    press already queued; it is the first drag's, and does not end the
+    second (#705). Break: end the drag on a release while the line has the
+    mouse."""
+    scene.flow(folders=folders("INBOX"))
+    app = scene.app()
+
+    async with app.run_test(size=SMALL) as pilot:
+        mail = await shown_small(pilot, app)
+        grab_twice(app, 10, 5)
+        await pilot.pause()
+
+        assert mail.query_one(Divider).dragging
+
+        await pilot.hover(None, offset=(20, 5))
+        await settle(pilot, lambda: width(app) == 20)
+        await pilot.mouse_up(None, offset=(20, 5))
+        await settle(pilot, lambda: mail.drag_from is None)
+
+        assert width(app) == 20
+        assert app.mouse_captured is None
 
 
 # ----------------------------------------------------------------------------

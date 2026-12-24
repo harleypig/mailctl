@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 from mailctl_tui.app import MailctlApp
+from textual import events
 
 HERE = Path(__file__).parent
 STUB = HERE / "stub_api.py"
@@ -551,6 +552,30 @@ async def find(pilot, app, folder: str = "", sender: str = ""):
     await settle(pilot, lambda: not form.is_attached)
 
     return form
+
+
+# ----------------------------------------------------------------------------
+def grab_twice(app, x: int, y: int) -> None:
+    """Press, let go and press again at ``x``, ``y``, all three queued
+    before the app takes the first, as from a quick hand: ``Pilot`` waits
+    between events, so with it the second press never overtakes what the
+    letting go sets off."""
+    for kind in (events.MouseDown, events.MouseUp, events.MouseDown):
+        app.screen._forward_event(
+            kind(
+                widget=None,
+                x=x,
+                y=y,
+                delta_x=0,
+                delta_y=0,
+                button=1,
+                shift=False,
+                meta=False,
+                ctrl=False,
+                screen_x=x,
+                screen_y=y,
+            )
+        )
 
 
 # ----------------------------------------------------------------------------

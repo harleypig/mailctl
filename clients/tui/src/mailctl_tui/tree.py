@@ -701,8 +701,10 @@ class Divider(Widget):
     # ------------------------------------------------------------------------
     def on_mouse_release(self, event: events.MouseRelease) -> None:
         # A popup opened meanwhile takes the mouse, so no button let go is
-        # ever seen here: the drag ends as if it were let go now (#705).
-        if self.dragging:
+        # ever seen here: the drag ends as if it were let go now (#705). The
+        # last drag's own release can come after the next press: the line
+        # then has the mouse, and the new drag goes on.
+        if self.dragging and self.app.mouse_captured is not self:
             self.end()
             self.post_message(self.Drag(None))
 
