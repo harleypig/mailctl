@@ -22,6 +22,7 @@ from conftest import API_CHILD, STUB, digest
 from mailctl_tui import app, configtest
 from mailctl_tui.client import ApiClient, ApiError
 from mailctl_tui.render import error_code
+from textual.drivers.headless_driver import HeadlessDriver
 
 SECRET = "stub-Pa55-608"
 PROMPT = b"Password for stub:"
@@ -659,6 +660,11 @@ def test_any_other_words_open_the_interface(monkeypatch, words):
     started = []
 
     class Opened:
+        driver_class = HeadlessDriver
+        dropped = None
+        died = False
+        return_code = 0
+
         def __init__(self, command):
             started.append(command)
 

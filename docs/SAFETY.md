@@ -185,7 +185,11 @@
 * A `--move-to` target that does not exist is a **warning, not an error**,
   unless you pass `--create-folder`. `filter add` will still write the filter,
   and mail filed there by the server later may be lost. `filter apply` refuses
-  outright, since it would have nowhere to put the messages.
+  outright, since it would have nowhere to put the messages. `filter add
+  --replace` gives no warning when the filter it overwrites creates its
+  folder as mail arrives, since the new one does too. It does warn where the
+  new one cannot, because `mailbox` is disabled or the server does not
+  offer it.
 * `--create-folder` also **subscribes** to the folder it creates. Existing
   and visible are different questions on IMAP: webmail draws its folder tree
   from the subscription list (`LSUB`), not from the folder list (`LIST`), so

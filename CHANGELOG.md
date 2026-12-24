@@ -393,6 +393,28 @@ ENHANCEMENTS:
 
 BUG FIXES:
 
+* **Editing a filter that creates its folder no longer stops it doing so**
+  ([#679]). `filter add --replace`, the API's `filter.add` with `replace`,
+  and the TUI's edit dropped the part that creates the folder
+  (`fileinto :create`) without saying so, so mail for a folder that did not
+  exist yet was not filed. The filter now goes on creating its folder, and
+  the plan says so. If the edit names a different folder, the filter creates
+  that one. Where `disabled_extensions` holds `mailbox`, the filter cannot
+  create its folder: `filter add` says so if the folder exists, and warns
+  that the folder is missing if it does not.
+* **The TUI no longer crashes on input that is not valid UTF-8** ([#666]),
+  typed or pasted. It drops a byte that is not valid and, outside a paste,
+  any keys that arrived with it. It says so once a run, on the row above the
+  status line. At the password prompt it clears the field and asks for the
+  password again. Attaching tmux again can make the terminal send mouse
+  positions in an older format. The TUI now ignores those: they no longer
+  crash it, and are not taken as key presses.
+* **A TUI that ends on an unexpected error exits 1 and shows nothing you
+  typed** ([#666]). It used to exit 0, with a traceback that could show a
+  password. It now prints one line naming the kind of error.
+* **The TUI needs Textual 8.2.5 or a later 8.2 release** ([#666]). It used
+  to allow 8.2.0 to 8.2.4, on which it does not start, and releases after
+  8.2, on which the two fixes above might not hold.
 * **Connecting to the filter server no longer waits for minutes, blames the
   password for a TLS failure, or gives up on a slow login** ([#690]).
   * mailctl gives up on a filter server address that does not answer after 15
@@ -2771,6 +2793,8 @@ NOTES:
 [#652]: https://github.com/harleypig/mailctl/issues/652
 [#655]: https://github.com/harleypig/mailctl/issues/655
 [#663]: https://github.com/harleypig/mailctl/issues/663
+[#679]: https://github.com/harleypig/mailctl/issues/679
+[#666]: https://github.com/harleypig/mailctl/issues/666
 [#690]: https://github.com/harleypig/mailctl/issues/690
 [#681]: https://github.com/harleypig/mailctl/issues/681
 [#647]: https://github.com/harleypig/mailctl/issues/647

@@ -221,6 +221,12 @@ derived from its criteria unless `--name` gives one, and `--replace`
 overwrites a filter of the same name. `--first`, `--last` (the default),
 `--before RULE`, and `--after RULE` place it in the filter set.
 
+A filter that creates its folder as mail arrives goes on doing so when it is
+replaced, whichever folder `--move-to` names. The plan's `then:` line says
+so. To stop it, pass `--disable-extension mailbox`, or remove the filter and
+add it again. It also stops if the server no longer offers the `mailbox`
+extension; the `then:` line then leaves it out.
+
 `apply` alone takes `--max-messages` (default 500; see [*Safety*][safety]) and
 `--move-threshold` (default 25), above which the confirmation treats a move
 as a large one. `add` asks nothing, so it takes no `--yes`.
