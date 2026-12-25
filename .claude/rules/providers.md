@@ -41,20 +41,22 @@ parsed script becomes `Rule` values.
   transport's modules to importing no building helper and no utility.
 
 **Every transport operation is classified**, once, on the `Transport`
-interface in `base.py`: which half it uses (`rules` or `mail`) and whether
-it is a **read**, a **write**, or a **connection** operation (`open`,
+interface in `base.py`: which half it uses (`rules`, `mail`, or `send`) and
+whether it is a **read**, a **write**, or a **connection** operation (`open`,
 `connect`, `disconnect`, `dropped`, the `has_*` answers). One read per half
 is also marked that half's **probe** (`Operation.probe`): `list_rule_sets`
-on rules and `mail_noop`, an IMAP `NOOP`, on mail. A probe must be a real
-exchange with the server, never an answer cached at login, which is why
-neither capability read serves and the mail half has `mail_noop`. The
-session reads that classification and never asks which provider it has.
+on rules, `mail_noop`, an IMAP `NOOP`, on mail, and `send_noop`, an SMTP
+`NOOP`, on send. A probe must be a real exchange with the server, never an
+answer cached at login, which is why neither capability read serves and the
+mail half has `mail_noop`. The session reads that classification and never
+asks which provider it has.
 
 **The session is lazy, and what it does around each call it reads from the
 classification** (`engine.Session`):
 
 - **Each half connects the first time a utility uses it**, and only if the
   command asked for it; a command that only reads rules never opens IMAP.
+  The send half needs no asking: only sending a message connects it.
   The session closes what it opened, last first, when it ends.
 - **A read the server cut off is sent once more on a fresh connection.** A
   second failure is raised, and so is a refusal — `dropped` tells the two
@@ -80,10 +82,16 @@ classification** (`engine.Session`):
   is never resent. `SieveSession` bounds its waits by `CONNECT_TIMEOUT` for
   each address, `DEFAULT_TIMEOUT` for a read, and `LOGIN_TIMEOUT`, the
   longest, for the answer to the login, since Dovecot delays its answer after
-  refused logins ([#690 - filter server connect][i690]).
-- **One call at a time per half**, under a lock, since IMAP and
-  ManageSieve are both one command after another; and each mail call names
-  its folder rather than trusting the one a previous call left selected.
+  refused logins ([#690 - filter server connect][i690]). `SmtpSession`
+  waits 15 seconds to connect, 60 for an answer, 600 for the answer to a
+  message's text (RFC 5321 section 4.5.3.2.6), and 10 for the probe and QUIT.
+- **A message goes to every recipient or to none, once**
+  ([#533 - the sending core][i533]). A refusal means nobody was sent it. A
+  connection lost after the text went out is `send_unconfirmed`: it may have
+  been sent, so nothing sends it again by itself.
+- **One call at a time per half**, under a lock, since each protocol is one
+  command after another; and each mail call names its folder rather than
+  trusting the one a previous call left selected.
 - **A front-end may stop a call before it is sent.** `engine.connect` and
   `Session` take a `checkpoint`, a third callback beside `progress` and
   `on_event`, called before every transport operation, True for a write,
@@ -130,9 +138,9 @@ a password prompt, is `mailctl/api/`'s (`INBOX_LIMIT`).
   `ProviderCapabilities`: `ordering`, `stop`, `rule_sets`, `disable`,
   `rename`, its `actions`, `extensions`, `raw_query`, `mark`,
   `folder_counts`, `uidvalidity`, `folder_visibility`, `send`, its
-  namespaced `specifics` with their schema, the connection `settings` it reads, and
-  the operations it `declined`. The utilities read those and never ask
-  which provider they have.
+  namespaced `specifics` with their schema, the connection `settings` it
+  reads, and the operations it `declined`. The utilities read those and
+  never ask which provider they have.
 - **Refused before any network work.** `utilities.rules.check_rule`
   refuses a rule the provider cannot express, through one error naming the
   provider, the construct, and why (`providers.base.refuse`). It takes a
@@ -167,8 +175,8 @@ a password prompt, is `mailctl/api/`'s (`INBOX_LIMIT`).
   1. documentation about the provider, such as its `RECORD.md`;
   2. the help of an option only it has — `--disable-extension`, and the
      connection settings it declares (`--host`, `--imap-*`, `--sieve-*`,
-     which keep their names) — and a refusal of a provider-only function,
-     such as an extension it lacks or an action it forbids;
+     `--smtp-*`, which keep their names) — and a refusal of a provider-only
+     function, such as an extension it lacks or an action it forbids;
   3. `server test`, `server probe`, and the baselines, whose job is to
      describe the servers, and `config test`, which prints `server test`'s
      own settings and mail sections.
@@ -211,7 +219,7 @@ a password prompt, is `mailctl/api/`'s (`INBOX_LIMIT`).
   `folder subscribe`, `folder unsubscribe`, and `--no-subscribe`, and a
   folder is created and renamed with no subscription step and listed with
   no subscription wording. The connection flags (`--host`,
-  `--imap-*`, `--sieve-*`) are offered only where
+  `--imap-*`, `--sieve-*`, `--smtp-*`) are offered only where
   `ProviderCapabilities.settings` names them, with the help it gives — they
   keep their names and their `MAILCTL_*` variables, being `mxroute`'s
   connection options. `mailctl help connection` lists them from the same
@@ -237,7 +245,7 @@ a password prompt, is `mailctl/api/`'s (`INBOX_LIMIT`).
 
 ## The protocols
 
-There is no vendor API here — the tool speaks two standard protocols.
+There is no vendor API here — the tool speaks three standard protocols.
 
 - **ManageSieve** — RFC 5804. IANA reserved **TCP 4190** for it, and the RFC
   requires both ends to implement **STARTTLS** (*"Client and server
@@ -249,6 +257,12 @@ There is no vendor API here — the tool speaks two standard protocols.
   is the **full email address**, and the hostname is **per-account**
   (MXroute's panel gives it as "the same as your primary MX record"), so it is
   always configuration and never a built-in default.
+- **SMTP submission** — port **465** (implicit TLS), the default, which RFC
+  8314 prefers, or **587** or **2525** (STARTTLS). There is no mode without
+  TLS. `smtp_host` defaults to `host`, and the login is the mailbox's own:
+  the same user, and the password from the same ladder (*Credentials*). It
+  is sent once, by one login method, and the server's answer to it is never
+  quoted, only its number, since that answer may repeat the password.
 
 Every setting resolves highest-priority-first: a CLI flag → a `MAILCTL_*`
 line in the `--env-file` file → a `MAILCTL_*` environment variable → the
@@ -411,6 +425,7 @@ refreshing the baseline is an explicit command that shows the diff and asks.
 [i616]: https://github.com/harleypig/mailctl/issues/616
 [i18]: https://github.com/harleypig/mailctl/issues/18
 [i19]: https://github.com/harleypig/mailctl/issues/19
+[i533]: https://github.com/harleypig/mailctl/issues/533
 [i584]: https://github.com/harleypig/mailctl/issues/584
 [i609]: https://github.com/harleypig/mailctl/issues/609
 [i690]: https://github.com/harleypig/mailctl/issues/690
