@@ -10,6 +10,7 @@ are the point: a real one may quote the login line in its refusal.
 
 import base64
 import contextlib
+import re
 import signal
 import socket
 import ssl
@@ -694,7 +695,9 @@ def test_a_lost_answer_says_whether_the_message_may_have_gone(
 
     with (
         opened(here, send_timeout=STALL) as live,
-        pytest.raises(component.SmtpConnectionError, match=words) as lost,
+        pytest.raises(
+            component.SmtpConnectionError, match=re.escape(words)
+        ) as lost,
     ):
         live.send(USER, [FRIEND], SOURCE)
 
