@@ -107,7 +107,10 @@ class Server:
 
     def __init__(self, tls: str = "ssl", **answers):
         self.tls = tls
-        self.answers = {**ANSWERS, **answers}
+        self.answers = {
+            said.lower(): answer
+            for said, answer in {**ANSWERS, **answers}.items()
+        }
         self.commands: list[str] = []
         self.texts: list[bytes] = []
         self.connections = 0
@@ -164,7 +167,7 @@ class Server:
                     return
 
     def _goes_on(self) -> bool:
-        return self.answers["DATA"].startswith(b"354")
+        return self.answers["data"].startswith(b"354")
 
     @staticmethod
     def _text(lines) -> bytes:
@@ -177,10 +180,10 @@ class Server:
 
     def _answer(self, client: socket.socket, command: str) -> bool:
         """Answer; False where the conversation is over."""
-        verb = command.split(" ")[0]
-        verb = verb if verb in ("greeting", "text") else verb.upper()
+        # In any case: how smtplib writes one differs between Pythons.
+        line = command.lower()
         answer = self.answers.get(
-            command, self.answers.get(verb, b"500 ?\r\n")
+            line, self.answers.get(line.split(" ")[0], b"500 ?\r\n")
         )
 
         if answer == HANG_UP:
@@ -303,7 +306,7 @@ def test_the_machine_is_not_named(server):
     with opened(here):
         pass
 
-    assert here.commands[0] == "ehlo [127.0.0.1]"
+    assert here.commands[0].lower() == "ehlo [127.0.0.1]"
 
 
 # ----------------------------------------------------------------------------
@@ -482,7 +485,7 @@ def test_a_refusal_is_reported_and_nothing_is_sent_again(
 # ----------------------------------------------------------------------------
 def test_one_refused_recipient_stops_the_whole_message(server):
     """Red with ``smtplib.sendmail``, which sends to the ones accepted."""
-    here = server(**{f"rcpt TO:<{OTHER}>": b"550 no such user\r\n"})
+    here = server(**{f"RCPT TO:<{OTHER}>": b"550 no such user\r\n"})
 
     with (
         opened(here) as live,
