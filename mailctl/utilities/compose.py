@@ -1,0 +1,538 @@
+"""Building a message to send: a reply to one read, for any front-end.
+
+Offline. Nothing here sends a message or reads one from a server: a reply
+is built from a ``MessageContent`` already read, as an
+:class:`OutgoingMessage` whose fields a front-end lets its user edit
+(``dataclasses.replace``) before the message is sent.
+
+What the original holds is untrusted: its headers fill in the reply's
+recipients and subject, so none of it may add a header or a recipient that
+the original did not plainly name.
+"""
+
+import quopri
+import re
+from collections.abc import Collection, Iterable, Iterator
+from dataclasses import dataclass
+from datetime import datetime
+from email.header import Header
+from email.parser import BytesHeaderParser
+from email.utils import (
+    format_datetime,
+    formataddr,
+    make_msgid,
+    parsedate_to_datetime,
+)
+
+from .. import MailctlError
+from ..providers.base import decode_header_value
+from .mail import unfold
+from .messages import LONE_SURROGATES, MessageContent
+
+# An address that can be written in a header and given to a mail server as
+# it stands: ASCII, with no space, bracket, or control character outside a
+# quoted local part, and nothing a reader would decode to something else.
+ADDRESS = re.compile(
+    r"(?!.*=\?)"
+    r"""(?:[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+|"(?:[ !#-\[\]-~]|\\[ -~])+")"""
+    r"@(?:[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?|\[[0-9A-Za-z.:]+\])"
+)
+
+# The last <...> of an entry, and the name before it.
+NAMED = re.compile(r"(.*)<([^<>]*)>\s*", re.DOTALL)
+
+# An address with the older form of a name, a comment after it.
+COMMENTED = re.compile(r"([^()]*)\((.*)\)\s*", re.DOTALL)
+
+QUOTED_STRING = re.compile(r'"((?:[^"\\]|\\.)*)"', re.DOTALL)
+
+# Bounded so that no ID makes a header line longer than a server takes.
+MESSAGE_ID = re.compile(r"<[!-;=?-~]{1,900}>")
+
+REPLY_PREFIX = re.compile(r"(?:re\s*:\s*)+", re.IGNORECASE)
+
+# Spacing, and what would end a header line or is no character at all.
+SPACING = re.compile("[\x00-\x20\x7f-\x9f\u2028\u2029]+")
+
+# Body text keeps its tabs and line breaks.
+BODY_CONTROLS = re.compile("[\x00-\x08\x0b-\x1f\x7f]")
+
+# The longest line RFC 5322 recommends, without its CRLF.
+LINE_LENGTH = 78
+
+# The longest encoded word written: one fits beside any header's name.
+ENCODED_LENGTH = 60
+
+
+# ############################################################################
+# Addresses
+# ############################################################################
+
+
+@dataclass(frozen=True)
+class Address:
+    """One mail address, and the name shown with it, "" where none is.
+
+    ``address`` is always one a header and a mail server can take, so
+    build one from text through :func:`read_addresses`, which says what it
+    could not read; anything else given here is a caller's mistake.
+    """
+
+    address: str
+    name: str = ""
+
+    # ------------------------------------------------------------------------
+    def __post_init__(self):
+        if not ADDRESS.fullmatch(self.address):
+            raise MailctlError(
+                "a mail address was used before it was checked",
+                code="internal_error",
+            )
+
+    # ------------------------------------------------------------------------
+    def __str__(self) -> str:
+        """The address as a person writes it, its name undecorated by any
+        encoding: ``Zoë Q <zoe@example.com>``."""
+        name = one_line(self.name)
+
+        if not name:
+            return self.address
+
+        if re.search(r'[()<>@,:;".\[\]\\]', name):
+            name = '"' + re.sub(r'(["\\])', r"\\\1", name) + '"'
+
+        return f"{name} <{self.address}>"
+
+    # ------------------------------------------------------------------------
+    @property
+    def key(self) -> str:
+        """What two spellings of one address share. The part before the @
+        may differ by case in principle; in practice it is one mailbox."""
+        return self.address.lower()
+
+
+# ----------------------------------------------------------------------------
+def read_addresses(
+    text: str,
+) -> tuple[tuple[Address, ...], tuple[str, ...]]:
+    """The addresses in ``text``, and each entry that is not one mailctl
+    can write to, as given.
+
+    ``text`` is what a header holds or a user types: entries separated by
+    commas or semicolons, each an address alone or after a name. A group
+    is read as its members. An address outside ASCII is among the
+    unreadable, since not every server can take one. Never raises.
+    """
+    readable = []
+    unreadable = []
+
+    for entry in _entries(text):
+        address = _read_entry(entry)
+
+        if address is None:
+            unreadable.append(one_line(decode_header_value(entry)))
+
+        else:
+            readable.append(address)
+
+    return tuple(readable), tuple(unreadable)
+
+
+# ----------------------------------------------------------------------------
+def _entries(text: str) -> Iterator[str]:
+    """Split an address list where a separator stands outside quotes,
+    comments, and angle brackets.
+
+    The stdlib's parsers are not used: one bad entry costs them the whole
+    list, what follows a semicolon is dropped unsaid, and both differ
+    between Python versions. Encoded words are still encoded here, so a
+    comma inside one separates nothing.
+    """
+    entry = ""
+    quoted = escaped = angled = False
+    comments = 0
+
+    for char in text + ",":
+        if escaped:
+            escaped = False
+
+        elif char == "\\" and (quoted or comments):
+            escaped = True
+
+        elif char == '"' and not comments:
+            quoted = not quoted
+
+        elif quoted:
+            pass
+
+        elif char == "(":
+            comments += 1
+
+        elif char == ")":
+            comments = max(0, comments - 1)
+
+        elif comments:
+            pass
+
+        elif char in "<>":
+            angled = char == "<"
+
+        elif angled:
+            pass
+
+        elif char in ",;":
+            if entry.strip():
+                yield entry.strip()
+
+            entry = ""
+
+            continue
+
+        # The end of a group's name, which names nobody.
+        elif char == ":":
+            entry = ""
+
+            continue
+
+        entry += char
+
+    # Something was never closed, so the final separator was taken for
+    # part of it.
+    if entry[:-1].strip():
+        yield entry[:-1].strip()
+
+
+# ----------------------------------------------------------------------------
+def _read_entry(entry: str) -> Address | None:
+    """One entry of a list as an address, or None where it is not one."""
+    if match := NAMED.fullmatch(entry):
+        name, address = match.groups()
+
+    elif match := COMMENTED.fullmatch(entry):
+        address, name = match.groups()
+
+    else:
+        name, address = "", entry
+
+    address = address.strip()
+
+    if not ADDRESS.fullmatch(address):
+        return None
+
+    name = QUOTED_STRING.sub(
+        lambda found: re.sub(r"\\(.)", r"\1", found[1], flags=re.DOTALL),
+        name,
+    )
+
+    return Address(address, one_line(decode_header_value(name.strip())))
+
+
+# ----------------------------------------------------------------------------
+def one_line(text: str) -> str:
+    """``text`` as one line a header can hold: no line break or control
+    character, single spaces, and nothing UTF-8 cannot encode."""
+    return SPACING.sub(" ", LONE_SURROGATES.sub("\ufffd", text)).strip()
+
+
+# ############################################################################
+# The message
+# ############################################################################
+
+
+@dataclass(frozen=True)
+class OutgoingMessage:
+    """A plain-text message to be sent, as fields a front-end can show and
+    change; :meth:`as_bytes` is what is sent.
+
+    ``message_id`` and ``date`` are fixed when it is built, so the bytes
+    reviewed, sent, and kept in Sent are the same ones. ``in_reply_to``
+    and ``references`` are message IDs with their angle brackets.
+
+    ``to`` may be empty, where the message replied to names nobody who can
+    be written to; whatever sends the message refuses one with no
+    ``recipients``. ``unreadable`` is each recipient of the original that
+    was left out because its address could not be read, for a front-end to
+    show; it is never sent, and is untrusted text.
+    """
+
+    sender: Address
+    to: tuple[Address, ...]
+    subject: str
+    body: str
+    message_id: str
+    date: datetime
+    cc: tuple[Address, ...] = ()
+    in_reply_to: str = ""
+    references: tuple[str, ...] = ()
+    unreadable: tuple[str, ...] = ()
+
+    # ------------------------------------------------------------------------
+    @property
+    def recipients(self) -> tuple[str, ...]:
+        """Every address the message goes to, each once."""
+        return tuple(
+            address.address for address in _distinct((*self.to, *self.cc))
+        )
+
+    # ------------------------------------------------------------------------
+    def as_bytes(self) -> bytes:
+        """The message as RFC 5322 bytes, ASCII throughout, with CRLF line
+        endings. The same bytes every time."""
+        fields = (
+            ("From", _address_list([self.sender])),
+            ("To", _address_list(self.to)),
+            ("Cc", _address_list(self.cc)),
+            ("Subject", _encoded(one_line(self.subject))),
+            ("Date", format_datetime(self.date)),
+            ("Message-ID", self.message_id),
+            ("In-Reply-To", self.in_reply_to),
+            ("References", " ".join(self.references)),
+            ("MIME-Version", "1.0"),
+            ("Content-Type", 'text/plain; charset="utf-8"'),
+            ("Content-Transfer-Encoding", "quoted-printable"),
+        )
+        head = "".join(_field(name, value) for name, value in fields if value)
+
+        # Quoted-printable, so no server needs 8BITMIME, no line is too
+        # long to send, and the source stays readable.
+        body = quopri.encodestring(_body_text(self.body).encode())
+
+        return (head.encode("ascii") + b"\n" + body).replace(b"\n", b"\r\n")
+
+
+# ----------------------------------------------------------------------------
+def _field(name: str, value: str) -> str:
+    """One header, folded at its spaces.
+
+    Never folded straight after its name: some readers take that for an
+    empty header, or keep the space, and the stdlib writes a long message
+    ID that way.
+    """
+    lines = []
+    line = f"{name}:"
+
+    for word in one_line(value).split(" "):
+        if len(line) + 1 + len(word) > LINE_LENGTH and line != f"{name}:":
+            lines.append(line)
+            line = ""
+
+        line += f" {word}"
+
+    return "\n".join([*lines, line]) + "\n"
+
+
+# ----------------------------------------------------------------------------
+def _address_list(addresses: Iterable[Address]) -> str:
+    """An address list as an ASCII header value.
+
+    A name is encoded apart from its address and from the commas between
+    them; some Python versions, left to fold a list themselves, encode a
+    comma along with a name and so merge two recipients.
+    """
+    written = []
+
+    for address in addresses:
+        name = one_line(address.name)
+        encoded = _encoded(name)
+
+        written.append(
+            formataddr((name, address.address))
+            if encoded == name
+            else f"{encoded} <{address.address}>"
+        )
+
+    return ", ".join(written)
+
+
+# ----------------------------------------------------------------------------
+def _encoded(text: str) -> str:
+    """``text`` as RFC 2047 encoded words where a header needs them: it is
+    not ASCII, or would itself be read as an encoded word."""
+    if text.isascii() and "=?" not in text:
+        return text
+
+    return " ".join(
+        Header(text, "utf-8", maxlinelen=ENCODED_LENGTH).encode().split()
+    )
+
+
+# ----------------------------------------------------------------------------
+def _body_text(text: str) -> str:
+    """Body text with one kind of line ending, which it ends with, and
+    nothing a text part cannot hold."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = BODY_CONTROLS.sub("", LONE_SURROGATES.sub("\ufffd", text))
+
+    return text if text.endswith("\n") else text + "\n"
+
+
+# ############################################################################
+# Replying
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def build_reply(
+    original: MessageContent,
+    sender: Address,
+    *,
+    to_all: bool = False,
+    own: Collection[str] = (),
+    text: str = "",
+    now: datetime | None = None,
+) -> OutgoingMessage:
+    """A reply to ``original`` from ``sender``, ready to edit or send.
+
+    It goes to the original's Reply-To, or its From where there is no
+    Reply-To. With ``to_all`` the original's other recipients are in Cc,
+    less ``sender`` and every address in ``own``, the account's addresses,
+    compared without regard to case.
+
+    ``text`` is placed above the quoted original. ``now`` is the reply's
+    date, the current time unless given. Never raises on what the original
+    holds.
+    """
+    headers = _raw_headers(original.source)
+    unreadable: list[str] = []
+
+    def addresses(*names: str) -> tuple[Address, ...]:
+        found: list[Address] = []
+
+        for name in names:
+            for value in headers.get(name, ()):
+                readable, others = read_addresses(value)
+                found += readable
+                unreadable.extend(others)
+
+        return _distinct(found)
+
+    to = addresses("reply-to") or addresses("from")
+    cc: tuple[Address, ...] = ()
+
+    if to_all:
+        left_out = {
+            sender.key,
+            *(address.lower() for address in own),
+            *(address.key for address in to),
+        }
+        cc = tuple(
+            address
+            for address in addresses("to", "cc")
+            if address.key not in left_out
+        )
+
+    in_reply_to, references = _thread(original)
+
+    return OutgoingMessage(
+        sender=sender,
+        to=to,
+        cc=cc,
+        subject=_reply_subject(original.header("Subject")),
+        body=_reply_body(original, text, headers.get("from", ())),
+        # The sender's domain, since the default is this machine's name.
+        message_id=make_msgid(domain=sender.address.rpartition("@")[2]),
+        date=now or datetime.now().astimezone(),
+        in_reply_to=in_reply_to,
+        references=references,
+        unreadable=tuple(dict.fromkeys(unreadable)),
+    )
+
+
+# ----------------------------------------------------------------------------
+def _raw_headers(source: bytes) -> dict[str, list[str]]:
+    """Every header of a message, by lower-case name, still encoded.
+
+    ``MessageContent.headers`` are decoded, and a name that decodes to
+    ``a, eve@example.net`` would there read as a second recipient.
+    """
+    headers: dict[str, list[str]] = {}
+
+    for name, value in BytesHeaderParser().parsebytes(source).raw_items():
+        # Bytes outside ASCII arrive as surrogates, and are usually UTF-8.
+        text = str(value).encode("ascii", "surrogateescape")
+        headers.setdefault(name.lower(), []).append(
+            unfold(text.decode("utf-8", "replace"))
+        )
+
+    return headers
+
+
+# ----------------------------------------------------------------------------
+def _distinct(addresses: Iterable[Address]) -> tuple[Address, ...]:
+    """Each address once, as first given."""
+    first: dict[str, Address] = {}
+
+    for address in addresses:
+        first.setdefault(address.key, address)
+
+    return tuple(first.values())
+
+
+# ----------------------------------------------------------------------------
+def _reply_subject(subject: str) -> str:
+    """The original's subject after one "Re:", however many it had."""
+    rest = one_line(subject)
+
+    if prefix := REPLY_PREFIX.match(rest):
+        rest = rest[prefix.end() :]
+
+    return f"Re: {rest}".rstrip()
+
+
+# ----------------------------------------------------------------------------
+def _thread(original: MessageContent) -> tuple[str, tuple[str, ...]]:
+    """The reply's In-Reply-To and References (RFC 5322 section 3.6.4):
+    the original's own ID, after the IDs it referred to. An original with
+    no ID is not named, and its thread still is."""
+    own = MESSAGE_ID.findall(original.header("Message-ID"))[:1]
+    earlier = MESSAGE_ID.findall(original.header("References"))
+
+    # In-Reply-To stands in only where it names one message: with several,
+    # nothing says which of them the thread runs through.
+    if not earlier:
+        answered = MESSAGE_ID.findall(original.header("In-Reply-To"))
+        earlier = answered if len(answered) == 1 else []
+
+    earlier = [name for name in earlier if name not in own]
+
+    return "".join(own), (*dict.fromkeys(earlier), *own)
+
+
+# ----------------------------------------------------------------------------
+def _reply_body(
+    original: MessageContent, text: str, senders: Iterable[str]
+) -> str:
+    """``text``, then the original quoted under a line saying who wrote it
+    and when. An original with no text is not quoted."""
+    quoted = _body_text(original.body).strip("\n")
+
+    if not quoted.strip():
+        return text
+
+    lines = [
+        # A line already quoted keeps its marks together: ">> ".
+        f">{line}" if line.startswith(">") else f"> {line}".rstrip()
+        for line in quoted.split("\n")
+    ]
+
+    return "\n".join(
+        [text.rstrip("\n"), "", _attribution(original, senders), *lines, ""]
+    )
+
+
+# ----------------------------------------------------------------------------
+def _attribution(original: MessageContent, senders: Iterable[str]) -> str:
+    """``On Wed 17 Dec 2026 09:14, Ann Buyer wrote:``, the time as the
+    sender's own clock had it; without a date where none can be read."""
+    authors = [
+        author for value in senders for author in read_addresses(value)[0]
+    ]
+    who = (authors[0].name or authors[0].address) if authors else "the sender"
+
+    try:
+        sent = parsedate_to_datetime(original.header("Date"))
+
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return f"{who} wrote:"
+
+    return f"On {sent:%a %d %b %Y %H:%M}, {who} wrote:"
