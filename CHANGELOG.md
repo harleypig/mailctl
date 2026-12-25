@@ -4,6 +4,25 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 `SECURITY:`, `FEATURES:`, `ENHANCEMENTS:`, `BUG FIXES:`, `NOTES:` — and move
 under a `## X.Y.Z` heading when a tag is cut.
 
+SECURITY:
+
+* **A refused login no longer shows the password if the mail server repeats
+  it** ([#747]). mailctl shows the mail server's own words when a login
+  fails. A server that repeats the login line in its answer put the password
+  in that error: on the terminal, under `--json`, in the API's answer, and
+  in a `--debug` traceback. The same went for a server that hung up with
+  such a message, or sent it as an alert.
+  * **Affected:** mailctl 1.2.0 or older, with a mail server that answers
+    this way. Whether MXroute's does is not known. The filter server's words
+    were never shown for a login.
+  * **What to do:** upgrade. If a failed login ever showed your password,
+    change the password, and delete any log that kept the error.
+  * **mailctl now leaves out the server's answer to a login if it holds the
+    password, or the first four characters of it,** and says so. Any other
+    answer is still shown.
+  * **For scripts**, only the message changed; the error codes and exit
+    statuses are the same.
+
 ## 1.2.0
 
 SECURITY:
@@ -2939,6 +2958,7 @@ NOTES:
 [docs-index]: docs/README.md
 [#499]: https://github.com/harleypig/mailctl/issues/499
 [#742]: https://github.com/harleypig/mailctl/issues/742
+[#747]: https://github.com/harleypig/mailctl/issues/747
 [#503]: https://github.com/harleypig/mailctl/issues/503
 [#502]: https://github.com/harleypig/mailctl/issues/502
 [#497]: https://github.com/harleypig/mailctl/issues/497

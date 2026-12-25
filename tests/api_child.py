@@ -35,9 +35,10 @@ is ``"tls"``, fails its TLS handshake. ``only``, ``"mail"`` or
 server refuses every login. A mail connection already open is reset at its
 next NOOP once that server is unreachable. ``mail_connections`` says how
 each of the next mail connections goes: ``drops`` logs in and is reset at
-its first FETCH, ``refuses`` refuses the login, ``silent`` never answers
-it, and ``unreachable`` is refused before any login. ``write_drops``
-names a mail write whose next call resets the connection.
+its first FETCH, ``refuses`` refuses the login, ``repeats`` refuses it
+quoting the login line, ``silent`` never answers it, and ``unreachable``
+is refused before any login. ``write_drops`` names a mail write whose next
+call resets the connection.
 
 The items each IMAP FETCH asks for are appended to the file's
 ``imap_fetches``, so a test can see what was never read.
@@ -135,11 +136,14 @@ def scripted(client: Any) -> None:
     if how == "unreachable":
         raise ConnectionRefusedError("connection refused")
 
-    def login(_user, password):
+    def login(user, password):
         accepted(password, "mail")
 
         if how == "silent":
             raise TimeoutError("timed out")
+
+        if how == "repeats":
+            raise LoginError(f'LOGIN {user} "{password}"')
 
         raise LoginError("[AUTHENTICATIONFAILED] Authentication failed.")
 

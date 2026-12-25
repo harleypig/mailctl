@@ -3425,6 +3425,27 @@ def test_a_login_the_server_refuses_never_echoes_the_password(start, method):
 
 
 # ----------------------------------------------------------------------------
+def test_a_refusal_that_repeats_the_login_never_echoes_the_password(start):
+    """#747. Red if the mail server's refusal is passed on as it came."""
+    client = start(
+        "--debug",
+        password=SENTINEL,
+        configured=False,
+        mail_connections=["repeats"],
+    )
+    client.answer = {"result": {"password": SENTINEL}}
+    client.request("initialize", {"log": True})
+
+    error = refusal(client.request("mail.search"))
+    client.request("shutdown")
+    _code, stderr = client.close()
+
+    assert error["code"] == "auth_failed"
+    assert stderr, "--debug wrote no traceback, so stderr proves nothing"
+    nowhere(client, stderr, SENTINEL)
+
+
+# ----------------------------------------------------------------------------
 def test_a_password_imap_cannot_send_is_refused_without_quoting_it(start):
     """imaplib sends LOGIN as ASCII, and its encoding error names the
     character it could not send and where. ManageSieve sends UTF-8, so the

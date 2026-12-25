@@ -9,6 +9,7 @@ The mail server speaks implicit TLS, as port 993 does. The filter server
 speaks plainly, except where a test is of TLS failing.
 """
 
+import base64
 import contextlib
 import functools
 import json
@@ -25,7 +26,12 @@ import pytest
 
 from mailctl import MailctlError
 from mailctl.cli import main
-from mailctl.components.imap.client import ImapSession
+from mailctl.components.imap.client import (
+    WITHHELD,
+    ImapSession,
+    connection_lost,
+    repeats_password,
+)
 from mailctl.components.managesieve.client import SieveClient, SieveSession
 from mailctl.config import Config, Secret
 from mailctl.providers.mxroute import imap as mxroute_imap
@@ -74,6 +80,33 @@ def no_hang():
 
     signal.setitimer(signal.ITIMER_REAL, 0)
     signal.signal(signal.SIGALRM, previous)
+
+
+# What the login sends, whole or cut short, in answers that repeat it.
+MAIL_LOGIN = f'LOGIN user@example.com "{PASSWORD}"'.encode()
+FILTER_LOGIN = base64.b64encode(f"\0user@example.com\0{PASSWORD}".encode())
+
+# Shorter than any piece of the password a message may hold.
+PIECE = PASSWORD[:4]
+
+REPEATS = {
+    "mail-no": ("mail", b"NO " + MAIL_LOGIN + b"\r\n"),
+    "mail-bad": ("mail", b"BAD unknown command " + MAIL_LOGIN + b"\r\n"),
+    "mail-cut-short": ("mail", b"NO " + MAIL_LOGIN[:-8] + b"\r\n"),
+    "mail-upper-case": ("mail", b"NO " + MAIL_LOGIN.upper() + b"\r\n"),
+    "mail-alert": ("mail", b"NO [ALERT] " + MAIL_LOGIN + b"\r\n"),
+    "mail-bye": ("mail", b"* BYE " + MAIL_LOGIN + b"\r\n"),
+    "mail-bye-alert": ("mail", b"* BYE [ALERT] " + MAIL_LOGIN + b"\r\n"),
+    "mail-unreadable": ("mail", b"* " + MAIL_LOGIN + b"\r\n"),
+    "filter-no": ("filter", b'NO "' + FILTER_LOGIN + b'"\r\n'),
+    "filter-no-in-clear": ("filter", b'NO "' + PASSWORD.encode() + b'"\r\n'),
+    "filter-bye": ("filter", b'BYE "' + FILTER_LOGIN + b'"\r\n'),
+    "filter-malformed": ("filter", b"NO " + FILTER_LOGIN + b"\r\n"),
+    "filter-not-utf8": (
+        "filter",
+        b'NO "\xff' + PASSWORD.encode() + b'"\r\n',
+    ),
+}
 
 
 # ----------------------------------------------------------------------------
@@ -542,6 +575,26 @@ def test_a_refusal_met_while_handling_a_lost_connection_is_a_refusal(
 
 
 # ----------------------------------------------------------------------------
+@pytest.fixture
+def configured(monkeypatch, tmp_path):
+    """Set the environment for the CLI to use a server at a port."""
+
+    def configure(port: int) -> None:
+        for name, value in {
+            "MAILCTL_HOST": LOOPBACK,
+            "MAILCTL_USER": "user@example.com",
+            "MAILCTL_IMAP_PORT": str(port),
+            "MAILCTL_SIEVE_PORT": str(port),
+            "MAILCTL_SIEVE_TLS": "none",
+            "MAILCTL_PASSWORD": PASSWORD,
+            "XDG_CONFIG_HOME": str(tmp_path),
+        }.items():
+            monkeypatch.setenv(name, value)
+
+    return configure
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("half", "how", "command"),
     [
@@ -552,22 +605,12 @@ def test_a_refusal_met_while_handling_a_lost_connection_is_a_refusal(
     ids=["filter-close", "mail-close", "mail-bye"],
 )
 def test_the_json_error_says_a_login_was_sent(
-    serve, monkeypatch, tmp_path, capsys, half, how, command
+    serve, configured, capsys, half, how, command
 ):
     """The field is in the JSON, and the message's words do not mention it.
     Red for the mail server if a hang-up is a refused login (#621)."""
     port, _ = serve(SERVERS[half], "login", how)
-
-    for name, value in {
-        "MAILCTL_HOST": LOOPBACK,
-        "MAILCTL_USER": "user@example.com",
-        "MAILCTL_IMAP_PORT": str(port),
-        "MAILCTL_SIEVE_PORT": str(port),
-        "MAILCTL_SIEVE_TLS": "none",
-        "MAILCTL_PASSWORD": PASSWORD,
-        "XDG_CONFIG_HOME": str(tmp_path),
-    }.items():
-        monkeypatch.setenv(name, value)
+    configured(port)
 
     assert main([*command, "--json"]) == 1
 
@@ -578,3 +621,88 @@ def test_the_json_error_says_a_login_was_sent(
     assert error["fields"]["login_sent"] is True
     assert "login_sent" not in error["message"]
     assert PASSWORD not in shown.out + shown.err
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("options", [[], ["--json"]], ids=["text", "json"])
+@pytest.mark.parametrize(("half", "how"), REPEATS.values(), ids=REPEATS)
+def test_an_answer_that_repeats_the_login_shows_no_password(
+    serve, configured, capsys, half, how, options
+):
+    """#747. Red if any of the server's words that hold the password, or a
+    piece of it, reach either stream: in the error, in an alert, or in the
+    errors a ``--debug`` traceback chains."""
+    port, logins = serve(SERVERS[half], "login", how)
+    configured(port)
+    command = ["folder" if half == "mail" else "filterset", "list"]
+
+    assert main(["--debug", "--verbose", *command, *options]) == 1
+
+    shown = capsys.readouterr()
+    streams = (shown.out + shown.err).casefold()
+
+    assert len(logins) == 1
+    assert "Traceback" in shown.err
+    assert PIECE not in streams
+    assert FILTER_LOGIN.decode().casefold() not in streams
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("how", "code"),
+    [
+        (REPEATS["mail-no"][1], "auth_failed"),
+        (REPEATS["mail-bad"][1], "auth_failed"),
+        (REPEATS["mail-bye"][1], "connection_failed"),
+    ],
+    ids=["no", "bad", "bye"],
+)
+def test_leaving_the_server_s_words_out_keeps_the_code_and_says_so(
+    serve, how, code
+):
+    port, _ = serve(mail_server, "login", how)
+    error = failure("mail", port)
+
+    assert error.code == code
+    assert WITHHELD in str(error)
+    assert connection_lost(error) is (code == "connection_failed")
+
+
+# ----------------------------------------------------------------------------
+def test_a_refusal_that_repeats_nothing_is_still_quoted(serve):
+    """Red if every refusal is withheld, which would hide why."""
+    port, _ = serve(
+        mail_server, "login", b"NO [UNAVAILABLE] Try again later\r\n"
+    )
+
+    assert "Try again later" in str(failure("mail", port))
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("text", "password", "repeated"),
+    [
+        ("Authentication failed.", "made-up", False),
+        ("Authentication failed.", "", False),
+        ("wrong: ab1", "ab1", True),
+        ("wrong: \\\\", "\\\\", True),
+        ("wrong: ab", "ab1", False),
+        (r'LOGIN u "q\"u\\o"', r'q"u\o', True),
+        (repr(b"it's \"q'uo\""), "q'uo", True),
+        ("Password expires in 3 days", "not-a-password", False),
+    ],
+    ids=[
+        "none",
+        "empty",
+        "short",
+        "backslashes",
+        "short-in-part",
+        "quoted",
+        "bytes-repr",
+        "end-only",
+    ],
+)
+def test_which_words_repeat_a_password(text, password, repeated):
+    """imaplib escapes a password's quotes and backslashes as it sends it,
+    and its errors may hold the ``repr`` of the server's bytes."""
+    assert repeats_password(text, password) is repeated

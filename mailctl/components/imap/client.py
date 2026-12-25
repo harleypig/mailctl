@@ -48,6 +48,7 @@ from .servers import ServerProfile, select_server
 from .status import FolderStatus, list_status_arguments, parse_status
 
 __all__ = [
+    "WITHHELD",
     "ImapAuthenticationError",
     "ImapConnectionError",
     "ImapSession",
@@ -55,6 +56,7 @@ __all__ = [
     "ImapTextBeforeTLSError",
     "Revealable",
     "connection_lost",
+    "repeats_password",
 ]
 
 # Every FETCH item here leaves \Seen alone. BODY[...] and RFC822 /
@@ -111,6 +113,15 @@ CHANGE_ACCEPTED = (
     "list back failed"
 )
 
+# What stands in for the server's answer to a login when that answer may
+# repeat the password (#747 - password in a refusal).
+WITHHELD = "the server's words are left out, as they may repeat the password"
+
+# How many of the password's first characters count as repeating it. More
+# would let a longer piece of it through; fewer would withhold harmless
+# answers.
+REPEATED_START = 4
+
 
 class Revealable(Protocol):
     """A credential that hands its value over only when asked directly."""
@@ -138,7 +149,8 @@ class NoSuchMessage(MailctlError):
 class ImapAuthenticationError(MailctlError):
     """The server was reached and refused the credentials.
 
-    ``reason`` is the server's own refusal, which never holds the password.
+    ``reason`` is the server's own refusal, or :data:`WITHHELD` where that
+    may repeat the password.
     """
 
     def __init__(self, username: str, reason: str, *, code: str):
@@ -148,6 +160,19 @@ class ImapAuthenticationError(MailctlError):
         )
         self.username = username
         self.reason = reason
+
+
+# ----------------------------------------------------------------------------
+def repeats_password(text: str, password: str) -> bool:
+    """Whether ``text`` holds ``password`` or the start of it, in any case.
+
+    The start is enough because a server may cut short the line it repeats.
+    Backslashes are ignored on both sides: imaplib sends a password's quotes
+    and backslashes escaped, and the ``repr`` of an answer escapes them again.
+    """
+    start = password.replace("\\", "").casefold()[:REPEATED_START]
+
+    return password != "" and start in text.replace("\\", "").casefold()
 
 
 # ----------------------------------------------------------------------------
@@ -266,6 +291,9 @@ class ImapSession:
         self._selected_validity: int | None = None
         # Whether a wait for this connection's server timed out.
         self._silent = False
+        # Whether a text may repeat the password, asked of an alert only
+        # while the server is answering the login.
+        self._repeats_login: Callable[[str], bool] | None = None
 
     # ------------------------------------------------------------------------
     def __enter__(self) -> "ImapSession":
@@ -382,19 +410,27 @@ class ImapSession:
         context. Only that one is looked at: :func:`connection_lost` would
         follow the chain on to an earlier loss the caller was handling, and
         take a real refusal for a hang-up.
+
+        An answer that may repeat the password is neither quoted nor
+        chained, or a traceback would show it.
         """
-        password = self.password()
+        password = self.password().reveal()
+        self._repeats_login = lambda text: repeats_password(text, password)
 
         try:
-            client.login(self.username, password.reveal())
+            client.login(self.username, password)
 
         except (LoginError, ConnectionResetError) as exc:
+            withheld = repeats_password(str(exc), password)
+            reason = WITHHELD if withheld else str(exc)
+            cause = None if withheld else exc
+
             if isinstance(exc, LoginError) and not isinstance(
                 exc.__context__, IMAPClientAbortError
             ):
                 raise ImapAuthenticationError(
-                    self.username, str(exc), code="auth_failed"
-                ) from exc
+                    self.username, reason, code="auth_failed"
+                ) from cause
 
             # imaplib's abort also covers an answer it cannot parse, told
             # apart only by its words. That answer may repeat what the
@@ -406,9 +442,13 @@ class ImapSession:
                 ) from None
 
             raise MailctlError(
-                f"lost the connection to {where} during the login -- {exc}.",
+                f"lost the connection to {where} during the login -- "
+                f"{reason}.",
                 code="connection_failed",
-            ) from exc
+            ) from cause
+
+        finally:
+            self._repeats_login = None
 
     # ------------------------------------------------------------------------
     def _start_tls(self, client: IMAPClient) -> None:
@@ -512,8 +552,15 @@ class ImapSession:
 
     # ------------------------------------------------------------------------
     def _alert(self, alert: ServerAlert | None) -> None:
-        if alert is not None:
-            self._log(alert)
+        """Hand over an alert, without its text where that answers the login
+        and may repeat the password."""
+        if alert is None:
+            return
+
+        if self._repeats_login is not None and self._repeats_login(alert.text):
+            alert = ServerAlert(WITHHELD)
+
+        self._log(alert)
 
     # ------------------------------------------------------------------------
     def close(self) -> None:
