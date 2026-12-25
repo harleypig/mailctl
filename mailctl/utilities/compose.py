@@ -32,8 +32,10 @@ from .messages import LONE_SURROGATES, MessageContent
 # An address that can be written in a header and given to a mail server as
 # it stands: ASCII, with no space, bracket, or control character outside a
 # quoted local part, and nothing a reader would decode to something else.
+# Repeated spaces are refused, since a header is written with single ones,
+# and so is an address longer than RFC 5321 makes every server take.
 ADDRESS = re.compile(
-    r"(?!.*=\?)"
+    r"(?!.*(?:=\?|  ))(?=.{1,254}\Z)"
     r"""(?:[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+|"(?:[ !#-\[\]-~]|\\[ -~])+")"""
     r"@(?:[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?|\[[0-9A-Za-z.:]+\])"
 )
@@ -44,7 +46,9 @@ NAMED = re.compile(r"(.*)<([^<>]*)>\s*", re.DOTALL)
 # An address with the older form of a name, a comment after it.
 COMMENTED = re.compile(r"([^()]*)\((.*)\)\s*", re.DOTALL)
 
-QUOTED_STRING = re.compile(r'"((?:[^"\\]|\\.)*)"', re.DOTALL)
+# A quote never closed runs to the end. Were it no match, the search would
+# start again at each quote after it, and a long header would stall a reply.
+QUOTED_STRING = re.compile(r'"((?:[^"\\]|\\.?)*)"?', re.DOTALL)
 
 # Bounded so that no ID makes a header line longer than a server takes.
 MESSAGE_ID = re.compile(r"<[!-;=?-~]{1,900}>")
@@ -144,7 +148,7 @@ def _entries(text: str) -> Iterator[str]:
     comments, and angle brackets.
 
     The stdlib's parsers are not used: one bad entry costs them the whole
-    list, what follows a semicolon is dropped unsaid, and both differ
+    list, what follows a semicolon is silently dropped, and both differ
     between Python versions. Encoded words are still encoded here, so a
     comma inside one separates nothing.
     """
@@ -248,8 +252,8 @@ class OutgoingMessage:
     reviewed, sent, and kept in Sent are the same ones. ``in_reply_to``
     and ``references`` are message IDs with their angle brackets.
 
-    ``to`` may be empty, where the message replied to names nobody who can
-    be written to; whatever sends the message refuses one with no
+    ``to`` may be empty, where the original names nobody who can be written
+    to; whatever sends the message refuses one with no
     ``recipients``. ``unreadable`` is each recipient of the original that
     was left out because its address could not be read, for a front-end to
     show; it is never sent, and is untrusted text.
@@ -347,8 +351,11 @@ def _address_list(addresses: Iterable[Address]) -> str:
 # ----------------------------------------------------------------------------
 def _encoded(text: str) -> str:
     """``text`` as RFC 2047 encoded words where a header needs them: it is
-    not ASCII, or would itself be read as an encoded word."""
-    if text.isascii() and "=?" not in text:
+    not ASCII, would itself be read as an encoded word, or has a word too
+    long for a line, which only encoding can split."""
+    too_long = any(len(word) > LINE_LENGTH for word in text.split(" "))
+
+    if text.isascii() and "=?" not in text and not too_long:
         return text
 
     return " ".join(
@@ -358,7 +365,7 @@ def _encoded(text: str) -> str:
 
 # ----------------------------------------------------------------------------
 def _body_text(text: str) -> str:
-    """Body text with one kind of line ending, which it ends with, and
+    """Body text with one kind of line ending, always ending in one, and
     nothing a text part cannot hold."""
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = BODY_CONTROLS.sub("", LONE_SURROGATES.sub("\ufffd", text))
@@ -385,7 +392,7 @@ def build_reply(
 
     It goes to the original's Reply-To, or its From where there is no
     Reply-To. With ``to_all`` the original's other recipients are in Cc,
-    less ``sender`` and every address in ``own``, the account's addresses,
+    less ``sender`` and every address in ``own`` (the account's addresses),
     compared without regard to case.
 
     ``text`` is placed above the quoted original. ``now`` is the reply's
@@ -483,7 +490,7 @@ def _reply_subject(subject: str) -> str:
 def _thread(original: MessageContent) -> tuple[str, tuple[str, ...]]:
     """The reply's In-Reply-To and References (RFC 5322 section 3.6.4):
     the original's own ID, after the IDs it referred to. An original with
-    no ID is not named, and its thread still is."""
+    no ID is not named, but the thread before it still is."""
     own = MESSAGE_ID.findall(original.header("Message-ID"))[:1]
     earlier = MESSAGE_ID.findall(original.header("References"))
 
@@ -522,7 +529,7 @@ def _reply_body(
 
 # ----------------------------------------------------------------------------
 def _attribution(original: MessageContent, senders: Iterable[str]) -> str:
-    """``On Wed 17 Dec 2026 09:14, Ann Buyer wrote:``, the time as the
+    """``On Thu 17 Dec 2026 09:14, Ann Buyer wrote:``, the time as the
     sender's own clock had it; without a date where none can be read."""
     authors = [
         author for value in senders for author in read_addresses(value)[0]

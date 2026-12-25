@@ -9,6 +9,7 @@ stranger. And no recipient is lost without being named in ``unreadable``.
 
 import email
 import socket
+import time
 from dataclasses import replace
 from datetime import UTC, datetime
 from email.policy import default
@@ -132,6 +133,30 @@ def test_reply_to_all_leaves_out_the_accounts_own_addresses():
 
 
 # ----------------------------------------------------------------------------
+def test_an_address_in_both_to_and_cc_is_sent_to_once():
+    """A front-end may put it in both, whatever a reply does."""
+    bob = Address("bob@example.net", "Bob")
+    message = replace(
+        reply(ann()), to=(bob,), cc=(Address("BOB@example.net"), ME)
+    )
+
+    assert message.recipients == ("bob@example.net", "you@example.com")
+
+
+# ----------------------------------------------------------------------------
+def test_the_to_header_names_the_mailbox_sent_to():
+    """Written with one space, a quoted "a  b" is somebody else."""
+    kept = reply(original('From: "a b"@c.d'))
+    refused = reply(original('From: "a  b"@c.d'))
+
+    assert kept.recipients == ('"a b"@c.d',)
+    assert tuple(listed(sent(kept)["To"])) == kept.recipients
+    assert refused.recipients == ()
+    assert refused.unreadable == ('"a b"@c.d',)
+    assert "To" not in sent(refused)
+
+
+# ----------------------------------------------------------------------------
 def test_reply_to_all_as_an_alias_still_leaves_out_the_mailbox():
     message = build_reply(
         ann("To: sales@example.com", "Cc: you@example.com, bob@example.net"),
@@ -188,13 +213,73 @@ def test_an_encoded_line_break_adds_no_header():
         original(
             "From: =?utf-8?q?Ann=0D=0ABcc=3A_eve=40evil=2Eexample?= <a@b.c>",
             "Subject: =?utf-8?q?Hi=0D=0ABcc=3A_eve=40evil=2Eexample?=",
+            "Message-ID: =?utf-8?q?<a=0D=0ABcc:_e=40v.il>?=",
+            "References: <r@x> =?utf-8?q?<b=0D=0ABcc:_e=40v.il>?=",
         )
     )
     parsed = sent(message)
 
+    assert message.in_reply_to == ""
+    assert message.references == ("<r@x>",)
     assert "Bcc" not in parsed
     assert listed(parsed["To"]) == ["a@b.c"]
     assert parsed["Subject"] == "Re: Hi Bcc: eve@evil.example"
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("end", ["", "\\"])
+def test_a_quote_never_closed_does_not_stall_a_reply(end):
+    """Read again from each quote in it, this takes over ten seconds."""
+    name = '"' + '\\"' * 30_000 + end
+    started = time.perf_counter()
+
+    message = reply(original(f"From: {name}<a@b.c>"))
+
+    assert time.perf_counter() - started < 2
+    assert message.recipients == ("a@b.c",)
+
+
+# ----------------------------------------------------------------------------
+def test_no_header_line_is_longer_than_a_server_takes():
+    """RFC 5322 allows 998 characters, and a server may refuse more."""
+    long = "x" * 2000
+    message = reply(
+        ann(
+            f"Reply-To: {long} <a@b.c>",
+            f"Cc: {long}@d.e, f@{long}.g",
+            f"Subject: {long}",
+            f"Message-ID: <{long}@b.c>",
+            f"References: <r@x> <{long}@b.c>",
+        ),
+        to_all=True,
+    )
+    parsed = sent(message)
+
+    assert max(map(len, message.as_bytes().split(b"\r\n"))) <= 998
+    assert parsed["Subject"] == f"Re: {long}"
+    # The stdlib's strict parser wrongly keeps the space between two encoded
+    # words of a name.
+    written = email.message_from_bytes(message.as_bytes())["To"]
+    assert read_addresses(written) == ((Address("a@b.c", long),), ())
+    assert message.recipients == ("a@b.c",)
+    assert message.unreadable == (f"{long}@d.e", f"f@{long}.g")
+    assert message.references == ("<r@x>", "<m1@shop.example>")
+
+
+# ----------------------------------------------------------------------------
+def test_a_message_id_too_long_for_a_line_is_not_named():
+    message = reply(original("From: a@b.c", f"Message-ID: <{'x' * 2000}@b.c>"))
+
+    assert message.in_reply_to == ""
+    assert message.references == ()
+
+
+# ----------------------------------------------------------------------------
+def test_the_longest_address_a_server_must_take_is_read():
+    longest = "a@" + "x" * 250 + ".c"
+
+    assert read_addresses(longest) == ((Address(longest),), ())
+    assert read_addresses("a" + longest) == ((), ("a" + longest,))
 
 
 # ----------------------------------------------------------------------------
@@ -252,6 +337,23 @@ def test_the_subject_has_re_once(subject, expected):
 
     assert message.subject == expected
     assert sent(message)["Subject"] == expected
+
+
+# ----------------------------------------------------------------------------
+def test_a_subject_that_reads_as_an_encoded_word_is_sent_encoded():
+    """Sent as it stands, it would arrive as "Re: Hi"."""
+    message = reply(ann("Subject: =?utf-8?q?=3D=3Futf-8=3Fq=3FHi=3F=3D?="))
+
+    assert message.subject == "Re: =?utf-8?q?Hi?="
+    assert b"=?utf-8?q?Hi?=" not in message.as_bytes()
+    assert sent(message)["Subject"] == message.subject
+
+
+# ----------------------------------------------------------------------------
+def test_the_originals_own_id_is_last_in_references_and_there_once():
+    message = reply(ann("References: <m1@shop.example> <a@x>"))
+
+    assert message.references == ("<a@x>", "<m1@shop.example>")
 
 
 # ----------------------------------------------------------------------------
