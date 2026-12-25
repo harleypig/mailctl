@@ -33,8 +33,6 @@ FEATURES:
   * two settings, `smtp_host` and `smtp_port`, with the flags `--smtp-host`
     and `--smtp-port`. Nothing reads them yet, and the defaults suit
     MXroute.
-  * `send` among the `capabilities` the API's `initialize` returns: whether
-    the mail host can send.
   * seven new error codes, listed in [docs/ERROR-CODES.md][codes].
 
 BUG FIXES:

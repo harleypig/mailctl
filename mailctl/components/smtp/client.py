@@ -123,8 +123,12 @@ class SmtpRefusedError(MailctlError):
 
     ``step`` is what it refused: the ``sender``, the ``recipients``, or the
     ``content``. ``status`` and ``reply`` are its answer, the first one
-    where it refused several recipients, and ``refused`` is each of those.
-    ``closing`` says the connection cannot be used again.
+    where it refused several recipients. ``refused`` is each recipient the
+    answers single out, and is empty where they do not: a server may hold
+    back its refusal of the sender until it is given a recipient.
+    ``sender_barred`` says the answer was one of the session's
+    ``sender_refusals``. ``closing`` says the connection cannot be used
+    again.
     """
 
     def __init__(
@@ -134,6 +138,7 @@ class SmtpRefusedError(MailctlError):
         reply: str,
         *,
         refused: Sequence[str] = (),
+        sender_barred: bool = False,
         closing: bool = False,
         code: str,
     ):
@@ -144,6 +149,7 @@ class SmtpRefusedError(MailctlError):
         self.status = status
         self.reply = reply
         self.refused = tuple(refused)
+        self.sender_barred = sender_barred
         self.closing = closing
 
 
@@ -174,6 +180,29 @@ def _words(reply: bytes) -> str:
     return " ".join(
         "".join(char if char.isprintable() else " " for char in text).split()
     )
+
+
+# ----------------------------------------------------------------------------
+def _singled_out(
+    refused: dict[str, tuple[int, bytes]], accepted: bool
+) -> tuple[str, ...]:
+    """The recipients the server's answers show were refused for their own
+    sake: another was ``accepted``, or answered differently, or the answer
+    names the address. A 421 is about the connection."""
+    answers = {
+        address: answer
+        for address, answer in refused.items()
+        if answer[0] != 421
+    }
+    named = any(
+        address.lower() in _words(reply).lower()
+        for address, (_, reply) in answers.items()
+    )
+
+    if accepted or named or len(set(answers.values())) > 1:
+        return tuple(answers)
+
+    return ()
 
 
 # ----------------------------------------------------------------------------
@@ -259,6 +288,7 @@ class SmtpSession:
         password: Callable[[], Revealable],
         tls: str = "ssl",
         progress: Callable[[str], None] | None = None,
+        sender_refusals: Sequence[str] = (),
         connect_timeout: float = CONNECT_TIMEOUT,
         read_timeout: float = READ_TIMEOUT,
         send_timeout: float = SEND_TIMEOUT,
@@ -271,7 +301,10 @@ class SmtpSession:
 
         ``password`` is called only once the server is ready for the login,
         so a prompt or a credential command runs only when it is needed.
-        ``progress`` receives step-by-step messages.
+        ``progress`` receives step-by-step messages. ``sender_refusals``
+        is how this server says a login may not send as an address, in
+        lower case: SMTP has no status for it. It is looked for here, since
+        the answer handed on may be withheld.
         """
         self.host = host
         self.port = port
@@ -279,6 +312,7 @@ class SmtpSession:
         self.password = password
         self.tls = tls
         self.progress = progress
+        self.sender_refusals = sender_refusals
         self.connect_timeout = connect_timeout
         self.read_timeout = read_timeout
         self.send_timeout = send_timeout
@@ -604,6 +638,7 @@ class SmtpSession:
         text had gone out, so that it may have been sent.
         """
         _check(sender, recipients, source)
+
         try:
             with self._waiting(self.read_timeout) as client:
                 self._require_quiet(client, note=" The message was not sent.")
@@ -657,11 +692,15 @@ class SmtpSession:
         # Every recipient is asked about, so all the bad ones are reported
         # at once.
         refused: dict[str, tuple[int, bytes]] = {}
+        accepted = False
 
         for recipient in recipients:
             status, reply = client.docmd("RCPT", f"TO:<{recipient}>")
 
-            if status not in (250, 251):
+            if status in (250, 251):
+                accepted = True
+
+            else:
                 refused[recipient] = (status, reply)
 
             if status == 421:
@@ -671,7 +710,11 @@ class SmtpSession:
             status, reply = next(iter(refused.values()))
 
             return self._refused(
-                client, RECIPIENTS, status, reply, refused=tuple(refused)
+                client,
+                RECIPIENTS,
+                status,
+                reply,
+                refused=_singled_out(refused, accepted),
             )
 
         status, reply = client.docmd("DATA")
@@ -702,6 +745,10 @@ class SmtpSession:
             status,
             self._said(reply),
             refused=refused,
+            sender_barred=any(
+                phrase in _words(reply).lower()
+                for phrase in self.sender_refusals
+            ),
             closing=closing,
             code="send_refused",
         )

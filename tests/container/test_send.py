@@ -10,6 +10,7 @@ import argparse
 import base64
 import email.policy
 import logging
+import smtplib
 import uuid
 from email import message_from_bytes
 
@@ -122,7 +123,18 @@ def test_the_text_arrives_as_it_was_written(account):
 
 
 # ----------------------------------------------------------------------------
-def test_a_refused_sender_is_coded_and_nothing_is_sent(account):
+def test_a_refused_sender_is_coded_and_nothing_is_sent(account, monkeypatch):
+    offered = []
+    docmd = smtplib.SMTP.docmd
+
+    def counted(self, command, args=""):
+        # Only this one: another holds the login.
+        if command == "MAIL":
+            offered.append(command)
+
+        return docmd(self, command, args)
+
+    monkeypatch.setattr(smtplib.SMTP, "docmd", counted)
     recipient = new_user()
     made = message(f"someone-else@{DOMAIN}", recipient)
 
@@ -133,8 +145,9 @@ def test_a_refused_sender_is_coded_and_nothing_is_sent(account):
     assert "Alias Sending" in str(outcome)
     assert outcome.fields["status"] == 553
 
-    # One connection and one login: nothing was tried again.
+    # One login and one attempt: nothing was tried again.
     assert sum("logged in" in line for line in said) == 1
+    assert offered == ["MAIL"]
 
 
 # ----------------------------------------------------------------------------

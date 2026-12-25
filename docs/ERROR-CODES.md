@@ -199,7 +199,7 @@ today.
 | `no_recipients` | the message goes to nobody; `fields.unreadable` holds any recipient left out because its address could not be read |
 | `message_unsafe` | an address, or the text, could be read by a mail server as more than it is: a line break or bracket in an address, or a line break in the text that is not CRLF. Nothing was sent; `fields.parts` names what is wrong, of `sender`, `recipients`, and `content` |
 | `sender_refused` | the login may not send as the message's From address, and the message says what would allow it; `fields.sender` and `fields.login` name the two |
-| `recipients_refused` | the server refused one or more recipients, so the message went to nobody; `fields.recipients` names those refused |
+| `recipients_refused` | the server refused one or more recipients, so the message went to nobody; `fields.recipients` names those refused. Where its answers do not show that they are about the recipients, the code is `send_refused` |
 | `send_refused` | the server refused the message for any other reason; it went to nobody |
 | `send_unconfirmed` | the connection was lost after the message was handed over and before the server answered, so it may have been sent. Check before sending it again |
 
@@ -211,8 +211,8 @@ The three `_refused` codes carry the server's answer in `fields.status` and
 temporary. mailctl never sends a message a second time by itself, whatever
 the code.
 
-A connection lost before the message was handed over is `connection_failed`,
-and its message says it was not sent.
+`connection_failed`, `tls_failed`, `auth_failed`, and `login_method_missing`
+all come before the message is handed over, so it was not sent.
 
 ## Backups, baselines, and the migration
 

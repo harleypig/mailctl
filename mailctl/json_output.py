@@ -377,6 +377,10 @@ def capabilities(offer) -> dict:
     ``usual_stop`` says, by what a filter does with the message (``move``,
     ``copy``, ``leave``, ``delete``), whether one usually stops later
     filters here, empty where the provider cannot stop.
+
+    ``send`` is left out while no method of the API sends (#538 - the
+    sending command and method): a client would offer what it cannot ask
+    for, and what is advertised in a release has to stay.
     """
     return {
         "ordering": offer.ordering,
@@ -391,7 +395,6 @@ def capabilities(offer) -> dict:
         "folder_counts": offer.folder_counts,
         "uidvalidity": offer.uidvalidity,
         "folder_visibility": offer.folder_visibility,
-        "send": offer.send,
         "specifics": {
             key: {"type": item.kind.__name__, "description": item.description}
             for key, item in sorted(offer.specifics.items())

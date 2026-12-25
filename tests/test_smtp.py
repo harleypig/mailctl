@@ -16,14 +16,17 @@ import ssl
 import threading
 
 import pytest
+from outgoing import From, Outgoing
 
 from mailctl import MailctlError
 from mailctl.components import smtp as component
 from mailctl.components.smtp.client import WITHHELD, SmtpSession
 from mailctl.config import Config, Secret
-from mailctl.providers.mxroute import MxrouteTransport
+from mailctl.engine import Session
+from mailctl.providers.mxroute import MXROUTE, MxrouteTransport
 from mailctl.providers.mxroute import smtp as mxroute_smtp
 from mailctl.providers.mxroute.smtp import smtp_session
+from mailctl.utilities import send
 
 LOOPBACK = "127.0.0.1"
 USER = "me@example.com"
@@ -246,11 +249,11 @@ def session(server: Server, password: str = PASSWORD, **limits) -> SmtpSession:
 
 
 # ----------------------------------------------------------------------------
-def config(server: Server) -> Config:
+def config(server: Server, password: str = PASSWORD) -> Config:
     made = Config(
         host=LOOPBACK, smtp_host=LOOPBACK, smtp_port=server.port, user=USER
     )
-    made._password = Secret(PASSWORD)
+    made._password = Secret(password)
 
     return made
 
@@ -661,6 +664,9 @@ def test_one_refused_recipient_stops_the_whole_message(server):
     assert refused.value.refused == (OTHER,)
     assert here.texts == []
 
+    # The server is told to forget it, or the next message would join it.
+    assert "RSET" in here.verbs()
+
 
 # ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
@@ -802,7 +808,11 @@ def test_a_refused_sender_is_told_what_would_allow_it(
 @pytest.mark.parametrize(
     ("answers", "code"),
     [
-        ({"RCPT": b"550 no such user\r\n"}, "recipients_refused"),
+        ({"RCPT": b"550 no such user\r\n"}, "send_refused"),
+        (
+            {"RCPT": b"550 no such user friend@example.com\r\n"},
+            "recipients_refused",
+        ),
         ({"text": b"550 spam\r\n"}, "send_refused"),
         ({"text": b"450 limit reached\r\n"}, "send_refused"),
         ({"MAIL": b"421 closing\r\n"}, "send_refused"),
@@ -823,6 +833,64 @@ def test_any_other_refusal_keeps_the_servers_answer(server, answers, code):
     assert refused.value.fields["status"] == int(status)
     assert refused.value.fields["reply"] == reply
     assert transport.dropped(refused.value) == (status == "421")
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("answer", ["MAIL", "RCPT", "text"])
+@pytest.mark.parametrize("start", ["zzQx", "From", "send", "perm"])
+def test_the_password_does_not_decide_the_code(server, start, answer):
+    """Red with the refusal told apart by the words shown, which are
+    withheld where they hold the start of the password."""
+    reply = b"550 From: sender is not permitted for your login\r\n"
+    here = server(**{answer: reply})
+    transport = MxrouteTransport.open(config(here, f"{start}-made-up-533"))
+    transport.connect("send")
+
+    with pytest.raises(MailctlError) as refused:
+        transport.send_message("sales@example.com", [FRIEND], SOURCE)
+
+    transport.disconnect("send")
+
+    assert refused.value.code == "sender_refused"
+    assert (refused.value.fields["reply"] == WITHHELD) == (start != "zzQx")
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("friend", "other", "blamed"),
+    [
+        (b"550 no\r\n", b"550 no\r\n", None),
+        (b"250 ok\r\n", b"550 no\r\n", (OTHER,)),
+        (b"550 no\r\n", b"550 full\r\n", (FRIEND, OTHER)),
+        (b"250 ok\r\n", b"421 closing\r\n", None),
+    ],
+    ids=["alike", "one accepted", "answers differ", "closing"],
+)
+def test_a_recipient_is_blamed_only_where_the_answers_show_it(
+    server, friend, other, blamed
+):
+    """A server may refuse the sender only once it is given a recipient,
+    in words mailctl does not know."""
+    here = server(
+        **{f"RCPT TO:<{FRIEND}>": friend, f"RCPT TO:<{OTHER}>": other}
+    )
+    transport = MxrouteTransport.open(config(here))
+    transport.connect("send")
+
+    with pytest.raises(MailctlError) as refused:
+        transport.send_message(USER, [FRIEND, OTHER], SOURCE)
+
+    transport.disconnect("send")
+
+    assert refused.value.fields.get("recipients") == blamed
+
+    if blamed is None:
+        assert refused.value.code == "send_refused"
+        assert "does not say" in str(refused.value)
+        assert FRIEND not in str(refused.value)
+
+    else:
+        assert refused.value.code == "recipients_refused"
 
 
 # ----------------------------------------------------------------------------
@@ -854,3 +922,56 @@ def test_a_refused_login_never_repeats_the_password(server):
     assert refused.value.code == "auth_failed"
     assert PASSWORD not in everything_in(refused.value)
     assert PLAIN not in everything_in(refused.value)
+
+
+# ############################################################################
+# Through the session and the utility, as a front-end sends
+# ############################################################################
+
+MESSAGE = Outgoing(From(USER), (FRIEND,))
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture
+def live(server):
+    """A session on MXroute's provider and a server; the server's answers
+    may be changed as a test goes."""
+    here = server()
+    made = Session(MXROUTE, MxrouteTransport.open(config(here)))
+
+    yield made, here
+
+    made.close()
+
+
+# ----------------------------------------------------------------------------
+def test_a_temporary_refusal_is_not_tried_again(live):
+    """Red with ``execute_send`` sending once more on a 4xx."""
+    session, here = live
+    here.answers["text"] = b"451 try later\r\n"
+    plan = send.plan_send(session, MESSAGE)
+
+    with pytest.raises(MailctlError) as refused:
+        send.execute_send(session, plan)
+
+    assert refused.value.code == "send_refused"
+    assert here.verbs().count("MAIL") == 1
+
+
+# ----------------------------------------------------------------------------
+def test_a_session_can_send_after_a_lost_answer(live):
+    """Red with the transport keeping the dead connection."""
+    session, here = live
+    here.answers["text"] = HANG_UP
+    plan = send.plan_send(session, MESSAGE)
+
+    with pytest.raises(MailctlError) as lost:
+        send.execute_send(session, plan)
+
+    assert lost.value.code == "send_unconfirmed"
+    assert (len(here.texts), here.connections) == (1, 1)
+
+    here.answers["text"] = b"250 ok\r\n"
+    send.execute_send(session, plan)
+
+    assert (len(here.texts), here.connections) == (2, 2)

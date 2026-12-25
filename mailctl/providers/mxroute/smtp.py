@@ -63,6 +63,7 @@ def smtp_session(
         password=config.password,
         tls="starttls" if config.smtp_port in STARTTLS_PORTS else "ssl",
         progress=progress,
+        sender_refusals=SENDER_REFUSALS,
     )
 
     try:
@@ -127,7 +128,7 @@ def _refusal(
     answer = f"({refused.status} {refused.reply})"
     fields = {"status": refused.status, "reply": refused.reply}
 
-    if any(words in refused.reply.lower() for words in SENDER_REFUSALS):
+    if refused.sender_barred:
         return MailctlError(
             f"the login {config.user!r} may not send as {sender!r} {answer}. "
             f"Nothing was sent. {_what_would_allow(config.user, sender)}",
@@ -135,7 +136,7 @@ def _refusal(
             fields={**fields, "sender": sender, "login": config.user},
         )
 
-    if refused.step == RECIPIENTS:
+    if refused.refused:
         return MailctlError(
             f"the server refused {', '.join(refused.refused)} {answer}. "
             f"Nothing was sent, to them or to anyone else.",
@@ -143,8 +144,16 @@ def _refusal(
             fields={**fields, "recipients": refused.refused},
         )
 
+    # Which of the two it is, #531 is to learn from a real server.
+    unclear = (
+        " Its answer does not say whether that is about the sender or the "
+        "recipients."
+        if refused.step == RECIPIENTS
+        else ""
+    )
+
     return MailctlError(
-        f"the server refused the message {answer}. Nothing was sent.",
+        f"the server refused the message {answer}. Nothing was sent.{unclear}",
         code="send_refused",
         fields=fields,
     )

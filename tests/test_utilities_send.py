@@ -71,6 +71,17 @@ def test_a_provider_that_cannot_send_refuses_the_plan():
 
 
 # ----------------------------------------------------------------------------
+def test_a_provider_that_cannot_send_refuses_a_plan_made_elsewhere(session):
+    """Refused before the transport is asked, which would refuse too."""
+    plan = send.plan_send(session, MESSAGE)
+
+    with pytest.raises(MailctlError, match="does not declare") as refused:
+        send.execute_send(Session(BARE, BareTransport()), plan)
+
+    assert refused.value.code == "unsupported"
+
+
+# ----------------------------------------------------------------------------
 def test_a_message_to_nobody_is_refused(session):
     """And says who was left out, which is usually why."""
     message = Outgoing(From(ME), (), unreadable=("ann at example",))

@@ -20,6 +20,7 @@ from mailctl import __version__
 from mailctl.config import Config, Secret
 from mailctl.providers.base import ServerDescription
 from mailctl.providers.mxroute.imap import new_imap_session
+from mailctl.utilities import server_report
 from mailctl.utilities.server_report import (
     MAIL,
     RULES,
@@ -184,6 +185,16 @@ def test_unrecognised_halves_reads_the_descriptions():
 # ----------------------------------------------------------------------------
 def config_for() -> Config:
     return Config(host=HOST, imap_host=HOST, user=USER)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("setting", ["host", "imap_host", "smtp_host"])
+def test_every_host_setting_is_hidden(setting):
+    """A server may name any of the hosts in what it announces."""
+    named = Config(user=USER)
+    setattr(named, setting, "quux.test")
+
+    assert server_report._scrubber(named, [])("at quux.test") == "at <host>"
 
 
 # ----------------------------------------------------------------------------
