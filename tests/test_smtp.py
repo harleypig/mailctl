@@ -19,7 +19,7 @@ import pytest
 
 from mailctl import MailctlError
 from mailctl.components import smtp as component
-from mailctl.components.smtp.client import SmtpSession
+from mailctl.components.smtp.client import WITHHELD, SmtpSession
 from mailctl.config import Config, Secret
 from mailctl.providers.mxroute import MxrouteTransport
 from mailctl.providers.mxroute import smtp as mxroute_smtp
@@ -29,6 +29,14 @@ LOOPBACK = "127.0.0.1"
 USER = "me@example.com"
 PASSWORD = "made-up-Pa55word-533"
 PLAIN = base64.b64encode(f"\0{USER}\0{PASSWORD}".encode()).decode()
+LOGIN = base64.b64encode(PASSWORD.encode()).decode()
+
+# Every form the password travels in, and a server quoting them all.
+FORMS = (PASSWORD, PLAIN, LOGIN)
+ECHO = " ".join(FORMS)
+
+# Taken before any test replaces it.
+REAL_CONTEXT = ssl.create_default_context
 
 SOURCE = b"Subject: hi\r\n\r\none\r\n.two\r\n"
 FRIEND, OTHER = "friend@example.com", "other@example.com"
@@ -262,14 +270,26 @@ def opened(server: Server, **limits):
 
 # ----------------------------------------------------------------------------
 def everything_in(error: BaseException) -> str:
-    """The text of ``error`` and of everything chained to it."""
-    seen, current = [], error
+    """The text of ``error`` and of everything chained to it, shown in a
+    traceback or not."""
+    seen, pending = [], [error]
 
-    while current is not None:
+    while pending:
+        current = pending.pop()
         seen += [str(current), repr(current), repr(vars(current))]
-        current = current.__cause__ or current.__context__
+        pending += [
+            chained
+            for chained in (current.__cause__, current.__context__)
+            if chained is not None
+        ]
 
     return "\n".join(seen)
+
+
+# ----------------------------------------------------------------------------
+def leaks(text: str) -> bool:
+    """Whether ``text`` holds the password in any form it travels in."""
+    return any(form in text for form in FORMS)
 
 
 # ############################################################################
@@ -314,7 +334,7 @@ def test_a_refused_password_is_sent_once_and_never_repeated(server):
     """Two methods offered, one tried, and a server quoting the login line
     back. Red with ``smtplib.login``, which tries both, and red with the
     server's words put in the refusal."""
-    here = server(AUTH=f"535 bad login: AUTH PLAIN {PLAIN}\r\n".encode())
+    here = server(AUTH=f"535 bad login: {ECHO}\r\n".encode())
 
     with pytest.raises(component.SmtpAuthenticationError) as refused:
         session(here).open()
@@ -323,10 +343,7 @@ def test_a_refused_password_is_sent_once_and_never_repeated(server):
     assert refused.value.code == "auth_failed"
     assert refused.value.reason == "SMTP 535"
 
-    text = everything_in(refused.value)
-
-    assert PASSWORD not in text
-    assert PLAIN not in text
+    assert not leaks(everything_in(refused.value))
 
 
 # ----------------------------------------------------------------------------
@@ -350,9 +367,11 @@ def test_login_is_used_where_plain_is_not_offered(server):
 def test_no_password_goes_to_a_server_with_no_method_mailctl_has(server):
     here = server(EHLO=b"250-here\r\n250 AUTH CRAM-MD5\r\n")
 
-    with pytest.raises(component.SmtpAuthenticationError, match="no login"):
+    with pytest.raises(MailctlError, match="no login method") as refused:
         session(here).open()
 
+    # Not auth_failed, for which the API forgets a password just typed.
+    assert refused.value.code == "login_method_missing"
     assert "AUTH" not in here.verbs()
 
 
@@ -366,7 +385,7 @@ def test_no_password_goes_to_a_server_with_no_method_mailctl_has(server):
         ({"EHLO": HANG_UP}, False),
         ({"AUTH": HANG_UP}, True),
         ({"AUTH": SILENCE}, True),
-        ({"AUTH": b"454 try later\r\n"}, True),
+        ({"AUTH": f"454 try later {ECHO}\r\n".encode()}, True),
     ],
 )
 def test_a_failed_connection_says_whether_the_login_was_sent(
@@ -380,8 +399,7 @@ def test_a_failed_connection_says_whether_the_login_was_sent(
 
     assert failed.value.code == "connection_failed"
     assert failed.value.fields["login_sent"] is sent
-    assert PASSWORD not in everything_in(failed.value)
-    assert PLAIN not in everything_in(failed.value)
+    assert not leaks(everything_in(failed.value))
 
 
 # ----------------------------------------------------------------------------
@@ -409,15 +427,37 @@ def test_no_login_goes_out_without_tls(server, answers):
 
 
 # ----------------------------------------------------------------------------
-def test_an_unverified_certificate_is_refused(server, monkeypatch):
-    """The real default context against a server with no certificate."""
-    here = server()
-    monkeypatch.undo()
+@pytest.mark.parametrize("tls", ["ssl", "starttls"])
+def test_the_certificate_and_its_name_are_checked(server, monkeypatch, tls):
+    """What the handshake is asked to check, read as it starts, since this
+    server's has no certificate and fails either way. The container tier
+    meets a real one, untrusted."""
+    asked = []
+    wrap = ssl.SSLContext.wrap_socket
+
+    def watched(self, *args, server_side=False, **options):
+        if not server_side:
+            asked.append(
+                (
+                    self.verify_mode,
+                    self.check_hostname,
+                    options["server_hostname"],
+                )
+            )
+
+        return wrap(self, *args, server_side=server_side, **options)
+
+    monkeypatch.setattr(ssl, "create_default_context", REAL_CONTEXT)
+    monkeypatch.setattr(ssl.SSLContext, "wrap_socket", watched)
+    here = server(
+        tls, EHLO=b"250-here\r\n250 STARTTLS\r\n", STARTTLS=b"220 go\r\n"
+    )
 
     with pytest.raises(component.SmtpTLSError):
         session(here).open()
 
-    assert here.commands == []
+    assert asked == [(ssl.CERT_REQUIRED, True, LOOPBACK)]
+    assert "AUTH" not in here.verbs()
 
 
 # ----------------------------------------------------------------------------
@@ -429,28 +469,153 @@ def test_a_password_that_cannot_be_sent_is_not_quoted(server):
 
     assert refused.value.code == "credentials_not_utf8"
     assert refused.value.fields == {"which": "password"}
-    assert refused.value.__cause__ is None
-    assert refused.value.__suppress_context__
+    assert not leaks(everything_in(refused.value))
     assert "AUTH" not in here.verbs()
 
 
 # ----------------------------------------------------------------------------
-def test_progress_never_holds_the_password(server):
+@pytest.mark.parametrize("method", ["PLAIN", "LOGIN"])
+def test_no_output_holds_the_password(server, capsys, method):
+    """Red with smtplib's debug output on, which writes each command to
+    stderr."""
+    here = server(
+        EHLO=f"250-here\r\n250 AUTH {method}\r\n".encode(),
+        **{
+            "AUTH LOGIN": b"334 VXNlcm5hbWU6\r\n",
+            base64.b64encode(USER.encode()).decode(): b"334 UGFz\r\n",
+            LOGIN: b"235 welcome\r\n",
+        },
+    )
     said = []
-    live = session(server())
+    live = session(here)
     live.progress = said.append
     live.open()
     live.send(USER, [FRIEND], SOURCE)
     live.close()
+    captured = capsys.readouterr()
 
     assert said
-    assert PASSWORD not in "\n".join(said)
-    assert PLAIN not in "\n".join(said)
+    assert not leaks("\n".join([*said, captured.out, captured.err]))
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("form", FORMS, ids=["raw", "plain", "login"])
+@pytest.mark.parametrize("answer", ["MAIL", "RCPT", "DATA", "text"])
+def test_a_later_refusal_quoting_the_login_is_withheld(server, answer, form):
+    """In whole, cut short, and wrapped over two lines."""
+    cut = form[:-3]
+    wrapped = f"{form[:-6]}\r\n550-{form[-6:]}"
+
+    for quoted in (form, cut, wrapped):
+        here = server(
+            **{answer: f"550-no\r\n550-{quoted}\r\n550 no\r\n".encode()}
+        )
+
+        with (
+            opened(here) as live,
+            pytest.raises(component.SmtpRefusedError) as refused,
+        ):
+            live.send(USER, [FRIEND], SOURCE)
+
+        assert refused.value.status == 550
+        assert refused.value.reply == WITHHELD
+        assert cut not in everything_in(refused.value)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("form", FORMS, ids=["raw", "plain", "login"])
+def test_an_acceptance_quoting_the_login_is_withheld(server, form):
+    here = server(text=f"250 queued {form}\r\n".encode())
+
+    with opened(here) as live:
+        assert live.send(USER, [FRIEND], SOURCE) == WITHHELD
+
+
+# ----------------------------------------------------------------------------
+def test_text_after_the_login_is_a_lost_connection(server):
+    """Red without the check: the stray line is read as MAIL's answer, and
+    every answer after it as the one before."""
+    here = server(AUTH=f"235 welcome\r\n550 {ECHO}\r\n".encode())
+
+    with pytest.raises(component.SmtpConnectionError) as lost:
+        session(here).open()
+
+    assert lost.value.code == "connection_failed"
+    assert lost.value.fields["login_sent"] is True
+    assert not leaks(everything_in(lost.value))
+    assert "MAIL" not in here.verbs()
+
+
+# ----------------------------------------------------------------------------
+def test_text_nobody_asked_for_stops_the_next_message(server):
+    """A server saying it will close, between two messages."""
+    here = server(text=b"250 queued\r\n421 closing, idle\r\n")
+
+    with opened(here) as live:
+        live.send(USER, [FRIEND], SOURCE)
+
+        with pytest.raises(
+            component.SmtpConnectionError, match="was not sent"
+        ) as lost:
+            live.send(USER, [FRIEND], SOURCE)
+
+    assert component.connection_lost(lost.value)
+    assert here.verbs().count("MAIL") == 1
 
 
 # ############################################################################
 # Sending
 # ############################################################################
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("sender", "recipients", "source", "part"),
+    [
+        (f"{USER}\r\nRSET", [FRIEND], SOURCE, "sender"),
+        (f"{USER}> SIZE=1", [FRIEND], SOURCE, "sender"),
+        (USER, [FRIEND, f"{OTHER}\r\nDATA"], SOURCE, "recipients"),
+        (USER, [FRIEND, f"{OTHER}\n"], SOURCE, "recipients"),
+        (USER, [f"{OTHER}> NOTIFY=SUCCESS"], SOURCE, "recipients"),
+        (USER, ["zo\u00eb@example.com"], SOURCE, "recipients"),
+        (USER, [""], SOURCE, "recipients"),
+        (USER, [FRIEND], b"a\r\n\r.\r\nMAIL FROM:<x@y.test>\r\n", "content"),
+        (USER, [FRIEND], b"a\n.\nMAIL FROM:<x@y.test>\r\n", "content"),
+        (USER, [FRIEND], "gr\u00fc\u00dfe\r\n".encode(), "content"),
+    ],
+)
+def test_what_could_be_read_as_a_command_is_refused_unsent(
+    server, sender, recipients, source, part
+):
+    here = server()
+
+    with (
+        opened(here) as live,
+        pytest.raises(MailctlError) as refused,
+    ):
+        live.send(sender, recipients, source)
+
+    assert refused.value.code == "message_unsafe"
+    assert refused.value.fields == {"parts": (part,)}
+    assert "example.com" not in str(refused.value)
+    assert "MAIL" not in here.verbs()
+
+
+# ----------------------------------------------------------------------------
+def test_an_address_goes_out_as_it_was_given(server):
+    """A bracket is safe inside a quoted local part."""
+    odd = '"a > b"@example.com'
+    here = server()
+
+    with opened(here) as live:
+        live.send(odd, [odd], SOURCE)
+
+    sent = [line for line in here.commands if odd in line]
+
+    assert sent == [
+        f"MAIL FROM:<{odd}> SIZE={len(SOURCE)}",
+        f"RCPT TO:<{odd}>",
+    ]
 
 
 # ----------------------------------------------------------------------------

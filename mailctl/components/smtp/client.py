@@ -11,7 +11,8 @@ here:
 * **A password goes out once.** ``smtplib.login`` tries every login method
   the server offers, so a refused password would be sent once per method.
 * **The server's answer to a login is never repeated**, since it may quote
-  the login line. Only its number is.
+  the login line. Only its number is. A later answer that quotes it is
+  withheld.
 * **A message goes to every recipient or to none.** ``smtplib.sendmail``
   sends to those the server accepted and reports the rest, so correcting
   one address and sending again would reach the others twice.
@@ -66,6 +67,24 @@ EHLO_NAME = "[127.0.0.1]"
 SENDER = "sender"
 RECIPIENTS = "recipients"
 CONTENT = "content"
+
+# What stands in for an answer that repeats part of the login.
+WITHHELD = "its words are withheld: they repeat part of the login"
+
+# How much of the start of a password gives it away. A server may cut short
+# what it repeats, so the whole of one is not what is looked for.
+TELLING = 4
+
+# A bare address that is safe inside the <> of a command: ASCII, and no
+# space or bracket outside a quoted local part.
+ADDRESS = re.compile(
+    r"""(?:[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+|"(?:[ !#-\[\]-~]|\\[ -~])+")"""
+    r"@[A-Za-z0-9.:_\[\]-]+"
+)
+
+# A CR or LF on its own, which some servers take for a line end, so that
+# text after it could pass for commands; or a byte that is not ASCII.
+UNSENDABLE = re.compile(rb"\r(?!\n)|(?<!\r)\n|[^\x00-\x7f]")
 
 
 class Revealable(Protocol):
@@ -165,24 +184,70 @@ def _closed(source: bytes) -> bytes:
 
 # ----------------------------------------------------------------------------
 def _utf8(which: str, text: str) -> bytes:
-    """A login's ``username`` or ``password``, as it is sent. The encoding
-    error holds the text it failed on, so it is neither quoted nor
-    chained."""
-    try:
+    """A login's ``username`` or ``password``, as it is sent."""
+    with contextlib.suppress(UnicodeEncodeError):
         return text.encode("utf-8")
 
-    except UnicodeEncodeError:
-        raise MailctlError(
-            f"the {which} holds a character that cannot be sent as UTF-8, "
-            f"so the login was not sent",
-            code="credentials_not_utf8",
-            fields={"which": which},
-        ) from None
+    # Out here, because the encoding error holds the text it failed on, and
+    # an error raised while it is handled carries it even ``from None``.
+    raise MailctlError(
+        f"the {which} holds a character that cannot be sent as UTF-8, so "
+        f"the login was not sent",
+        code="credentials_not_utf8",
+        fields={"which": which},
+    )
 
 
 # ----------------------------------------------------------------------------
 def _base64(login: bytes) -> str:
     return base64.b64encode(login).decode("ascii")
+
+
+# ----------------------------------------------------------------------------
+def _base64_start(login: bytes) -> str:
+    """The base64 of ``login`` that stays the same whatever follows it."""
+    return _base64(login)[: len(login) * 8 // 6]
+
+
+# ----------------------------------------------------------------------------
+def _repeats(words: str, user: bytes, password: bytes) -> bool:
+    """Whether ``words`` hold the start of ``password``, as it is or as
+    either login method encodes it, in any case and wrapped or not."""
+    start = _words(password)[:TELLING].casefold()
+    said = words.casefold()
+
+    if start and start in said:
+        return True
+
+    unwrapped = "".join(said.split())
+    telling = password[:TELLING]
+
+    return any(
+        _base64_start(login).casefold() in unwrapped
+        for login in (telling, b"\0" + user + b"\0" + telling)
+    )
+
+
+# ----------------------------------------------------------------------------
+def _check(sender: str, recipients: Sequence[str], source: bytes) -> None:
+    """Refuse what could be read as more than one command or message,
+    without quoting it."""
+    bad = [
+        step
+        for step, addresses in ((SENDER, [sender]), (RECIPIENTS, recipients))
+        if not all(map(ADDRESS.fullmatch, addresses))
+    ]
+
+    if UNSENDABLE.search(source):
+        bad.append(CONTENT)
+
+    if bad:
+        raise MailctlError(
+            f"the message was not sent: its {' and '.join(bad)} cannot be "
+            f"given to a mail server as written",
+            code="message_unsafe",
+            fields={"parts": tuple(bad)},
+        )
 
 
 class SmtpSession:
@@ -222,6 +287,9 @@ class SmtpSession:
         self.send_timeout = send_timeout
         self.probe_timeout = probe_timeout
         self.client: smtplib.SMTP | None = None
+
+        # The credential last sent, kept to know it in a later answer.
+        self._sent: Revealable | None = None
 
         # Whether the login went out, or may have: a front-end may try a
         # failed connection again by itself only where it did not.
@@ -360,10 +428,12 @@ class SmtpSession:
         method = next((m for m in ("PLAIN", "LOGIN") if m in offered), None)
 
         if method is None:
-            raise SmtpAuthenticationError(
-                self.username,
-                "it offers no login method mailctl has",
-                code="auth_failed",
+            # Not a refused login: nothing was sent, so nothing says the
+            # password is wrong.
+            raise MailctlError(
+                f"{self._where} offers no login method mailctl has (PLAIN "
+                f"or LOGIN), so the login was not sent",
+                code="login_method_missing",
             )
 
         commands = self._login_commands(method)
@@ -377,6 +447,8 @@ class SmtpSession:
                 break
 
         if status == 235:
+            self._require_quiet(client)
+
             return
 
         if 500 <= status < 600:
@@ -394,8 +466,8 @@ class SmtpSession:
     def _login_commands(self, method: str) -> list[str]:
         """What ``method`` sends, a line at a time. Encoded before anything
         is sent, so a name or password that cannot be is refused unsent."""
-        user = _utf8("username", self.username)
-        password = _utf8("password", self.password().reveal())
+        self._sent = self.password()
+        user, password = self._credentials(self._sent)
 
         if method == "PLAIN":
             # RFC 4616: no identity to act as, the user, the password.
@@ -404,6 +476,55 @@ class SmtpSession:
             return [f"AUTH PLAIN {login}"]
 
         return ["AUTH LOGIN", _base64(user), _base64(password)]
+
+    # ------------------------------------------------------------------------
+    def _credentials(self, secret: Revealable) -> tuple[bytes, bytes]:
+        return (
+            _utf8("username", self.username),
+            _utf8("password", secret.reveal()),
+        )
+
+    # ------------------------------------------------------------------------
+    def _said(self, reply: bytes) -> str:
+        """The server's words, unless they repeat part of the login."""
+        words = _words(reply)
+
+        if self._sent is not None and _repeats(
+            words, *self._credentials(self._sent)
+        ):
+            return WITHHELD
+
+        return words
+
+    # ------------------------------------------------------------------------
+    def _require_quiet(self, client: smtplib.SMTP, note: str = "") -> None:
+        """Refuse a connection holding text no command asked for.
+
+        It would be read as the answer to the next command, and every later
+        answer would be taken for the one before it.
+        """
+        # smtplib reads answers through this file, so it holds the rest of
+        # whatever arrived with the last one.
+        if client.sock is None or client.file is None:
+            return
+
+        waits = client.sock.gettimeout()
+        client.sock.settimeout(0)
+
+        try:
+            unread = client.file.peek(1)
+
+        except (BlockingIOError, ssl.SSLWantReadError):
+            return
+
+        finally:
+            client.sock.settimeout(waits)
+
+        why = "sent text nothing asked for" if unread else "hung up"
+
+        raise self._lost(
+            f"lost the connection to {self._where} -- it {why}.{note}"
+        )
 
     # ------------------------------------------------------------------------
     def close(self) -> None:
@@ -470,15 +591,18 @@ class SmtpSession:
         ``recipients``, and return the server's words on accepting it.
 
         ``source`` is the finished message with CRLF line ends, in ASCII.
-        The addresses are bare, and safe to put in a command.
+        The addresses are bare. What is not so is refused, coded
+        ``message_unsafe``, before the server is told anything.
 
         Raises :class:`SmtpRefusedError` where the server refused it, and
         then nobody was sent it. Raises :class:`SmtpConnectionError` where
         the connection was lost first, coded ``send_unconfirmed`` where the
         text had gone out, so that it may have been sent.
         """
+        _check(sender, recipients, source)
         try:
             with self._waiting(self.read_timeout) as client:
+                self._require_quiet(client, note=" The message was not sent.")
                 refusal = self._offer(client, sender, recipients, source)
 
         except OSError as exc:
@@ -499,7 +623,7 @@ class SmtpSession:
             raise self._unconfirmed(str(exc)) from exc
 
         if 200 <= status < 300:
-            return _words(reply)
+            return self._said(reply)
 
         if 400 <= status < 600:
             raise self._refused(client, CONTENT, status, reply)
@@ -517,8 +641,11 @@ class SmtpSession:
         """Name the sender and every recipient, and ask to send the text;
         the refusal, if any."""
         # The size lets a server refuse a message too big before it is sent.
-        options = [f"size={len(source)}"] if client.has_extn("size") else []
-        status, reply = client.mail(sender, options)
+        size = f" SIZE={len(source)}" if client.has_extn("size") else ""
+
+        # Written out, because smtplib's own mail() and rcpt() parse an
+        # address again and may send another.
+        status, reply = client.docmd("MAIL", f"FROM:<{sender}>{size}")
 
         if status != 250:
             return self._refused(client, SENDER, status, reply)
@@ -528,7 +655,7 @@ class SmtpSession:
         refused: dict[str, tuple[int, bytes]] = {}
 
         for recipient in recipients:
-            status, reply = client.rcpt(recipient)
+            status, reply = client.docmd("RCPT", f"TO:<{recipient}>")
 
             if status not in (250, 251):
                 refused[recipient] = (status, reply)
@@ -569,7 +696,7 @@ class SmtpSession:
         return SmtpRefusedError(
             step,
             status,
-            _words(reply),
+            self._said(reply),
             refused=refused,
             closing=closing,
             code="send_refused",

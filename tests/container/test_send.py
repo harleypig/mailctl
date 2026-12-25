@@ -7,6 +7,7 @@ IMAPClient, not mailctl, reads it back.
 """
 
 import argparse
+import base64
 import email.policy
 import logging
 import uuid
@@ -60,17 +61,35 @@ def attempt(made: Outgoing) -> tuple[object, list[str]]:
 
 
 # ----------------------------------------------------------------------------
+def use_starttls(account, monkeypatch) -> None:
+    """mailctl uses STARTTLS on 587, and Docker publishes that port under
+    another number, so make mailctl treat that number as 587."""
+    published = account.server.submission_port
+    monkeypatch.setenv("MAILCTL_SMTP_PORT", str(published))
+    monkeypatch.setattr(
+        "mailctl.providers.mxroute.smtp.STARTTLS_PORTS",
+        frozenset((published,)),
+    )
+
+
+# ----------------------------------------------------------------------------
+def login_forms(user: str, password: str) -> tuple[str, ...]:
+    """The password as each login method sends it, and as it is. The wrong
+    password of the test below starts with it, so its raw form is covered;
+    base64 differs near the end, so the last group is left off."""
+    whole = (password, f"\0{user}\0{password}")
+
+    return (
+        password,
+        *(base64.b64encode(form.encode()).decode()[:-4] for form in whole),
+    )
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize("port", [465, 587])
 def test_a_plain_text_message_is_delivered(account, monkeypatch, port):
-    """mailctl uses STARTTLS on 587, and Docker publishes that port under
-    another number, so the test makes mailctl treat it as 587."""
     if port == 587:
-        published = account.server.submission_port
-        monkeypatch.setenv("MAILCTL_SMTP_PORT", str(published))
-        monkeypatch.setattr(
-            "mailctl.providers.mxroute.smtp.STARTTLS_PORTS",
-            frozenset((published,)),
-        )
+        use_starttls(account, monkeypatch)
 
     recipient = new_user()
     made = message(account.user, recipient)
@@ -174,6 +193,26 @@ def test_the_password_is_in_no_output(account, monkeypatch, caplog, tmp_path):
     )
 
     # Compared outside the assert, so a failure prints no password.
-    leaked = password in everything
+    leaked = any(
+        form in everything for form in login_forms(account.user, password)
+    )
 
     assert not leaked
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("port", [465, 587])
+def test_an_untrusted_certificate_stops_the_login(account, monkeypatch, port):
+    """The server's certificate is its own, and nothing vouches for it once
+    the setting that trusts it is gone."""
+    if port == 587:
+        use_starttls(account, monkeypatch)
+
+    monkeypatch.delenv("SSL_CERT_FILE")
+
+    refused, said = attempt(message(account.user, new_user()))
+
+    assert isinstance(refused, MailctlError)
+    assert refused.code == "tls_failed"
+    assert refused.fields["login_sent"] is False
+    assert not any("logged in" in line for line in said)

@@ -6949,6 +6949,8 @@ ERROR_TEXT = {
     "unknown_sort_key": lambda message, _: message,
     "no_recipients": lambda message, _: message,
     "recipients_refused": lambda message, _: message,
+    "login_method_missing": lambda message, _: message,
+    "message_unsafe": lambda message, _: message,
     "send_refused": lambda message, _: message,
     "send_unconfirmed": lambda message, _: message,
     "sender_refused": lambda message, _: message,

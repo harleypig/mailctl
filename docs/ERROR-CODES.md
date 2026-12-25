@@ -197,10 +197,14 @@ today.
 | Code | Means |
 |------|-------|
 | `no_recipients` | the message goes to nobody; `fields.unreadable` holds any recipient left out because its address could not be read |
+| `message_unsafe` | an address, or the text, could be read by a mail server as more than it is: a line break or bracket in an address, or a line break in the text that is not CRLF. Nothing was sent; `fields.parts` names what is wrong, of `sender`, `recipients`, and `content` |
 | `sender_refused` | the login may not send as the message's From address, and the message says what would allow it; `fields.sender` and `fields.login` name the two |
 | `recipients_refused` | the server refused one or more recipients, so the message went to nobody; `fields.recipients` names those refused |
 | `send_refused` | the server refused the message for any other reason; it went to nobody |
 | `send_unconfirmed` | the connection was lost after the message was handed over and before the server answered, so it may have been sent. Check before sending it again |
+
+An answer that repeats part of the login is not shown: `fields.reply` then
+says that it was withheld.
 
 The three `_refused` codes carry the server's answer in `fields.status` and
 `fields.reply`. A `status` from 400 to 499 is a refusal the server calls
@@ -241,7 +245,8 @@ and its message says it was not sent.
 | `connection_failed` | the server cannot be reached, the connection was lost before the server answered the login, or the protocol failed while connecting; `fields.login_sent` says whether the login had been sent |
 | `tls_failed` | the TLS handshake failed, or TLS failed later on the connection; or, with no login sent, the ManageSieve server refused STARTTLS or unexpected text arrived before TLS started. `fields.login_sent` says whether the login had been sent. Do not retry it automatically |
 | `starttls_not_offered` | the ManageSieve server does not offer STARTTLS, which the TLS mode asked for; nothing was sent |
-| `auth_failed` | the server refused the login, or the filter server or the sending server offers no login method mailctl has |
+| `auth_failed` | the server refused the login, or the filter server offers no login method mailctl has |
+| `login_method_missing` | the sending server offers no login method mailctl has; no login was sent, and nothing says the password is wrong |
 | `noop_failed` | the mail connection's liveness check failed |
 | `server_identity_failed` | the connection was lost reading the mail server's identity |
 | `folder_list_failed` | listing folders failed |

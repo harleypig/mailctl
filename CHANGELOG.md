@@ -14,8 +14,7 @@ FEATURES:
     MXroute.
   * `send` among the `capabilities` the API's `initialize` returns: whether
     the mail host can send.
-  * five new error codes, listed in [docs/ERROR-CODES.md][codes] under
-    *Sending a message*.
+  * seven new error codes, listed in [docs/ERROR-CODES.md][codes].
 
 BUG FIXES:
 
