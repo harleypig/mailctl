@@ -106,7 +106,7 @@ def mail_pass_is_noop(spec: ActionSpec, source: str, destination: str) -> bool:
     in, has nothing to do to delivered mail -- searching for it and asking
     about it would be a prompt that changes nothing. Nor has one that
     discards and keeps: an explicit ``keep`` outlives ``discard`` (RFC 5228
-    section 4.4), and a discarding rule files nowhere.
+    section 4.4), and mailctl writes no ``fileinto`` beside a ``discard``.
     """
     if spec.flags:
         return False
@@ -156,9 +156,10 @@ def plan_mail(
     # costs no round trip; execute_mail checks it again.
     validity = current_uidvalidity(session, source)
 
-    # The rule's own meaning: a discarding rule files nowhere, and an
-    # explicit keep outlives the discard (RFC 5228 section 4.4), so only a
-    # discard without keep deletes.
+    # What a rule saved from this spec does: mailctl writes no fileinto
+    # beside a discard, and an explicit keep outlives the discard (RFC 5228
+    # section 4.4), so only a discard without keep deletes. saved_filter
+    # settles a rule written elsewhere that has both.
     plan = MailActionPlan(
         source,
         "" if spec.discard else destination,
@@ -644,6 +645,9 @@ def saved_filter(session: Session, name: str) -> tuple[Criteria, ActionSpec]:
     its criteria taken when the schedule was written. Refused, coded
     ``filter_not_modelled``, where the filter is switched off or does
     something the existing-mail pass cannot.
+
+    A filter that files and discards comes back as one that files, which
+    is what the server makes of it (RFC 5228 section 4.4).
     """
     script = session.transport.active_rule_set()
 
@@ -655,9 +659,17 @@ def saved_filter(session: Session, name: str) -> tuple[Criteria, ActionSpec]:
             fields={"operation": "filterset list"},
         )
 
-    return session.dialect.read_filter(
+    criteria, spec = session.dialect.read_filter(
         session.transport.read_rule_set(script), name
     )
+
+    # With keep as well, the discard stays and the pass leaves the mail
+    # alone: a ``fileinto :copy`` reads as keep too, so which of a copy and
+    # a move the filter means is not known here.
+    if spec.fileinto and spec.discard and not spec.keep:
+        spec = replace(spec, discard=False)
+
+    return criteria, spec
 
 
 # ############################################################################

@@ -1263,6 +1263,57 @@ def test_a_saved_filter_gives_the_criteria_and_actions_its_flags_would(
 
 
 # ----------------------------------------------------------------------------
+def apply_saved(sessions, fake_sieve, actions: str):
+    """The plan ``filter apply --name`` makes for a filter taking
+    ``actions`` on mail from GitHub, and what executing it did."""
+    fake_sieve.script = (
+        'require ["fileinto","imap4flags"];\n# rule:[it]\n'
+        f'if header :contains "from" "noreply@github.com" {{ {actions} }}\n'
+    )
+    found, spec = utilities.mail.saved_filter(sessions, "it")
+
+    # A default folder can stand in as the destination of a filter that
+    # names none, so one is always passed here.
+    plan = utilities.mail.plan_mail(
+        sessions, found, spec, "INBOX", "INBOX.Lists"
+    )
+
+    return plan, utilities.mail.execute_mail(sessions, plan, max_messages=2)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "actions",
+    [
+        'fileinto "INBOX.Lists"; discard;',
+        'discard; fileinto "INBOX.Lists";',
+        'addflag "\\\\Seen"; fileinto "INBOX.Lists"; discard; stop;',
+    ],
+    ids=["file-first", "discard-first", "flagged"],
+)
+def test_a_saved_filter_that_files_and_discards_moves_its_mail(
+    sessions, fake_sieve, mailbox, actions
+):
+    """#731: ``fileinto`` with ``discard`` is ``fileinto`` (RFC 5228
+    section 4.4). Red if the plan deletes the mail the filter files."""
+    plan, result = apply_saved(sessions, fake_sieve, actions)
+
+    assert (plan.discard, plan.moves) == (False, True)
+    assert (result.moved, result.deleted) == (2, 0)
+
+
+# ----------------------------------------------------------------------------
+def test_a_saved_filter_that_only_discards_still_deletes(
+    sessions, fake_sieve, mailbox
+):
+    """Red if a destination the filter does not name stops the delete."""
+    plan, result = apply_saved(sessions, fake_sieve, "discard;")
+
+    assert (plan.discard, plan.moves) == (True, False)
+    assert (result.moved, result.deleted) == (0, 2)
+
+
+# ----------------------------------------------------------------------------
 def test_a_saved_filter_is_read_from_the_active_set_as_it_is_now(
     sessions, fake_sieve
 ):
