@@ -33,7 +33,9 @@
   it makes no more subscription changes, so a refused password is not sent
   once per folder. It still updates the filters, then lists each
   subscription still to change, with the command for it. A step that fails part-way is not retried; the error says what was done and
-  how to undo it (`mailctl folder rename NEW OLD`). If the filter set changed
+  how to undo it (`mailctl folder rename NEW OLD`). If the server never
+  answers the rename, the error says the folder may have been renamed and how
+  to check. If the filter set changed
   after the rename was planned, or another filter set was made active, it is
   refused and nothing is touched, even when no filter files into the folder.
 * `mail search`, `mail view`, and `mail senders` **never mark mail read**. The

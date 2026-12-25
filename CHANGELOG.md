@@ -6,6 +6,25 @@ under a `## X.Y.Z` heading when a tag is cut.
 
 BUG FIXES:
 
+* **`folder rename` no longer reports failure on an account with no
+  filters** ([#723]). The folder was renamed correctly, but mailctl then
+  tried to read a filter set that did not exist, printed `FAIL`, and exited
+  with status 1. It now exits with status 0. In the API,
+  `folder.rename.execute` answers with `ok` `true`. A filter set that exists
+  and cannot be read is still a failed check.
+* **`folder rename` no longer says "Nothing was renamed" when the folder was,
+  or may have been, renamed** ([#724]). This happened when the connection
+  failed during the rename.
+  * **For scripts that use the API**, the error code is corrected in these
+    cases, both reported as `rename_not_started` before:
+    * The server accepted the rename, and reading the folder list afterwards
+      failed: now `rename_interrupted`. The error says the folder was
+      renamed, what state the filters are in, and how to undo it.
+    * The server never answered the rename: now `rename_unconfirmed` (new).
+      The error says the folder may have been renamed and how to check.
+  * A rename the server refused is still `rename_not_started`.
+  * `folder_list_failed` now has `fields.accepted`, `true` where the server
+    had already accepted a folder change.
 * **`filter apply --name` no longer deletes mail that the filter files into
   a folder** ([#731]). A filter made outside mailctl can both file a message
   into a folder and discard it. The mail server files such a message, but
@@ -3035,3 +3054,5 @@ NOTES:
 [#725]: https://github.com/harleypig/mailctl/issues/725
 [#731]: https://github.com/harleypig/mailctl/issues/731
 [#621]: https://github.com/harleypig/mailctl/issues/621
+[#723]: https://github.com/harleypig/mailctl/issues/723
+[#724]: https://github.com/harleypig/mailctl/issues/724
