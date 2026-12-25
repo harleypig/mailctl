@@ -5873,6 +5873,23 @@ def test_filter_apply_takes_one_way_of_naming_its_folders(start, extra):
 
 
 # ----------------------------------------------------------------------------
+def test_filter_apply_by_name_moves_what_the_filter_files_and_discards(start):
+    """#731: ``fileinto`` with ``discard`` is ``fileinto`` (RFC 5228
+    section 4.4). Red if the mail is deleted."""
+    script = (
+        'require ["fileinto"];\n# rule:[both]\n'
+        'if header :contains "from" "noreply@github.com" '
+        '{ fileinto "INBOX.Lists"; discard; }\n'
+    )
+    client = initialized(start, scripts={"managesieve": script})
+    plan = client.request("filter.apply.plan", {"name": "both"})["result"]
+    done = client.request("filter.apply.execute", {"plan_id": plan["plan_id"]})
+
+    assert "result" in done, done
+    assert client.read_state()["imap_writes"] == [["move", [1], "INBOX.Lists"]]
+
+
+# ----------------------------------------------------------------------------
 def test_filter_apply_by_name_takes_neither_filter_nor_actions(start):
     """#512: ``name`` stands for both, so either beside it is refused, and
     a name no filter has is refused with the CLI's code."""
