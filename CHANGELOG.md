@@ -4,6 +4,8 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 `SECURITY:`, `FEATURES:`, `ENHANCEMENTS:`, `BUG FIXES:`, `NOTES:` — and move
 under a `## X.Y.Z` heading when a tag is cut.
 
+## 1.2.1
+
 SECURITY:
 
 * **A refused login no longer shows the password if the mail server repeats
@@ -15,8 +17,22 @@ SECURITY:
   * **Affected:** mailctl 1.2.0 or older, with a mail server that answers
     this way. Whether MXroute's does is not known. When a login to the
     filter server failed, that server's words were never shown.
-  * **What to do:** upgrade. If a failed login ever showed your password,
-    change the password, and delete any log that kept the error.
+  * **What to do:** upgrade to mailctl 1.2.1. If a failed login ever showed
+    your password, change the password, and delete any log that kept the
+    error.
+  * **To upgrade with Docker:** `docker pull ghcr.io/harleypig/mailctl:1.2.1`.
+    The image holds the terminal UI too.
+  * **To upgrade a pipx or uv install,** update your copy of this repository,
+    then run these from the top of it. The second of each pair
+    is the terminal UI; skip it if you do not use it.
+    * pipx: `pipx install --force .`
+      and `pipx install --force ./clients/tui`
+    * uv: `uv tool install --reinstall .`
+      and `uv tool install --reinstall ./clients/tui`
+  * **The terminal UI is still version 0.2.0.** If you installed it before
+    mailctl 1.2.0, upgrade it as well: with `TEXTUAL_DEBUG` or `TEXTUAL_LOG`
+    set, 0.1.0 writes what you type, your password included, to a file
+    ([#725]).
   * **mailctl now leaves out the server's answer to a login if it holds the
     password, or the first four characters of it,** and says so. It also
     leaves out every `BAD` answer, which a server sends when it cannot read

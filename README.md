@@ -59,9 +59,9 @@ docker run --rm ghcr.io/harleypig/mailctl --version  # prints the version
 ```
 
 With no tag, Docker takes `latest`. Each release is also tagged with its
-version, such as `1.1.0`, and its minor line, such as `1.1`. To stay on a
+version, such as `1.2.1`, and its minor line, such as `1.2`. To stay on a
 release or a minor line, name its tag after the image name, as in
-`ghcr.io/harleypig/mailctl:1.1`, both in the commands above and in the
+`ghcr.io/harleypig/mailctl:1.2`, both in the commands above and in the
 function below.
 
 To type `mailctl` rather than the whole `docker run`, add this function to

@@ -14,12 +14,12 @@ docker run --rm --security-opt no-new-privileges \
 - **Docker pulls the build for your machine.** The image is published for
   `linux/amd64` and `linux/arm64`.
 - **The tag picks the release.** Each release is tagged three ways: its
-  version, such as `1.1.0`; its minor line, such as `1.1`, which moves to
+  version, such as `1.2.1`; its minor line, such as `1.2`, which moves to
   each fix; and `latest`, which moves to the highest release, so a fix to
   an older line leaves it alone. What each tag means is part of the [v1
   promise][promise]. With no tag, as in the commands on this page, Docker
   takes `latest`. A script that should run the same image every time names
-  the version: `ghcr.io/harleypig/mailctl:1.1.0`.
+  the version: `ghcr.io/harleypig/mailctl:1.2.1`.
 - **`docker pull` again to update.** Docker keeps the image it pulled and
   never checks for a newer one by itself.
 
