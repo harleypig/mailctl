@@ -56,7 +56,6 @@ __all__ = [
     "ImapTextBeforeTLSError",
     "Revealable",
     "connection_lost",
-    "repeats_password",
 ]
 
 # Every FETCH item here leaves \Seen alone. BODY[...] and RFC822 /
@@ -117,16 +116,14 @@ CHANGE_ACCEPTED = (
 # repeat the password (#747 - password in a refusal).
 WITHHELD = "the server's words are left out, as they may repeat the password"
 
-# How many of the password's first characters count as repeating it. More
-# would let a longer piece of it through; fewer would withhold harmless
-# answers.
-REPEATED_START = 4
-
 
 class Revealable(Protocol):
-    """A credential that hands its value over only when asked directly."""
+    """A credential that hands its value over only when asked directly, and
+    says whether a text may repeat it without handing it over."""
 
     def reveal(self) -> str: ...
+
+    def repeated_in(self, text: str) -> bool: ...
 
 
 class ImapConnectionError(MailctlError):
@@ -160,19 +157,6 @@ class ImapAuthenticationError(MailctlError):
         )
         self.username = username
         self.reason = reason
-
-
-# ----------------------------------------------------------------------------
-def repeats_password(text: str, password: str) -> bool:
-    """Whether ``text`` holds ``password`` or the start of it, in any case.
-
-    The start is enough because a server may cut short the line it repeats.
-    Backslashes are ignored on both sides: imaplib sends a password's quotes
-    and backslashes escaped, and the ``repr`` of an answer escapes them again.
-    """
-    start = password.replace("\\", "").casefold()[:REPEATED_START]
-
-    return password != "" and start in text.replace("\\", "").casefold()
 
 
 # ----------------------------------------------------------------------------
@@ -291,9 +275,9 @@ class ImapSession:
         self._selected_validity: int | None = None
         # Whether a wait for this connection's server timed out.
         self._silent = False
-        # Whether a text may repeat the password, asked of an alert only
-        # while the server is answering the login.
-        self._repeats_login: Callable[[str], bool] | None = None
+        # The password, redacted, only while the server is answering the
+        # login: an alert sent then is checked against it.
+        self._logging_in_with: Revealable | None = None
 
     # ------------------------------------------------------------------------
     def __enter__(self) -> "ImapSession":
@@ -412,16 +396,27 @@ class ImapSession:
         take a real refusal for a hang-up.
 
         An answer that may repeat the password is neither quoted nor
-        chained, or a traceback would show it.
+        chained, or a traceback would show it. No ``BAD`` is, whatever it
+        says: a server that cannot parse the line may answer with what is
+        left of it, and imaplib's error holds the ``repr`` of a ``BAD``,
+        which writes some characters another way.
+
+        Two limits are accepted for a ``NO``, a ``BYE``, or an alert. One
+        that shows only the middle or the end of the password, or an encoded
+        form of it, is not caught. And leaving an answer out tells someone
+        who knows the server's usual words that the password may start like
+        them.
         """
-        password = self.password().reveal()
-        self._repeats_login = lambda text: repeats_password(text, password)
+        password = self.password()
+        self._logging_in_with = password
 
         try:
-            client.login(self.username, password)
+            client.login(self.username, password.reveal())
 
         except (LoginError, ConnectionResetError) as exc:
-            withheld = repeats_password(str(exc), password)
+            withheld = str(exc).startswith(
+                "LOGIN command error: BAD"
+            ) or password.repeated_in(str(exc))
             reason = WITHHELD if withheld else str(exc)
             cause = None if withheld else exc
 
@@ -448,7 +443,7 @@ class ImapSession:
             ) from cause
 
         finally:
-            self._repeats_login = None
+            self._logging_in_with = None
 
     # ------------------------------------------------------------------------
     def _start_tls(self, client: IMAPClient) -> None:
@@ -557,7 +552,9 @@ class ImapSession:
         if alert is None:
             return
 
-        if self._repeats_login is not None and self._repeats_login(alert.text):
+        password = self._logging_in_with
+
+        if password is not None and password.repeated_in(alert.text):
             alert = ServerAlert(WITHHELD)
 
         self._log(alert)

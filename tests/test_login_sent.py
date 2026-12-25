@@ -30,7 +30,6 @@ from mailctl.components.imap.client import (
     WITHHELD,
     ImapSession,
     connection_lost,
-    repeats_password,
 )
 from mailctl.components.managesieve.client import SieveClient, SieveSession
 from mailctl.config import Config, Secret
@@ -97,7 +96,7 @@ REPEATS = {
     "mail-alert": ("mail", b"NO [ALERT] " + MAIL_LOGIN + b"\r\n"),
     "mail-bye": ("mail", b"* BYE " + MAIL_LOGIN + b"\r\n"),
     "mail-bye-alert": ("mail", b"* BYE [ALERT] " + MAIL_LOGIN + b"\r\n"),
-    "mail-unreadable": ("mail", b"* " + MAIL_LOGIN + b"\r\n"),
+    "mail-unreadable": ("mail", b"* (" + MAIL_LOGIN + b"\r\n"),
     "filter-no": ("filter", b'NO "' + FILTER_LOGIN + b'"\r\n'),
     "filter-no-in-clear": ("filter", b'NO "' + PASSWORD.encode() + b'"\r\n'),
     "filter-bye": ("filter", b'BYE "' + FILTER_LOGIN + b'"\r\n'),
@@ -579,14 +578,14 @@ def test_a_refusal_met_while_handling_a_lost_connection_is_a_refusal(
 def configured(monkeypatch, tmp_path):
     """Set the environment for the CLI to use a server at a port."""
 
-    def configure(port: int) -> None:
+    def configure(port: int, password: str = PASSWORD) -> None:
         for name, value in {
             "MAILCTL_HOST": LOOPBACK,
             "MAILCTL_USER": "user@example.com",
             "MAILCTL_IMAP_PORT": str(port),
             "MAILCTL_SIEVE_PORT": str(port),
             "MAILCTL_SIEVE_TLS": "none",
-            "MAILCTL_PASSWORD": PASSWORD,
+            "MAILCTL_PASSWORD": password,
             "XDG_CONFIG_HOME": str(tmp_path),
         }.items():
             monkeypatch.setenv(name, value)
@@ -648,6 +647,48 @@ def test_an_answer_that_repeats_the_login_shows_no_password(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("answer", ["NO", "BAD", "* BYE", "NO [ALERT]"])
+def test_a_password_with_a_tab_in_it_is_not_shown(
+    serve, configured, capsys, answer
+):
+    """#747. Red if the check misses a password whose tab an error holds as
+    the ``repr`` of the server's bytes writes it."""
+    password = f"a\t{PASSWORD}"
+    port, _ = serve(
+        mail_server,
+        "login",
+        f'{answer} LOGIN user@example.com "{password}"\r\n'.encode(),
+    )
+    configured(port, password)
+
+    assert main(["--debug", "folder", "list"]) == 1
+
+    shown = capsys.readouterr()
+
+    assert PASSWORD not in shown.out + shown.err
+
+
+# ----------------------------------------------------------------------------
+def test_a_bad_answer_that_shows_the_end_of_the_password_is_not_quoted(
+    serve, configured, capsys
+):
+    """#747. A server that cannot parse the login may answer with what is
+    left of the line. Red if any ``BAD`` answer is quoted."""
+    end = PASSWORD[5:]
+    port, _ = serve(
+        mail_server, "login", f"BAD junk after string: {end}\r\n".encode()
+    )
+    configured(port)
+
+    assert main(["--debug", "folder", "list"]) == 1
+
+    shown = capsys.readouterr()
+
+    assert WITHHELD in shown.err
+    assert end not in shown.out + shown.err
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("how", "code"),
     [
@@ -676,33 +717,3 @@ def test_a_refusal_that_repeats_nothing_is_still_quoted(serve):
     )
 
     assert "Try again later" in str(failure("mail", port))
-
-
-# ----------------------------------------------------------------------------
-@pytest.mark.parametrize(
-    ("text", "password", "repeated"),
-    [
-        ("Authentication failed.", "made-up", False),
-        ("Authentication failed.", "", False),
-        ("wrong: ab1", "ab1", True),
-        ("wrong: \\\\", "\\\\", True),
-        ("wrong: ab", "ab1", False),
-        (r'LOGIN u "q\"u\\o"', r'q"u\o', True),
-        (repr(b"it's \"q'uo\""), "q'uo", True),
-        ("Password expires in 3 days", "not-a-password", False),
-    ],
-    ids=[
-        "none",
-        "empty",
-        "short",
-        "backslashes",
-        "short-in-part",
-        "quoted",
-        "bytes-repr",
-        "end-only",
-    ],
-)
-def test_which_words_repeat_a_password(text, password, repeated):
-    """imaplib escapes a password's quotes and backslashes as it sends it,
-    and its errors may hold the ``repr`` of the server's bytes."""
-    assert repeats_password(text, password) is repeated

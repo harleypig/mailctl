@@ -36,9 +36,10 @@ server refuses every login. A mail connection already open is reset at its
 next NOOP once that server is unreachable. ``mail_connections`` says how
 each of the next mail connections goes: ``drops`` logs in and is reset at
 its first FETCH, ``refuses`` refuses the login, ``repeats`` refuses it
-quoting the login line, ``silent`` never answers it, and ``unreachable``
-is refused before any login. ``write_drops`` names a mail write whose next
-call resets the connection.
+quoting the login line, ``repeats-in-alert`` quotes it in an alert
+instead, ``silent`` never answers it, and ``unreachable`` is refused
+before any login. ``write_drops`` names a mail write whose next call
+resets the connection.
 
 The items each IMAP FETCH asks for are appended to the file's
 ``imap_fetches``, so a test can see what was never read.
@@ -144,6 +145,12 @@ def scripted(client: Any) -> None:
 
         if how == "repeats":
             raise LoginError(f'LOGIN {user} "{password}"')
+
+        if how == "repeats-in-alert":
+            client.responses["login"] = [
+                f'a1 NO [ALERT] LOGIN {user} "{password}"'.encode()
+            ]
+            client._maybe_fail("login")
 
         raise LoginError("[AUTHENTICATIONFAILED] Authentication failed.")
 

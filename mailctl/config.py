@@ -173,6 +173,18 @@ class Secret:
         return self._value
 
     # ------------------------------------------------------------------------
+    def repeated_in(self, text: str) -> bool:
+        """Whether ``text`` holds the value or its first four characters, in
+        any case, so a server's words can be checked without ``reveal()``.
+
+        The start is enough because a server may cut short what it repeats.
+        Backslashes are ignored: a client may add them to what it sends.
+        """
+        start = self._value.replace("\\", "").casefold()[:4]
+
+        return self._value != "" and start in text.replace("\\", "").casefold()
+
+    # ------------------------------------------------------------------------
     def __str__(self) -> str:
         return "<redacted>"
 

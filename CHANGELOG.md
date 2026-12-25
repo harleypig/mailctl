@@ -7,19 +7,21 @@ under a `## X.Y.Z` heading when a tag is cut.
 SECURITY:
 
 * **A refused login no longer shows the password if the mail server repeats
-  it** ([#747]). mailctl shows the mail server's own words when a login
-  fails. A server that repeats the login line in its answer put the password
-  in that error: on the terminal, under `--json`, in the API's answer, and
-  in a `--debug` traceback. The same went for a server that hung up with
-  such a message, or sent it as an alert.
+  it** ([#747]). When a login fails, mailctl shows the mail server's own
+  words. If the server repeated the login line in its answer, the password
+  appeared in that error: on the terminal, under `--json`, in the API's
+  answer, and in a `--debug` traceback. The same happened if the server
+  repeated the line as it hung up, or in an alert.
   * **Affected:** mailctl 1.2.0 or older, with a mail server that answers
-    this way. Whether MXroute's does is not known. The filter server's words
-    were never shown for a login.
+    this way. Whether MXroute's does is not known. When a login to the
+    filter server failed, that server's words were never shown.
   * **What to do:** upgrade. If a failed login ever showed your password,
     change the password, and delete any log that kept the error.
   * **mailctl now leaves out the server's answer to a login if it holds the
-    password, or the first four characters of it,** and says so. Any other
-    answer is still shown.
+    password, or the first four characters of it,** and says so. It also
+    leaves out every `BAD` answer, which a server sends when it cannot read
+    the login line and which may show any part of it. Any other answer is
+    still shown.
   * **For scripts**, only the message changed; the error codes and exit
     statuses are the same.
 
