@@ -4,6 +4,19 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 `SECURITY:`, `FEATURES:`, `ENHANCEMENTS:`, `BUG FIXES:`, `NOTES:` — and move
 under a `## X.Y.Z` heading when a tag is cut.
 
+FEATURES:
+
+* **The groundwork for sending mail** ([#533]). mailctl can now hand a
+  finished message to your mail host, but no command or API method does so
+  yet. What you can see of it today:
+  * two settings, `smtp_host` and `smtp_port`, with the flags `--smtp-host`
+    and `--smtp-port`. Nothing reads them yet, and the defaults suit
+    MXroute.
+  * `send` among the `capabilities` the API's `initialize` returns: whether
+    the mail host can send.
+  * five new error codes, listed in [docs/ERROR-CODES.md][codes] under
+    *Sending a message*.
+
 ## 1.2.0
 
 SECURITY:
@@ -2939,6 +2952,7 @@ NOTES:
 [docs-index]: docs/README.md
 [#499]: https://github.com/harleypig/mailctl/issues/499
 [#742]: https://github.com/harleypig/mailctl/issues/742
+[#533]: https://github.com/harleypig/mailctl/issues/533
 [#503]: https://github.com/harleypig/mailctl/issues/503
 [#502]: https://github.com/harleypig/mailctl/issues/502
 [#497]: https://github.com/harleypig/mailctl/issues/497

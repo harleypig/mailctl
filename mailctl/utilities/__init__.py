@@ -23,6 +23,7 @@ stores (ADR 0007). One module per subject:
 ``about``      which mailctl this is, and what it is built on
 ``rules``      checking, reading, planning, and uploading rules
 ``scripts``    rule sets as stored: read, chosen, and uploaded
+``send``       sending a finished message, once
 ``senders``    who sends the mail in a folder, and how much is unread
 ``backup``     backing up the active script, and restoring one
 ``baseline``   a saved probe per host, and drift from it
@@ -61,6 +62,7 @@ from . import (
     reports,
     rules,
     scripts,
+    send,
     senders,
     server_report,
     server_test,
@@ -85,6 +87,7 @@ __all__ = [
     "reports",
     "rules",
     "scripts",
+    "send",
     "senders",
     "server_report",
     "server_test",

@@ -60,10 +60,10 @@ They are two commands, `filter add` then `filter apply` (*The command
 surface*); on a timer, cron or a systemd timer runs `filter apply`.
 
 **Reading is partly built**: `mail search` and `mail view` read messages,
-and `filter add --like` builds a filter from one. **Sending is not built.**
-No provider, utility, API method or command sends mail, so replying, new
-messages and drafts are design work on [#499][i499] and [#486][i486], not
-behaviour to describe or rely on.
+and `filter add --like` builds a filter from one. **Sending is only a
+core** (`utilities/send.py`): no API method or command sends mail, so
+replying, new messages and drafts are design work on [#499][i499] and
+[#486][i486], not behaviour to rely on.
 
 Distribution name and package are both `mailctl`; the console entry point is
 `mailctl = "mailctl.cli:main"`. The package is on no package index; **a

@@ -17,7 +17,8 @@ python -m mailctl.api --env-file      # the same program
 It takes the settings `mailctl` takes, resolved the same way (see
 [*Configure*][configure]): `--provider`, `--env-file`, `--host`, `--user`,
 `--password-file` or `--password-cmd`, `--imap-host`, `--imap-port`,
-`--sieve-port`, `--sieve-tls`, `--backup-dir`, and `--disable-extension`.
+`--sieve-port`, `--sieve-tls`, `--smtp-host`, `--smtp-port`,
+`--backup-dir`, and `--disable-extension`.
 `--password` is left out, since an argument can be read from the process
 list. Two settings are its own:
 

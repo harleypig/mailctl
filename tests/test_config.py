@@ -20,6 +20,7 @@ import pytest
 
 from mailctl import MailctlError
 from mailctl import config as config_module
+from mailctl.api import server as api_server
 from mailctl.cli import build_parser, configure, error_text
 from mailctl.config import (
     CONFIG_FILE,
@@ -1851,6 +1852,8 @@ def test_every_setting_records_a_source():
         "imap_port",
         "sieve_port",
         "sieve_tls",
+        "smtp_host",
+        "smtp_port",
         "backup_dir",
         "default_folder",
         "source_folder",
@@ -1869,6 +1872,48 @@ def test_the_imap_host_records_that_it_was_copied_from_the_host():
 
     assert config.sources["imap_host"] == Source(DERIVED, "host")
     assert config.sources["imap_host"].describe() == "same as host"
+
+
+# ----------------------------------------------------------------------------
+def test_the_sending_server_is_the_host_on_465_unless_set(monkeypatch):
+    config = load_config(argparse.Namespace(host="h"))
+
+    assert (config.smtp_host, config.smtp_port) == ("h", 465)
+    assert config.sources["smtp_host"] == Source(DERIVED, "host")
+    assert config.sources["smtp_port"] == Source(DEFAULT)
+
+    config_path().parent.mkdir(parents=True, exist_ok=True)
+    config_path().write_text('smtp_host = "file"\nsmtp_port = 2525\n')
+    config = load_config(argparse.Namespace(host="h"))
+
+    assert (config.smtp_host, config.smtp_port) == ("file", 2525)
+
+    monkeypatch.setenv("MAILCTL_SMTP_HOST", "ambient")
+    monkeypatch.setenv("MAILCTL_SMTP_PORT", "587")
+    config = load_config(argparse.Namespace(host="h"))
+
+    assert (config.smtp_host, config.smtp_port) == ("ambient", 587)
+
+    config = load_config(
+        argparse.Namespace(host="h", smtp_host="flag", smtp_port=1465)
+    )
+
+    assert (config.smtp_host, config.smtp_port) == ("flag", 1465)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("parser", "command"),
+    [(build_parser, ["config", "test"]), (api_server.build_parser, [])],
+    ids=["cli", "api"],
+)
+def test_each_front_end_takes_the_sending_settings(parser, command):
+    """Red with either flag missing from one front-end's parser."""
+    args = parser().parse_args(
+        [*command, "--smtp-host", "s.example.com", "--smtp-port", "587"]
+    )
+
+    assert (args.smtp_host, args.smtp_port) == ("s.example.com", 587)
 
 
 # ----------------------------------------------------------------------------

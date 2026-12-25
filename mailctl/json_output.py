@@ -391,6 +391,7 @@ def capabilities(offer) -> dict:
         "folder_counts": offer.folder_counts,
         "uidvalidity": offer.uidvalidity,
         "folder_visibility": offer.folder_visibility,
+        "send": offer.send,
         "specifics": {
             key: {"type": item.kind.__name__, "description": item.description}
             for key, item in sorted(offer.specifics.items())

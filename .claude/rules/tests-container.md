@@ -120,8 +120,9 @@ tests/container/test_image.py` ([#387][i387]).
   filter set runs ([#551 - activate a filter set][i551]).
 - **Submission** (`test_submission.py`, [#530 - submission server][i530]).
   Postfix, on 587 and 465, checks logins against this Dovecot and delivers
-  into it. mailctl sends nothing, so these tests send with `smtplib`: they
-  prove the server that sending code will be tested against, not mailctl.
+  into it. These tests send with `smtplib`: they prove the server, not
+  mailctl. `test_send.py` ([#533 - the sending core][i533]) sends through
+  `utilities.send`, on both ports, and reads the message back.
 - **The oracle is not mailctl.** Each test reads the server back with
   sievelib's and IMAPClient's own clients, and a byte-exact claim with the
   script file on the container's disk, so a write that mailctl both gets
@@ -232,6 +233,7 @@ tests/container/test_image.py` ([#387][i387]).
 [i230]: https://github.com/harleypig/mailctl/issues/230
 [i347]: https://github.com/harleypig/mailctl/issues/347
 [i388]: https://github.com/harleypig/mailctl/issues/388
+[i533]: https://github.com/harleypig/mailctl/issues/533
 [i530]: https://github.com/harleypig/mailctl/issues/530
 [i548]: https://github.com/harleypig/mailctl/issues/548
 [i551]: https://github.com/harleypig/mailctl/issues/551

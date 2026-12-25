@@ -44,6 +44,7 @@ from .providers.base import (
     MAIL,
     READ,
     RULES,
+    SEND,
     TRANSPORT_KINDS,
     WRITE,
     Dialect,
@@ -87,7 +88,8 @@ class Session:
     it may have landed; the failure is the caller's to report.
 
     ``rules`` and ``mail`` say which halves this session may connect; a
-    half it may not behaves as one that is not there. ``idle_after`` is
+    half it may not behaves as one that is not there. The half that sends
+    needs no such say: only sending a message connects it. ``idle_after`` is
     how many seconds of ``clock`` a connected half may go without an
     exchange before the next is preceded by the half's probe.
 
@@ -112,8 +114,8 @@ class Session:
         self.provider = provider
         self.connection = transport
         self.transport = cast(Transport, _Guarded(self))
-        self._allowed = {RULES: rules, MAIL: mail}
-        self._locks = {RULES: threading.RLock(), MAIL: threading.RLock()}
+        self._allowed = {RULES: rules, MAIL: mail, SEND: True}
+        self._locks = {half: threading.RLock() for half in self._allowed}
         self._opened: list[str] = []
         self._idle_after = idle_after
         self._clock = clock
@@ -154,17 +156,23 @@ class Session:
 
     # ------------------------------------------------------------------------
     @property
+    def has_send(self) -> bool:
+        """Whether this session has a send half, connected or not yet."""
+        return self.connection.has_send
+
+    # ------------------------------------------------------------------------
+    @property
     def opened(self) -> tuple[str, ...]:
         """The halves this session connected, in the order it did."""
         return tuple(self._opened)
 
     # ------------------------------------------------------------------------
     def open_all(self) -> None:
-        """Connect every half this session may, mail first, now rather
-        than on first use.
+        """Connect the mail and rule halves this session may, mail first,
+        now rather than on first use.
 
         Mail goes first so a login failure there is reported before any
-        rule traffic.
+        rule traffic. The send half waits for a message to send.
         """
         for half in (MAIL, RULES):
             with self._locks[half]:
@@ -183,7 +191,11 @@ class Session:
     # ------------------------------------------------------------------------
     def _has(self, half: str) -> bool:
         """Whether ``half`` can be connected (again) in this session."""
-        return self.has_rules if half == RULES else self.has_mail
+        return {
+            RULES: self.has_rules,
+            MAIL: self.has_mail,
+            SEND: self.has_send,
+        }[half]
 
     # ------------------------------------------------------------------------
     def _forget(self, half: str) -> None:
@@ -288,6 +300,11 @@ class _Guarded:
     @property
     def has_mail(self) -> bool:
         return self._session.has_mail
+
+    # ------------------------------------------------------------------------
+    @property
+    def has_send(self) -> bool:
+        return self._session.has_send
 
     # ------------------------------------------------------------------------
     def __getattr__(self, name: str) -> Any:

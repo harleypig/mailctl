@@ -113,6 +113,7 @@ FULL = ProviderCapabilities(
     folder_counts=True,
     uidvalidity=True,
     folder_visibility=True,
+    send=True,
     specifics={"fake.label": Specific(str, "a label to add")},
 )
 
@@ -469,6 +470,7 @@ class FakeTransport(Transport):
         # Each folder's (messages, unseen, size).
         self.counts = {"INBOX": (2, 1, 512), "INBOX.Lists": (0, 0, 0)}
         self.mail_caps: list[str] = []
+        self.sent: list[tuple[str, tuple[str, ...], bytes]] = []
         # What each folder's UIDs are valid under; one not named has 42.
         self.validity: dict[str, int] = {}
 
@@ -520,6 +522,20 @@ class FakeTransport(Transport):
         return ServerDescription(
             (("name", "fake rules"),), (Capability("JSON"),), True
         )
+
+    # -- the send half -------------------------------------------------------
+
+    @property
+    def has_send(self) -> bool:
+        return True
+
+    def send_message(self, sender, recipients, source):
+        self.sent.append((sender, tuple(recipients), source))
+
+        return "taken"
+
+    def send_noop(self):
+        pass
 
     # -- the mail half -------------------------------------------------------
 
@@ -702,6 +718,7 @@ UNORDERED = Provider(
         folder_counts=True,
         uidvalidity=True,
         folder_visibility=True,
+        send=True,
         declined=frozenset(("move_rule", "position", "rearrange_rules")),
     ),
     UnorderedDialect,
@@ -735,6 +752,7 @@ STOPLESS = Provider(
         folder_counts=True,
         uidvalidity=True,
         folder_visibility=True,
+        send=True,
     ),
     StoplessDialect,
     StoplessTransport,
@@ -1851,6 +1869,18 @@ class BareTransport(FakeTransport):
     name = "bare"
     opened = 0
 
+    @property
+    def has_send(self) -> bool:
+        return False
+
+    @declined
+    def send_message(self, sender, recipients, source):
+        """This host sends no mail."""
+
+    @declined
+    def send_noop(self):
+        """No connection to keep alive."""
+
     @declined
     def add_flags(self, folder, uids, flags):
         """No message flags to set."""
@@ -1896,8 +1926,11 @@ BARE = Provider(
         folder_counts=False,
         uidvalidity=False,
         folder_visibility=False,
+        send=False,
         declined=frozenset(
             (
+                "send_message",
+                "send_noop",
                 "uidvalidity",
                 "subscribe",
                 "unsubscribe",

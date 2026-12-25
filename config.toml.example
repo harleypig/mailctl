@@ -79,6 +79,12 @@ password_cmd = "pass show email/you@yourdomain.com"
 #sieve_port = 4190
 #sieve_tls = "starttls"
 
+# Sending mail. No command sends mail yet, so nothing reads these today.
+# When smtp_host is unset mailctl uses `host`. Port 465 is implicit TLS;
+# 587 and 2525 are also accepted and switch to STARTTLS. Default 465.
+#smtp_host = ""
+#smtp_port = 465
+
 # --- Behaviour ------------------------------------------------------------
 
 # The mail host mailctl talks to, by provider name. "mxroute" is the only

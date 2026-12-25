@@ -129,8 +129,8 @@ a password prompt, is `mailctl/api/`'s (`INBOX_LIMIT`).
 - **Differences are data, never a branch.** A provider declares
   `ProviderCapabilities`: `ordering`, `stop`, `rule_sets`, `disable`,
   `rename`, its `actions`, `extensions`, `raw_query`, `mark`,
-  `folder_counts`, `uidvalidity`, `folder_visibility`, its namespaced
-  `specifics` with their schema, the connection `settings` it reads, and
+  `folder_counts`, `uidvalidity`, `folder_visibility`, `send`, its
+  namespaced `specifics` with their schema, the connection `settings` it reads, and
   the operations it `declined`. The utilities read those and never ask
   which provider they have.
 - **Refused before any network work.** `utilities.rules.check_rule`
