@@ -12,7 +12,11 @@ from ssl import SSLError
 from types import SimpleNamespace
 
 import pytest
-from imapclient.exceptions import IMAPClientError, LoginError
+from imapclient.exceptions import (
+    IMAPClientAbortError,
+    IMAPClientError,
+    LoginError,
+)
 from utilities_support import FakeSieveSession, mxroute
 
 from mailctl import MailctlError, utilities
@@ -574,6 +578,20 @@ def test_an_upload_failing_after_the_rename_says_how_to_undo(
 
 
 # ----------------------------------------------------------------------------
+def test_one_filter_left_behind_is_spoken_of_as_one(live, sieve, imap_config):
+    planned = plan(live, "Lists/GitHub", "Code")
+    sieve.fail_put = True
+
+    with pytest.raises(MailctlError) as caught:
+        execute_folder_rename(live, imap_config, planned)
+
+    assert (
+        "1 filter still files into the old name, so mail it matches cannot "
+        "be filed there."
+    ) in str(caught.value)
+
+
+# ----------------------------------------------------------------------------
 def test_an_activation_failure_after_the_store_says_it_was_stored(
     live, sieve, mailbox, imap_config
 ):
@@ -897,6 +915,121 @@ def test_reading_back_stops_at_a_refused_login(
 
 
 # ############################################################################
+# A connection that fails as the folder is renamed (#724)
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("command", ["list_folders", "list_sub_folders"])
+def test_a_rename_accepted_and_not_read_back_says_it_was_renamed(
+    dropping, imap_config, command
+):
+    """Red if a rename the server accepted is called one that did not
+    happen, or if the login is sent again to find out (#704)."""
+    planned = plan(dropping.session)
+    dropping.cut(command, RESET)
+    events = []
+
+    with pytest.raises(MailctlError) as caught:
+        execute_folder_rename(
+            dropping.session, imap_config, planned, events.append
+        )
+
+    assert caught.value.code == "rename_interrupted"
+    assert dropping.logins == []
+    assert "FolderRenamed" in [type(event).__name__ for event in events]
+    assert caught.value.fields["subscriptions_not_made"] == [
+        {"folder": folder, "subscribe": subscribe}
+        for folder, subscribe in CHANGES
+    ]
+
+    for message in (str(caught.value), error_text(caught.value)):
+        assert "Nothing was renamed" not in message
+        assert "'INBOX.Lists' was renamed to 'INBOX.Archive'" in message
+        assert "2 filters still file into the old name" in message
+
+
+# ----------------------------------------------------------------------------
+def test_a_rename_not_read_back_with_no_filter_to_change_says_so(
+    dropping, sieve, imap_config
+):
+    """Red if the error speaks of filters left on the old name, or of a
+    filter set stored, where none had to change."""
+    planned = plan(dropping.session, "spam", "Junk")
+    dropping.cut("list_folders", RESET)
+
+    with pytest.raises(MailctlError) as caught:
+        execute_folder_rename(dropping.session, imap_config, planned)
+
+    message = error_text(caught.value)
+
+    assert caught.value.code == "rename_interrupted"
+    assert "'INBOX.spam' was renamed to 'INBOX.Junk'" in message
+    assert caught.value.fields["subscriptions_not_made"] == []
+    assert "No filter files into the old name" in message
+    assert "still file into" not in message
+    assert "'mailctl folder rename INBOX.Junk INBOX.spam'" in message
+    assert "put_script" not in sieve.names()
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "error",
+    [RESET, TimeoutError("timed out"), IMAPClientAbortError("BYE")],
+    ids=["reset", "timeout", "bye"],
+)
+@pytest.mark.parametrize(
+    ("old", "new", "filters"), [("Lists", "Archive", 1), ("spam", "Junk", 0)]
+)
+def test_a_rename_with_no_answer_says_it_may_have_happened(
+    dropping, sieve, imap_config, error, old, new, filters
+):
+    """Red if a rename nobody answered is called one that did not happen,
+    does not say how to check, or is checked by logging in again."""
+    planned = plan(dropping.session, old, new)
+    dropping.cut("rename_folder", error)
+
+    with pytest.raises(MailctlError) as caught:
+        execute_folder_rename(dropping.session, imap_config, planned)
+
+    assert caught.value.code == "rename_unconfirmed"
+    assert caught.value.fields["cause"] == "folder_rename_failed"
+    assert dropping.logins == []
+    assert "put_script" not in sieve.names()
+
+    for message in (str(caught.value), error_text(caught.value)):
+        assert "Nothing was renamed" not in message
+        assert (
+            f"{planned.old!r} may have been renamed to {planned.new!r}"
+            in message
+        )
+        assert message.count("still file into the old name") == filters
+
+    message = error_text(caught.value)
+
+    assert "'mailctl folder list'" in message
+    assert f"'mailctl folder rename {planned.new} {planned.old}'" in message
+
+
+# ----------------------------------------------------------------------------
+def test_a_reconnection_that_cannot_list_folders_sent_no_rename(
+    dropping, sieve, mailbox, imap_config
+):
+    """Connecting reads the folder list too, and fails with the code a
+    rename read back does. Red if that is taken for an accepted rename."""
+    planned = plan(dropping.session)
+    fresh = Session(MXROUTE, MxrouteTransport(sieve=sieve, config=imap_config))
+    dropping.cut("list_folders", RESET)
+
+    with pytest.raises(MailctlError) as caught:
+        execute_folder_rename(fresh, imap_config, planned)
+
+    assert caught.value.code == "rename_not_started"
+    assert caught.value.fields["cause"] == "folder_list_failed"
+    assert "rename_folder" not in mailbox.names()
+
+
+# ############################################################################
 # Reading it back
 # ############################################################################
 
@@ -919,6 +1052,64 @@ def test_a_rule_left_on_the_old_name_fails_the_check(live, imap_session):
     assert rules.detail == "'github' still does, 'lists' still does"
     assert rules.operation == "folder rename"
     assert rules.arguments == ("INBOX.Archive", "INBOX.Lists")
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture
+def no_filter_set(sieve):
+    """A filter server holding nothing, which refuses to send a filter set
+    it does not hold, as a real one does."""
+    sieve.active, sieve.others, sieve.script = None, [], ""
+
+    def refuse(name):
+        raise MailctlError(f"GETSCRIPT {name!r} failed -- NO")
+
+    sieve.get_script = refuse
+
+    return sieve
+
+
+# ----------------------------------------------------------------------------
+def test_a_rename_with_no_filter_set_passes_every_check(
+    no_filter_set, live, imap_config
+):
+    """#723. Red if a filter set the server does not hold is read back."""
+    result = execute_folder_rename(live, imap_config, plan(live))
+
+    assert result.ok, [check for check in result.checks if not check.ok]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("made", ["active", "others"])
+def test_a_filter_set_made_since_and_unreadable_fails_the_check(
+    no_filter_set, live, imap_session, made
+):
+    """Red if a plan made with no filter set excuses one that is there now
+    and cannot be read (#723)."""
+    before = plan(live)
+    imap_session.rename_folder("INBOX.Lists", "INBOX.Archive")
+    name = before.script
+    setattr(no_filter_set, made, name if made == "active" else [name])
+
+    check = verify_folder_rename(live, before)[-1]
+
+    assert not check.ok
+    assert check.label == f"the filters in {name!r} could be read"
+    assert "GETSCRIPT" in check.detail
+
+
+# ----------------------------------------------------------------------------
+def test_a_filter_set_gone_since_the_plan_fails_the_check(
+    no_filter_set, live, imap_session
+):
+    """Red if a filter set the plan read, no longer there, passes as an
+    account with none (#723)."""
+    before = replace(plan(live), before=SCRIPT)
+    imap_session.rename_folder("INBOX.Lists", "INBOX.Archive")
+
+    check = verify_folder_rename(live, before)[-1]
+
+    assert (check.ok, "could be read" in check.label) == (False, True)
 
 
 # ----------------------------------------------------------------------------

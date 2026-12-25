@@ -628,6 +628,27 @@ def test_a_connection_whose_folders_cannot_be_read_is_logged_out(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("method", ["list_folders", "list_sub_folders"])
+def test_only_a_list_read_after_a_change_is_marked_accepted(
+    fake_imap, imap_session, method
+):
+    """#724. ``fields.accepted`` is how a caller knows its change was made.
+    Red if it is missing after one, or set where only a read was asked."""
+    fake_imap.failures[method] = IMAPClientError("refused")
+
+    with pytest.raises(MailctlError) as caught:
+        imap_session.rename_folder("INBOX.Lists", "INBOX.L")
+
+    assert caught.value.code == "folder_list_failed"
+    assert caught.value.fields == {"accepted": True}
+
+    with pytest.raises(MailctlError) as caught:
+        imap_session.read_folders()
+
+    assert caught.value.fields == {}
+
+
+# ----------------------------------------------------------------------------
 def test_a_logout_that_fails_still_closes_the_socket(fake_imap):
     """imaplib closes the socket only after a LOGOUT that went through, so
     a connection that dropped -- the likeliest reason a read failed -- is

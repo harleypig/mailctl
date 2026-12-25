@@ -363,9 +363,18 @@ class FolderRenameResult:
 
 # ----------------------------------------------------------------------------
 def _rules_left(plan: FolderRenamePlan) -> str:
+    """How many filters the rename left behind, and what that means."""
     count = len({retarget.rule for retarget in plan.retargets})
+    subject, matches = (
+        ("1 filter still files", "it matches")
+        if count == 1
+        else (f"{count} filters still file", "they match")
+    )
 
-    return f"{count} filter{'s' if count != 1 else ''}"
+    return (
+        f"{subject} into the old name, so mail {matches} cannot be filed "
+        f"there."
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -392,6 +401,7 @@ def _interrupted(
     plan: FolderRenamePlan,
     error: MailctlError,
     renamed: bool,
+    unanswered: bool,
     backup: Path | None,
     unmade: tuple[SubscriptionChange, ...],
     halted: bool,
@@ -399,6 +409,8 @@ def _interrupted(
     """The error for a rename stopped part-way: what failed, what state the
     account is in, and how to finish or undo it. Nothing is retried.
 
+    ``unanswered`` is a RENAME sent and never answered, so nobody knows
+    whether the folder moved; ``renamed`` is then False.
     ``unmade`` are the subscription changes that failed or were not tried,
     and ``halted`` whether a failed login stopped them. After one, the
     filter set is read back only over a connection still open; after one in
@@ -410,6 +422,9 @@ def _interrupted(
     # would lose the code a front-end renders its advice from.
     if error.code == "filterset_changed":
         return error
+
+    if unanswered:
+        return _unconfirmed(plan, error, backup, saved)
 
     if not renamed:
         return MailctlError(
@@ -426,8 +441,10 @@ def _interrupted(
         for change in unmade
     ]
 
-    if error.code not in LOGIN_FAILURES and (
-        not halted or RULES in session.opened
+    if (
+        plan.rules_change
+        and error.code not in LOGIN_FAILURES
+        and (not halted or RULES in session.opened)
     ):
         with suppress(MailctlError):
             stored = session.transport.read_rule_set(plan.script) == plan.after
@@ -456,10 +473,15 @@ def _interrupted(
         else "could not be read back to tell"
     )
 
+    filters = (
+        f", but the filter set {plan.script!r} {state}: {_rules_left(plan)}"
+        if plan.rules_change
+        else ". No filter files into the old name, so the filter set did not "
+        "have to change."
+    )
+
     before = (
-        f"{error}\n{plan.old!r} was renamed to {plan.new!r}, but the filter "
-        f"set {plan.script!r} {state}: {_rules_left(plan)} still file into "
-        f"the old name, so mail they match cannot be filed there.{saved}"
+        f"{error}\n{plan.old!r} was renamed to {plan.new!r}{filters}{saved}"
         f"{left}"
     )
 
@@ -474,6 +496,63 @@ def _interrupted(
             "subscriptions_not_made": not_made,
         },
     )
+
+
+# ----------------------------------------------------------------------------
+def _unconfirmed(
+    plan: FolderRenamePlan,
+    error: MailctlError,
+    backup: Path | None,
+    saved: str,
+) -> MailctlError:
+    """The error for a RENAME that got no answer: the folder may have
+    moved, and which of the two names is there tells."""
+    filters = (
+        " If it was, its filters still file into the old name, so mail they "
+        "match cannot be filed there."
+        if plan.rules_change
+        else ""
+    )
+
+    before = (
+        f"{error}\nThe server gave no answer, so {plan.old!r} may have been "
+        f"renamed to {plan.new!r}.{filters} The filter set on the server is "
+        f"as it was.{saved}"
+    )
+
+    return MailctlError(
+        f"{before} List the folders to see which name is there. If it is "
+        f"{plan.new!r}, rename it back to {plan.old!r}. Either way, the "
+        f"rename can then be tried again.",
+        code="rename_unconfirmed",
+        fields={
+            "before": before,
+            "cause": error.code,
+            "backup": backup,
+            "folder": plan.old,
+            "new": plan.new,
+            "operations": ("folder list", "folder rename"),
+            "arguments": (plan.new, plan.old),
+        },
+    )
+
+
+# ----------------------------------------------------------------------------
+def _changes_to_carry(plan: FolderRenamePlan) -> list[SubscriptionChange]:
+    """Every subscription change the plan calls for, for when the list
+    RENAME left could not be read."""
+    if not plan.by_subscription:
+        return []
+
+    return [
+        change
+        for move in plan.moves
+        if move.subscribed
+        for change in (
+            SubscriptionChange(move.new, True, move.old),
+            SubscriptionChange(move.old, False, move.new),
+        )
+    ]
 
 
 # ----------------------------------------------------------------------------
@@ -534,6 +613,7 @@ def execute_folder_rename(
     not_attempted: list[SubscriptionChange] = []
     halted = False
     renamed = False
+    unanswered = False
     backup: Path | None = None
 
     def record(event: object) -> None:
@@ -565,17 +645,38 @@ def execute_folder_rename(
             # A failed login does not say which folder it was for.
             errors.append(_not_carried(change, exc) if halted else str(exc))
 
-    def move_folders() -> None:
+    def moved() -> None:
         nonlocal renamed
 
-        transport.rename_folder(plan.old, plan.new)
         renamed = True
+        not_attempted.extend(_changes_to_carry(plan))
         emit(FolderRenamed(plan.old, plan.new, len(plan.children)))
+
+    def move_folders() -> None:
+        nonlocal unanswered
+
+        try:
+            transport.rename_folder(plan.old, plan.new)
+
+        except MailctlError as exc:
+            # The code alone does not tell: connecting reads the folder
+            # list too, and that failure comes before RENAME is sent.
+            if exc.fields.get("accepted"):
+                moved()
+
+            unanswered = (
+                exc.code == "folder_rename_failed" and transport.dropped(exc)
+            )
+
+            raise
+
+        moved()
 
         if not plan.by_subscription:
             return
 
         listing = transport.list_folders()
+        not_attempted.clear()
 
         for change in _subscription_changes(plan, listing):
             if halted:
@@ -606,7 +707,7 @@ def execute_folder_rename(
         unmade = (*failed, *not_attempted)
 
         raise _interrupted(
-            session, plan, exc, renamed, backup, unmade, halted
+            session, plan, exc, renamed, unanswered, backup, unmade, halted
         ) from exc
 
     return FolderRenameResult(
@@ -663,6 +764,20 @@ def _unread(
             for change, why in unmade
         ),
     )
+
+
+# ----------------------------------------------------------------------------
+def _filters_now(session: Session, plan: FolderRenamePlan) -> str:
+    """The filter set as the server holds it now; empty where the plan was
+    made with none and there is still none (#723). One the plan did read
+    is always asked for, so losing it is a failed read."""
+    if not plan.before:
+        active, others = session.transport.list_rule_sets()
+
+        if plan.script != active and plan.script not in others:
+            return ""
+
+    return session.transport.read_rule_set(plan.script)
 
 
 # ----------------------------------------------------------------------------
@@ -869,12 +984,14 @@ def verify_folder_rename(
     renames = plan.renames
 
     try:
+        source = _filters_now(session, plan)
+        references = (
+            session.dialect.folder_references(source) if source.strip() else []
+        )
         left = sorted(
             {
                 reference.rule
-                for reference in session.dialect.folder_references(
-                    transport.read_rule_set(plan.script)
-                )
+                for reference in references
                 if reference.folder in renames
             }
         )

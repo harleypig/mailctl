@@ -1,0 +1,55 @@
+$ mailctl folder rename Lists Archive --yes
+exit: 1
+--- stdout
+Folder 'Lists' resolves to 'INBOX.Lists' (delimiter '.')
+Folder 'Archive' resolves to 'INBOX.Archive' (delimiter '.')
+Rename folder 'INBOX.Lists' to 'INBOX.Archive' (360 messages)
+  The 1 folder under it moves with it:
+    'INBOX.Lists.GitHub' -> 'INBOX.Archive.GitHub'
+  Subscribed after the rename, as before: 'INBOX.Archive', 'INBOX.Archive.GitHub'
+
+Filters in 'managesieve' that file into it:
+  lists: 'INBOX.Lists' -> 'INBOX.Archive'
+  github: 'INBOX.Lists.GitHub' -> 'INBOX.Archive.GitHub'
+
+--- diff ---
+--- managesieve (current)
++++ managesieve (proposed)
+@@ -2,7 +2,7 @@
+ # rule:[lists]
+ if header :contains "list-id" "lists.example.com"
+ {
+-	fileinto "INBOX.Lists";
++	fileinto "INBOX.Archive";
+ 	stop;
+ }
+ # my own note
+@@ -14,5 +14,5 @@
+ # rule:[github]
+ if false # header :contains "from" "noreply@github.com"
+ {
+-	fileinto "INBOX.Lists.GitHub";
++	fileinto "INBOX.Archive.GitHub";
+ }
+
+--- end diff ---
+Backed up the current filter set to <TMP>/config/mailctl/backups/managesieve-<STAMP>.sieve
+
+--- stderr
+warning: 'Archive' is a name the mail server's documentation gives its archive folder, so the server may treat 'INBOX.Archive' as one. See https://docs.mxroute.com/docs/default-folders.html. Set folder_alias_notice to false to stop this warning.
+mailctl: could not rename folder 'INBOX.Lists' to 'INBOX.Archive' -- connection reset by peer
+  The server gave no answer, so 'INBOX.Lists' may have been renamed to 'INBOX.Archive'. If it was, its filters still file into the old name, so mail they match cannot be filed there. The filter set on the server is as it was. The filter set was backed up to <TMP>/config/mailctl/backups/managesieve-<STAMP>.sieve. 'mailctl folder list' shows which name is there. If it is 'INBOX.Archive', 'mailctl folder rename INBOX.Archive INBOX.Lists' undoes the rename. Either way, the rename can then be tried again.
+
+--- sieve calls
+('connect',)
+('listscripts',)
+('listscripts',)
+('getscript', 'managesieve')
+('listscripts',)
+('getscript', 'managesieve')
+('checkscript',)
+('logout',)
+--- imap calls
+('login', 'user@example.com')
+('folder_status', 'INBOX.Lists', ('MESSAGES',))
+('logout',)
