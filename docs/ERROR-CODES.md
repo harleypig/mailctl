@@ -206,6 +206,9 @@ The three `_refused` codes carry the server's answer in `fields.status` and
 temporary. mailctl never sends a message a second time by itself, whatever
 the code.
 
+A connection lost before the message was handed over is `connection_failed`,
+and its message says it was not sent.
+
 ## Backups, baselines, and the migration
 
 | Code | Means |
