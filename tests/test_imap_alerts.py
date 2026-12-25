@@ -23,6 +23,7 @@ from imapclient.exceptions import LoginError
 from mailctl.components.imap import alerts
 from mailctl.components.imap.alerts import ServerAlert
 from mailctl.components.imap.client import (
+    WITHHELD,
     ImapAuthenticationError,
     ImapSession,
 )
@@ -144,6 +145,22 @@ def test_an_alert_at_login_is_handed_over(fake_imap, imap_config):
     session_on(imap_config, received).open()
 
     assert alerts_in(received) == ["Password expires in 3 days"]
+
+
+# ----------------------------------------------------------------------------
+def test_only_an_alert_that_answers_the_login_is_withheld(
+    fake_imap, imap_config
+):
+    """#747. Both start as the password does. Red if the one at the login is
+    shown, or if a later one, which answers no login, is not."""
+    received = []
+    alert = b"* OK [ALERT] not-a-drill"
+    fake_imap.responses["login"] = [alert, b"a1 OK Logged in"]
+    fake_imap.responses["list_folders"] = [alert, b"a2 OK List completed"]
+
+    session_on(imap_config, received).open()
+
+    assert alerts_in(received) == [WITHHELD, "not-a-drill"]
 
 
 # ----------------------------------------------------------------------------

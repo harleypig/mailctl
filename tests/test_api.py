@@ -26,6 +26,7 @@ from utilities_support import DEFAULT_UIDVALIDITY
 
 from mailctl import cli, engine, json_output
 from mailctl.api import server
+from mailctl.components.imap.client import WITHHELD
 from mailctl.config import Config
 from mailctl.utilities import about, reports
 
@@ -3454,6 +3455,54 @@ def test_a_login_the_server_refuses_never_echoes_the_password(start, method):
     _code, stderr = client.close()
 
     assert error["code"] == "auth_failed"
+    nowhere(client, stderr, SENTINEL)
+
+
+# ----------------------------------------------------------------------------
+def test_a_refusal_that_repeats_the_login_never_echoes_the_password(start):
+    """#747. Red if the mail server's refusal is passed on as it came."""
+    client = start(
+        "--debug",
+        password=SENTINEL,
+        configured=False,
+        mail_connections=["repeats"],
+    )
+    client.answer = {"result": {"password": SENTINEL}}
+    client.request("initialize", {"log": True})
+
+    error = refusal(client.request("mail.search"))
+    client.request("shutdown")
+    _code, stderr = client.close()
+
+    assert error["code"] == "auth_failed"
+    assert stderr, "--debug wrote no traceback, so stderr proves nothing"
+    nowhere(client, stderr, SENTINEL)
+
+
+# ----------------------------------------------------------------------------
+def test_an_alert_that_repeats_the_login_never_echoes_the_password(start):
+    """#747. An alert goes out as a notification of its own. Red if it is
+    passed on as it came, or not sent at all."""
+    client = start(
+        "--debug",
+        password=SENTINEL,
+        configured=False,
+        mail_connections=["repeats-in-alert"],
+    )
+    client.answer = {"result": {"password": SENTINEL}}
+    client.request("initialize", {"log": True})
+
+    response = client.request("mail.search")
+    client.request("shutdown")
+    _code, stderr = client.close()
+    alerts = [
+        note["params"]["document"]["alert"]["text"]
+        for note in response["notes"]
+        if note["method"] == "server.alert"
+    ]
+
+    assert refusal(response)["code"] == "auth_failed"
+    assert alerts == [WITHHELD]
     nowhere(client, stderr, SENTINEL)
 
 
