@@ -870,6 +870,67 @@ def test_apply_discard_removes_only_the_matches(account):
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "actions",
+    ['fileinto "Lists"; discard;', 'discard; fileinto "Lists";'],
+    ids=["file-first", "discard-first"],
+)
+def test_a_filter_that_files_and_discards_files_in_both_halves(
+    account, actions
+):
+    """#731: RFC 5228 section 4.4 makes ``fileinto`` with ``discard`` the
+    same as ``fileinto``, so new mail is filed, and ``filter apply --name``
+    does the same to mail already there.
+
+    Red if Pigeonhole drops the new message, if the plan deletes, or if
+    the pass removes the old message without filing it.
+    """
+    with account.imap() as client:
+        client.create_folder("Lists")
+
+    account.seed_script(
+        ROUNDCUBE_NAME,
+        'require ["fileinto"];\n# rule:[both]\n'
+        f'if header :contains "from" "{GITHUB}" {{ {actions} }}\n',
+    )
+    account.append("INBOX", message(GITHUB, "old pr"))
+    account.append("INBOX", message("friend@example.org", "lunch?"))
+    account.deliver(message(GITHUB, "new pr"), GITHUB)
+
+    def subjects(folder: str) -> list[str]:
+        return sorted(
+            subject for subject, _ in mail_in(account, folder).values()
+        )
+
+    assert (subjects("INBOX"), subjects("Lists")) == (
+        ["lunch?", "old pr"],
+        ["new pr"],
+    )
+
+    planned = account.run(
+        "filter", "apply", "--name", "both", "--dry-run", "--json"
+    )
+
+    assert planned.code == 0, planned.err
+
+    mail = json.loads(planned.out)["plan"]["mail"]
+
+    assert (mail["discard"], mail["moves"], mail["destination"]) == (
+        False,
+        True,
+        "Lists",
+    )
+
+    applied = account.run("filter", "apply", "--name", "both", "--yes")
+
+    assert applied.code == 0, applied.err
+    assert (subjects("INBOX"), subjects("Lists")) == (
+        ["lunch?"],
+        ["new pr", "old pr"],
+    )
+
+
+# ----------------------------------------------------------------------------
 def test_max_messages_refuses_the_whole_pass(account):
     """Over the ceiling, nothing moves -- not a partial batch.
 

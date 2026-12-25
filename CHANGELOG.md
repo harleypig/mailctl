@@ -25,6 +25,17 @@ SECURITY:
   * **For scripts**, only the message changed; the error codes and exit
     statuses are the same.
 
+BUG FIXES:
+
+* **`filter apply --name` no longer deletes mail that the filter files into
+  a folder** ([#731]). A filter made outside mailctl can both file a message
+  into a folder and discard it. The mail server files such a message, but
+  `filter apply --name` permanently deleted the matching mail already in the
+  mailbox. It now moves that mail to the folder, and the preview says so.
+  In the `--json` plan for such a filter, `discard` is now `false` and
+  `mail.moves` is `true`. The API's `filter.apply` with `name` had the same
+  fault. mailctl itself never writes such a filter.
+
 ## 1.2.0
 
 SECURITY:
@@ -3044,4 +3055,5 @@ NOTES:
 [#529]: https://github.com/harleypig/mailctl/issues/529
 [#689]: https://github.com/harleypig/mailctl/issues/689
 [#725]: https://github.com/harleypig/mailctl/issues/725
+[#731]: https://github.com/harleypig/mailctl/issues/731
 [#621]: https://github.com/harleypig/mailctl/issues/621
