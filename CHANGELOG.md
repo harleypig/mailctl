@@ -6,13 +6,14 @@ under a `## X.Y.Z` heading when a tag is cut.
 
 BUG FIXES:
 
-* **`filter apply --name` no longer deletes mail that the filter files**
-  ([#731]). A filter made outside mailctl can both file a message into a
-  folder and discard it. The mail server files such a message, but `filter
-  apply --name` permanently deleted the matching mail already in the
+* **`filter apply --name` no longer deletes mail that the filter files into
+  a folder** ([#731]). A filter made outside mailctl can both file a message
+  into a folder and discard it. The mail server files such a message, but
+  `filter apply --name` permanently deleted the matching mail already in the
   mailbox. It now moves that mail to the folder, and the preview says so.
-  The API's `filter.apply` with `name` had the same fault. mailctl itself
-  never writes such a filter.
+  In the `--json` plan for such a filter, `discard` is now `false` and
+  `mail.moves` is `true`. The API's `filter.apply` with `name` had the same
+  fault. mailctl itself never writes such a filter.
 
 ## 1.2.0
 

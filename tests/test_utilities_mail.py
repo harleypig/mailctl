@@ -1314,6 +1314,29 @@ def test_a_saved_filter_that_only_discards_still_deletes(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "actions",
+    [
+        'fileinto "INBOX.Lists"; discard; keep;',
+        'fileinto :copy "INBOX.Lists"; discard;',
+    ],
+    ids=["keep", "copy"],
+)
+def test_a_saved_filter_that_files_discards_and_keeps_is_left_alone(
+    sessions, fake_sieve, actions
+):
+    """Both read as filing, discarding and keeping, so which of a copy and
+    a move is meant is not known. Red if the pass files the mail anyway."""
+    fake_sieve.script = (
+        'require ["fileinto","copy"];\n# rule:[it]\n'
+        f'if header :contains "from" "noreply@github.com" {{ {actions} }}\n'
+    )
+    _, spec = utilities.mail.saved_filter(sessions, "it")
+
+    assert utilities.mail.mail_pass_is_noop(spec, "INBOX", "INBOX.Lists")
+
+
+# ----------------------------------------------------------------------------
 def test_a_saved_filter_is_read_from_the_active_set_as_it_is_now(
     sessions, fake_sieve
 ):
