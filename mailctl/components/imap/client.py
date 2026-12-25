@@ -398,8 +398,7 @@ class ImapSession:
         An answer that may repeat the password is neither quoted nor
         chained, or a traceback would show it. No ``BAD`` is, whatever it
         says: a server that cannot parse the line may answer with what is
-        left of it, and imaplib's error holds the ``repr`` of a ``BAD``,
-        which writes some characters another way.
+        left of it.
 
         Two limits are accepted for a ``NO``, a ``BYE``, or an alert. One
         that shows only the middle or the end of the password, or an encoded

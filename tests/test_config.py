@@ -100,6 +100,8 @@ def test_reveal_is_the_only_way_out():
         ("wrong: ab", "ab1", False),
         (r'LOGIN u "q\"u\\o"', r'q"u\o', True),
         (repr(b"it's \"q'uo\""), "q'uo", True),
+        ("wrong: a\tbcd", "a\tbcd", True),
+        (repr(b"wrong: a\tbcd"), "a\tbcd", True),
         ("Password expires in 3 days", "not-a-password", False),
     ],
     ids=[
@@ -110,6 +112,8 @@ def test_reveal_is_the_only_way_out():
         "short-in-part",
         "quoted",
         "bytes-repr",
+        "tab",
+        "tab-in-a-bytes-repr",
         "end-only",
     ],
 )

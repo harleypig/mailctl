@@ -178,11 +178,15 @@ class Secret:
         any case, so a server's words can be checked without ``reveal()``.
 
         The start is enough because a server may cut short what it repeats.
-        Backslashes are ignored: a client may add them to what it sends.
+        Backslashes are ignored: a client may add them to what it sends. And
+        an error may hold the ``repr`` of what a server said, which writes a
+        tab, say, as a backslash and a letter, so that form counts too.
         """
+        words = text.replace("\\", "").casefold()
         start = self._value.replace("\\", "").casefold()[:4]
+        written = repr(start)[1:-1].replace("\\", "")
 
-        return self._value != "" and start in text.replace("\\", "").casefold()
+        return self._value != "" and (start in words or written in words)
 
     # ------------------------------------------------------------------------
     def __str__(self) -> str:
