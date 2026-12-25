@@ -3067,6 +3067,24 @@ def test_folder_rename_names_what_a_refused_login_left_undone(start):
 
 
 # ----------------------------------------------------------------------------
+def test_folder_rename_with_no_answer_is_unconfirmed(start):
+    """#724. Red if the error says nothing was renamed."""
+    client = initialized(start)
+    plan_id = client.request(
+        "folder.rename.plan", {"old": "INBOX.Lists", "new": "INBOX.Feeds"}
+    )["result"]["plan_id"]
+    client.write_state({**client.read_state(), "write_drops": "rename_folder"})
+
+    error = refusal(
+        client.request("folder.rename.execute", {"plan_id": plan_id})
+    )
+
+    assert error["code"] == "rename_unconfirmed"
+    assert error["fields"]["operations"] == ["folder list", "folder rename"]
+    assert error["fields"]["arguments"] == ["INBOX.Feeds", "INBOX.Lists"]
+
+
+# ----------------------------------------------------------------------------
 def test_folder_rename_with_no_filter_into_it_leaves_the_set_alone(start):
     client = initialized(start)
     result = client.request(
@@ -3085,6 +3103,21 @@ def test_folder_rename_with_no_filter_into_it_leaves_the_set_alone(start):
     assert done["ok"] is True
     assert "stored" not in client.read_state()
     assert not (client.state.parent / "backups").exists()
+
+
+# ----------------------------------------------------------------------------
+def test_folder_rename_with_no_filter_set_is_ok(start):
+    """#723. Red if the read-back asks for a filter set that is not there."""
+    client = initialized(start, scripts={}, active=None)
+    plan_id = client.request(
+        "folder.rename.plan", {"old": "INBOX.spam", "new": "INBOX.junk"}
+    )["result"]["plan_id"]
+
+    done = client.request("folder.rename.execute", {"plan_id": plan_id})[
+        "result"
+    ]["result"]
+
+    assert done["ok"] is True, done["checks"]
 
 
 # ----------------------------------------------------------------------------

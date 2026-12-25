@@ -632,7 +632,9 @@ class ImapSession:
         subscribed": the tool would then report the very condition it is
         supposed to detect, confidently and wrongly.
 
-        ``note`` ends either error, for a caller whose change came first.
+        ``note`` ends either error, for a caller whose change came first;
+        ``fields.accepted`` then says so too, since a failure while
+        connecting has the same code.
         """
         client = self._require_client()
 
@@ -643,6 +645,7 @@ class ImapSession:
             raise MailctlError(
                 f"LIST failed -- {exc}{note or _read_outcome(exc)}",
                 code="folder_list_failed",
+                fields={"accepted": True} if note else None,
             ) from exc
 
         try:
@@ -652,6 +655,7 @@ class ImapSession:
             raise MailctlError(
                 f"LSUB failed -- {exc}{note or _read_outcome(exc)}",
                 code="folder_list_failed",
+                fields={"accepted": True} if note else None,
             ) from exc
 
         self._folders, delimiter, self._attributes = self._decode_listing(

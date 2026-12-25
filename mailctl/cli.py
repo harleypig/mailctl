@@ -7080,6 +7080,12 @@ ERROR_TEXT = {
         f"'{command_for(fields['operation'], fields['arguments'])}'; then it "
         f"can be tried again."
     ),
+    "rename_unconfirmed": lambda _, fields: (
+        f"{fields['before']} '{command_for(fields['operations'][0])}' shows "
+        f"which name is there. If it is {fields['new']!r}, "
+        f"'{command_for(fields['operations'][1], fields['arguments'])}' "
+        f"undoes the rename. Either way, the rename can then be tried again."
+    ),
     "baseline_unreadable": lambda _, fields: (
         f"{fields['before']} run '{command_for(fields['operation'])}' to take "
         f"a new one."
