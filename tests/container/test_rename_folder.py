@@ -87,6 +87,28 @@ def test_rename_folder_moves_subscribes_and_repoints(account):
 
 
 # ----------------------------------------------------------------------------
+def test_rename_folder_with_no_filter_set_succeeds(account):
+    """#723. Red if the read-back asks the server for a filter set it does
+    not hold: the folder moved, and the command exited 1."""
+    with account.imap() as client:
+        client.create_folder("Lists.Old")
+        client.subscribe_folder("Lists.Old")
+
+    assert account.active_script() is None
+
+    result = account.run("folder", "rename", "Lists/Old", "Lists/New", "--yes")
+
+    assert result.code == 0, result.err + result.out
+    assert "FAIL" not in result.out
+
+    with account.imap() as client:
+        listed = {name for _, _, name in client.list_folders()}
+
+    assert "Lists.New" in listed
+    assert "Lists.Old" not in listed
+
+
+# ----------------------------------------------------------------------------
 def test_rename_folder_refuses_an_existing_name_and_changes_nothing(account):
     """Red if a rename onto an existing folder is sent to the server, or
     the script is touched on the way to refusing it."""

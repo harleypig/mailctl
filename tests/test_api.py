@@ -3087,6 +3087,21 @@ def test_folder_rename_with_no_filter_into_it_leaves_the_set_alone(start):
 
 
 # ----------------------------------------------------------------------------
+def test_folder_rename_with_no_filter_set_is_ok(start):
+    """#723. Red if the read-back asks for a filter set that is not there."""
+    client = initialized(start, scripts={}, active=None)
+    plan_id = client.request(
+        "folder.rename.plan", {"old": "INBOX.spam", "new": "INBOX.junk"}
+    )["result"]["plan_id"]
+
+    done = client.request("folder.rename.execute", {"plan_id": plan_id})[
+        "result"
+    ]["result"]
+
+    assert done["ok"] is True, done["checks"]
+
+
+# ----------------------------------------------------------------------------
 def test_folder_rename_refuses_what_the_cli_refuses(start):
     client = initialized(start)
 

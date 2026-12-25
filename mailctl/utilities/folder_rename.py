@@ -666,6 +666,20 @@ def _unread(
 
 
 # ----------------------------------------------------------------------------
+def _filters_now(session: Session, plan: FolderRenamePlan) -> str:
+    """The filter set as the server holds it now; empty where the plan was
+    made with none and there is still none (#723). One the plan did read
+    is always asked for, so losing it is a failed read."""
+    if not plan.before:
+        active, others = session.transport.list_rule_sets()
+
+        if plan.script != active and plan.script not in others:
+            return ""
+
+    return session.transport.read_rule_set(plan.script)
+
+
+# ----------------------------------------------------------------------------
 def verify_folder_rename(
     session: Session, plan: FolderRenamePlan
 ) -> tuple[PostCondition, ...]:
@@ -869,12 +883,14 @@ def verify_folder_rename(
     renames = plan.renames
 
     try:
+        source = _filters_now(session, plan)
+        references = (
+            session.dialect.folder_references(source) if source.strip() else []
+        )
         left = sorted(
             {
                 reference.rule
-                for reference in session.dialect.folder_references(
-                    transport.read_rule_set(plan.script)
-                )
+                for reference in references
                 if reference.folder in renames
             }
         )

@@ -922,6 +922,64 @@ def test_a_rule_left_on_the_old_name_fails_the_check(live, imap_session):
 
 
 # ----------------------------------------------------------------------------
+@pytest.fixture
+def no_filter_set(sieve):
+    """A filter server holding nothing, which refuses to send a filter set
+    it does not hold, as a real one does."""
+    sieve.active, sieve.others, sieve.script = None, [], ""
+
+    def refuse(name):
+        raise MailctlError(f"GETSCRIPT {name!r} failed -- NO")
+
+    sieve.get_script = refuse
+
+    return sieve
+
+
+# ----------------------------------------------------------------------------
+def test_a_rename_with_no_filter_set_passes_every_check(
+    no_filter_set, live, imap_config
+):
+    """#723. Red if a filter set the server does not hold is read back."""
+    result = execute_folder_rename(live, imap_config, plan(live))
+
+    assert result.ok, [check for check in result.checks if not check.ok]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("made", ["active", "others"])
+def test_a_filter_set_made_since_and_unreadable_fails_the_check(
+    no_filter_set, live, imap_session, made
+):
+    """Red if a plan made with no filter set excuses one that is there now
+    and cannot be read (#723)."""
+    before = plan(live)
+    imap_session.rename_folder("INBOX.Lists", "INBOX.Archive")
+    name = before.script
+    setattr(no_filter_set, made, name if made == "active" else [name])
+
+    check = verify_folder_rename(live, before)[-1]
+
+    assert not check.ok
+    assert check.label == f"the filters in {name!r} could be read"
+    assert "GETSCRIPT" in check.detail
+
+
+# ----------------------------------------------------------------------------
+def test_a_filter_set_gone_since_the_plan_fails_the_check(
+    no_filter_set, live, imap_session
+):
+    """Red if a filter set the plan read, no longer there, passes as an
+    account with none (#723)."""
+    before = replace(plan(live), before=SCRIPT)
+    imap_session.rename_folder("INBOX.Lists", "INBOX.Archive")
+
+    check = verify_folder_rename(live, before)[-1]
+
+    assert (check.ok, "could be read" in check.label) == (False, True)
+
+
+# ----------------------------------------------------------------------------
 def test_an_unsubscribed_new_name_fails_the_check(live, imap_session):
     """The #5 comment's failure: LIST and STATUS pass, LSUB does not."""
     before = plan(live)

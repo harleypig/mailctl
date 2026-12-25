@@ -4,6 +4,15 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 `SECURITY:`, `FEATURES:`, `ENHANCEMENTS:`, `BUG FIXES:`, `NOTES:` — and move
 under a `## X.Y.Z` heading when a tag is cut.
 
+BUG FIXES:
+
+* **`folder rename` no longer reports failure on an account with no
+  filters** ([#723]). The folder was renamed correctly, but mailctl then
+  tried to read a filter set that did not exist, printed `FAIL`, and exited
+  1. It now exits 0. In the API, `folder.rename.execute` answers with `ok`
+  `true`. A filter set that exists and cannot be read is still a failed
+  check.
+
 ## 1.2.0
 
 SECURITY:
@@ -3008,3 +3017,4 @@ NOTES:
 [#689]: https://github.com/harleypig/mailctl/issues/689
 [#725]: https://github.com/harleypig/mailctl/issues/725
 [#621]: https://github.com/harleypig/mailctl/issues/621
+[#723]: https://github.com/harleypig/mailctl/issues/723
