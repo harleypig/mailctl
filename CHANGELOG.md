@@ -766,6 +766,21 @@ BUG FIXES:
 
 NOTES:
 
+* **For scripts: some failures have a different error code**, because the
+  old one did not name the real failure. Check any script or API client that
+  acts on one of the old codes.
+  * The mail server hangs up during the login ([#621]): `connection_failed`,
+    was `auth_failed`.
+  * The filter server refuses STARTTLS ([#690]): `tls_failed`, was
+    `auth_failed`.
+  * The TLS handshake with the filter server fails ([#690]): `tls_failed`,
+    was `connection_failed`.
+  * The filter server takes between 5 and 30 seconds to refuse the login
+    ([#690]): `auth_failed`, was `connection_failed`.
+  * The folder named exists only as the parent of others ([#711]):
+    `folder_parent_only`. It was `folder_unopenable` from `filter apply
+    --keep`, `move_failed` from `filter apply` without `--keep`, and
+    `subscription_failed` from `folder subscribe`.
 * **The terminal UI in this release is version 0.2.0** ([#742]). Help, About
   and `mailctl-tui --version` now say so.
 * **mailctl no longer logs in to a filter server with DIGEST-MD5** ([#693]).
