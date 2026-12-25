@@ -92,6 +92,46 @@ def test_reveal_is_the_only_way_out():
 
 # ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
+    ("text", "password", "repeated"),
+    [
+        ("Authentication failed.", "made-up", False),
+        ("Authentication failed.", "", False),
+        ("wrong: ab1", "ab1", True),
+        ("wrong: \\\\", "\\\\", True),
+        ("wrong: ab", "ab1", False),
+        (r'LOGIN u "q\"u\\o"', r'q"u\o', True),
+        (repr(b"it's \"q'uo\""), "q'uo", True),
+        ("wrong: a\tbcd", "a\tbcd", True),
+        (repr(b"wrong: a\tbcd"), "a\tbcd", True),
+        ("Password expires in 3 days", "not-a-password", False),
+    ],
+    ids=[
+        "none",
+        "empty",
+        "short",
+        "backslashes",
+        "short-in-part",
+        "quoted",
+        "bytes-repr",
+        "tab",
+        "tab-in-a-bytes-repr",
+        "end-only",
+    ],
+)
+def test_which_words_repeat_a_password(text, password, repeated):
+    """imaplib escapes a password's quotes and backslashes as it sends it.
+    Asking leaves the secret as redacted as it was."""
+    secret = Secret(password)
+
+    assert secret.repeated_in(text) is repeated
+    assert (str(secret), repr(secret)) == (
+        "<redacted>",
+        "<Secret redacted>",
+    )
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
     ("value", "truthy"),
     [
         pytest.param(MARKER, True, id="set"),

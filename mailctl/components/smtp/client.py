@@ -71,8 +71,8 @@ CONTENT = "content"
 # What stands in for an answer that repeats part of the login.
 WITHHELD = "its words are withheld: they repeat part of the login"
 
-# How much of the start of a password gives it away. A server may cut short
-# what it repeats, so the whole of one is not what is looked for.
+# How much of the start of a password gives it away, as Secret.repeated_in
+# has it. A server may cut short what it repeats.
 TELLING = 4
 
 # A bare address that is safe inside the <> of a command: ASCII, and no
@@ -88,9 +88,12 @@ UNSENDABLE = re.compile(rb"\r(?!\n)|(?<!\r)\n|[^\x00-\x7f]")
 
 
 class Revealable(Protocol):
-    """A credential that hands its value over only when asked directly."""
+    """A credential that hands its value over only when asked directly, and
+    says whether a text may repeat it without handing it over."""
 
     def reveal(self) -> str: ...
+
+    def repeated_in(self, text: str) -> bool: ...
 
 
 class SmtpConnectionError(MailctlError):
@@ -210,16 +213,10 @@ def _base64_start(login: bytes) -> str:
 
 
 # ----------------------------------------------------------------------------
-def _repeats(words: str, user: bytes, password: bytes) -> bool:
-    """Whether ``words`` hold the start of ``password``, as it is or as
-    either login method encodes it, in any case and wrapped or not."""
-    start = _words(password)[:TELLING].casefold()
-    said = words.casefold()
-
-    if start and start in said:
-        return True
-
-    unwrapped = "".join(said.split())
+def _repeats_encoded(words: str, user: bytes, password: bytes) -> bool:
+    """Whether ``words`` hold the start of ``password`` as either login
+    method encodes it, in any case and wrapped or not."""
+    unwrapped = "".join(words.casefold().split())
     telling = password[:TELLING]
 
     return any(
@@ -489,7 +486,14 @@ class SmtpSession:
         """The server's words, unless they repeat part of the login."""
         words = _words(reply)
 
-        if self._sent is not None and _repeats(
+        if self._sent is None:
+            return words
+
+        # As it came as well, since a password may hold what tidying the
+        # words took out.
+        came = reply.decode("utf-8", "replace")
+
+        if self._sent.repeated_in(f"{came}\n{words}") or _repeats_encoded(
             words, *self._credentials(self._sent)
         ):
             return WITHHELD
