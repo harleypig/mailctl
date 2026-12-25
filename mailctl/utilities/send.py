@@ -4,7 +4,7 @@
 message goes from and to, and its exact bytes, and refuses one that could
 not be sent. :func:`execute_send` hands those bytes to the server once. A
 send that fails is never tried again here, or by the session: where the
-answer was lost the message may have gone, and only a person can tell.
+answer was lost, the message may have gone, and only a person can tell.
 
 Building the message, and checking the addresses in it, is not done here.
 """
@@ -74,8 +74,8 @@ class SendResult:
 def plan_send(session: Session, message: Message) -> SendPlan:
     """Work out what sending ``message`` would send, and to whom.
 
-    Read-only and offline. Refused by a provider that does not declare
-    ``send``, and for a message that goes to nobody.
+    Read-only and offline. Refused where the provider does not declare
+    ``send``, or where the message goes to nobody.
     """
     require_capability(session, "send")
 

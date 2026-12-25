@@ -584,6 +584,7 @@ def test_text_nobody_asked_for_stops_the_next_message(server):
         (USER, [""], SOURCE, "recipients"),
         (USER, [FRIEND], b"a\r\n\r.\r\nMAIL FROM:<x@y.test>\r\n", "content"),
         (USER, [FRIEND], b"a\n.\nMAIL FROM:<x@y.test>\r\n", "content"),
+        (USER, [FRIEND], b"a\r\n\0.\r\nMAIL FROM:<x@y.test>\r\n", "content"),
         (USER, [FRIEND], "gr\u00fc\u00dfe\r\n".encode(), "content"),
     ],
 )
@@ -677,6 +678,13 @@ def test_one_refused_recipient_stops_the_whole_message(server):
         ({"text": HANG_UP}, "send_unconfirmed", "It may have been sent"),
         ({"text": SILENCE}, "send_unconfirmed", "It may have been sent"),
         ({"text": b"what?\r\n"}, "send_unconfirmed", "may have been sent"),
+        (
+            {"text": b"354 go on\r\n"},
+            "send_unconfirmed",
+            "no usable answer came back -- the server answered with an "
+            "unexpected status (354). It may have been sent: check before "
+            "sending it again.",
+        ),
     ],
 )
 def test_a_lost_answer_says_whether_the_message_may_have_gone(

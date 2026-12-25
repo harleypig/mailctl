@@ -1075,10 +1075,11 @@ class Transport(ABC):
         one of ``recipients``, once, and return the host's words on taking
         it.
 
-        A refusal means nobody was sent it, and is coded: ``sender_refused``
-        where the login may not send as ``sender``, saying what would allow
-        it, ``recipients_refused``, or ``send_refused``. Coded
-        ``send_unconfirmed``, it may have been sent.
+        A refusal means nobody was sent it. Its code is ``sender_refused``
+        where the login may not send as ``sender`` (the error says what
+        would allow it), or else ``recipients_refused`` or
+        ``send_refused``. An error coded ``send_unconfirmed`` means the
+        message may have been sent.
         """
 
     @abstractmethod

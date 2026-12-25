@@ -197,19 +197,19 @@ today.
 | Code | Means |
 |------|-------|
 | `no_recipients` | the message goes to nobody; `fields.unreadable` holds any recipient left out because its address could not be read |
-| `message_unsafe` | an address, or the text, could be read by a mail server as more than it is: a line break or bracket in an address, or a line break in the text that is not CRLF. Nothing was sent; `fields.parts` names what is wrong, of `sender`, `recipients`, and `content` |
-| `sender_refused` | the login may not send as the message's From address, and the message says what would allow it; `fields.sender` and `fields.login` name the two |
+| `message_unsafe` | an address, or the text, could be read by a mail server as more than it is, or holds a character that cannot be sent: a line break, a misplaced space or bracket, or a character that is not ASCII in an address; or, in the text, a line break that is not CRLF, a NUL, or a character that is not ASCII. Nothing was sent; `fields.parts` names which of `sender`, `recipients`, and `content` are at fault |
+| `sender_refused` | the login may not send as the message's From address; the error's own text says what would allow it. `fields.sender` and `fields.login` name the two |
 | `recipients_refused` | the server refused one or more recipients, so the message went to nobody; `fields.recipients` names those refused. Where its answers do not show that they are about the recipients, the code is `send_refused` |
 | `send_refused` | the server refused the message for any other reason; it went to nobody |
-| `send_unconfirmed` | the connection was lost after the message was handed over and before the server answered, so it may have been sent. Check before sending it again |
-
-An answer that repeats part of the login is not shown: `fields.reply` then
-says that it was withheld.
+| `send_unconfirmed` | the message was handed over, and then the connection was lost before the server answered, or its answer had an unexpected status; so the message may have been sent. Check before sending it again |
 
 The three `_refused` codes carry the server's answer in `fields.status` and
 `fields.reply`. A `status` from 400 to 499 is a refusal the server calls
 temporary. mailctl never sends a message a second time by itself, whatever
 the code.
+
+A server's answer that repeats part of the login is not shown:
+`fields.reply` then says that it was withheld.
 
 `connection_failed`, `tls_failed`, `auth_failed`, and `login_method_missing`
 all come before the message is handed over, so it was not sent.
@@ -246,7 +246,7 @@ all come before the message is handed over, so it was not sent.
 | `tls_failed` | the TLS handshake failed, or TLS failed later on the connection; or, with no login sent, the ManageSieve server refused STARTTLS or unexpected text arrived before TLS started. `fields.login_sent` says whether the login had been sent. Do not retry it automatically |
 | `starttls_not_offered` | the ManageSieve server does not offer STARTTLS, which the TLS mode asked for; nothing was sent |
 | `auth_failed` | the server refused the login, or the filter server offers no login method mailctl has |
-| `login_method_missing` | the sending server offers no login method mailctl has; no login was sent, and nothing says the password is wrong |
+| `login_method_missing` | the sending server offers no login method mailctl has; no login was sent, so this does not mean the password is wrong |
 | `noop_failed` | the mail connection's liveness check failed |
 | `server_identity_failed` | the connection was lost reading the mail server's identity |
 | `folder_list_failed` | listing folders failed |

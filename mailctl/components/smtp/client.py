@@ -68,8 +68,9 @@ SENDER = "sender"
 RECIPIENTS = "recipients"
 CONTENT = "content"
 
-# What stands in for an answer that repeats part of the login.
-WITHHELD = "its words are withheld: they repeat part of the login"
+# What stands in for an answer that may repeat part of the login. It is
+# shown in the answer's place, as in "(550 ...)".
+WITHHELD = "[answer withheld: it may repeat part of the login]"
 
 # How much of the start of a password gives it away, as Secret.repeated_in
 # has it. A server may cut short what it repeats.
@@ -83,8 +84,9 @@ ADDRESS = re.compile(
 )
 
 # A CR or LF on its own, which some servers take for a line end, so that
-# text after it could pass for commands; or a byte that is not ASCII.
-UNSENDABLE = re.compile(rb"\r(?!\n)|(?<!\r)\n|[^\x00-\x7f]")
+# text after it could pass for commands; a NUL, which some drop, so that a
+# dot after it could start a line; or a byte that is not ASCII.
+UNSENDABLE = re.compile(rb"\r(?!\n)|(?<!\r)\n|[^\x01-\x7f]")
 
 
 class Revealable(Protocol):
@@ -517,7 +519,14 @@ class SmtpSession:
 
     # ------------------------------------------------------------------------
     def _said(self, reply: bytes) -> str:
-        """The server's words, unless they repeat part of the login."""
+        """The server's words, unless they may repeat part of the login.
+
+        Two limits are accepted. An answer that shows only the middle or the
+        end of the password, or a form of it other than those the login
+        methods send, is not caught. And leaving an answer out tells someone
+        who knows the server's usual words that the password may start like
+        them.
+        """
         words = _words(reply)
 
         if self._sent is None:
@@ -667,7 +676,9 @@ class SmtpSession:
         if 400 <= status < 600:
             raise self._refused(client, CONTENT, status, reply)
 
-        raise self._unconfirmed(f"its answer could not be read ({status})")
+        raise self._unconfirmed(
+            f"the server answered with an unexpected status ({status})"
+        )
 
     # ------------------------------------------------------------------------
     def _offer(
@@ -756,9 +767,9 @@ class SmtpSession:
     # ------------------------------------------------------------------------
     def _unconfirmed(self, why: str) -> SmtpConnectionError:
         return SmtpConnectionError(
-            f"the message was handed to {self._where}, but its answer never "
-            f"came -- {why}. It may have been sent: check before sending it "
-            f"again",
+            f"the message was handed to {self._where}, but no usable answer "
+            f"came back -- {why}. It may have been sent: check before "
+            f"sending it again.",
             code="send_unconfirmed",
         )
 
