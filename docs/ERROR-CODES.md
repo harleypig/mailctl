@@ -146,8 +146,9 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `rename_into_itself` | a folder cannot be moved inside itself |
 | `rename_subfolder_clash` | a subfolder would be moved onto a folder that exists |
 | `rename_not_started` | the rename failed before anything changed |
+| `rename_unconfirmed` | the connection failed before the server answered the rename, so the folder may have been renamed; the filter set was not changed. `folder list` shows which name is there: `fields.folder` is the old one and `fields.new` the new one |
 | `rename_not_activated` | the folder was renamed and the filter set stored, but it could not be activated |
-| `rename_interrupted` | the folder was renamed, but filters still file into the old name |
+| `rename_interrupted` | the folder was renamed, but a later step failed: any filters into it still file into the old name, or its subscriptions were not all carried over |
 
 ## Filters and filter sets
 
@@ -271,7 +272,7 @@ answer that keeps arriving is never cut off.
   server: check whether it was made before running it again.
 * **After a folder change**, `folder_list_failed` can mean that the server
   accepted the change and only reading the folder list back failed; the
-  message then says so.
+  message then says so, and `fields.accepted` is `true`.
 
 **The filter server (ManageSieve) has time limits of its own.** Each of its
 addresses has 15 seconds to accept the connection. The server then has 30

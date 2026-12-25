@@ -3066,6 +3066,24 @@ def test_folder_rename_names_what_a_refused_login_left_undone(start):
 
 
 # ----------------------------------------------------------------------------
+def test_folder_rename_with_no_answer_is_unconfirmed(start):
+    """#724. Red if the error says nothing was renamed."""
+    client = initialized(start)
+    plan_id = client.request(
+        "folder.rename.plan", {"old": "INBOX.Lists", "new": "INBOX.Feeds"}
+    )["result"]["plan_id"]
+    client.write_state({**client.read_state(), "write_drops": "rename_folder"})
+
+    error = refusal(
+        client.request("folder.rename.execute", {"plan_id": plan_id})
+    )
+
+    assert error["code"] == "rename_unconfirmed"
+    assert error["fields"]["operations"] == ["folder list", "folder rename"]
+    assert error["fields"]["arguments"] == ["INBOX.Feeds", "INBOX.Lists"]
+
+
+# ----------------------------------------------------------------------------
 def test_folder_rename_with_no_filter_into_it_leaves_the_set_alone(start):
     client = initialized(start)
     result = client.request(

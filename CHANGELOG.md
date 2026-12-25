@@ -12,6 +12,22 @@ BUG FIXES:
   1. It now exits 0. In the API, `folder.rename.execute` answers with `ok`
   `true`. A filter set that exists and cannot be read is still a failed
   check.
+* **`folder rename` no longer says "Nothing was renamed" when the folder was,
+  or may have been, renamed** ([#724]). This happened when the connection
+  failed during the rename.
+  * **For scripts and API clients, the error code changes in these cases.**
+    They were all reported as `rename_not_started`, which was wrong:
+    * The server accepted the rename, and reading the folder list afterwards
+      failed: now `rename_interrupted`. The error says the folder was
+      renamed, what state the filters are in, and how to undo it.
+    * The server never answered the rename: now `rename_unconfirmed` (new).
+      The error says the folder may have been renamed and how to check.
+  * A rename with no filter to change, whose subscriptions could not be read
+    afterwards, was reported as `rename_not_activated`. It is now
+    `rename_interrupted`.
+  * A rename the server refused is still `rename_not_started`.
+  * `folder_list_failed` now has `fields.accepted`, `true` where the server
+    had already accepted a folder change.
 
 ## 1.2.0
 
@@ -3018,3 +3034,4 @@ NOTES:
 [#725]: https://github.com/harleypig/mailctl/issues/725
 [#621]: https://github.com/harleypig/mailctl/issues/621
 [#723]: https://github.com/harleypig/mailctl/issues/723
+[#724]: https://github.com/harleypig/mailctl/issues/724
