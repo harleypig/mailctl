@@ -49,6 +49,10 @@ __all__ = [
 
 DEFAULT_SIEVE_PORT = 4190
 DEFAULT_IMAP_PORT = 993
+
+# Implicit TLS, which RFC 8314 section 3.3 prefers to STARTTLS on 587.
+DEFAULT_SMTP_PORT = 465
+
 DEFAULT_SIEVE_TLS = "starttls"
 DEFAULT_SOURCE_FOLDER = "INBOX"
 
@@ -75,6 +79,8 @@ CONNECTION_SETTINGS = (
     "imap_port",
     "sieve_port",
     "sieve_tls",
+    "smtp_host",
+    "smtp_port",
 )
 
 # The one prefix an env file is read for. Anything else in the file belongs
@@ -290,6 +296,8 @@ class Config:
     imap_port: int = DEFAULT_IMAP_PORT
     sieve_port: int = DEFAULT_SIEVE_PORT
     sieve_tls: str = DEFAULT_SIEVE_TLS
+    smtp_host: str = ""
+    smtp_port: int = DEFAULT_SMTP_PORT
     default_folder: str = ""
     source_folder: str = DEFAULT_SOURCE_FOLDER
 
@@ -376,6 +384,7 @@ class Config:
             f"Config(host={self.host!r}, user={self.user!r}, "
             f"imap_host={self.imap_host!r}, imap_port={self.imap_port!r}, "
             f"sieve_port={self.sieve_port!r}, sieve_tls={self.sieve_tls!r}, "
+            f"smtp_host={self.smtp_host!r}, smtp_port={self.smtp_port!r}, "
             f"default_folder={self.default_folder!r}, "
             f"source_folder={self.source_folder!r}, "
             f"password={self.password_state()})"
@@ -1314,18 +1323,22 @@ def load_config(args, environ: Mapping[str, str] | None = None) -> Config:
     host = setting("host")
     user = setting("user")
 
-    imap_host = resolve(
-        "imap_host",
-        flag="imap_host",
-        var="MAILCTL_IMAP_HOST",
-        key="imap_host",
-        default=(host, Source(DERIVED, "host")) if host else None,
+    imap_host, smtp_host = (
+        resolve(
+            name,
+            flag=name,
+            var=f"{ENV_PREFIX}{name.upper()}",
+            key=name,
+            default=(host, Source(DERIVED, "host")) if host else None,
+        )
+        for name in ("imap_host", "smtp_host")
     )
 
     imap_port = _as_port(setting("imap_port", DEFAULT_IMAP_PORT), "imap_port")
     sieve_port = _as_port(
         setting("sieve_port", DEFAULT_SIEVE_PORT), "sieve_port"
     )
+    smtp_port = _as_port(setting("smtp_port", DEFAULT_SMTP_PORT), "smtp_port")
     sieve_tls = setting("sieve_tls", DEFAULT_SIEVE_TLS)
 
     if sieve_tls not in SIEVE_TLS_MODES:
@@ -1427,6 +1440,8 @@ def load_config(args, environ: Mapping[str, str] | None = None) -> Config:
         imap_port=imap_port,
         sieve_port=sieve_port,
         sieve_tls=sieve_tls,
+        smtp_host=smtp_host or "",
+        smtp_port=smtp_port,
         default_folder=default_folder,
         source_folder=source_folder,
         trash_folder=trash_folder,

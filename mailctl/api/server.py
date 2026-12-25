@@ -2309,6 +2309,8 @@ def build_parser() -> argparse.ArgumentParser:
     group.add_argument(
         "--sieve-tls", dest="sieve_tls", choices=SIEVE_TLS_MODES
     )
+    group.add_argument("--smtp-host", dest="smtp_host")
+    group.add_argument("--smtp-port", dest="smtp_port", type=int)
     group.add_argument(
         "--backup-dir",
         dest="backup_dir",

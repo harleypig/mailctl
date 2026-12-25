@@ -331,6 +331,8 @@ def account(dovecot, monkeypatch, tmp_path, capsys) -> Account:
         "MAILCTL_IMAP_PORT": str(dovecot.imap_port),
         "MAILCTL_SIEVE_PORT": str(dovecot.sieve_port),
         "MAILCTL_SIEVE_TLS": "starttls",
+        "MAILCTL_SMTP_HOST": HOST,
+        "MAILCTL_SMTP_PORT": str(dovecot.submissions_port),
         "MAILCTL_BACKUP_DIR": str(backup_dir),
     }
 

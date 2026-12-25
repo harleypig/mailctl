@@ -227,6 +227,7 @@ def _scrubber(config: Config, names: list[str]):
         local: "<user>",
         config.host: "<host>",
         config.imap_host: "<host>",
+        config.smtp_host: "<host>",
     }
 
     for name in names:

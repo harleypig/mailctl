@@ -35,7 +35,8 @@ which of those sources it read.
 
 The flags are the connection options: `--provider`, `--host`, `--user`,
 the three password flags, `--env-file`, `--imap-host`, `--imap-port`,
-`--sieve-port`, `--sieve-tls`, `--backup-dir`, and `--disable-extension`.
+`--sieve-port`, `--sieve-tls`, `--smtp-host`, `--smtp-port`,
+`--backup-dir`, and `--disable-extension`.
 Every command that connects takes them after its action. A command's own
 help folds them into one line under `connection:`, and `mailctl help
 connection` lists them, each with what it does and its default.
@@ -63,6 +64,21 @@ needs its PATH: a bare `--env-file` there would take the next word of the
 command as the file, so mailctl refuses it, saying the word is a command,
 not a file. `config migrate` reads no settings and takes neither option;
 `version` reads none either, and ignores both when they come before it.
+
+## Sending mail
+
+**No command sends mail yet.** Two settings are in place for when one
+does, and nothing reads them until then:
+
+* `smtp_host` is the server that sends mail. Left unset, it is `host`,
+  which is right for MXroute.
+* `smtp_port` is its port. The default, `465`, uses TLS from the start.
+  Ports `587` and `2525` begin without TLS and switch to it (STARTTLS)
+  before the login. mailctl never logs in to a sending server without TLS.
+
+They resolve like every other setting: `--smtp-host` and `--smtp-port`, then
+`MAILCTL_SMTP_HOST` and `MAILCTL_SMTP_PORT`, then `smtp_host` and `smtp_port`
+in the config file. The user and password are the ones that read your mail.
 
 ## Folder and provider
 

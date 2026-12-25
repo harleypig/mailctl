@@ -924,11 +924,14 @@ def test_a_secret_in_an_error_field_is_still_refused():
 # ----------------------------------------------------------------------------
 def test_the_capabilities_name_every_field_the_provider_declares():
     """Red if a capability is added to the record and not to the
-    document: a client would never be offered it."""
+    document: a client would never be offered it. ``send`` waits for a
+    method that sends (#538), and is red here if advertised before."""
     offer = engine.capabilities_for(Config())
     document = json_output.capabilities(offer)
 
-    assert set(document) == {item.name for item in fields(offer)}
+    declared = {item.name for item in fields(offer)}
+
+    assert set(document) == declared - {"send"}
     assert json.loads(json_output.dumps(document)) == document
 
 
