@@ -19,7 +19,8 @@ def login_refused(
 ) -> MailctlError:
     """The ``auth_failed`` refusal for ``config``'s login to ``server``,
     the mail or the filter server, with the server's ``reason`` where it
-    gave one. It reports the password's state, never the password."""
+    gave one. It reports the password's state, never the password, so a
+    ``reason`` that may repeat the password must not be passed in."""
     message = (
         f"the {server} server refused the login for {config.user!r} "
         f"(password {config.password_state()})."

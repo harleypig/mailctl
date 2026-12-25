@@ -72,7 +72,13 @@ with no deprecation period.
 6. **Error codes.** A refusal that carries a `code` keeps that code. A
    code is never renamed or removed, and never reused for a different
    condition. New codes may be added, and a refusal with no code may gain
-   one. A script should treat an unknown code as an ordinary failure.
+   one. **The one exception is a correction**: a refusal whose code
+   reports the wrong kind of failure may be given the right code in a
+   minor or patch release. That release's section of the changelog lists
+   each correction, in an entry marked *For scripts* (operator,
+   2026-12-24, [#746]). For any other reason, a refusal's code changes
+   only in a new major version. A script should treat an unknown code as
+   an ordinary failure.
 7. **Settings.** Every `MAILCTL_*` variable, every `config.toml` key, the
    config directory (`$XDG_CONFIG_HOME/mailctl/`), the order settings are
    resolved in (flag, env file, environment, config file, default), and
@@ -318,6 +324,7 @@ mistake gets a **new** tag, never a moved one.
 
 [#282]: https://github.com/harleypig/mailctl/issues/282
 [#744]: https://github.com/harleypig/mailctl/issues/744
+[#746]: https://github.com/harleypig/mailctl/issues/746
 [semver-zero]: https://semver.org/
 [adr10]: adr/0010-one-published-image-for-every-interface.md
 [codes]: docs/ERROR-CODES.md

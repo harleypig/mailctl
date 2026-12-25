@@ -4,6 +4,75 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 `SECURITY:`, `FEATURES:`, `ENHANCEMENTS:`, `BUG FIXES:`, `NOTES:` — and move
 under a `## X.Y.Z` heading when a tag is cut.
 
+## 1.2.1
+
+SECURITY:
+
+* **A refused login no longer shows the password if the mail server repeats
+  it** ([#747]). When a login fails, mailctl shows the mail server's own
+  words. If the server repeated the login line in its answer, the password
+  appeared in that error: on the terminal, under `--json`, in the API's
+  answer, and in a `--debug` traceback. The same happened if the server
+  repeated the line as it hung up, or in an alert message it sent.
+  * **Affected:** mailctl 1.2.0 or older, with a mail server that answers
+    this way. Whether MXroute's does is not known. When a login to the
+    filter server failed, that server's words were never shown.
+  * **What to do:** upgrade to mailctl 1.2.1. If a failed login ever showed
+    your password, change the password, and delete any log that kept the
+    error.
+  * **To upgrade with Docker:** `docker pull ghcr.io/harleypig/mailctl`. If
+    the command you run names a tag, pull that tag instead when it is `1.2`,
+    or change it to `1.2.1` when it is an older version. The image holds the
+    terminal UI too.
+  * **To upgrade a pipx or uv install,** update your copy of this repository,
+    then run these from the top of it. The second of each pair
+    is the terminal UI; skip it if you do not use it.
+    * pipx: `pipx install --force .`
+      and `pipx install --force ./clients/tui`
+    * uv: `uv tool install --reinstall .`
+      and `uv tool install --reinstall ./clients/tui`
+  * **The terminal UI is still version 0.2.0.** If you installed it before
+    mailctl 1.2.0, upgrade it as well: with `TEXTUAL_DEBUG` or `TEXTUAL_LOG`
+    set, 0.1.0 writes what you type, your password included, to a file
+    ([#725]).
+  * **mailctl now leaves out the server's answer to a login if it holds the
+    password, or the first four characters of it,** and says so. It also
+    leaves out every `BAD` answer, which a server sends when it cannot read
+    the login line and which may show any part of it. Any other answer is
+    still shown.
+  * **For scripts**, only the message changed; the error codes and exit
+    statuses are the same.
+
+BUG FIXES:
+
+* **`folder rename` no longer reports failure on an account with no
+  filters** ([#723]). The folder was renamed correctly, but mailctl then
+  tried to read a filter set that did not exist, printed `FAIL`, and exited
+  with status 1. It now exits with status 0. In the API,
+  `folder.rename.execute` now answers with `ok` set to `true`. A filter set
+  that exists and cannot be read is still a failed check.
+* **`folder rename` no longer says "Nothing was renamed" when the folder was,
+  or may have been, renamed** ([#724]). This happened when the connection
+  failed during the rename.
+  * **For scripts that use the API**, the error code is corrected in these
+    cases, both reported as `rename_not_started` before:
+    * The server accepted the rename, and reading the folder list afterwards
+      failed: now `rename_interrupted`. The error says the folder was
+      renamed, what state the filters are in, and how to undo it.
+    * The server never answered the rename: now `rename_unconfirmed` (new).
+      The error says the folder may have been renamed and how to check.
+  * A rename the server refused is still `rename_not_started`.
+  * `folder_list_failed` now has `fields.accepted`, which is `true` where the
+    server had already accepted a folder change.
+* **`filter apply --name` no longer deletes mail that the filter files into
+  a folder** ([#731]). A filter made outside mailctl can both file a message
+  into a folder and discard it. The mail server files such a message, but
+  `filter apply --name` permanently deleted the matching mail already in the
+  mailbox. It now moves that mail to the folder, and the preview says so.
+  In the `--json` plan for such a filter, `discard` is now `false` and
+  `mail.moves` is `true`. The API's `filter.apply` with `name` had the same
+  fault. mailctl itself never writes such a filter.
+
 ## 1.2.0
 
 SECURITY:
@@ -753,6 +822,21 @@ BUG FIXES:
 
 NOTES:
 
+* **For scripts: some failures have a different error code**, because the
+  old one did not name the real failure. Check any script or API client that
+  acts on one of the old codes.
+  * The mail server hangs up during the login ([#621]): `connection_failed`,
+    was `auth_failed`.
+  * The filter server refuses STARTTLS ([#690]): `tls_failed`, was
+    `auth_failed`.
+  * The TLS handshake with the filter server fails ([#690]): `tls_failed`,
+    was `connection_failed`.
+  * The filter server takes between 5 and 30 seconds to refuse the login
+    ([#690]): `auth_failed`, was `connection_failed`.
+  * The folder named exists only as the parent of others ([#711]):
+    `folder_parent_only`. It was `folder_unopenable` from `filter apply
+    --keep`, `move_failed` from `filter apply` without `--keep`, and
+    `subscription_failed` from `folder subscribe`.
 * **The terminal UI in this release is version 0.2.0** ([#742]). Help, About
   and `mailctl-tui --version` now say so.
 * **mailctl no longer logs in to a filter server with DIGEST-MD5** ([#693]).
@@ -2939,6 +3023,7 @@ NOTES:
 [docs-index]: docs/README.md
 [#499]: https://github.com/harleypig/mailctl/issues/499
 [#742]: https://github.com/harleypig/mailctl/issues/742
+[#747]: https://github.com/harleypig/mailctl/issues/747
 [#503]: https://github.com/harleypig/mailctl/issues/503
 [#502]: https://github.com/harleypig/mailctl/issues/502
 [#497]: https://github.com/harleypig/mailctl/issues/497
@@ -3007,4 +3092,7 @@ NOTES:
 [#529]: https://github.com/harleypig/mailctl/issues/529
 [#689]: https://github.com/harleypig/mailctl/issues/689
 [#725]: https://github.com/harleypig/mailctl/issues/725
+[#731]: https://github.com/harleypig/mailctl/issues/731
 [#621]: https://github.com/harleypig/mailctl/issues/621
+[#723]: https://github.com/harleypig/mailctl/issues/723
+[#724]: https://github.com/harleypig/mailctl/issues/724

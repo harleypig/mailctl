@@ -26,6 +26,7 @@ from utilities_support import DEFAULT_UIDVALIDITY
 
 from mailctl import cli, engine, json_output
 from mailctl.api import server
+from mailctl.components.imap.client import WITHHELD
 from mailctl.config import Config
 from mailctl.utilities import about, reports
 
@@ -3066,6 +3067,24 @@ def test_folder_rename_names_what_a_refused_login_left_undone(start):
 
 
 # ----------------------------------------------------------------------------
+def test_folder_rename_with_no_answer_is_unconfirmed(start):
+    """#724. Red if the error says nothing was renamed."""
+    client = initialized(start)
+    plan_id = client.request(
+        "folder.rename.plan", {"old": "INBOX.Lists", "new": "INBOX.Feeds"}
+    )["result"]["plan_id"]
+    client.write_state({**client.read_state(), "write_drops": "rename_folder"})
+
+    error = refusal(
+        client.request("folder.rename.execute", {"plan_id": plan_id})
+    )
+
+    assert error["code"] == "rename_unconfirmed"
+    assert error["fields"]["operations"] == ["folder list", "folder rename"]
+    assert error["fields"]["arguments"] == ["INBOX.Feeds", "INBOX.Lists"]
+
+
+# ----------------------------------------------------------------------------
 def test_folder_rename_with_no_filter_into_it_leaves_the_set_alone(start):
     client = initialized(start)
     result = client.request(
@@ -3084,6 +3103,21 @@ def test_folder_rename_with_no_filter_into_it_leaves_the_set_alone(start):
     assert done["ok"] is True
     assert "stored" not in client.read_state()
     assert not (client.state.parent / "backups").exists()
+
+
+# ----------------------------------------------------------------------------
+def test_folder_rename_with_no_filter_set_is_ok(start):
+    """#723. Red if the read-back asks for a filter set that is not there."""
+    client = initialized(start, scripts={}, active=None)
+    plan_id = client.request(
+        "folder.rename.plan", {"old": "INBOX.spam", "new": "INBOX.junk"}
+    )["result"]["plan_id"]
+
+    done = client.request("folder.rename.execute", {"plan_id": plan_id})[
+        "result"
+    ]["result"]
+
+    assert done["ok"] is True, done["checks"]
 
 
 # ----------------------------------------------------------------------------
@@ -3421,6 +3455,54 @@ def test_a_login_the_server_refuses_never_echoes_the_password(start, method):
     _code, stderr = client.close()
 
     assert error["code"] == "auth_failed"
+    nowhere(client, stderr, SENTINEL)
+
+
+# ----------------------------------------------------------------------------
+def test_a_refusal_that_repeats_the_login_never_echoes_the_password(start):
+    """#747. Red if the mail server's refusal is passed on as it came."""
+    client = start(
+        "--debug",
+        password=SENTINEL,
+        configured=False,
+        mail_connections=["repeats"],
+    )
+    client.answer = {"result": {"password": SENTINEL}}
+    client.request("initialize", {"log": True})
+
+    error = refusal(client.request("mail.search"))
+    client.request("shutdown")
+    _code, stderr = client.close()
+
+    assert error["code"] == "auth_failed"
+    assert stderr, "--debug wrote no traceback, so stderr proves nothing"
+    nowhere(client, stderr, SENTINEL)
+
+
+# ----------------------------------------------------------------------------
+def test_an_alert_that_repeats_the_login_never_echoes_the_password(start):
+    """#747. An alert goes out as a notification of its own. Red if it is
+    passed on as it came, or not sent at all."""
+    client = start(
+        "--debug",
+        password=SENTINEL,
+        configured=False,
+        mail_connections=["repeats-in-alert"],
+    )
+    client.answer = {"result": {"password": SENTINEL}}
+    client.request("initialize", {"log": True})
+
+    response = client.request("mail.search")
+    client.request("shutdown")
+    _code, stderr = client.close()
+    alerts = [
+        note["params"]["document"]["alert"]["text"]
+        for note in response["notes"]
+        if note["method"] == "server.alert"
+    ]
+
+    assert refusal(response)["code"] == "auth_failed"
+    assert alerts == [WITHHELD]
     nowhere(client, stderr, SENTINEL)
 
 
@@ -5870,6 +5952,23 @@ def test_filter_apply_takes_one_way_of_naming_its_folders(start, extra):
     client = initialized(start)
 
     assert apply_plan(client, **extra)["error"]["code"] == -32602
+
+
+# ----------------------------------------------------------------------------
+def test_filter_apply_by_name_moves_what_the_filter_files_and_discards(start):
+    """#731: ``fileinto`` with ``discard`` is ``fileinto`` (RFC 5228
+    section 4.4). Red if the mail is deleted."""
+    script = (
+        'require ["fileinto"];\n# rule:[both]\n'
+        'if header :contains "from" "noreply@github.com" '
+        '{ fileinto "INBOX.Lists"; discard; }\n'
+    )
+    client = initialized(start, scripts={"managesieve": script})
+    plan = client.request("filter.apply.plan", {"name": "both"})["result"]
+    done = client.request("filter.apply.execute", {"plan_id": plan["plan_id"]})
+
+    assert "result" in done, done
+    assert client.read_state()["imap_writes"] == [["move", [1], "INBOX.Lists"]]
 
 
 # ----------------------------------------------------------------------------

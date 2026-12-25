@@ -3783,6 +3783,11 @@ SCENARIOS = {
         [*RENAME_ARGS, "--yes"],
         {**RENAME, "imap_drops": ["subscribe_folder"], "imap_logins": 1},
     ),
+    # #724: the connection drops before RENAME is answered.
+    "rename-folder-no-answer": (
+        [*RENAME_ARGS, "--yes"],
+        {**RENAME, "imap_drops": ["rename_folder"]},
+    ),
     # #21: proposals shown, applied, refused, and each kind skipped.
     "optimize-dry": (["filter", "optimize", "--dry-run"], OPTIMIZE),
     "optimize-dry-json": (

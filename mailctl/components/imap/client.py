@@ -48,6 +48,7 @@ from .servers import ServerProfile, select_server
 from .status import FolderStatus, list_status_arguments, parse_status
 
 __all__ = [
+    "WITHHELD",
     "ImapAuthenticationError",
     "ImapConnectionError",
     "ImapSession",
@@ -111,11 +112,18 @@ CHANGE_ACCEPTED = (
     "list back failed"
 )
 
+# What stands in for the server's answer to a login when that answer may
+# repeat the password (#747 - password in a refusal).
+WITHHELD = "the server's words are left out, as they may repeat the password"
+
 
 class Revealable(Protocol):
-    """A credential that hands its value over only when asked directly."""
+    """A credential that hands its value over only when asked directly, and
+    says whether a text may repeat it without handing it over."""
 
     def reveal(self) -> str: ...
+
+    def repeated_in(self, text: str) -> bool: ...
 
 
 class ImapConnectionError(MailctlError):
@@ -138,7 +146,8 @@ class NoSuchMessage(MailctlError):
 class ImapAuthenticationError(MailctlError):
     """The server was reached and refused the credentials.
 
-    ``reason`` is the server's own refusal, which never holds the password.
+    ``reason`` is the server's own refusal, or :data:`WITHHELD` where that
+    may repeat the password.
     """
 
     def __init__(self, username: str, reason: str, *, code: str):
@@ -266,6 +275,9 @@ class ImapSession:
         self._selected_validity: int | None = None
         # Whether a wait for this connection's server timed out.
         self._silent = False
+        # The password, redacted, only while the server is answering the
+        # login: an alert sent then is checked against it.
+        self._logging_in_with: Revealable | None = None
 
     # ------------------------------------------------------------------------
     def __enter__(self) -> "ImapSession":
@@ -382,19 +394,37 @@ class ImapSession:
         context. Only that one is looked at: :func:`connection_lost` would
         follow the chain on to an earlier loss the caller was handling, and
         take a real refusal for a hang-up.
+
+        An answer that may repeat the password is neither quoted nor
+        chained, or a traceback would show it. No ``BAD`` is, whatever it
+        says: a server that cannot parse the line may answer with what is
+        left of it.
+
+        Two limits are accepted for a ``NO``, a ``BYE``, or an alert. One
+        that shows only the middle or the end of the password, or an encoded
+        form of it, is not caught. And leaving an answer out tells someone
+        who knows the server's usual words that the password may start like
+        them.
         """
         password = self.password()
+        self._logging_in_with = password
 
         try:
             client.login(self.username, password.reveal())
 
         except (LoginError, ConnectionResetError) as exc:
+            withheld = str(exc).startswith(
+                "LOGIN command error: BAD"
+            ) or password.repeated_in(str(exc))
+            reason = WITHHELD if withheld else str(exc)
+            cause = None if withheld else exc
+
             if isinstance(exc, LoginError) and not isinstance(
                 exc.__context__, IMAPClientAbortError
             ):
                 raise ImapAuthenticationError(
-                    self.username, str(exc), code="auth_failed"
-                ) from exc
+                    self.username, reason, code="auth_failed"
+                ) from cause
 
             # imaplib's abort also covers an answer it cannot parse, told
             # apart only by its words. That answer may repeat what the
@@ -406,9 +436,13 @@ class ImapSession:
                 ) from None
 
             raise MailctlError(
-                f"lost the connection to {where} during the login -- {exc}.",
+                f"lost the connection to {where} during the login -- "
+                f"{reason}.",
                 code="connection_failed",
-            ) from exc
+            ) from cause
+
+        finally:
+            self._logging_in_with = None
 
     # ------------------------------------------------------------------------
     def _start_tls(self, client: IMAPClient) -> None:
@@ -512,8 +546,17 @@ class ImapSession:
 
     # ------------------------------------------------------------------------
     def _alert(self, alert: ServerAlert | None) -> None:
-        if alert is not None:
-            self._log(alert)
+        """Hand over an alert, without its text where that answers the login
+        and may repeat the password."""
+        if alert is None:
+            return
+
+        password = self._logging_in_with
+
+        if password is not None and password.repeated_in(alert.text):
+            alert = ServerAlert(WITHHELD)
+
+        self._log(alert)
 
     # ------------------------------------------------------------------------
     def close(self) -> None:
@@ -589,7 +632,9 @@ class ImapSession:
         subscribed": the tool would then report the very condition it is
         supposed to detect, confidently and wrongly.
 
-        ``note`` ends either error, for a caller whose change came first.
+        ``note`` ends either error, for a caller whose change came first;
+        ``fields.accepted`` then says so too, since a failure while
+        connecting has the same code.
         """
         client = self._require_client()
 
@@ -600,6 +645,7 @@ class ImapSession:
             raise MailctlError(
                 f"LIST failed -- {exc}{note or _read_outcome(exc)}",
                 code="folder_list_failed",
+                fields={"accepted": True} if note else None,
             ) from exc
 
         try:
@@ -609,6 +655,7 @@ class ImapSession:
             raise MailctlError(
                 f"LSUB failed -- {exc}{note or _read_outcome(exc)}",
                 code="folder_list_failed",
+                fields={"accepted": True} if note else None,
             ) from exc
 
         self._folders, delimiter, self._attributes = self._decode_listing(
