@@ -116,6 +116,7 @@ __all__ = [
     "PLACE_LAST",
     "READ",
     "RULES",
+    "SEND",
     "SORT_KEYS",
     "SORT_RECEIVED",
     "SORT_SENT",
@@ -168,7 +169,7 @@ __all__ = [
 ]
 
 # (channel, message) -- the channel is the half the message came from,
-# RULES or MAIL, so a front-end names it the same for every provider. A
+# RULES, MAIL, or SEND, so a front-end names it the same for every provider. A
 # message is step-by-step progress, or a
 # ServerAlert -- an alert or a warning -- which a front-end shows even
 # when it shows no progress.
@@ -225,6 +226,7 @@ class ProviderCapabilities:
       decided by subscription, so subscribing to a folder shows it and
       unsubscribing hides it. ``False`` means subscription shows or hides
       nothing there, so nothing is subscribed and no hiding is offered.
+    * ``send`` -- it can send a message, over a connection of its own.
     * ``specifics`` -- the namespaced keys a request's ``specifics`` may
       carry, each with its schema. An unknown key is refused.
     * ``settings`` -- which of ``config.CONNECTION_SETTINGS`` it reads, each
@@ -246,6 +248,7 @@ class ProviderCapabilities:
     folder_counts: bool
     uidvalidity: bool
     folder_visibility: bool
+    send: bool
     specifics: Mapping[str, Specific] = field(default_factory=dict)
     declined: frozenset[str] = frozenset()
     settings: Mapping[str, str] = field(default_factory=dict)
@@ -692,9 +695,11 @@ class Dialect(ABC):
 # The transport -- communication with the host's servers, and nothing else
 # ############################################################################
 
-# The two halves of a transport, each its own connection.
+# The halves of a transport, each its own connection. There are three: the
+# third sends mail, and a provider that declares no ``send`` has none.
 RULES = "rules"
 MAIL = "mail"
+SEND = "send"
 
 # What an operation does to the server. A read may be sent again after the
 # connection is re-made; a write may have landed before the connection
@@ -709,8 +714,8 @@ CONNECTION = "connection"
 class Operation:
     """What one transport operation is: its half, and read or write.
 
-    ``half`` is :data:`RULES` or :data:`MAIL`, or None for a connection
-    operation, which belongs to neither.
+    ``half`` is :data:`RULES`, :data:`MAIL`, or :data:`SEND`, or None for
+    a connection operation, which belongs to none of them.
     """
 
     kind: str
@@ -773,9 +778,9 @@ class Transport(ABC):
     @abstractmethod
     @classified(Operation(CONNECTION))
     def connect(self, half: str) -> None:
-        """Connect ``half`` (:data:`RULES` or :data:`MAIL`) unless it is
-        connected already. A half with nothing to connect with is left as
-        it is, and its operations raise."""
+        """Connect ``half`` (:data:`RULES`, :data:`MAIL`, or :data:`SEND`)
+        unless it is connected already. A half with nothing to connect with
+        is left as it is, and its operations raise."""
 
     @abstractmethod
     @classified(Operation(CONNECTION))
@@ -1050,6 +1055,38 @@ class Transport(ABC):
     def mail_noop(self) -> None:
         """One exchange that changes nothing, answered only by a live
         connection."""
+
+    # ------------------------------------------------------------------------
+    # The send half
+    # ------------------------------------------------------------------------
+
+    @property
+    @abstractmethod
+    @classified(Operation(CONNECTION))
+    def has_send(self) -> bool:
+        """Whether the send half is connected or can be."""
+
+    @abstractmethod
+    @classified(Operation(WRITE, SEND))
+    def send_message(
+        self, sender: str, recipients: Sequence[str], source: bytes
+    ) -> str:
+        """Send ``source``, a finished message, from ``sender`` to every
+        one of ``recipients``, once, and return the host's words on taking
+        it.
+
+        A refusal means nobody was sent it. Its code is ``sender_refused``
+        where the login may not send as ``sender`` (the error says what
+        would allow it), or else ``recipients_refused`` or
+        ``send_refused``. An error coded ``send_unconfirmed`` means the
+        message may have been sent.
+        """
+
+    @abstractmethod
+    @classified(Operation(READ, SEND, probe=True))
+    def send_noop(self) -> None:
+        """One exchange on the send half that changes nothing, answered
+        only by a live connection."""
 
 
 # ############################################################################

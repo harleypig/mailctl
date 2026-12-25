@@ -4,7 +4,7 @@ Auto-loaded entry point for AI agents working in `mailctl` — a
 Python CLI (`mailctl`) for an MXroute mailbox: it manages email filters end
 to end — server-side Sieve rules over ManageSieve, applied retroactively to
 mail already in the mailbox over IMAP — and reads mail. Replying is a goal
-and is not built yet: no code sends mail (see
+and is not built yet: no command sends mail (see
 [CONVENTIONS.md](CONVENTIONS.md) › *What this is*). Repo conventions and
 the test layout are pulled in via the imports at the bottom.
 

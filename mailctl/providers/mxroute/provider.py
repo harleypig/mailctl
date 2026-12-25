@@ -1,15 +1,20 @@
 """The ``mxroute`` provider: what MXroute can do, and the halves that do it.
 
-ManageSieve for rules and IMAP for mail. The dialect (``dialect.py``)
-speaks Sieve in Roundcube's rule-name form, offline; the transport
-(``transport.py``) talks to the two servers.
+ManageSieve for rules, IMAP for mail, and SMTP submission to send. The
+dialect (``dialect.py``) speaks Sieve in Roundcube's rule-name form,
+offline; the transport (``transport.py``) talks to the three servers.
 
 Selection -- which delivered messages a rule matches -- is the transport's
 IMAP ``SEARCH``, re-checked by the utilities against the real Sieve
 semantics. It moves to the Sieve interpreter of ADR 0004 once that exists.
 """
 
-from ...config import DEFAULT_IMAP_PORT, DEFAULT_SIEVE_PORT, DEFAULT_SIEVE_TLS
+from ...config import (
+    DEFAULT_IMAP_PORT,
+    DEFAULT_SIEVE_PORT,
+    DEFAULT_SIEVE_TLS,
+    DEFAULT_SMTP_PORT,
+)
 from ..base import (
     COPY,
     DELETE,
@@ -24,6 +29,7 @@ from ..base import (
 )
 from .dialect import MxrouteDialect
 from .imap import STARTTLS_PORT
+from .smtp import STARTTLS_PORTS
 from .transport import MxrouteTransport
 
 __all__ = ["MXROUTE"]
@@ -51,6 +57,8 @@ MXROUTE = Provider(
         uidvalidity=True,
         # Roundcube draws its folder tree from LSUB (RECORD.md).
         folder_visibility=True,
+        # SMTP submission (RECORD.md, *Sending mail*).
+        send=True,
         settings={
             "host": "MXroute server hostname, for mail and filters alike",
             "imap_host": "the IMAP server's hostname, where it differs "
@@ -62,6 +70,12 @@ MXROUTE = Provider(
             "sieve_tls": "how the ManageSieve connection is secured: "
             "STARTTLS, implicit TLS (ssl), or none; default "
             f"{DEFAULT_SIEVE_TLS}",
+            "smtp_host": "the hostname of the server that sends mail, where "
+            "it differs from host; default host. No command sends mail yet",
+            "smtp_port": "the port for sending mail: "
+            f"{' and '.join(map(str, sorted(STARTTLS_PORTS)))} are STARTTLS, "
+            f"any other implicit TLS; default {DEFAULT_SMTP_PORT}. No command "
+            "sends mail yet",
         },
         # Sieve runs every rule unless one stops (RFC 5228 section 3.3):
         # two moves file two copies, and a deleted message is still filed

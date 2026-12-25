@@ -131,6 +131,30 @@ All three pages fetched 2026-12-22.
     SSL"* on, and the username is *"Your full email address"*. It offers 143
     only as a port that *"might work if 993 is blocked"*.
 
+### Sending mail
+
+Every page here was fetched 2026-12-24. Nothing has been sent through
+MXroute by mailctl, so none of it has been observed.
+
+- **SMTP 465 (SSL/TLS), or 587 or 2525 (STARTTLS)**, on the same hostname as
+  IMAP, with the mailbox's own login: *"Set outgoing SMTP to port 465 with
+  SSL/TLS, with authentication enabled using the mailbox credentials"*
+  ([Email Clients and Webmail][docs-clients]). mailctl's default is 465.
+- **A login sends as its own address only, unless Alias Sending is on.** The
+  refusals are *"550 Envelope sender [sender address] is not permitted for
+  your login [login]"* and *"550 From header is not permitted for your login
+  [login]"*, and the *"exact wording can vary between servers"* ([SMTP
+  rejections][docs-rejections]). `smtp.py` reads `sender_refused` from the
+  words the two share.
+- **Alias Sending is a switch on each domain**, in the control panel under
+  Domains › the gear icon (Settings) › Alias Sending. It lets every mailbox
+  on that exact domain send as any other address on it, and *"does not grant
+  permission to send from another domain"* or a subdomain ([Send as
+  alias][docs-alias]).
+- **400 messages an hour for each address** ([Service
+  Limits][docs-limits]). The limit *"is tied to the authenticated mailbox
+  login"*, whatever the From address ([SMTP rejections][docs-rejections]).
+
 ### The REST API has no filter surface
 
 - **The REST API exposes nothing for filters or Sieve.** Verified twice, two
@@ -592,6 +616,10 @@ Say so plainly rather than filling the gap:
   delivering to either folder. MXroute's page says `Junk` *"Stores messages
   flagged as spam"*, which has not been seen to happen.
 
+- **How MXroute answers a send as another address**, with Alias Sending on
+  and off: the step it refuses at, its words, and whether it changes the
+  message ([#531][i531]).
+
 ## Not yet used
 
 This is what the service offers and mailctl does not yet take advantage of.
@@ -816,6 +844,7 @@ serve mailctl. Each line says what it might do, not what will be built:
 | 2026-12-22 | *Unknown*: what makes `INBOX.spam`, and where spam is delivered | The account owner's report that its messages were copied there by hand (#616); no probe run |
 | 2026-12-22 | *Documented*: every public MXroute source re-fetched; the removed spam-folder option, the spam settings, port 143, and the 4.1 items added; the branding guide found and the 2023 webmail post read. *Unknown*: the likely origin of `INBOX.spam` | Each URL fetched and its quotes checked; OpenAPI paths counted (still 26); the text of all 77 pages in the documentation's sidebar searched for Sieve (#616). The IANA, RFC, and Roundcube sources were not re-read |
 | 2026-12-22 | *Observed*: identity, capability lists, Sieve extensions, active script, delimiter, and namespace, all unchanged; which folders have a role | `mailctl server probe --json` and `mailctl folder list --json`, read-only, run by the account's owner; server `heracles.mxrouting.net` (#616) |
+| 2026-12-24 | *Documented*: the sending ports, who a login may send as, Alias Sending, and the hourly limit. *Unknown*: how a send as another address is answered | The four pages fetched (#533); no probe run and nothing sent |
 
 **Due next:** a probe, by 2027-03-22 on the quarterly cadence. It should also
 record each folder's `LIST` attributes, which no probe has. The in-house
@@ -848,6 +877,7 @@ script back with `mailctl filterset show`.
 [i204]: https://github.com/harleypig/mailctl/issues/204
 [i82]: https://github.com/harleypig/mailctl/issues/82
 [i584]: https://github.com/harleypig/mailctl/issues/584
+[i531]: https://github.com/harleypig/mailctl/issues/531
 [i616]: https://github.com/harleypig/mailctl/issues/616
 [default-folders]: https://docs.mxroute.com/docs/default-folders.html
 [path-prefix]: https://docs.mxroute.com/docs/general/imap-path-prefix.html
@@ -862,6 +892,9 @@ script back with `mailctl filterset show`.
 [docs-hostnames]: https://docs.mxroute.com/docs/branding/customhostnames.html
 [docs-branding]: https://docs.mxroute.com/docs/branding/custom-webmail-branding.html
 [docs-clients]: https://docs.mxroute.com/docs/panel/email-clients.html
+[docs-rejections]: https://docs.mxroute.com/docs/troubleshooting/smtp-rejections.html
+[docs-alias]: https://docs.mxroute.com/docs/send-as-alias.html
+[docs-limits]: https://docs.mxroute.com/docs/presales/limits.html
 [docs-quick]: https://docs.mxroute.com/docs/quick-setup.html
 [docs-nospamfilter]: https://docs.mxroute.com/docs/presales/nospamfilter.html
 [docs-spamfilters]: https://docs.mxroute.com/docs/panel/spam-filters.html

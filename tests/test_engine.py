@@ -22,6 +22,7 @@ from mailctl.providers.base import (
     MAIL,
     READ,
     RULES,
+    SEND,
     TRANSPORT_KINDS,
     TRANSPORT_OPERATIONS,
     WRITE,
@@ -513,7 +514,11 @@ def test_each_half_has_one_probe_and_it_is_a_read_on_that_half():
     """A probe classified write would never be retried, so it could not
     find a dropped connection; and the capability reads are answered from
     what was cached at login, so they cannot either."""
-    assert engine.PROBES == {RULES: "list_rule_sets", MAIL: "mail_noop"}
+    assert engine.PROBES == {
+        RULES: "list_rule_sets",
+        MAIL: "mail_noop",
+        SEND: "send_noop",
+    }
 
     for half, name in engine.PROBES.items():
         assert TRANSPORT_KINDS[name].kind == READ
@@ -877,12 +882,15 @@ EXPECTED_KINDS = {
     "rename_folder": (WRITE, MAIL),
     "message_count": (READ, MAIL),
     "mail_noop": (READ, MAIL),
+    "send_message": (WRITE, SEND),
+    "send_noop": (READ, SEND),
     "open": (CONNECTION, None),
     "connect": (CONNECTION, None),
     "disconnect": (CONNECTION, None),
     "dropped": (CONNECTION, None),
     "has_rules": (CONNECTION, None),
     "has_mail": (CONNECTION, None),
+    "has_send": (CONNECTION, None),
 }
 
 

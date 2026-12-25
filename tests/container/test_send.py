@@ -1,0 +1,231 @@
+"""mailctl sending through a real submission server (#533).
+
+No command sends yet (#538), so these tests call the utility a front-end
+will call, on a session opened from the settings as a front-end opens one.
+Postfix takes the message and delivers it into the tier's Dovecot, where
+IMAPClient, not mailctl, reads it back.
+"""
+
+import argparse
+import base64
+import email.policy
+import logging
+import smtplib
+import uuid
+from email import message_from_bytes
+
+import pytest
+from dovecot_support import DOMAIN, new_user
+from outgoing import From, Outgoing
+from test_submission import ELSEWHERE, delivered
+
+from mailctl import MailctlError, engine
+from mailctl.config import load_config
+from mailctl.providers.base import SEND
+from mailctl.utilities import send
+
+pytestmark = pytest.mark.container
+
+TEXT = "Sent by mailctl.\n.a line starting with a dot\n"
+
+
+# ----------------------------------------------------------------------------
+def message(sender: str, *recipients: str) -> Outgoing:
+    """A plain-text message whose subject is unique."""
+    return Outgoing(
+        From(sender), recipients, f"sending core {uuid.uuid4().hex}", TEXT
+    )
+
+
+# ----------------------------------------------------------------------------
+def attempt(made: Outgoing) -> tuple[object, list[str]]:
+    """Plan and send ``made`` as the account the settings name; the result
+    or the error, and what the session said as it went."""
+    said: list[str] = []
+
+    with engine.connect(
+        load_config(argparse.Namespace()),
+        progress=lambda _, line: said.append(str(line)),
+    ) as session:
+        plan = send.plan_send(session, made)
+        assert session.opened == ()
+
+        try:
+            outcome = send.execute_send(session, plan)
+
+        except MailctlError as error:
+            return error, said
+
+        assert session.opened == (SEND,)
+
+    return outcome, said
+
+
+# ----------------------------------------------------------------------------
+def use_starttls(account, monkeypatch) -> None:
+    """mailctl uses STARTTLS on 587, and Docker publishes that port under
+    another number, so make mailctl treat that number as 587."""
+    published = account.server.submission_port
+    monkeypatch.setenv("MAILCTL_SMTP_PORT", str(published))
+    monkeypatch.setattr(
+        "mailctl.providers.mxroute.smtp.STARTTLS_PORTS",
+        frozenset((published,)),
+    )
+
+
+# ----------------------------------------------------------------------------
+def login_forms(user: str, password: str) -> tuple[str, ...]:
+    """The password as each login method sends it, and as it is. The wrong
+    password of the test below starts with it, so its raw form is covered;
+    base64 differs near the end, so the last group is left off."""
+    whole = (password, f"\0{user}\0{password}")
+
+    return (
+        password,
+        *(base64.b64encode(form.encode()).decode()[:-4] for form in whole),
+    )
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("port", [465, 587])
+def test_a_plain_text_message_is_delivered(account, monkeypatch, port):
+    if port == 587:
+        use_starttls(account, monkeypatch)
+
+    recipient = new_user()
+    made = message(account.user, recipient)
+
+    outcome, _ = attempt(made)
+
+    assert isinstance(outcome, send.SendResult), outcome
+    assert outcome.recipients == (recipient,)
+    assert delivered(account.server, recipient, made.subject)
+
+
+# ----------------------------------------------------------------------------
+def test_the_text_arrives_as_it_was_written(account):
+    made = message(account.user, account.user)
+
+    outcome, _ = attempt(made)
+
+    assert isinstance(outcome, send.SendResult), outcome
+    assert delivered(account.server, account.user, made.subject)
+
+    with account.imap() as client:
+        client.select_folder("INBOX", readonly=True)
+        (uid,) = client.search(f'SUBJECT "{made.subject}"')
+        source = client.fetch([uid], ["BODY[]"])[uid][b"BODY[]"]
+
+    arrived = message_from_bytes(source, policy=email.policy.default)
+
+    # Compared by line: SMTP ends each with CRLF.
+    assert arrived.get_content().splitlines() == TEXT.splitlines()
+
+
+# ----------------------------------------------------------------------------
+def test_a_refused_sender_is_coded_and_nothing_is_sent(account, monkeypatch):
+    offered = []
+    docmd = smtplib.SMTP.docmd
+
+    def counted(self, command, args=""):
+        # Only this one: another holds the login.
+        if command == "MAIL":
+            offered.append(command)
+
+        return docmd(self, command, args)
+
+    monkeypatch.setattr(smtplib.SMTP, "docmd", counted)
+    recipient = new_user()
+    made = message(f"someone-else@{DOMAIN}", recipient)
+
+    outcome, said = attempt(made)
+
+    assert isinstance(outcome, MailctlError)
+    assert outcome.code == "sender_refused"
+    assert "Alias Sending" in str(outcome)
+    assert outcome.fields["status"] == 553
+
+    # One login and one attempt: nothing was tried again.
+    assert sum("logged in" in line for line in said) == 1
+    assert offered == ["MAIL"]
+
+
+# ----------------------------------------------------------------------------
+def test_one_refused_recipient_keeps_it_from_the_others(account, monkeypatch):
+    """A message the good recipient got would leave the user no way to
+    correct the bad one without sending it twice."""
+    good, bad = new_user(), f"someone@{ELSEWHERE}"
+    made = message(account.user, good, bad)
+
+    outcome, _ = attempt(made)
+
+    assert isinstance(outcome, MailctlError)
+    assert outcome.code == "recipients_refused"
+    assert outcome.fields["recipients"] == (bad,)
+
+    # A later message arriving shows the first had its time to.
+    later = message(account.user, good)
+    attempt(later)
+
+    assert delivered(account.server, good, later.subject)
+
+    monkeypatch.setattr("test_submission.DELIVERY_TIMEOUT", 0)
+
+    assert not delivered(account.server, good, made.subject)
+
+
+# ----------------------------------------------------------------------------
+def test_the_password_is_in_no_output(account, monkeypatch, caplog, tmp_path):
+    """A login accepted, and one refused, at the most talkative logging
+    there is."""
+    caplog.set_level(logging.DEBUG)
+    password = account.server.password_file.read_text()
+    outcome, said = attempt(message(account.user, new_user()))
+
+    wrong = tmp_path / "wrong"
+    wrong.write_text(password + "-wrong")
+    wrong.chmod(0o600)
+    monkeypatch.setenv("MAILCTL_PASSWORD_FILE", str(wrong))
+    refused, more = attempt(message(account.user, new_user()))
+
+    assert isinstance(refused, MailctlError)
+    assert refused.code == "auth_failed"
+
+    captured = account.capsys.readouterr()
+    everything = "\n".join(
+        [
+            *said,
+            *more,
+            repr(outcome),
+            str(refused),
+            repr(refused.fields),
+            captured.out,
+            captured.err,
+            caplog.text,
+        ]
+    )
+
+    # Compared outside the assert, so a failure prints no password.
+    leaked = any(
+        form in everything for form in login_forms(account.user, password)
+    )
+
+    assert not leaked
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("port", [465, 587])
+def test_an_untrusted_certificate_stops_the_login(account, monkeypatch, port):
+    """The server's certificate is its own, and nothing vouches for it once
+    the setting that trusts it is gone."""
+    if port == 587:
+        use_starttls(account, monkeypatch)
+
+    monkeypatch.delenv("SSL_CERT_FILE")
+
+    refused, said = attempt(message(account.user, new_user()))
+
+    assert isinstance(refused, MailctlError)
+    assert refused.code == "tls_failed"
+    assert refused.fields["login_sent"] is False
+    assert not any("logged in" in line for line in said)

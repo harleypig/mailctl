@@ -197,6 +197,7 @@ CAPABILITY_CONSTRUCTS = {
     "raw_query": "search with a query in its own search language",
     "rename": "change a filter's name",
     "rule_sets": "name or activate one of several filter sets",
+    "send": "send a message",
     "stop": "end evaluation after a filter",
     "uidvalidity": "check a message UID against the numbering it came from",
 }

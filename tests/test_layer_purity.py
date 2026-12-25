@@ -39,7 +39,11 @@ from mailctl.providers.base import TRANSPORT_KINDS, WRITE
 PACKAGE = Path(mailctl.__file__).parent
 
 # The protocol library each layer-1 component wraps, by import name.
-WRAPPED_LIBRARIES = {"imap": "imapclient", "managesieve": "sievelib"}
+WRAPPED_LIBRARIES = {
+    "imap": "imapclient",
+    "managesieve": "sievelib",
+    "smtp": "smtplib",
+}
 
 # The one name layer 1 may take from mailctl's own top level.
 ALLOWED_FROM_MAILCTL = {"MailctlError"}
@@ -129,6 +133,7 @@ def test_the_walk_finds_the_component_modules():
     assert "components/managesieve/client.py" in names
     assert "components/managesieve/script.py" in names
     assert "components/managesieve/servers/pigeonhole.py" in names
+    assert "components/smtp/client.py" in names
     assert "components/imap/client.py" in names
     assert "components/imap/servers/dovecot.py" in names
 
@@ -504,8 +509,9 @@ CONNECTION_MODULES = {
     "sievelib.managesieve",
     "mailctl.components.imap.client",
     "mailctl.components.managesieve.client",
+    "mailctl.components.smtp.client",
 }
-CONNECTION_LIBRARIES = {"imapclient", "socket", "ssl"}
+CONNECTION_LIBRARIES = {"imapclient", "smtplib", "socket", "ssl"}
 
 
 # ----------------------------------------------------------------------------
@@ -526,10 +532,11 @@ def connection_names() -> set[str]:
     """Every public name the components' client modules define."""
     from mailctl.components.imap import client as imap_client
     from mailctl.components.managesieve import client as sieve_client
+    from mailctl.components.smtp import client as smtp_client
 
     return {
         name
-        for module in (imap_client, sieve_client)
+        for module in (imap_client, sieve_client, smtp_client)
         for name in getattr(module, "__all__", vars(module))
         if not name.startswith("_")
     } | {"SieveClient"}
@@ -666,6 +673,7 @@ def test_the_walk_finds_each_half_of_mxroute():
         "providers/mxroute/transport.py",
         "providers/mxroute/imap.py",
         "providers/mxroute/managesieve.py",
+        "providers/mxroute/smtp.py",
     } <= names["transport"]
 
 
@@ -719,6 +727,7 @@ MXROUTE_TRANSPORT = {
     "mailctl.providers.mxroute.transport",
     "mailctl.providers.mxroute.imap",
     "mailctl.providers.mxroute.managesieve",
+    "mailctl.providers.mxroute.smtp",
 }
 
 
@@ -749,8 +758,10 @@ def test_the_transport_guard_would_catch_a_building_helper(source):
         "from ...components.managesieve import SieveSession\n",
         "from ...components.imap import ImapSession\n",
         "from ...components.managesieve.client import SieveClient\n",
+        "from ...components.smtp import SmtpSession\n",
         "from imapclient import IMAPClient\n",
         "from sievelib.managesieve import Client\n",
+        "import smtplib\n",
         "import socket\n",
         "from .transport import MxrouteTransport\n",
         "from . import imap\n",

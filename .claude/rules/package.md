@@ -71,6 +71,9 @@ layer may call.
   - `baseline.py` — a saved probe per host, and drift from it: the
     comparison is a pure function over two probe records and what the
     active script requires.
+  - `send.py` — a finished message checked (`plan_send`, offline), then
+    handed to the server once (`execute_send`). Which address it is sent
+    as is decided in one function, `_envelope_sender`.
   - `extend.py` — matches added to a saved filter, given outright or taken
     from a message, and which of them it already has.
   - `flags.py` — marking messages read, flagged, or with keywords: a
@@ -159,8 +162,9 @@ layer may call.
     `ActionSpec` into Sieve actions, the `disabled_extensions` checks, and
     a placement or diff crossing to and from the component's records.
   - `mxroute/transport.py` — `MxrouteTransport`, communication only:
-    ManageSieve for rules and IMAP for mail, each half its own connection,
-    each operation one exchange handed to a layer-1 session.
+    ManageSieve for rules, IMAP for mail, and SMTP to send, each half its
+    own connection, each operation one exchange handed to a layer-1
+    session.
   - `mxroute/managesieve.py` — the transport's ManageSieve side:
     `sieve_session()` maps `Config` onto a `SieveSession`, and a failed
     connection or login gains MXroute's advice, in its message and in its
@@ -170,8 +174,12 @@ layer may call.
     onto an `ImapSession` (port 143 is STARTTLS, any other implicit TLS),
     with the full-address login advice and the hints that name mailctl's
     settings, in its message and in its `fields`.
-  - `mxroute/login.py` — `login_refused`, the `auth_failed` refusal both
-    halves raise, with the full-address advice only where the user setting
+  - `mxroute/smtp.py` — the same for sending: `smtp_session()` maps
+    `Config` onto an `SmtpSession` (587 and 2525 are STARTTLS, any other
+    implicit TLS), and `send_message()` words a refusal as MXroute means
+    it, `sender_refused` with what would allow the address.
+  - `mxroute/login.py` — `login_refused`, the `auth_failed` refusal every
+    half raises, with the full-address advice only where the user setting
     has no `@`.
   - `mxroute/records.py` — the translation between the neutral model and
     the `imap` component's own records.
@@ -203,6 +211,10 @@ layer may call.
     `IMPLEMENTATION` capability, with a plain-protocol fallback;
     `profile.py` holds a server's quirks as data, and `pigeonhole.py`
     carries none yet.
+  - `smtp/client.py` — `SmtpSession`, over smtplib: a login sent once, by
+    one method, whose answer is never quoted; a message sent to every
+    recipient or to none; and an answer lost after the text went out told
+    apart (`send_unconfirmed`) from a refusal.
   - `imap/client.py` — `ImapSession`, over IMAPClient, taking plain
     connection parameters: `LIST` / `LSUB` and the delimiter, create and
     subscribe (subscription confirmed by re-reading `LSUB`), the search and

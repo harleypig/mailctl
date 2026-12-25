@@ -1,4 +1,5 @@
-"""The ``mxroute`` transport: ManageSieve for rules, IMAP for mail.
+"""The ``mxroute`` transport: ManageSieve for rules, IMAP for mail, and
+SMTP submission to send.
 
 Communication only. Each half is its own connection, made when the
 session asks. Each operation is one exchange with the server, or a
@@ -9,21 +10,25 @@ verdict, and a server's answer or refusal comes back as data or a
 the dialect's (``dialect.py``) and the utilities'.
 """
 
+from collections.abc import Sequence
 from contextlib import ExitStack
 from email.message import Message
 
 from ... import MailctlError
 from ...components import imap as imap_component
 from ...components import managesieve as sieve_component
+from ...components import smtp as smtp_component
 from ...components.imap import alerts as imap_alerts
 from ...components.imap.client import ImapSession
 from ...components.managesieve import responses as sieve_responses
 from ...components.managesieve.client import SieveSession
+from ...components.smtp.client import SmtpSession
 from ...config import Config
 from ...criteria import Criteria
 from ..base import (
     MAIL,
     RULES,
+    SEND,
     FetchedMessage,
     FolderListing,
     FolderStatus,
@@ -38,16 +43,18 @@ from ..base import (
 from . import records
 from .imap import imap_session
 from .managesieve import sieve_session
+from .smtp import send_message, smtp_session
 
 __all__ = ["MxrouteTransport"]
 
 
 class MxrouteTransport(Transport):
-    """MXroute's two servers, each half connected when asked.
+    """MXroute's three servers, each half connected when asked.
 
     Made by :meth:`open` from a configuration, connected to nothing, or
-    directly from two layer-1 sessions (or stand-ins for them) already
-    open, either of which may be None for a half there is none of.
+    directly from layer-1 sessions (or stand-ins for them) already open,
+    any of which may be None for a half there is none of. The send half is
+    only ever made from a configuration, which says whose login it is.
     """
 
     name = "mxroute"
@@ -63,6 +70,7 @@ class MxrouteTransport(Transport):
     ):
         self.sieve = sieve
         self.imap = imap
+        self.smtp: SmtpSession | None = None
         self.config = config
         self.progress = progress
         self._stacks: dict[str, ExitStack] = {}
@@ -145,6 +153,13 @@ class MxrouteTransport(Transport):
             )
             self._stacks[RULES] = stack
 
+        elif half == SEND and self.smtp is None:
+            stack = ExitStack()
+            self.smtp = stack.enter_context(
+                smtp_session(self.config, progress=self._channel(SEND))
+            )
+            self._stacks[SEND] = stack
+
     # ------------------------------------------------------------------------
     def disconnect(self, half: str) -> None:
         stack = self._stacks.pop(half, None)
@@ -155,14 +170,19 @@ class MxrouteTransport(Transport):
         elif half == RULES:
             self.sieve = None
 
+        elif half == SEND:
+            self.smtp = None
+
         if stack is not None:
             stack.close()
 
     # ------------------------------------------------------------------------
     def dropped(self, error: BaseException) -> bool:
-        return imap_component.connection_lost(
-            error
-        ) or sieve_component.connection_lost(error)
+        return (
+            imap_component.connection_lost(error)
+            or sieve_component.connection_lost(error)
+            or smtp_component.connection_lost(error)
+        )
 
     # ########################################################################
     # The rule half, over ManageSieve
@@ -379,3 +399,35 @@ class MxrouteTransport(Transport):
     # ------------------------------------------------------------------------
     def message_count(self, folder: str) -> int:
         return self._imap().message_count(folder)
+
+    # ########################################################################
+    # The send half, over SMTP submission
+    # ########################################################################
+
+    # ------------------------------------------------------------------------
+    @property
+    def has_send(self) -> bool:
+        return self.config is not None
+
+    # ------------------------------------------------------------------------
+    def _smtp(self) -> tuple[SmtpSession, Config]:
+        """Return the submission session and whose it is, or raise if none
+        was opened."""
+        if self.smtp is None or self.config is None:
+            raise MailctlError(
+                "no SMTP session is open", code="internal_error"
+            )
+
+        return self.smtp, self.config
+
+    # ------------------------------------------------------------------------
+    def send_message(
+        self, sender: str, recipients: Sequence[str], source: bytes
+    ) -> str:
+        session, config = self._smtp()
+
+        return send_message(session, config, sender, recipients, source)
+
+    # ------------------------------------------------------------------------
+    def send_noop(self) -> None:
+        self._smtp()[0].noop()

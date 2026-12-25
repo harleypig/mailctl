@@ -10,7 +10,8 @@ without a server:
 
 ``config``       credential and endpoint resolution
 ``criteria``     the shared criteria model, to Sieve *and* to IMAP SEARCH
-``components``   one library per protocol: ``managesieve`` and ``imap``
+``components``   one library per protocol: ``managesieve``, ``imap``,
+                 and ``smtp``
 ``providers``    how one host uses them: ``mxroute``
 ``engine``       the session: the chosen provider, opened and closed
 ``utilities``    the work itself, for any front-end

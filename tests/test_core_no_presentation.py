@@ -274,6 +274,7 @@ def test_reveal_is_called_only_where_a_credential_is_handed_to_a_client():
     assert sites == {
         "components/managesieve/client": 1,
         "components/imap/client": 1,
+        "components/smtp/client": 1,
     }, (
         f"Secret.reveal() call sites changed: {sites}. Each one hands the "
         f"password to a connection method and nothing else; review the "

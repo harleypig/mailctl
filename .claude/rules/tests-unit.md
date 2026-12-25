@@ -93,6 +93,14 @@ docstring. Read the file before adding to it.
   sessions sharing nothing, the idle probe, the checkpoint, and every
   transport operation's kind pinned so a change of kind is a deliberate
   diff.
+- **Sending** (`test_smtp.py`, `test_utilities_send.py`) — the SMTP
+  session and its MXroute side against a server on the loopback address
+  that records what it was sent: a login sent once and its answer never
+  quoted, a refusal at each step, nothing sent twice, and a lost answer
+  told apart. The utility's tests are that a plan sends nothing, an
+  execute sends once, and a message to nobody, or a provider without
+  `send`, is refused. `tests/outgoing.py` is the finished message they and
+  the container tier send.
 - **Sieve extensions** (`test_extensions.py`) — the emit table checked
   against sievelib's `require` line over every rule shape, and
   `disabled_extensions`. Its ladder is in `test_config.py`.

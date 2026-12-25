@@ -4646,6 +4646,10 @@ def connection_parser(
         choices=SIEVE_TLS_MODES,
         **setting("sieve_tls"),
     )
+    group.add_argument("--smtp-host", dest="smtp_host", **setting("smtp_host"))
+    group.add_argument(
+        "--smtp-port", dest="smtp_port", type=int, **setting("smtp_port")
+    )
     group.add_argument(
         "--backup-dir",
         dest="backup_dir",
@@ -6943,6 +6947,13 @@ ERROR_TEXT = {
     "unknown_kind": lambda message, _: message,
     "unknown_provider": lambda message, _: message,
     "unknown_sort_key": lambda message, _: message,
+    "no_recipients": lambda message, _: message,
+    "recipients_refused": lambda message, _: message,
+    "login_method_missing": lambda message, _: message,
+    "message_unsafe": lambda message, _: message,
+    "send_refused": lambda message, _: message,
+    "send_unconfirmed": lambda message, _: message,
+    "sender_refused": lambda message, _: message,
     "unsupported": lambda message, _: message,
     "no_password": lambda _, fields: (
         f"{PROMPT_ENDED if fields.get('prompt_ended') else NO_PASSWORD}"
