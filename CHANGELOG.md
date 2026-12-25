@@ -15,16 +15,16 @@ BUG FIXES:
 * **`folder rename` no longer says "Nothing was renamed" when the folder was,
   or may have been, renamed** ([#724]). This happened when the connection
   failed during the rename.
-  * **For scripts and API clients, the error code changes in these cases.**
-    They were all reported as `rename_not_started`, which was wrong:
+  * **For scripts**, and API clients, the error code is corrected in these
+    cases, which were all reported as `rename_not_started`:
     * The server accepted the rename, and reading the folder list afterwards
       failed: now `rename_interrupted`. The error says the folder was
       renamed, what state the filters are in, and how to undo it.
     * The server never answered the rename: now `rename_unconfirmed` (new).
       The error says the folder may have been renamed and how to check.
-  * A rename with no filter to change, whose subscriptions could not be read
-    afterwards, was reported as `rename_not_activated`. It is now
-    `rename_interrupted`.
+  * **For scripts**, a rename with no filter to change, whose subscriptions
+    could not be read afterwards, was reported as `rename_not_activated`. It
+    is now `rename_interrupted`.
   * A rename the server refused is still `rename_not_started`.
   * `folder_list_failed` now has `fields.accepted`, `true` where the server
     had already accepted a folder change.
