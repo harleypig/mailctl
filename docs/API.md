@@ -373,8 +373,10 @@ was shown is what runs.
   `rename_interrupted` or `rename_not_activated`, lists the subscription
   changes that failed or were not tried in the error's
   `fields.subscriptions_not_made`, in the same form. It is empty where every
-  change was made. One the server never answered is `rename_unconfirmed`: the
-  folder may have been renamed, so read `folder.list` before trying again.
+  change was made.
+* **A rename the server never answered** fails as `rename_unconfirmed`
+  instead: the folder may have been renamed, so read `folder.list` before
+  trying again.
 * `filter.apply.execute`, `mail.move.execute`, and `mail.delete.execute`
   hold the plan to its own ceiling again. Those three and
   `mail.mark.execute` also check the folder's UIDVALIDITY again. A refusal

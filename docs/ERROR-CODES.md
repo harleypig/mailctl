@@ -148,7 +148,7 @@ A bad `--imap-port`, `--sieve-port`, or `--sieve-tls` is
 | `rename_not_started` | the rename failed before anything changed |
 | `rename_unconfirmed` | the connection failed before the server answered the rename, so the folder may have been renamed; the filter set was not changed. `folder list` shows which name is there: `fields.folder` is the old one and `fields.new` the new one |
 | `rename_not_activated` | the folder was renamed and the filter set stored, but it could not be activated |
-| `rename_interrupted` | the folder was renamed, but a later step failed: any filters into it still file into the old name, or its subscriptions were not all carried over |
+| `rename_interrupted` | the folder was renamed, but a later step failed: any filters for it still use the old name, or its subscriptions were not all carried over |
 
 ## Filters and filter sets
 

@@ -363,9 +363,18 @@ class FolderRenameResult:
 
 # ----------------------------------------------------------------------------
 def _rules_left(plan: FolderRenamePlan) -> str:
+    """How many filters the rename left behind, and what that means."""
     count = len({retarget.rule for retarget in plan.retargets})
+    subject, matches = (
+        ("1 filter still files", "it matches")
+        if count == 1
+        else (f"{count} filters still file", "they match")
+    )
 
-    return f"{count} filter{'s' if count != 1 else ''}"
+    return (
+        f"{subject} into the old name, so mail {matches} cannot be filed "
+        f"there."
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -465,12 +474,10 @@ def _interrupted(
     )
 
     filters = (
-        f", but the filter set {plan.script!r} {state}: {_rules_left(plan)} "
-        f"still file into the old name, so mail they match cannot be filed "
-        f"there."
+        f", but the filter set {plan.script!r} {state}: {_rules_left(plan)}"
         if plan.rules_change
-        else ". No filter files into it, so the filter set did not have to "
-        "change."
+        else ". No filter files into the old name, so the filter set did not "
+        "have to change."
     )
 
     before = (

@@ -578,6 +578,20 @@ def test_an_upload_failing_after_the_rename_says_how_to_undo(
 
 
 # ----------------------------------------------------------------------------
+def test_one_filter_left_behind_is_spoken_of_as_one(live, sieve, imap_config):
+    planned = plan(live, "Lists/GitHub", "Code")
+    sieve.fail_put = True
+
+    with pytest.raises(MailctlError) as caught:
+        execute_folder_rename(live, imap_config, planned)
+
+    assert (
+        "1 filter still files into the old name, so mail it matches cannot "
+        "be filed there."
+    ) in str(caught.value)
+
+
+# ----------------------------------------------------------------------------
 def test_an_activation_failure_after_the_store_says_it_was_stored(
     live, sieve, mailbox, imap_config
 ):
@@ -951,7 +965,8 @@ def test_a_rename_not_read_back_with_no_filter_to_change_says_so(
 
     assert caught.value.code == "rename_interrupted"
     assert "'INBOX.spam' was renamed to 'INBOX.Junk'" in message
-    assert "No filter files into it" in message
+    assert caught.value.fields["subscriptions_not_made"] == []
+    assert "No filter files into the old name" in message
     assert "still file into" not in message
     assert "'mailctl folder rename INBOX.Junk INBOX.spam'" in message
     assert "put_script" not in sieve.names()
