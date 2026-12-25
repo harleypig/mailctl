@@ -28,6 +28,7 @@ stores (ADR 0007). One module per subject:
 ``backup``     backing up the active script, and restoring one
 ``baseline``   a saved probe per host, and drift from it
 ``backup_files`` writing a backup's exact bytes to disk
+``compose``    building a reply, as the message to be sent
 ``extend``     adding matches to a filter already saved
 ``flags``      marking messages read, flagged, or with keywords
 ``folders``    listing, subscribing, and planning a rule's target folder
@@ -49,6 +50,7 @@ from . import (
     backup,
     backup_files,
     baseline,
+    compose,
     events,
     extend,
     flags,
@@ -74,6 +76,7 @@ __all__ = [
     "backup",
     "backup_files",
     "baseline",
+    "compose",
     "events",
     "extend",
     "flags",
