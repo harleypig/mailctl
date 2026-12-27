@@ -19,6 +19,11 @@ Three hazards this file exists to remove:
 * A test that forgot to patch ``IMAPClient`` would open a socket. The
   ``no_network`` fixture below turns that into an immediate named failure
   rather than a slow, flaky pass against a real host.
+
+The fixture above is a monkeypatch, and a test that undoes the monkeypatch
+would take it with it, along with the settings that keep the suite off a real
+account -- which is what happened on 2026-12-24 (#758). ``net_guard`` is
+installed at import instead, so it survives that.
 """
 
 import datetime
@@ -29,6 +34,7 @@ import re
 import socket
 from types import SimpleNamespace
 
+import net_guard
 import pytest
 from imapclient import SocketTimeout
 from imapclient import exceptions as imapclient_exceptions
@@ -39,6 +45,9 @@ from mailctl.components.imap import client as imap_client
 from mailctl.config import Config, Secret
 from mailctl.engine import Session
 from mailctl.providers.mxroute.imap import new_imap_session
+
+# Not a fixture: a guard a test can undo is no guard (#758).
+net_guard.install()
 
 # ############################################################################
 # Environment isolation

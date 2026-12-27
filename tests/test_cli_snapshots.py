@@ -4029,7 +4029,9 @@ def run_scenario(argv, options, imap, script, monkeypatch, tmp_path) -> str:
     except SystemExit as exc:
         code = f"SystemExit({exc.code})"
 
-    monkeypatch.undo()
+    # The suite's settings stay in place: undoing them here is what let a
+    # test reach a real account on 2026-12-24 (#758). The record below is
+    # built from these capture objects, not from ``sys.stdout``.
 
     def scrub(text: str) -> str:
         text = text.replace(str(tmp_path), "<TMP>")
