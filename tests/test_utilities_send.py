@@ -2,13 +2,15 @@
 its copy kept in the sent folder (#536), and the message it answers marked
 as answered (#537)."""
 
+import json
 from dataclasses import replace
 
 import pytest
 from outgoing import From, Outgoing
 from test_providers import BARE, FAKE, BareTransport, FakeTransport
 
-from mailctl import MailctlError
+from mailctl import MailctlError, cli, json_output
+from mailctl.components.imap.client import ONLY_READ
 from mailctl.config import Config
 from mailctl.engine import Session
 from mailctl.providers.base import MAIL, SEND, FolderListing
@@ -269,17 +271,17 @@ def test_with_no_folder_the_message_goes_and_the_result_says_no_copy(
 
 # ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
-    ("code", "kept"),
+    ("code", "kept", "reason"),
     [
-        ("append_failed", False),
-        ("append_unconfirmed", None),
-        ("connection_failed", False),
-        ("auth_failed", False),
+        ("append_failed", False, "append_failed"),
+        ("append_unconfirmed", None, "append_unconfirmed"),
+        ("connection_failed", False, "copy_not_kept"),
+        ("auth_failed", False, "copy_not_kept"),
     ],
 )
 @pytest.mark.parametrize("dropped", [False, True])
 def test_a_failed_copy_is_reported_and_nothing_is_sent_again(
-    session, monkeypatch, code, kept, dropped
+    session, monkeypatch, code, kept, reason, dropped
 ):
     """Red if the error is raised, which reads as a send that failed; if the
     message goes twice; or if the append goes twice, as it would if it were
@@ -302,9 +304,10 @@ def test_a_failed_copy_is_reported_and_nothing_is_sent_again(
     assert len(tried) == 1
     assert (result.recipients, result.answer) == ((ANN, BOB), "taken")
     assert (result.copy.kept, result.copy.folder) == (kept, SENT)
-    assert result.copy.reason == code
+    assert result.copy.reason == reason
     assert result.copy.error is not None
-    assert result.copy.error.code == code
+    assert result.copy.error.code == reason
+    assert result.copy.error.fields == {"met": code}
     assert result.copy.error.__cause__ is error
 
 
@@ -335,7 +338,7 @@ def failed_copy(session, monkeypatch, error) -> send.CopyResult:
             "connection_failed",
             OSError("refused"),
             "the message was sent, but no copy was kept in 'INBOX.Sent' -- "
-            "the transport's words",
+            "mailctl could not connect to the mail server.",
         ),
         (
             "append_unconfirmed",
@@ -349,8 +352,8 @@ def failed_copy(session, monkeypatch, error) -> send.CopyResult:
 def test_a_failed_copy_says_first_that_the_message_was_sent(
     session, monkeypatch, code, cause, expected
 ):
-    """Only the append's own errors give way to their cause: a login's may
-    hold what the transport took care to leave out."""
+    """Only what the server answered is quoted: the cause of a login error
+    may hold what the transport took care to leave out."""
     error = MailctlError(
         "the transport's words", code=code, fields={"half": "mail"}
     )
@@ -360,7 +363,6 @@ def test_a_failed_copy_says_first_that_the_message_was_sent(
 
     assert str(told) == expected
     assert str(told).startswith("the message was sent")
-    assert told is not None and told.fields["half"] == "mail"
 
 
 # ----------------------------------------------------------------------------
@@ -572,11 +574,13 @@ def test_a_renumbered_folder_marks_nothing_and_says_so_after_the_send(
     assert len(session.connection.sent) == 1
     assert stores == []
     assert result.answered.marked is False
-    assert result.answered.reason == "uidvalidity_changed"
+    assert result.answered.reason == "answered_failed"
+    assert result.answered.error is not None
+    assert result.answered.error.fields == {"met": "uidvalidity_changed"}
     assert str(result.answered.error) == (
         "the message was sent, but the message it answers, in 'INBOX', was "
         "not marked as answered -- the server has renumbered the folder, so "
-        "its UID may now name another message"
+        "its UID may now name another message."
     )
 
 
@@ -612,7 +616,9 @@ def test_an_original_gone_by_the_send_is_reported(session, stores):
 
     result = answer(session)
 
-    assert (result.marked, result.reason) == (False, "no_such_message")
+    assert (result.marked, result.reason) == (False, "answered_failed")
+    assert result.error is not None
+    assert result.error.fields == {"met": "no_such_message"}
     assert stores == []
 
 
@@ -621,7 +627,7 @@ def test_an_original_gone_by_the_send_is_reported(session, stores):
     ("code", "text"),
     [
         (FLAGS_FAILED, "NO [NOPERM] not here"),
-        ("folder_unopenable", "the transport's words"),
+        ("folder_unopenable", "NO [NOPERM] not here"),
     ],
     ids=["store", "read-only-folder"],
 )
@@ -630,12 +636,13 @@ def test_a_refused_mark_is_reported(session, stores, code, text):
 
     result = answer(session)
 
-    assert (result.marked, result.reason) == (False, code)
+    assert (result.marked, result.reason) == (False, "answered_failed")
     assert str(result.error) == (
         f"the message was sent, but the message it answers, in 'INBOX', was "
         f"not marked as answered -- {text}"
     )
     assert result.error is not None
+    assert result.error.fields == {"met": code}
     assert result.error.__cause__ is stores.error
     assert len(stores) == 1
 
@@ -679,21 +686,27 @@ def test_a_connection_lost_opening_the_folder_means_not_marked(
 
     result = answer(session)
 
-    assert (result.marked, result.reason) == (False, "folder_select_failed")
+    assert (result.marked, result.reason) == (False, "answered_failed")
 
 
 # ----------------------------------------------------------------------------
-@pytest.mark.parametrize("code", ["fetch_failed", "auth_failed"])
+@pytest.mark.parametrize(
+    ("code", "text"),
+    [
+        ("fetch_failed", "EOF"),
+        ("auth_failed", "the mail server refused the login."),
+    ],
+)
 def test_a_mark_that_cannot_be_checked_is_unknown(
-    session, monkeypatch, stores, code
+    session, monkeypatch, stores, code, text
 ):
-    """Accepted, and then the read that would confirm it fails. A login's
-    cause is not shown: the transport left it out on purpose."""
+    """Accepted, and then the read that would confirm it fails. The cause
+    of a login error is not shown: the transport left it out on purpose."""
     real = FakeTransport.message_flags
 
     def once(self, folder, uid):
         if stores:
-            raise failure(code, "private")
+            raise failure(code, "EOF")
 
         return real(self, folder, uid)
 
@@ -702,7 +715,7 @@ def test_a_mark_that_cannot_be_checked_is_unknown(
     result = answer(session)
 
     assert (result.marked, result.reason) == (None, "answered_unconfirmed")
-    assert "private" not in str(result.error)
+    assert str(result.error).endswith(f"so the mark may be there -- {text}")
 
 
 # ----------------------------------------------------------------------------
@@ -744,9 +757,20 @@ def test_the_copy_is_kept_before_the_mark(session, monkeypatch, stores):
 
 
 # ----------------------------------------------------------------------------
-def test_a_failed_copy_does_not_stop_the_mark(session, monkeypatch, stores):
+@pytest.mark.parametrize(
+    "error",
+    [
+        failure("append_failed"),
+        failure("append_unconfirmed"),
+        BrokenPipeError("unforeseen"),
+    ],
+    ids=["append_failed", "append_unconfirmed", "copy_unexpected"],
+)
+def test_a_failed_copy_does_not_stop_the_mark(
+    session, monkeypatch, stores, error
+):
     def refuse(*_):
-        raise failure("append_failed")
+        raise error
 
     monkeypatch.setattr(FakeTransport, "append_message", refuse)
 
@@ -786,8 +810,11 @@ def test_a_login_the_copy_was_refused_is_not_sent_again(
     result = answer(session, send.CopyPlan(SENT, ""))
 
     assert connects == [SEND, MAIL]
-    assert (result.marked, result.reason) == (False, code)
-    assert str(result.error).endswith(" -- the transport's words")
+    assert (result.marked, result.reason) == (False, "answered_failed")
+    assert result.error is not None
+    assert result.error.fields == {"met": code}
+    assert "the transport's words" not in str(result.error)
+    assert "private" not in str(result.error)
     assert stores == []
 
 
@@ -804,3 +831,113 @@ def test_a_reply_not_known_to_be_sent_marks_nothing(
         answer(session)
 
     assert stores == []
+
+
+# ############################################################################
+# No error met after the send reads as a send to try again
+# ############################################################################
+
+# Every field a front-end's advice, or a client's own retry, is built from.
+ADVICE = {
+    "advice": "check_settings",
+    "reason": "cannot reach h:993 -- refused",
+    "settings": ("imap_host", "imap_port"),
+    "login_sent": False,
+    "operation": "mail search",
+    "given": 42,
+    "current": 43,
+}
+
+AFTER_SEND = {
+    "append_failed",
+    "append_unconfirmed",
+    "copy_not_kept",
+    "copy_unexpected",
+    "answered_failed",
+    "answered_not_kept",
+    "answered_unconfirmed",
+    "answered_unexpected",
+}
+
+
+# ----------------------------------------------------------------------------
+def assert_no_resend(told: MailctlError | None, met: str) -> None:
+    """However ``told`` is shown, it opens with the news that the message
+    went, and nothing in it suggests doing anything again."""
+    assert told is not None
+    assert told.code in AFTER_SEND
+    assert told.fields == {"met": met}
+
+    document = json.loads(
+        json.dumps(json_output.error(str(told), told.code, told.fields))
+    )["error"]
+
+    assert document["code"] == told.code
+    assert document["fields"] == {"met": met}
+
+    for text in (str(told), cli.error_text(told), document["message"]):
+        assert text.startswith("the message was sent, but ")
+        assert "again" not in text
+        assert "safe to" not in text
+        assert "--imap" not in text
+        assert "--uidvalidity" not in text
+        assert "Run '" not in text
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("met", sorted(cli.ERROR_TEXT))
+def test_no_error_met_after_the_send_suggests_another(
+    session, monkeypatch, stores, met
+):
+    """Whichever of mailctl's errors is met, and at each step that can meet
+    one. Red if an error's own text, code, or fields are passed on."""
+    error = MailctlError(
+        f"fetch failed{ONLY_READ}. Try again from a network you trust.",
+        code=met,
+        fields=ADVICE,
+    )
+    error.__cause__ = OSError("EOF")
+    copy = send.CopyPlan(SENT, "")
+    real = FakeTransport.message_flags
+
+    def fail(*_):
+        raise error
+
+    def fail_once_stored(self, folder, uid):
+        return fail() if stores else real(self, folder, uid)
+
+    def result():
+        plan = send.plan_send(session, REPLY, copy)
+
+        return send.execute_send(session, plan)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(FakeTransport, "append_message", fail)
+        assert_no_resend(result().copy.error, met)
+
+    session.connection.flags.clear()
+    stores.clear()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(FakeTransport, "message_flags", fail)
+        assert_no_resend(result().answered.error, met)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(FakeTransport, "message_flags", fail_once_stored)
+        assert_no_resend(result().answered.error, met)
+
+    session.connection.flags.clear()
+    stores.clear()
+    stores.error = error
+    assert_no_resend(result().answered.error, met)
+
+
+# ----------------------------------------------------------------------------
+def test_an_error_wrapped_in_another_of_mailctl_s_is_not_quoted(
+    session, stores
+):
+    """Its text may hold advice as the outer one's may."""
+    stores.error = failure()
+    stores.error.__cause__ = MailctlError(f"no{ONLY_READ}", code="x")
+
+    assert_no_resend(answer(session).error, FLAGS_FAILED)

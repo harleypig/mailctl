@@ -1,5 +1,6 @@
-"""Sending a message: checked and shown first, then sent once, a copy kept
-in the folder for sent mail, and the message it answers marked as answered.
+"""Sending a message: it is checked and shown first, then sent once; then a
+copy is kept in the folder for sent mail, and the message it answers is
+marked as answered.
 
 :func:`plan_send` takes a finished message and is offline: it fixes who the
 message goes from and to, and its exact bytes, and refuses one that could
@@ -15,6 +16,12 @@ had gone would invite a second one. The result says what became of it.
 Where the message is a reply, marking the original as answered comes last,
 on the same terms. The copy goes first because it is the user's record of
 what was sent, and an interrupt costs whatever is left to do.
+
+An error met after the send must never read as a send to try again, however
+a front-end shows it. So it has a code of its own, never the one it met: a
+front-end adds advice, or tries again, by the code and the fields. The code
+it met is the field ``met``, and none of that error's fields or advice is
+passed on (:func:`_after_send`, :func:`_detail`).
 
 Building the message, and checking the addresses in it, is not done here.
 """
@@ -38,7 +45,7 @@ SEEN = "\\Seen"
 ANSWERED = "\\Answered"
 
 # Why no copy is kept, known before anything is sent. After a send the
-# reason can also be the code of the error the copy met.
+# reason can also be the code of the result's error.
 NOT_PLANNED = "not_planned"
 NO_MAIL_CONNECTION = "no_mail_connection"
 NO_SENT_FOLDER = "no_sent_folder"
@@ -53,8 +60,37 @@ UNCONFIRMED = "append_unconfirmed"
 # The copy met an error mailctl did not expect, so nobody knows either.
 UNEXPECTED = "copy_unexpected"
 
+# What an error met after a send says, by its code. The error's own text is
+# never shown, since it may say that the step is safe to try again. For the
+# first group its cause is shown: what the server or the connection answered.
+ANSWERED_BY_SERVER = frozenset(
+    {
+        "append_failed",
+        "append_unconfirmed",
+        "fetch_failed",
+        "flags_failed",
+        "folder_select_failed",
+        "folder_unopenable",
+    }
+)
+DETAILS = {
+    "answered_not_kept": "the server accepted the mark but did not keep it.",
+    "auth_failed": "the mail server refused the login.",
+    "connection_failed": "mailctl could not connect to the mail server.",
+    "no_such_message": "it is no longer there.",
+    "no_uidvalidity": (
+        "the server does not say how the folder is numbered, so its UID may "
+        "now name another message."
+    ),
+    "tls_failed": "no secure connection to the mail server could be made.",
+    "uidvalidity_changed": (
+        "the server has renumbered the folder, so its UID may now name "
+        "another message."
+    ),
+}
+
 # Why no message is marked as answered, known before anything is sent.
-# After a send the reason can also be the code of the error the mark met.
+# After a send the reason can also be the code of the result's error.
 NOT_A_REPLY = "not_a_reply"
 MARK_UNSUPPORTED = "mark_unsupported"
 
@@ -77,7 +113,7 @@ class Message(Protocol):
     ``recipients`` holds each once. ``unreadable`` is any recipient left
     out because it could not be read. ``as_bytes`` is the whole message,
     ASCII with CRLF line ends. ``answers`` is the message it replies to,
-    None where it is no reply.
+    None where it is no reply or the original was not read from a folder.
     """
 
     @property
@@ -117,9 +153,9 @@ class CopyResult:
     ``kept`` is None where the connection was lost before the server
     answered, or mailctl met an error it did not expect, so the copy may be
     in ``folder``. ``reason`` is empty where it was kept, and otherwise the
-    plan's reason, or the code of ``error``, the error the copy met. The
-    text of ``error`` says first that the message was sent; the error as it
-    was raised is its cause.
+    plan's reason, or the code of ``error``. The text of ``error`` says
+    first that the message was sent; its ``met`` field is the code of the
+    error the copy met, and that error is its cause.
     """
 
     kept: bool | None = False
@@ -145,9 +181,8 @@ class AnsweredResult:
     """Whether the message a sent reply answers is marked as answered.
 
     ``marked`` is None where nobody knows. ``reason`` is empty where it is
-    marked, and otherwise the plan's reason, or the code of ``error``, whose
-    text says first that the message was sent; the error as it was raised is
-    its cause.
+    marked, and otherwise the plan's reason, or the code of ``error``, which
+    is made as the copy's is.
     """
 
     marked: bool | None = False
@@ -326,40 +361,78 @@ def _keep_copy(session: Session, plan: SendPlan) -> CopyResult:
 # ----------------------------------------------------------------------------
 def _copy_error(folder: str, error: Exception) -> MailctlError:
     """``error``, met by the copy, worded for a user whose message has
-    gone, with the error itself as its cause."""
+    gone. Its codes are literals, and not the constants they equal, for the
+    test that finds every code by reading the source."""
     if not isinstance(error, MailctlError):
-        # Its type alone: the text of an error nobody foresaw may hold
-        # anything, a password included.
-        told = MailctlError(
-            f"the message was sent, but mailctl met an unexpected error "
-            f"while keeping a copy in {folder!r}, so the copy may be there "
-            f"-- {type(error).__name__}",
+        return _after_send(
+            f"mailctl met an unexpected error while keeping a copy in "
+            f"{folder!r}, so the copy may be there",
+            error,
             code="copy_unexpected",
         )
 
-    elif error.code == UNCONFIRMED:
-        told = MailctlError(
-            f"the message was sent, but the connection was lost before the "
-            f"server said whether it kept a copy in {folder!r}, so the copy "
-            f"may be there -- {error.__cause__ or error}",
-            code=UNCONFIRMED,
-            fields=error.fields,
+    if error.code == UNCONFIRMED:
+        return _after_send(
+            f"the connection was lost before the server said whether it kept "
+            f"a copy in {folder!r}, so the copy may be there",
+            error,
+            code="append_unconfirmed",
         )
 
-    else:
-        # The transport's own words for a refusal repeat this sentence,
-        # so the server's are shown; any other error has its own.
-        detail = error.__cause__ if error.code == REFUSED else None
-        told = MailctlError(
-            f"the message was sent, but no copy was kept in {folder!r} -- "
-            f"{detail or error}",
-            code=error.code or REFUSED,
-            fields=error.fields,
-        )
+    text = f"no copy was kept in {folder!r}"
 
+    if error.code == REFUSED:
+        return _after_send(text, error, code="append_failed")
+
+    return _after_send(text, error, code="copy_not_kept")
+
+
+# ----------------------------------------------------------------------------
+def _after_send(text: str, error: BaseException, *, code: str) -> MailctlError:
+    """The error for a step after the send that met ``error``: ``text``
+    behind the news that the message went, then what went wrong.
+
+    ``met`` is the only field. The met error's own would have a front-end
+    advise, or do, what was right before the send: ``login_sent`` false says
+    a request may be tried again.
+    """
+    met = error.code if isinstance(error, MailctlError) else None
+    told = MailctlError(
+        f"the message was sent, but {text} -- {_detail(error)}",
+        code=code,
+        fields={} if met is None else {"met": met},
+    )
     told.__cause__ = error
 
     return told
+
+
+# ----------------------------------------------------------------------------
+def _detail(error: BaseException) -> str:
+    """What went wrong, in words that hold no advice.
+
+    A code this module does not know is named and nothing more, so an error
+    that comes to give advice later cannot bring it here.
+    """
+    if not isinstance(error, MailctlError):
+        # Its type alone: the text of an error nobody foresaw may hold
+        # anything, a password included.
+        return type(error).__name__
+
+    cause = error.__cause__
+
+    if (
+        error.code in ANSWERED_BY_SERVER
+        and cause is not None
+        and not isinstance(cause, MailctlError)
+    ):
+        return str(cause)
+
+    # Never the cause of any other: the cause of a login error may hold what
+    # the transport took care to leave out.
+    return DETAILS.get(
+        error.code or "", f"mailctl met the error {error.code!r}."
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -371,13 +444,20 @@ def _mark_answered(
     A failure of any kind is returned, as the copy's is. Where the copy
     could not connect or log in, this does not try to: that could send a
     refused password again (#704 - refused login repeated).
+
+    A folder made again between the check and the mark, about one round trip
+    apart, can still have the wrong message marked (#773 - a check that can
+    be out of date).
     """
     original, reason = plan.answered.original, plan.answered.reason
 
     if original is None or reason:
         return AnsweredResult(False, reason or NOT_A_REPLY)
 
-    if copy.error is not None and copy.error.code in LOGIN_FAILURES:
+    if (
+        copy.error is not None
+        and copy.error.fields.get("met") in LOGIN_FAILURES
+    ):
         return _not_marked(original, copy.error.__cause__ or copy.error)
 
     accepted = False
@@ -404,8 +484,9 @@ def _mark_answered(
     except Exception as error:
         code = error.code if isinstance(error, MailctlError) else None
 
-        # A refusal leaves the connection open; a loss does not. An error
-        # of any other code came before the mark was sent.
+        # A refusal leaves the connection open; a loss does not. Until the
+        # mark is accepted, an error of any other code came before it was
+        # sent.
         lost = code == FLAG_REFUSED and MAIL not in session.opened
         unchecked = accepted and code != ANSWERED_NOT_KEPT
 
@@ -442,53 +523,39 @@ def _is_answered(session: Session, original: Original) -> bool:
 def _not_marked(
     original: Original, error: BaseException, unknown: bool = False
 ) -> AnsweredResult:
-    """The result where ``error`` was met marking ``original``, worded for a
-    user whose message has gone, with the error itself as its cause.
-    ``unknown`` is where the server may have marked it all the same."""
+    """The result where ``error`` was met marking ``original``. ``unknown``
+    is where the server may have marked it all the same."""
     subject = f"the message it answers, in {original.folder!r},"
-    code = error.code if isinstance(error, MailctlError) else None
-    detail: object = error
-
-    if code == "uidvalidity_changed":
-        detail = (
-            "the server has renumbered the folder, so its UID may now name "
-            "another message"
-        )
-
-    # Only this one gives way to its cause: a login's may hold what the
-    # transport took care to leave out.
-    elif code == FLAG_REFUSED:
-        detail = error.__cause__ or error
 
     if not isinstance(error, MailctlError):
-        # Its type alone, as for the copy.
-        unknown = True
-        told = MailctlError(
-            f"the message was sent, but mailctl met an unexpected error "
-            f"while marking {subject} as answered, so it may not be marked "
-            f"-- {type(error).__name__}",
+        told = _after_send(
+            f"mailctl met an unexpected error while marking {subject} as "
+            f"answered, so the mark may be there",
+            error,
             code="answered_unexpected",
         )
 
-    elif unknown:
-        told = MailctlError(
-            f"the message was sent, but mailctl could not tell whether "
-            f"{subject} was marked as answered -- {detail}",
+        return AnsweredResult(None, "answered_unexpected", told)
+
+    if unknown:
+        told = _after_send(
+            f"mailctl could not tell whether {subject} was marked as "
+            f"answered, so the mark may be there",
+            error,
             code="answered_unconfirmed",
-            fields=error.fields,
         )
+
+        return AnsweredResult(None, "answered_unconfirmed", told)
+
+    text = f"{subject} was not marked as answered"
+
+    if error.code == ANSWERED_NOT_KEPT:
+        told = _after_send(text, error, code="answered_not_kept")
 
     else:
-        told = MailctlError(
-            f"the message was sent, but {subject} was not marked as answered "
-            f"-- {detail}",
-            code=error.code or FLAG_REFUSED,
-            fields=error.fields,
-        )
+        told = _after_send(text, error, code="answered_failed")
 
-    told.__cause__ = error
-
-    return AnsweredResult(None if unknown else False, told.code or "", told)
+    return AnsweredResult(False, told.code or "", told)
 
 
 # ----------------------------------------------------------------------------

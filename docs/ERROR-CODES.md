@@ -267,10 +267,12 @@ all come before the message is handed over, so it was not sent.
 | `copy_failed` | copying messages failed |
 | `append_failed` | the message was sent, but the server refused to put a copy of it in the sent folder. Do not send the message again |
 | `append_unconfirmed` | the message was sent, but the connection was lost before the server said whether it put a copy in the sent folder, so the copy may be there. Do not send the message again |
+| `copy_not_kept` | the message was sent, but no copy of it was kept in the sent folder; `fields.met` is the code of what went wrong. Do not send the message again |
 | `copy_unexpected` | the message was sent, but mailctl met an error it did not expect while putting a copy in the sent folder, so the copy may be there. Do not send the message again |
+| `answered_failed` | the message was sent, but the message it answers was not marked as answered; `fields.met` is the code of what went wrong. Do not send the message again |
 | `answered_not_kept` | the message was sent, but the message it answers was not marked as answered: the server accepted the mark and did not keep it. Do not send the message again |
-| `answered_unconfirmed` | the message was sent, but mailctl could not tell whether the message it answers was marked as answered, because the connection was lost or the check failed. Do not send the message again |
-| `answered_unexpected` | the message was sent, but mailctl met an error it did not expect while marking the message it answers, so that message may not be marked as answered. Do not send the message again |
+| `answered_unconfirmed` | the message was sent, but mailctl could not tell whether the message it answers was marked as answered, because the connection was lost or the check failed, so the mark may be there. Do not send the message again |
+| `answered_unexpected` | the message was sent, but mailctl met an error it did not expect while marking the message it answers, so the mark may be there. Do not send the message again |
 | `delete_failed` | deleting messages failed |
 | `partial_execution` | a pass over existing mail, or a move or delete of several messages, stopped part-way |
 | `filterset_list_failed` | listing the filter sets failed |
@@ -282,15 +284,16 @@ all come before the message is handed over, so it was not sent.
 | `filterset_activate_failed` | activating a filter set, or leaving none active, failed |
 | `internal_error` | a guard on mailctl's own use of itself; only a bug reaches it |
 
-No command or API method sends mail yet, so `append_failed`,
-`append_unconfirmed`, `copy_unexpected`, `answered_not_kept`,
-`answered_unconfirmed`, and `answered_unexpected` cannot be met today.
+No command or API method sends mail yet, so the codes that begin with
+`append_` or `answered_`, `copy_not_kept`, and `copy_unexpected` cannot be
+met today.
 
-**After a message is sent, a failure can also carry a code used
-elsewhere.** Keeping the copy or marking the message it answers can fail
-with, for example, `connection_failed`, `flags_failed`, `no_such_message`,
-or `uidvalidity_changed`. The error's text then starts with "the message was
-sent, but". Do not send the message again.
+**Once a command sends mail, a failure after the message has gone always has
+one of those codes.** Keeping the copy, or marking the message that a reply
+answers, can meet an error listed elsewhere on this page, such as
+`connection_failed` or `uidvalidity_changed`. That code is then in
+`fields.met`, and the error's text starts with "the message was sent, but".
+Whatever `fields.met` says, do not send the message again.
 
 **A `mail move`, `mail delete`, or `filter apply` of several messages that
 fails once started says which it reached.** The error's `fields` then hold

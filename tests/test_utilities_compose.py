@@ -578,7 +578,8 @@ def test_an_address_as_shown_reads_back(address):
 
 # ----------------------------------------------------------------------------
 def test_a_reply_says_which_message_it_answers_and_never_sends_it():
-    """Kept when a front-end edits the reply, since it is marked by it."""
+    """``answers`` survives a front-end's edit of the reply, since the
+    original is marked from it."""
     read = replace(ann(), uid=7, folder="INBOX.Shop", uidvalidity=42)
 
     made = replace(reply(read), body="Edited.\n")

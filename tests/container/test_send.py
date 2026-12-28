@@ -272,8 +272,8 @@ def reply_to(account, uid: int, before_send=lambda: None):
         made = build_reply(original, Address(account.user), text="Yes.\n")
         plan = send.plan_send(session, made, send.plan_copy(session, config))
 
-        # As a front-end that shows the original while the reply is
-        # written: the folder is the one selected.
+        # A front-end may show the original while the reply is written,
+        # which leaves its folder selected.
         read_message(session, FOLDER, uid)
         before_send()
 
@@ -316,8 +316,10 @@ def test_a_reply_leaves_the_original_answered(account, asked):
 # ----------------------------------------------------------------------------
 def test_a_folder_renumbered_before_the_send_marks_nothing(account, asked):
     """Another client deletes the folder and makes it again, so UID 1 is
-    another message, while this session still has the old one selected. Red
-    if the numbering is taken from that selection."""
+    another message. Red if the numbering is not checked. Taking it from the
+    folder as this session last opened it is mostly red here too, but not
+    every time; ``test_one_message_s_flags_are_read_on_a_fresh_selection`` is
+    what holds that."""
 
     def remake():
         with account.imap() as client:
@@ -330,9 +332,11 @@ def test_a_folder_renumbered_before_the_send_marks_nothing(account, asked):
 
     assert (result.answered.marked, result.answered.reason) == (
         False,
-        "uidvalidity_changed",
+        "answered_failed",
     )
     assert str(result.answered.error).startswith("the message was sent, but")
+    assert result.answered.error is not None
+    assert result.answered.error.fields == {"met": "uidvalidity_changed"}
     assert marks(account) == [set()]
     assert delivered(account.server, asked, made.subject)
 
@@ -349,8 +353,10 @@ def test_an_original_deleted_before_the_send_is_reported(account, asked):
 
     assert (result.answered.marked, result.answered.reason) == (
         False,
-        "no_such_message",
+        "answered_failed",
     )
+    assert result.answered.error is not None
+    assert result.answered.error.fields == {"met": "no_such_message"}
     assert marks(account) == [set()]
     assert delivered(account.server, asked, made.subject)
 
@@ -377,9 +383,11 @@ def test_a_folder_that_became_read_only_is_reported(account, asked):
 
     assert (result.answered.marked, result.answered.reason) == (
         False,
-        "folder_unopenable",
+        "answered_failed",
     )
     assert str(result.answered.error).startswith("the message was sent, but")
+    assert result.answered.error is not None
+    assert result.answered.error.fields == {"met": "folder_unopenable"}
     assert marks(account) == [{b"\\Flagged"}, set()]
     assert delivered(account.server, asked, made.subject)
 
