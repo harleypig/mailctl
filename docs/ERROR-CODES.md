@@ -267,9 +267,9 @@ all come before the message is handed over, so it was not sent.
 | `copy_failed` | copying messages failed |
 | `append_failed` | the message was sent, but the server refused to put a copy of it in the sent folder. Do not send the message again |
 | `append_unconfirmed` | the message was sent, but the connection was lost before the server said whether it put a copy in the sent folder, so the copy may be there. Do not send the message again |
-| `copy_not_kept` | the message was sent, but no copy of it was kept in the sent folder; `fields.met` is the code of what went wrong. Do not send the message again |
+| `copy_not_kept` | the message was sent, but no copy of it was kept in the sent folder, for a reason other than the server refusing the copy; `fields.met` is the code of what went wrong. Do not send the message again |
 | `copy_unexpected` | the message was sent, but mailctl met an error it did not expect while putting a copy in the sent folder, so the copy may be there. Do not send the message again |
-| `answered_failed` | the message was sent, but the message it answers was not marked as answered; `fields.met` is the code of what went wrong. Do not send the message again |
+| `answered_failed` | the message was sent, but the message it answers could not be marked as answered; `fields.met` is the code of what went wrong. Do not send the message again |
 | `answered_not_kept` | the message was sent, but the message it answers was not marked as answered: the server accepted the mark and did not keep it. Do not send the message again |
 | `answered_unconfirmed` | the message was sent, but mailctl could not tell whether the message it answers was marked as answered, because the connection was lost or the check failed, so the mark may be there. Do not send the message again |
 | `answered_unexpected` | the message was sent, but mailctl met an error it did not expect while marking the message it answers, so the mark may be there. Do not send the message again |

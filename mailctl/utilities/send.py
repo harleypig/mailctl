@@ -77,15 +77,15 @@ DETAILS = {
     "answered_not_kept": "the server accepted the mark but did not keep it.",
     "auth_failed": "the mail server refused the login.",
     "connection_failed": "mailctl could not connect to the mail server.",
-    "no_such_message": "it is no longer there.",
+    "no_such_message": "that message is no longer in the folder.",
     "no_uidvalidity": (
-        "the server does not say how the folder is numbered, so its UID may "
-        "now name another message."
+        "the server does not say how the folder is numbered, so the "
+        "message's UID may now name another message."
     ),
     "tls_failed": "no secure connection to the mail server could be made.",
     "uidvalidity_changed": (
-        "the server has renumbered the folder, so its UID may now name "
-        "another message."
+        "the server has renumbered the folder, so the message's UID may now "
+        "name another message."
     ),
 }
 
@@ -154,8 +154,9 @@ class CopyResult:
     answered, or mailctl met an error it did not expect, so the copy may be
     in ``folder``. ``reason`` is empty where it was kept, and otherwise the
     plan's reason, or the code of ``error``. The text of ``error`` says
-    first that the message was sent; its ``met`` field is the code of the
-    error the copy met, and that error is its cause.
+    first that the message was sent; its ``met`` field, absent where that
+    error has no code, is the code of the error the copy met, and that error
+    is its cause.
     """
 
     kept: bool | None = False
@@ -409,7 +410,8 @@ def _after_send(text: str, error: BaseException, *, code: str) -> MailctlError:
 
 # ----------------------------------------------------------------------------
 def _detail(error: BaseException) -> str:
-    """What went wrong, in words that hold no advice.
+    """What went wrong, in words that hold no advice of mailctl's. What the
+    server said is quoted as its own, since it may say to try again.
 
     A code this module does not know is named and nothing more, so an error
     that comes to give advice later cannot bring it here.
@@ -423,10 +425,10 @@ def _detail(error: BaseException) -> str:
 
     if (
         error.code in ANSWERED_BY_SERVER
-        and cause is not None
         and not isinstance(cause, MailctlError)
+        and (words := str(cause or "").strip())
     ):
-        return str(cause)
+        return f"the mail server or the connection reported: {words}"
 
     # Never the cause of any other: the cause of a login error may hold what
     # the transport took care to leave out.

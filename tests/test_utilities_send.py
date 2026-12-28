@@ -332,7 +332,7 @@ def failed_copy(session, monkeypatch, error) -> send.CopyResult:
             "append_failed",
             OSError("over quota"),
             "the message was sent, but no copy was kept in 'INBOX.Sent' -- "
-            "over quota",
+            "the mail server or the connection reported: over quota",
         ),
         (
             "connection_failed",
@@ -345,7 +345,7 @@ def failed_copy(session, monkeypatch, error) -> send.CopyResult:
             OSError("EOF"),
             "the message was sent, but the connection was lost before the "
             "server said whether it kept a copy in 'INBOX.Sent', so the copy "
-            "may be there -- EOF",
+            "may be there -- the mail server or the connection reported: EOF",
         ),
     ],
 )
@@ -436,6 +436,9 @@ def test_a_message_not_known_to_be_sent_leaves_no_copy(
 ORIGINAL = Original("INBOX", 7, 42)
 REPLY = replace(MESSAGE, answers=ORIGINAL)
 FLAGS_FAILED = "flags_failed"
+
+# What stands before words that are the server's, or the connection's.
+REPORTED = "the mail server or the connection reported: "
 
 
 # ----------------------------------------------------------------------------
@@ -580,7 +583,7 @@ def test_a_renumbered_folder_marks_nothing_and_says_so_after_the_send(
     assert str(result.answered.error) == (
         "the message was sent, but the message it answers, in 'INBOX', was "
         "not marked as answered -- the server has renumbered the folder, so "
-        "its UID may now name another message."
+        "the message's UID may now name another message."
     )
 
 
@@ -639,7 +642,7 @@ def test_a_refused_mark_is_reported(session, stores, code, text):
     assert (result.marked, result.reason) == (False, "answered_failed")
     assert str(result.error) == (
         f"the message was sent, but the message it answers, in 'INBOX', was "
-        f"not marked as answered -- {text}"
+        f"not marked as answered -- {REPORTED}{text}"
     )
     assert result.error is not None
     assert result.error.fields == {"met": code}
@@ -670,7 +673,7 @@ def test_a_connection_lost_during_the_mark_leaves_it_unknown(
     result = answer(session)
 
     assert (result.marked, result.reason) == (None, "answered_unconfirmed")
-    assert str(result.error).endswith(" -- socket error: EOF")
+    assert str(result.error).endswith(f" -- {REPORTED}socket error: EOF")
     assert "could not tell whether" in str(result.error)
     assert len(stores) == 1
     assert MAIL not in session.opened
@@ -693,7 +696,7 @@ def test_a_connection_lost_opening_the_folder_means_not_marked(
 @pytest.mark.parametrize(
     ("code", "text"),
     [
-        ("fetch_failed", "EOF"),
+        ("fetch_failed", f"{REPORTED}EOF"),
         ("auth_failed", "the mail server refused the login."),
     ],
 )
@@ -848,6 +851,9 @@ ADVICE = {
     "current": 43,
 }
 
+# A server's own words may suggest it.
+HINT = "Try again later"
+
 AFTER_SEND = {
     "append_failed",
     "append_unconfirmed",
@@ -863,7 +869,8 @@ AFTER_SEND = {
 # ----------------------------------------------------------------------------
 def assert_no_resend(told: MailctlError | None, met: str) -> None:
     """However ``told`` is shown, it opens with the news that the message
-    went, and nothing in it suggests doing anything again."""
+    went, and nothing mailctl says suggests doing anything again. Only words
+    named as the server's or the connection's may, and they come last."""
     assert told is not None
     assert told.code in AFTER_SEND
     assert told.fields == {"met": met}
@@ -877,6 +884,10 @@ def assert_no_resend(told: MailctlError | None, met: str) -> None:
 
     for text in (str(told), cli.error_text(told), document["message"]):
         assert text.startswith("the message was sent, but ")
+        assert (REPORTED in text) is (HINT in text)
+
+        text = text.partition(REPORTED)[0]
+
         assert "again" not in text
         assert "safe to" not in text
         assert "--imap" not in text
@@ -896,7 +907,7 @@ def test_no_error_met_after_the_send_suggests_another(
         code=met,
         fields=ADVICE,
     )
-    error.__cause__ = OSError("EOF")
+    error.__cause__ = OSError(f"NO [UNAVAILABLE] {HINT}")
     copy = send.CopyPlan(SENT, "")
     real = FakeTransport.message_flags
 
@@ -941,3 +952,28 @@ def test_an_error_wrapped_in_another_of_mailctl_s_is_not_quoted(
     stores.error.__cause__ = MailctlError(f"no{ONLY_READ}", code="x")
 
     assert_no_resend(answer(session).error, FLAGS_FAILED)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("cause", [OSError(), OSError(" "), None])
+def test_an_error_whose_cause_says_nothing_is_named_by_its_code(
+    session, stores, cause
+):
+    """Red if the text ends where the reason should stand."""
+    stores.error = failure()
+    stores.error.__cause__ = cause
+
+    assert str(answer(session).error).endswith(
+        " -- mailctl met the error 'flags_failed'."
+    )
+
+
+# ----------------------------------------------------------------------------
+def test_a_server_that_says_to_try_again_is_quoted_as_saying_it(
+    session, monkeypatch
+):
+    """Red if its words stand as mailctl's own, or are dropped."""
+    error = failure("append_failed", f"NO [UNAVAILABLE] {HINT}")
+    told = failed_copy(session, monkeypatch, error).error
+
+    assert str(told).endswith(f" -- {REPORTED}NO [UNAVAILABLE] {HINT}")
