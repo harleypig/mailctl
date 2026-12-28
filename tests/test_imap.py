@@ -1851,7 +1851,59 @@ def test_each_batch_is_held_to_the_value(imap_session, fake_imap, monkeypatch):
     assert caught.value.fields["failed"] == []
     assert caught.value.fields["left"] == list(range(251, MANY + 1))
     assert "may be partly applied" not in str(caught.value)
-    assert "The next batch was not sent." in str(caught.value)
+    assert "later batches were not touched" in str(caught.value)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("name", "write"),
+    [
+        (
+            "add_flags",
+            lambda s, uids: s.add_folder_flags("INBOX", uids, ["\\Seen"], 7),
+        ),
+        (
+            "remove_flags",
+            lambda s, uids: s.remove_folder_flags(
+                "INBOX", uids, ["\\Seen"], 7
+            ),
+        ),
+        (
+            "copy",
+            lambda s, uids: s.copy_messages("INBOX", uids, "INBOX.Lists", 7),
+        ),
+    ],
+    ids=["set", "clear", "copy"],
+)
+def test_each_batch_of_flags_or_copies_is_held_to_the_value(
+    imap_session, fake_imap, monkeypatch, name, write
+):
+    """As above, for the writes that are not a mail plan's. Red if one
+    SELECT serves every batch."""
+    fake_imap.uidvalidity["INBOX"] = 7
+    send = getattr(fake_imap, name)
+
+    def then_remade(*args):
+        send(*args)
+        fake_imap.uidvalidity["INBOX"] = 8
+
+    monkeypatch.setattr(fake_imap, name, then_remade)
+
+    with pytest.raises(MailctlError) as caught:
+        write(imap_session, list(range(1, MANY + 1)))
+
+    assert chunk_sizes(fake_imap, name) == [250]
+    assert caught.value.code == "partial_execution"
+    assert caught.value.fields == {
+        "folder": "INBOX",
+        "given": 7,
+        "current": 8,
+        "operation": "mail search",
+        "done": list(range(1, 251)),
+        "failed": [],
+        "left": list(range(251, MANY + 1)),
+    }
+    assert f"250 of {MANY} message(s)" in str(caught.value)
 
 
 # ----------------------------------------------------------------------------

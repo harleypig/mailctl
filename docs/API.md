@@ -387,10 +387,13 @@ was shown is what runs.
   the server no longer reports a UIDVALIDITY, `no_uidvalidity`, and touches
   nothing. There are two exceptions:
   * **A folder remade between two writes of one plan.** The writes already
-    made stay, and the rest are not sent. A large move or delete stopped
-    between its batches this way is `partial_execution`, and a
-    `filter.apply` over several folders is `apply_stopped`, with the failure's
-    own code as its `cause`.
+    made stay, and the rest are not sent. A change to more than 250
+    messages stopped between its batches this way is `partial_execution`,
+    whose `fields` list the UIDs `done` and `left`, with `failed` empty; for
+    a mark that both adds and removes flags, or an apply that flags and then
+    copies, they are those of the write that was stopped. A
+    `filter.apply` over several folders is `apply_stopped`, with the
+    failure's own code as its `cause`.
   * **A folder remade in the instant between mailctl's last check and a
     move.** The server may still apply that move to the new folder, as
     Dovecot does. Whether MXroute's server does is not tested.

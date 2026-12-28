@@ -342,7 +342,8 @@ def _stopped(exc: MailctlError, plan: MailActionPlan) -> MailctlError:
             f"folder, or in both."
         )
 
-    # None were, where the folder could not be opened for the next batch.
+    # None were, where the next batch was refused, or its folder could not
+    # be opened.
     if not failed:
         unsure = ""
 

@@ -1011,9 +1011,9 @@ class Transport(ABC):
         that batch and the later ones are not sent. The refusal is coded
         ``uidvalidity_changed``, or ``no_uidvalidity`` where the host now
         reports none, and either is ``partial_execution`` once a batch is
-        done. A host may still apply a move sent just before it learns that
-        the folder was made again. The other writes by UID open the folder
-        once and check it the same way; None checks nothing.
+        done. A host may still apply a move to a folder made again between
+        that opening and the move. The other writes by UID are checked the
+        same way; None checks nothing.
         """
 
     @abstractmethod

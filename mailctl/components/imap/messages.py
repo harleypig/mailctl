@@ -168,9 +168,8 @@ class PartialExecution(MailctlError):
         # source and a re-run copies it a second time.
         if not fields["failed"]:
             advice = (
-                "The next batch was not sent. Running the same command "
-                "again searches again, so mail already moved or deleted is "
-                "not matched twice."
+                "Running the same command again searches again, so mail "
+                "already moved or deleted is not matched twice."
             )
 
         elif fallback:

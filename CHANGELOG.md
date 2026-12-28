@@ -57,10 +57,15 @@ BUG FIXES:
     between showing you the change and making it.
   * **Now** mailctl asks the mail server again before it changes anything,
     and checks again as it makes each change. The command is refused with
-    `uidvalidity_changed`, the error it was already meant to give, and the
-    new message is left alone.
-  * **What remains:** a move sent in the instant after mailctl's last check
-    can still be applied to the new folder by the server.
+    `uidvalidity_changed`, the error it was already meant to give, and,
+    except as below, the new message is left alone.
+  * **What remains:** one very small gap. If the folder is made again in the
+    instant between mailctl's last check and a move, the server may still
+    move the new message. This can happen with `mail move`, `mail delete` to
+    the trash, and `filter apply --move-to`. The message is moved, not
+    deleted. Permanent deletes, flag changes and copies sent in that gap were
+    refused by our test server. Our test server does apply the move;
+    MXroute's has not been tested.
 
 ## 1.2.1
 

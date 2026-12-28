@@ -35,6 +35,7 @@ from ... import MailctlError
 from .alerts import ServerAlert, alert_in_line, alert_in_text
 from .folders import case_variant_hint, same_folder, selectable
 from .messages import (
+    BULK_CHUNK,
     FetchedMessage,
     MailActionPlan,
     MailActionResult,
@@ -1244,9 +1245,10 @@ class ImapSession:
         the UIDs the flag call would otherwise use. A failure after the
         first chunk raises :class:`PartialExecution` with the counts. Of
         several messages, the error's ``fields`` name the UIDs ``done``,
-        those of the chunk that ``failed``, and those ``left`` unsent. One
-        met opening the folder for a chunk sent none of it, so that chunk
-        is ``left``.
+        those of the chunk that ``failed``, and those ``left`` unsent.
+        Where opening the folder for a chunk fails, none of that chunk was
+        sent, so it is ``left``. Where that is the first chunk, the error
+        is raised as it is, naming no UIDs.
 
         Nothing here asks the user anything: whether a plan should run at
         all is the caller's decision, already made by the time this is
@@ -1416,6 +1418,46 @@ class ImapSession:
         )
 
     # ------------------------------------------------------------------------
+    def _checked_chunks(
+        self,
+        folder: str,
+        uids: list[int],
+        uidvalidity: int | None,
+        readonly: bool = False,
+    ) -> Iterator[list[int]]:
+        """``uids`` in chunks, ``folder`` selected and checked for each
+        (:meth:`_select_for_write`) just before it is given. A refusal after
+        the first is ``partial_execution``, with the UIDs as
+        :meth:`execute` names them."""
+        sent = 0
+
+        for chunk in chunked(uids):
+            try:
+                self._select_for_write(folder, uidvalidity, readonly)
+
+            except MailctlError as exc:
+                if not sent:
+                    raise
+
+                why = str(exc).rstrip(".")
+
+                raise MailctlError(
+                    f"{why} -- stopped part-way: {sent} of {len(uids)} "
+                    f"message(s) were fully processed, in batches of "
+                    f"{BULK_CHUNK}; later batches were not touched.",
+                    code="partial_execution",
+                    fields={
+                        **exc.fields,
+                        "done": uids[:sent],
+                        "failed": [],
+                        "left": uids[sent:],
+                    },
+                ) from exc
+
+            yield chunk
+            sent += len(chunk)
+
+    # ------------------------------------------------------------------------
     def uidvalidity(self, folder: str, fresh: bool = False) -> int | None:
         """The UIDVALIDITY of ``folder``: what its UIDs are valid under.
 
@@ -1514,22 +1556,21 @@ class ImapSession:
         if not uids or not flags:
             return
 
-        self._select_for_write(folder, uidvalidity)
         self._log(f"{verb} {flags} on {len(uids)} message(s) in {folder!r}")
 
         encoded = [flag.encode() for flag in flags]
 
-        try:
-            with self._waiting(self.write_timeout):
-                for chunk in chunked(uids):
+        for chunk in self._checked_chunks(folder, uids, uidvalidity):
+            try:
+                with self._waiting(self.write_timeout):
                     store(chunk, encoded)
 
-        except (IMAPClientError, OSError) as exc:
-            raise MailctlError(
-                f"could not {verb} flags in {folder!r} -- {exc}"
-                f"{_write_outcome(exc)}",
-                code="flags_failed",
-            ) from exc
+            except (IMAPClientError, OSError) as exc:
+                raise MailctlError(
+                    f"could not {verb} flags in {folder!r} -- {exc}"
+                    f"{_write_outcome(exc)}",
+                    code="flags_failed",
+                ) from exc
 
     # ------------------------------------------------------------------------
     def move(self, uids: list[int], destination: str) -> int:
@@ -1601,30 +1642,32 @@ class ImapSession:
         if not uids:
             return 0
 
-        self._select_for_write(folder, uidvalidity, readonly=True)
         self._log(f"COPY {len(uids)} message(s) to {destination!r}")
 
         copied = 0
 
-        try:
-            with self._waiting(self.write_timeout):
-                for chunk in chunked(uids):
+        for chunk in self._checked_chunks(
+            folder, uids, uidvalidity, readonly=True
+        ):
+            try:
+                with self._waiting(self.write_timeout):
                     client.copy(chunk, destination)
-                    copied += len(chunk)
 
-        except (IMAPClientError, OSError) as exc:
-            done = (
-                f" {copied} of {len(uids)} were copied before it failed, "
-                f"and copying again would copy them a second time."
-                if copied
-                else ""
-            )
+            except (IMAPClientError, OSError) as exc:
+                done = (
+                    f" {copied} of {len(uids)} were copied before it failed, "
+                    f"and copying again would copy them a second time."
+                    if copied
+                    else ""
+                )
 
-            raise MailctlError(
-                f"could not copy messages to {destination!r} -- {exc}"
-                f"{_write_outcome(exc)}.{done}",
-                code="copy_failed",
-            ) from exc
+                raise MailctlError(
+                    f"could not copy messages to {destination!r} -- {exc}"
+                    f"{_write_outcome(exc)}.{done}",
+                    code="copy_failed",
+                ) from exc
+
+            copied += len(chunk)
 
         return copied
 

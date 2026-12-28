@@ -189,7 +189,7 @@ def test_a_plan_is_refused_though_the_old_folder_is_still_open(
         execute()
 
     assert caught.value.code == "uidvalidity_changed"
-    assert "nothing in this folder was changed." in str(caught.value)
+    assert "nothing was changed with them." in str(caught.value)
     assert writes(mailbox) == set()
 
 
@@ -328,7 +328,7 @@ def test_a_folder_remade_during_a_pass_is_told_apart_from_those_done(
     assert caught.value.code == "apply_stopped"
     assert caught.value.fields["cause"] == "uidvalidity_changed"
     assert (
-        "nothing in this folder was changed. Done: 'INBOX'; not started"
+        "nothing was changed with them. Done: 'INBOX'; not started"
     ) in str(caught.value)
 
 

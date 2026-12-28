@@ -135,8 +135,8 @@ def remade(account) -> Remade:
 
 
 # ----------------------------------------------------------------------------
-def planned_mark(session, _config, add=(), remove=()):
-    plan = utilities.flags.plan_mark(session, FOLDER, [1], add, remove)
+def planned_mark(session, _config, add=(), remove=(), uids=(1,)):
+    plan = utilities.flags.plan_mark(session, FOLDER, list(uids), add, remove)
 
     return lambda: utilities.flags.execute_mark(session, plan)
 
@@ -245,26 +245,36 @@ def test_a_folder_remade_after_the_check_is_still_refused(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("name", "planned"),
+    [
+        ("move", planned_apply),
+        ("add_flags", lambda s, c: planned_mark(s, c, (SEEN,), uids=(1, 2))),
+        ("copy", OPERATIONS["apply-copy"][0]),
+    ],
+    ids=["move", "mark", "copy"],
+)
 def test_a_folder_remade_between_two_batches_stops_the_second(
-    remade, monkeypatch
+    remade, monkeypatch, name, planned
 ):
-    """Red if the folder is opened once for every batch: Dovecot applies a
-    MOVE sent on the old selection to the new folder's messages."""
+    """Red if the folder is opened once for every batch. Dovecot then
+    applies the MOVE to the new folder's messages, and refuses the others
+    itself, which is not mailctl's refusal."""
     remade.fill(count=2)
     config = load_config(argparse.Namespace())
-    move = IMAPClient.move
+    send = getattr(IMAPClient, name)
 
-    def then_remake(self, uids, destination):
-        move(self, uids, destination)
+    def then_remake(self, *args):
+        send(self, *args)
         remade.remake()
 
-    monkeypatch.setattr(IMAPClient, "move", then_remake)
+    monkeypatch.setattr(IMAPClient, name, then_remake)
     monkeypatch.setattr(
         imap_client, "chunked", lambda uids: [[uid] for uid in uids]
     )
 
     with engine.connect(config, rules=False) as session:
-        execute = planned_apply(session, config)
+        execute = planned(session, config)
 
         with pytest.raises(MailctlError) as caught:
             execute()

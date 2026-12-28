@@ -193,8 +193,8 @@ def stale(folder: str, given: int, current: int) -> MailctlError:
     return MailctlError(
         f"the UIDs for {folder!r} were valid under UIDVALIDITY {given}, but "
         f"the folder's is now {current}: the server has renumbered it, so "
-        f"they may name other messages. None was used, and nothing in "
-        f"this folder was changed.",
+        f"they may name other messages. None was used, and nothing was "
+        f"changed with them.",
         code="uidvalidity_changed",
         fields={
             "folder": folder,
