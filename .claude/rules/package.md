@@ -75,7 +75,9 @@ layer may call.
     as an `OutgoingMessage` a front-end lets its user edit before it is sent;
     and addresses read out of a header, with any unreadable one named rather
     than dropped. What the original holds is untrusted, so none of it may add
-    a header or a recipient; offline.
+    a header or a recipient. `answers` names the message the reply answers, by
+    folder, UID, and UIDVALIDITY, so that `send.py` can mark it as answered;
+    offline.
   - `identities.py` — the addresses the account may send as, its own and those
     the `send_as` setting names (`send_as_addresses`), each with what the host
     documents of it, which never refuses one; and the address a message was
@@ -85,9 +87,20 @@ layer may call.
     decided in one function, `_envelope_sender`. `plan_copy` finds the sent
     folder, by the server's mark, then the `sent_folder` setting, then the
     host's documented names, and never creates one. Once the message has gone,
-    a copy that fails for any reason but an interrupt is reported in the
-    result (`CopyResult`), not raised, since a raise would read as a send that
-    failed.
+    the copy is made first, and then the message a reply answers is marked
+    `\Answered`. If either fails for any reason but an interrupt, the failure
+    is reported in the result (`SendResult.copy`, `SendResult.answered`), not
+    raised, since a raise would read as a send that failed. The error in the
+    result opens with *the message was sent, but*. It has a code of its own.
+    Its only field is `met`, the code of the error the copy or the mark met,
+    left out where that error had none. The met error's own text and fields
+    are never passed on, because they may hold advice that would lead to a
+    second send. What the server answered may be quoted, as the server's
+    words. The mark reads the message's flags on a
+    fresh selection, then checks the UIDVALIDITY that selection reported, and
+    does both again after the flag is stored, because a server may accept a
+    flag and not keep it. If the copy could not connect or log in, the mark is
+    not tried.
   - `extend.py` — matches added to a saved filter, given outright or taken
     from a message, and which of them it already has.
   - `flags.py` — marking messages read, flagged, or with keywords: a
@@ -135,7 +148,11 @@ layer may call.
     and `ServerAlert` re-exported for a front-end to recognise one.
   - `uids.py` — a UID kept between runs, pinned to the folder's
     UIDVALIDITY and refused, before it is used, once the folder has been
-    renumbered; a UID the folder does not hold is refused.
+    renumbered; a UID the folder does not hold is refused. To carry out a
+    plan, use `recheck_uidvalidity`: it asks the server afresh, before
+    anything is written to the folder. `check_uidvalidity` may answer from the
+    folder as the connection already has it open, so it is for making a plan,
+    or for checking a read just made.
 - `mailctl/engine.py` — **the session**. `connect(config)` resolves the
   provider the configuration selects, refuses a setting it has no use for,
   lets its dialect validate the rest — all before any connection — and
@@ -245,7 +262,16 @@ layer may call.
     message put in a folder (`append_message`, which tells a lost answer,
     `append_unconfirmed`, apart from a refusal), `BODY.PEEK` reads under
     `EXAMINE`, and the UIDVALIDITY each `SELECT` or `EXAMINE` reports, kept
-    for the selected folder so reading it costs no round trip. Every `ALERT`
+    for the selected folder so reading it costs no round trip, unless the
+    caller asks for it `fresh`. One message's flags are read on a new
+    selection (`fetch_message_flags`, the transport's `message_flags`). Every
+    write by UID goes out on a selection made by `_select_for_write`, which
+    refuses the write unless that selection reports the UIDVALIDITY the plan
+    recorded. A write sent in batches is selected and checked again for each
+    batch. This narrows the gap between the check and the write, and does not
+    close it: Dovecot applies a MOVE to a folder made again after the
+    selection. Pass the plan's UIDVALIDITY to every new write by UID, since
+    None checks nothing. Every `ALERT`
     the server sends once TLS is up goes to `progress`, read by wrapping
     imaplib's response reader. The server's words on a login that fails, or in
     any alert read while logging in, whether or not the login is accepted, are
