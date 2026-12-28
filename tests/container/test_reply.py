@@ -133,6 +133,7 @@ def reply(account, text: str, *options: str):
 
 # ----------------------------------------------------------------------------
 def test_a_reply_from_the_mailboxs_own_address(account, sends, text):
+    """Red if the command sends the plan twice."""
     customer, subject = ask(account, account.user)
 
     result = reply(account, text, "--yes")
@@ -166,7 +167,7 @@ def test_a_reply_as_the_alias_the_message_was_sent_to(
     account, monkeypatch, sends, text
 ):
     """On a domain with Alias Sending on. The host's caution is shown, and
-    does not stop it."""
+    does not stop it. Red if ``--as-recipient`` is ignored."""
     account.user = new_user(ALIAS_SENDING_DOMAIN)
     monkeypatch.setenv("MAILCTL_USER", account.user)
     alias = f"sales@{ALIAS_SENDING_DOMAIN}"
@@ -189,7 +190,8 @@ def test_a_reply_as_the_alias_the_message_was_sent_to(
 def test_a_refused_from_says_why_and_nothing_is_sent_or_changed(
     account, sends, text
 ):
-    """The same reply on a domain with Alias Sending off."""
+    """The same reply on a domain with Alias Sending off. Red if
+    ``--as-recipient`` is ignored."""
     alias = f"sales@{DOMAIN}"
     customer, subject = ask(account, alias)
 
@@ -213,6 +215,7 @@ def test_a_refused_from_says_why_and_nothing_is_sent_or_changed(
 
 # ----------------------------------------------------------------------------
 def test_a_dry_run_sends_and_changes_nothing(account, sends, text):
+    """Red if ``--dry-run`` goes on to the question."""
     ask(account, account.user)
 
     result = reply(account, text, "--dry-run")
@@ -228,6 +231,7 @@ def test_a_dry_run_sends_and_changes_nothing(account, sends, text):
 def test_a_sent_folder_deleted_at_the_question_loses_only_the_copy(
     account, monkeypatch, sends, text
 ):
+    """Red if the copy's failure is not reported."""
     customer, subject = ask(account, account.user)
 
     def delete():
@@ -250,7 +254,8 @@ def test_a_sent_folder_deleted_at_the_question_loses_only_the_copy(
 def test_a_folder_remade_at_the_question_marks_nothing(
     account, monkeypatch, sends, text
 ):
-    """UID 1 is another message by then, and must not be marked."""
+    """UID 1 is another message by then, and must not be marked. Red if the
+    mark's failure is not reported."""
     customer, subject = ask(account, account.user)
 
     def remake():
