@@ -58,6 +58,9 @@ DEFAULT_MAX_MESSAGES = 500
 # Drafts. Each has a setting naming it, for a server that marks none.
 LEFT_OUT_ROLES = ("trash", "junk", "drafts")
 
+# The role of the folder a copy of each sent message goes to.
+SENT_ROLE = "sent"
+
 # Why a folder is left out of a pass over several: it is where the mail
 # goes, or one of LEFT_OUT_ROLES.
 DESTINATION = "destination"
@@ -483,6 +486,10 @@ def folder_roles(
     A folder still without a role that is named as one of the provider's
     aliases has the role the alias stands for, whichever other folder has
     it too.
+
+    ``sent_folder`` names a folder the same way, except that it takes no
+    role from a folder that has one: the trash named as the sent folder is
+    still left out of a pass over every folder.
     """
     roles = dict(listing.roles)
 
@@ -497,6 +504,11 @@ def folder_roles(
 
         if alias:
             roles.setdefault(folder, alias.role)
+
+    if config.sent_folder and SENT_ROLE not in listing.roles.values():
+        roles.setdefault(
+            session.dialect.normalize(config.sent_folder, listing), SENT_ROLE
+        )
 
     return roles
 

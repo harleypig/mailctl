@@ -1064,6 +1064,39 @@ def test_the_hosts_own_spam_folder_is_junk_beside_another(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("setting", "marks", "expected"),
+    [
+        pytest.param("Lists", {}, {"INBOX.Lists": "sent"}, id="named"),
+        pytest.param(
+            "Lists",
+            {"INBOX": "sent"},
+            {"INBOX": "sent"},
+            id="not-read-for-a-marked-role",
+        ),
+        pytest.param(
+            "Lists",
+            {"INBOX.Lists": "trash"},
+            {"INBOX.Lists": "trash"},
+            id="the-trash-stays-the-trash",
+        ),
+        pytest.param("spam", {}, {}, id="the-hosts-junk-stays-junk"),
+    ],
+)
+def test_sent_folder_names_a_folder_that_has_no_other_role(
+    sessions, imap_config, setting, marks, expected
+):
+    """Were the trash or the junk to become the sent folder, a pass over
+    every folder would read it."""
+    imap_config.sent_folder = setting
+
+    assert roles_of(sessions, imap_config, roles=marks) == {
+        **expected,
+        "INBOX.spam": "junk",
+    }
+
+
+# ----------------------------------------------------------------------------
 def test_a_pass_over_every_folder_leaves_out_the_hosts_spam_folder(
     sessions, imap_config
 ):

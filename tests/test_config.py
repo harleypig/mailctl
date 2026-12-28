@@ -1900,6 +1900,7 @@ def test_every_setting_records_a_source():
         "trash_folder",
         "junk_folder",
         "drafts_folder",
+        "sent_folder",
         "delete_mode",
         "folder_alias_notice",
         "disabled_extensions",
@@ -1912,6 +1913,28 @@ def test_the_imap_host_records_that_it_was_copied_from_the_host():
 
     assert config.sources["imap_host"] == Source(DERIVED, "host")
     assert config.sources["imap_host"].describe() == "same as host"
+
+
+# ----------------------------------------------------------------------------
+def test_the_sent_folder_is_unset_then_the_files_then_the_variables(
+    monkeypatch, tmp_path
+):
+    assert load_config(argparse.Namespace(host="h")).sent_folder == ""
+
+    config_path().parent.mkdir(parents=True, exist_ok=True)
+    config_path().write_text('sent_folder = "file"\n')
+
+    assert load_config(argparse.Namespace(host="h")).sent_folder == "file"
+
+    monkeypatch.setenv("MAILCTL_SENT_FOLDER", "ambient")
+
+    assert load_config(argparse.Namespace(host="h")).sent_folder == "ambient"
+
+    env_file = tmp_path / "account.env"
+    env_file.write_text("MAILCTL_SENT_FOLDER=named\n")
+    named = argparse.Namespace(host="h", env_file=str(env_file))
+
+    assert load_config(named).sent_folder == "named"
 
 
 # ----------------------------------------------------------------------------

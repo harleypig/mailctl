@@ -13,6 +13,13 @@ FEATURES:
     and `--smtp-port`. Nothing reads them yet, and the defaults suit
     MXroute.
   * seven new error codes, listed in [docs/ERROR-CODES.md][codes].
+* **The groundwork for a copy of what you send** ([#536]). Once a command
+  sends mail, mailctl will put a copy of each message in your sent folder,
+  marked as read. What you can see of it today:
+  * a setting, `sent_folder`, or `MAILCTL_SENT_FOLDER`. It names that folder
+    where your mail server marks none, and `folder list --json` then shows
+    the folder's role as `sent`.
+  * two new error codes, `append_failed` and `append_unconfirmed`.
 
 ## 1.2.1
 
@@ -3034,6 +3041,7 @@ NOTES:
 [#499]: https://github.com/harleypig/mailctl/issues/499
 [#742]: https://github.com/harleypig/mailctl/issues/742
 [#533]: https://github.com/harleypig/mailctl/issues/533
+[#536]: https://github.com/harleypig/mailctl/issues/536
 [#747]: https://github.com/harleypig/mailctl/issues/747
 [#503]: https://github.com/harleypig/mailctl/issues/503
 [#502]: https://github.com/harleypig/mailctl/issues/502

@@ -471,6 +471,7 @@ class FakeTransport(Transport):
         self.counts = {"INBOX": (2, 1, 512), "INBOX.Lists": (0, 0, 0)}
         self.mail_caps: list[str] = []
         self.sent: list[tuple[str, tuple[str, ...], bytes]] = []
+        self.appended: list[tuple[str, bytes, tuple[str, ...]]] = []
         # What each folder's UIDs are valid under; one not named has 42.
         self.validity: dict[str, int] = {}
 
@@ -614,6 +615,9 @@ class FakeTransport(Transport):
 
     def copy_messages(self, folder, uids, destination):
         return len(uids)
+
+    def append_message(self, folder, source, flags):
+        self.appended.append((folder, source, tuple(flags)))
 
     def add_flags(self, folder, uids, flags):
         for uid in uids:

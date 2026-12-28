@@ -38,7 +38,9 @@ exit status. `server probe --json` prints its own versioned document (see
 * A folder's `role` is `trash`, `junk`, `drafts`, `sent`, `archive`, `all`, or
   `flagged`, as the server marks it. Where the server marks no folder with one
   of the roles `trash`, `junk`, or `drafts`, the folder named by that role's
-  setting (`trash_folder`, `junk_folder`, or `drafts_folder`) has it. A folder
+  setting (`trash_folder`, `junk_folder`, or `drafts_folder`) has it.
+  `sent_folder` does the same for `sent`, but only for a folder that has no
+  other role. A folder
   with no role by then has a special folder's role where it sits at the top
   level or directly under the inbox and is named as the mail host documents
   that folder may be: on MXroute `INBOX.spam` is `junk`, `Sent Items` is

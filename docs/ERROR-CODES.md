@@ -265,6 +265,8 @@ all come before the message is handed over, so it was not sent.
 | `flags_failed` | setting or clearing flags failed |
 | `move_failed` | moving messages failed |
 | `copy_failed` | copying messages failed |
+| `append_failed` | the server refused to put a copy of a sent message in the sent folder; the message itself was sent. No command or API method sends mail yet, so neither this code nor the next can be met today |
+| `append_unconfirmed` | the connection was lost before the server said whether it put that copy in the sent folder, so it may be there; the message itself was sent |
 | `delete_failed` | deleting messages failed |
 | `partial_execution` | a pass over existing mail, or a move or delete of several messages, stopped part-way |
 | `filterset_list_failed` | listing the filter sets failed |
