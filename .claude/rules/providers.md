@@ -200,6 +200,18 @@ a password prompt, is `mailctl/api/`'s (`INBOX_LIMIT`).
   records the front-end words. `DisplayDiff.label` names the diff's
   language for a `--json` plan, and is never a heading. Nothing about one
   host is written into `cli.py`.
+- **What a host documents of sending as an address is a caution, never a
+  refusal** (operator, 2026-12-28, [#535 - send-as addresses][i535]:
+  *"caution is fine, don't block"*). `Provider.send_as` holds it for each
+  kind of address (the login's own, one on its domain, one on another) with
+  the page that says so, and a kind left out is undocumented.
+  `utilities.identities` reports it beside the address, and only the
+  server's answer to a send decides: on 2026-12-28 one MXroute server took
+  sends that MXroute's documentation says are refused ([#531 - send as an
+  alias][i531]; the MXroute [record][rec-mxroute] *Sending mail*).
+- **Which address a message was sent to is the dialect's to read**
+  (`Dialect.delivery_headers`), since each host writes it in headers of its
+  own. A host that writes none returns nothing.
 - **A default comes from the capabilities.** `ActionSpec.stop` None is the
   provider's default, which `utilities.rules.resolve_stop` settles from the
   `stop` capability: a host that cannot stop is never asked to, so its
@@ -262,7 +274,8 @@ There is no vendor API here — the tool speaks three standard protocols.
   TLS. `smtp_host` defaults to `host`, and the login is the mailbox's own:
   the same user, and the password from the same ladder (*Credentials*). It
   is sent once, by one login method, and the server's answer to it is never
-  quoted, only its number, since that answer may repeat the password.
+  quoted, only its number, since that answer may repeat the password. A
+  later answer that may repeat it is withheld.
 
 Every setting resolves highest-priority-first: a CLI flag → a `MAILCTL_*`
 line in the `--env-file` file → a `MAILCTL_*` environment variable → the
@@ -425,7 +438,9 @@ refreshing the baseline is an explicit command that shows the diff and asks.
 [i616]: https://github.com/harleypig/mailctl/issues/616
 [i18]: https://github.com/harleypig/mailctl/issues/18
 [i19]: https://github.com/harleypig/mailctl/issues/19
+[i531]: https://github.com/harleypig/mailctl/issues/531
 [i533]: https://github.com/harleypig/mailctl/issues/533
+[i535]: https://github.com/harleypig/mailctl/issues/535
 [i584]: https://github.com/harleypig/mailctl/issues/584
 [i609]: https://github.com/harleypig/mailctl/issues/609
 [i690]: https://github.com/harleypig/mailctl/issues/690

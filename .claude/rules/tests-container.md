@@ -131,7 +131,11 @@ tests/container/test_image.py` ([#387][i387]).
   Postfix, on 587 and 465, checks logins against this Dovecot and delivers
   into it. These tests send with `smtplib`: they prove the server, not
   mailctl. `test_send.py` ([#533 - the sending core][i533]) sends through
-  `utilities.send`, on both ports, and reads the message back.
+  `utilities.send`, on both ports, and reads the message back. It also
+  reads back the copy ([#536 - the sent copy][i536]): one, marked read, in
+  the folder the server marks `\Sent` or the one `sent_folder` names; none,
+  and no folder made, where there is neither; and a copy the server refuses
+  reported, with the message sent once.
 - **The oracle is not mailctl.** Each test reads the server back with
   sievelib's and IMAPClient's own clients, and a byte-exact claim with the
   script file on the container's disk, so a write that mailctl both gets
@@ -187,8 +191,9 @@ tests/container/test_image.py` ([#387][i387]).
   `METADATA` and `QUOTA` (41 capabilities, not 43); the script is named
   `mailctl` on a fresh account rather than Roundcube's `managesieve` (tests
   seed `managesieve` where it matters); no `INBOX.spam`, `Junk`, or other
-  default folders exist; any user name logs in with the run's password;
-  a user named `alert-*` is sent an `ALERT` at login, where whether
+  default folders exist, though `Trash`, `Junk`, `Drafts`, and `Sent` get
+  their special-use marks once a test makes them; any user name
+  logs in with the run's password; a user named `alert-*` is sent an `ALERT` at login, where whether
   MXroute ever sends one is unknown; and `redirect` is **not** refused by
   the server, which MXroute's is (mailctl refuses it itself). IMAP runs on
   implicit TLS only: mailctl treats only port 143 as STARTTLS, and
@@ -243,6 +248,7 @@ tests/container/test_image.py` ([#387][i387]).
 [i347]: https://github.com/harleypig/mailctl/issues/347
 [i388]: https://github.com/harleypig/mailctl/issues/388
 [i533]: https://github.com/harleypig/mailctl/issues/533
+[i536]: https://github.com/harleypig/mailctl/issues/536
 [i530]: https://github.com/harleypig/mailctl/issues/530
 [i548]: https://github.com/harleypig/mailctl/issues/548
 [i551]: https://github.com/harleypig/mailctl/issues/551
