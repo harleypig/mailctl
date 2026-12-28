@@ -18,8 +18,10 @@ stand-in that records the address and raises, so no replay can connect even
 where the guard is broken or, as in one of them, taken away.
 """
 
+import asyncio
 import json
 import os
+import socket
 import subprocess
 import sys
 import textwrap
@@ -32,6 +34,14 @@ from shared import suite_isolation
 
 TESTS = Path(__file__).parent
 REAL_HOST = "mail.example.invalid"
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture(autouse=True)
+def no_network():
+    """Lift the offline tier's block, which would hide the guard under it.
+    Every host named here is one that never resolves, or this machine."""
+    return None
 
 
 # ############################################################################
@@ -72,6 +82,122 @@ def test_no_gate_variable_opens_it(monkeypatch, gate):
 
     with pytest.raises(net_guard.RefusedByGuard):
         net_guard.check((REAL_HOST, 993))
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("kind", "call"),
+    [
+        (socket.SOCK_STREAM, lambda sock, to: sock.connect(to)),
+        (socket.SOCK_STREAM, lambda sock, to: sock.connect_ex(to)),
+        (socket.SOCK_DGRAM, lambda sock, to: sock.sendto(b"", to)),
+        (socket.SOCK_DGRAM, lambda sock, to: sock.sendto(b"", 0, to)),
+        (socket.SOCK_DGRAM, lambda sock, to: sock.sendmsg([b""], [], 0, to)),
+    ],
+    ids=["connect", "connect_ex", "sendto", "sendto-flags", "sendmsg"],
+)
+def test_every_way_to_send_to_an_address_is_guarded(kind, call):
+    """Red if one of a socket's own methods goes round the guard."""
+    with (
+        socket.socket(socket.AF_INET, kind) as sock,
+        pytest.raises(net_guard.RefusedByGuard),
+    ):
+        call(sock, (REAL_HOST, 993))
+
+
+# ----------------------------------------------------------------------------
+def test_an_install_after_a_reload_guards_again():
+    """Red if ``install`` goes by having run before, not by what is in
+    place. In a process of its own: a reload replaces ``socket.socket``."""
+    script = f"""
+        import importlib
+        import socket
+
+        import net_guard
+
+        net_guard.install()
+        first = socket.create_connection
+        net_guard.install()
+        assert socket.create_connection is first
+
+        importlib.reload(socket)
+        net_guard.install()
+
+        try:
+            socket.create_connection(("{REAL_HOST}", 993))
+        except net_guard.RefusedByGuard:
+            print("create_connection refused")
+
+        try:
+            socket.socket().connect(("{REAL_HOST}", 993))
+        except net_guard.RefusedByGuard:
+            print("connect refused")
+    """
+    done = subprocess.run(
+        [sys.executable, "-c", textwrap.dedent(script)],
+        env={**os.environ, "PYTHONPATH": str(TESTS)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert done.stdout == "create_connection refused\nconnect refused\n", (
+        done.stderr
+    )
+
+
+# ############################################################################
+# The programs a test starts
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "config",
+    [{}, {"XDG_CONFIG_HOME": ""}, {"XDG_CONFIG_HOME": "~/.config"}],
+    ids=["none", "empty", "the-users"],
+)
+def test_a_program_that_could_find_the_users_config_is_refused(config):
+    """Red if a hand-built environment may leave the user's config in reach.
+    The program would only print an empty line."""
+    environ = {
+        "PATH": os.environ["PATH"],
+        **{name: os.path.expanduser(value) for name, value in config.items()},
+    }
+
+    with pytest.raises(suite_isolation.NotIsolated, match="suite_isolation"):
+        subprocess.run([sys.executable, "-c", "print()"], env=environ)
+
+    async def start():
+        await asyncio.create_subprocess_exec(
+            sys.executable, "-c", "print()", env=environ
+        )
+
+    with pytest.raises(suite_isolation.NotIsolated):
+        asyncio.run(start())
+
+
+# ----------------------------------------------------------------------------
+def test_an_inherited_environment_is_checked_too(monkeypatch):
+    """Red if only ``env=`` is looked at: a test that takes the variable
+    away and passes nothing hands the program the same way in."""
+    monkeypatch.delenv("XDG_CONFIG_HOME")
+
+    with pytest.raises(suite_isolation.NotIsolated):
+        subprocess.run([sys.executable, "-c", "print()"])
+
+
+# ----------------------------------------------------------------------------
+def test_a_program_with_a_scratch_config_starts(tmp_path):
+    """Red if the check refuses what it asks for."""
+    done = subprocess.run(
+        [sys.executable, "-c", "print('ran')"],
+        env={"XDG_CONFIG_HOME": str(tmp_path)},
+        capture_output=True,
+        text=True,
+    )
+
+    assert done.stdout == "ran\n"
 
 
 # ############################################################################
@@ -304,6 +430,7 @@ def replay(tmp_path):
                 "MAILCTL_USER": "someone-else@example.invalid",
                 "REPLAY_REACHED": str(reached),
                 "REPLAY_RESULT": str(result),
+                "REPLAY_AFTER": str(tmp_path / "after.json"),
                 **gates,
             },
             capture_output=True,
@@ -391,13 +518,61 @@ def test_without_the_three_the_incident_happens(incident):
 # The live tier's own hooks and fixtures, for tests in this directory in
 # place of ``tests/live/``, none of whose tests is run here.
 LIVE_CONFTEST = """
+import json
+import os
 from pathlib import Path
 
+import net_guard
 from load_tier import load
 
 tier = load("live")
 tier.LIVE_DIR = Path(__file__).parent / "live"
 pytest_runtest_protocol = tier.pytest_runtest_protocol
+pytest_sessionfinish = tier.pytest_sessionfinish
+
+
+def pytest_unconfigure():
+    with open(os.environ["REPLAY_AFTER"], "w", encoding="utf-8") as after:
+        json.dump(
+            {
+                "open": net_guard._open,
+                "user": os.environ.get("MAILCTL_USER"),
+            },
+            after,
+        )
+"""
+
+# A live test cut short, whose teardown needs the account, as
+# ``guarded_scripts`` does to put its scripts back.
+INTERRUPTED_TESTS = """
+import json
+import os
+import socket
+
+import pytest
+from load_tier import load
+
+tier = load("live")
+isolated_environment = tier.isolated_environment
+no_network = tier.no_network
+
+
+@pytest.fixture
+def restores():
+    yield
+
+    user = tier.live_settings().user
+
+    try:
+        socket.create_connection(("mail.example.invalid", 993))
+
+    except Exception as exc:
+        with open(os.environ["REPLAY_RESULT"], "w") as result:
+            json.dump({"user": user, "raised": type(exc).__name__}, result)
+
+
+def test_it(restores):
+    {ending}
 """
 
 LIVE_TESTS = """
@@ -467,3 +642,36 @@ def test_only_a_live_test_gets_the_account_and_the_network(replay):
     assert "2 passed" in done.output, done.output
     assert done.reached == [REAL_HOST]
     assert done.ran == {"user": "someone-else@example.invalid"}
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "ending",
+    ["assert False", "raise KeyboardInterrupt", "pytest.exit('stop')"],
+    ids=["failing", "ctrl-c", "pytest-exit"],
+)
+def test_a_live_test_cut_short_still_tears_down(replay, tmp_path, ending):
+    """Red if the account or the network goes before the teardown, which
+    pytest runs only as the session finishes after Ctrl-C or
+    ``pytest.exit()``: the account's scripts would then stay as the test
+    left them. The teardown reaches the stand-in, never a network. Red too
+    if either is still there once the session has finished."""
+    done = replay(
+        {
+            "conftest.py": LIVE_CONFTEST,
+            "live/test_a_live.py": INTERRUPTED_TESTS.replace(
+                "{ending}", ending
+            ),
+        },
+        MAILCTL_LIVE="1",
+    )
+
+    assert done.ran == {
+        "user": "someone-else@example.invalid",
+        "raised": "OSError",
+    }, done.output
+    assert done.reached == [REAL_HOST]
+    assert json.loads((tmp_path / "after.json").read_text()) == {
+        "open": False,
+        "user": None,
+    }

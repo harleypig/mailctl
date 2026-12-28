@@ -93,6 +93,7 @@ def run(tmp_path, *args, breaks=(), binary=None):
     env = {
         "PATH": os.environ["PATH"],
         "HOME": str(tmp_path),
+        "XDG_CONFIG_HOME": str(tmp_path / "config"),
         "LIVECHECK_PAUSE": "0",
         "MAILCTL_BIN": str(binary or FAKE),
         "MAILCTL_PASSWORD": SENTINEL,
@@ -115,6 +116,17 @@ def run(tmp_path, *args, breaks=(), binary=None):
     )
 
     return proc, calls
+
+
+# ----------------------------------------------------------------------------
+def guard_environment(tmp_path):
+    """The guard's self-test alone, as if ``/w`` were the run's directory."""
+    return {
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "XDG_CONFIG_HOME": str(tmp_path / "config"),
+        "WORK": "/w",
+    }
 
 
 # ----------------------------------------------------------------------------
@@ -808,7 +820,7 @@ def test_the_guard_allows_a_backup_only_into_the_runs_own_dir(
             "--output",
             output,
         ],
-        env={"PATH": os.environ["PATH"], "WORK": "/w"},
+        env=guard_environment(tmp_path),
         capture_output=True,
         text=True,
         check=False,
@@ -830,7 +842,7 @@ def test_the_guard_allows_a_backup_only_into_the_runs_own_dir(
 def test_the_guards_exception_is_one_argv_shape(tmp_path, argv):
     proc = subprocess.run(
         [str(SCRIPT), "--selftest-guard", *argv],
-        env={"PATH": os.environ["PATH"], "WORK": "/w"},
+        env=guard_environment(tmp_path),
         capture_output=True,
         text=True,
         check=False,

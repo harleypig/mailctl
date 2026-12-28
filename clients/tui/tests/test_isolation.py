@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pytest
 import suite_isolation
+from mailctl_tui.app import MailctlApp
+from textual.worker import WorkerFailed
 
 HERE = Path(__file__).parent
 
@@ -143,3 +145,14 @@ def test_a_scoped_change_undoes_only_itself(monkeypatch):
         patch.setenv("ISOLATION_PROBE", "inner")
 
     assert os.environ["ISOLATION_PROBE"] == "outer"
+
+
+# ----------------------------------------------------------------------------
+async def test_an_api_that_could_find_the_users_config_is_refused():
+    """Red if the app can start its API with an environment that leaves the
+    user's configuration in reach. The program named does nothing."""
+    app = MailctlApp([sys.executable, "-c", ""], env={"PATH": ""})
+
+    with pytest.raises(WorkerFailed, match="NotIsolated"):
+        async with app.run_test():
+            pass

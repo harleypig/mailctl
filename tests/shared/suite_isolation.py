@@ -16,16 +16,24 @@ connection itself, is ``tests/net_guard.py``.
   the fixtures it uses, so an undo drops what the fixtures set as well.
   ``monkeypatch.context()`` undoes only its own changes and still works.
 
+A program started with an environment built by hand inherits none of that,
+and one with no ``XDG_CONFIG_HOME`` finds the user's ``~/.config``, by
+``HOME`` or, without that, the password database. So :func:`isolate` also has
+``subprocess.Popen``, which ``subprocess.run`` and asyncio go through, refuse
+to start one. It cannot see ``os.exec*`` or ``os.spawn*``.
+
 The one way back to the real settings is :func:`real_settings`, which only
 the live tier calls, and which has something to give back only where
 ``MAILCTL_LIVE=1`` was set as the run started.
 """
 
 import atexit
+import inspect
 import os
 import shutil
+import subprocess
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import NoReturn
@@ -59,6 +67,16 @@ UNDO_REFUSED = (
 # only for a live run: in any other, nothing keeps them.
 _held: dict[str, str | None] = {}
 
+NOT_ISOLATED = (
+    "suite_isolation (#758): this test tried to start {program!r} with "
+    "{problem}, so mailctl in it would read the user's own configuration. "
+    "Set XDG_CONFIG_HOME in its environment to a directory under tmp_path."
+)
+
+# Where the user's configuration is: the only thing kept of it in any run.
+_users_config: set[str] = set()
+_lent = False
+
 
 # ############################################################################
 # The settings
@@ -84,6 +102,11 @@ def isolate(*, live: bool = False) -> None:
     worker does this again, over the environment the first process already
     cleared, so a live run spread over workers finds no account and skips.
     """
+    _users_config.add(str(Path.home() / ".config"))
+
+    if os.environ.get("XDG_CONFIG_HOME"):
+        _users_config.add(os.path.normpath(os.environ["XDG_CONFIG_HOME"]))
+
     home = Path(tempfile.mkdtemp(prefix="mailctl-suite-"))
     owner = os.getpid()
 
@@ -103,19 +126,24 @@ def isolate(*, live: bool = False) -> None:
         _held.update({name: os.environ.get(name) for name in ours})
 
     _assign(ours)
+    _check_programs()
 
 
 # ----------------------------------------------------------------------------
 @contextmanager
 def real_settings() -> Iterator[None]:
     """Give the live tier the user's settings, for one test of its own."""
+    global _lent
+
     ours = {name: os.environ.get(name) for name in _held}
     _assign(_held)
+    _lent = True
 
     try:
         yield
 
     finally:
+        _lent = False
         _assign(ours)
 
 
@@ -128,6 +156,56 @@ def _assign(values: dict[str, str | None]) -> None:
 
         else:
             os.environ[name] = value
+
+
+# ############################################################################
+# The programs a test starts
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+class NotIsolated(RuntimeError):
+    """A test tried to start a program that could find the user's account."""
+
+
+# ----------------------------------------------------------------------------
+def check_environment(program: object, environ: Mapping[str, str]) -> None:
+    """Refuse an environment whose config directory is the user's."""
+    config = environ.get("XDG_CONFIG_HOME")
+
+    if not config:
+        problem = "no XDG_CONFIG_HOME"
+
+    elif os.path.normpath(config) in _users_config:
+        problem = "the user's XDG_CONFIG_HOME"
+
+    else:
+        return
+
+    raise NotIsolated(NOT_ISOLATED.format(program=program, problem=problem))
+
+
+# ----------------------------------------------------------------------------
+def _check_programs() -> None:
+    """Have every ``Popen`` check the environment it is given, or, given
+    none, the one it inherits. Assigned plainly, as the settings are."""
+    start = subprocess.Popen.__init__
+    signature = inspect.signature(start)
+
+    def checked(self, *args, **kwargs):
+        given = signature.bind(self, *args, **kwargs).arguments
+        environ = given.get("env")
+
+        if not _lent:
+            command = given["args"]
+            program = command if isinstance(command, str) else command[0]
+            check_environment(
+                program, os.environ if environ is None else environ
+            )
+
+        start(self, *args, **kwargs)
+
+    subprocess.Popen.__init__ = checked
 
 
 # ############################################################################

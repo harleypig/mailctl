@@ -40,7 +40,18 @@ MESSAGE = (
     "machine."
 )
 
-_installed = False
+# On what the guard put in place, so that it can tell.
+MARK = "_net_guard"
+
+# Each method of a socket that takes an address, and where in its arguments
+# that is. ``sendmsg`` has one only on a socket that is not connected.
+ADDRESSED = {
+    "connect": lambda args: args[0],
+    "connect_ex": lambda args: args[0],
+    "sendto": lambda args: args[-1],
+    "sendmsg": lambda args: args[3] if len(args) > 3 else None,
+}
+
 _open = False
 
 
@@ -107,37 +118,46 @@ def install() -> None:
 
     ``socket.create_connection`` is what mailctl's clients call, and
     checking there refuses a name before it is looked up. Everything else
-    goes through ``socket.socket``, whose ``connect`` sees the address a
-    name resolved to. Assigning them is deliberate: a ``monkeypatch`` would
-    come back off.
+    goes through the methods of ``socket.socket`` that take an address.
+    Assigning them is deliberate: a ``monkeypatch`` would come back off.
+
+    Each is replaced only where it is not already the guard's, so a second
+    call adds nothing, and one after ``socket`` was reloaded puts back what
+    the reload took away.
     """
-    global _installed
+    if not hasattr(socket.create_connection, MARK):
+        socket.create_connection = _guarded_function(socket.create_connection)
 
-    if _installed:
-        return
+    for name, address_in in ADDRESSED.items():
+        method = getattr(socket.socket, name)
 
-    _installed = True
-    create_connection = socket.create_connection
-    connect = socket.socket.connect
-    connect_ex = socket.socket.connect_ex
+        if not hasattr(method, MARK):
+            guarded = _guarded_method(method, address_in)
+            setattr(socket.socket, name, guarded)
 
-    def guarded_create_connection(address, *args, **kwargs):
+
+# ----------------------------------------------------------------------------
+def _guarded_function(create_connection):
+    def guarded(address, *args, **kwargs):
         check(address)
 
         return create_connection(address, *args, **kwargs)
 
-    def guarded_connect(self, address):
-        if self.family != socket.AF_UNIX:
+    setattr(guarded, MARK, True)
+
+    return guarded
+
+
+# ----------------------------------------------------------------------------
+def _guarded_method(method, address_in):
+    def guarded(self, *args):
+        address = address_in(args)
+
+        if address is not None and self.family != socket.AF_UNIX:
             check(address)
 
-        return connect(self, address)
+        return method(self, *args)
 
-    def guarded_connect_ex(self, address):
-        if self.family != socket.AF_UNIX:
-            check(address)
+    setattr(guarded, MARK, True)
 
-        return connect_ex(self, address)
-
-    socket.create_connection = guarded_create_connection
-    socket.socket.connect = guarded_connect
-    socket.socket.connect_ex = guarded_connect_ex
+    return guarded
