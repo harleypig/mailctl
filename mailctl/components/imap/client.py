@@ -559,22 +559,28 @@ class ImapSession:
 
             # None is a continuation request, which carries no status.
             if line is not None:
-                self._alert(alert_in_line(line))
+                self._alert(alert_in_line(line), line)
 
             return line
 
         imap._get_response = read_watching
 
     # ------------------------------------------------------------------------
-    def _alert(self, alert: ServerAlert | None) -> None:
+    def _alert(self, alert: ServerAlert | None, line: bytes = b"") -> None:
         """Hand over an alert, without its text where that answers the login
-        and may repeat the password."""
+        and may repeat the password.
+
+        ``line`` is the response it came in, checked as well: the password
+        may start with what was taken off to leave the text.
+        """
         if alert is None:
             return
 
         password = self._logging_in_with
 
-        if password is not None and password.repeated_in(alert.text):
+        if password is not None and password.repeated_in(
+            f"{alert.text}\n{line.decode('utf-8', 'replace')}"
+        ):
             alert = ServerAlert(WITHHELD)
 
         self._log(alert)

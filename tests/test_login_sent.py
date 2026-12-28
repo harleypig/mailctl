@@ -726,6 +726,40 @@ def test_a_password_that_starts_with_a_space_is_not_shown(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("start", "answer"),
+    [
+        (" ", "NO [ALERT]"),
+        (" ", "* OK [ALERT]"),
+        (" ", "* BYE [ALERT]"),
+        ("[ALERT] ", "NO "),
+    ],
+    ids=["refusal", "untagged", "bye", "its own"],
+)
+def test_a_password_whose_start_reads_as_an_alerts_is_not_shown(
+    serve, configured, capsys, start, answer
+):
+    """#762. An alert's text starts after ``[ALERT]`` and a space, either of
+    which may be the password's. Red if only the text is looked at."""
+    end = "made-up-Pa55word-762"
+    line = f"{answer}{start}{end}\r\n"
+
+    if answer == "* OK [ALERT]":
+        line += "NO refused\r\n"
+
+    port, _ = serve(mail_server, "login", line.encode())
+    configured(port, start + end)
+
+    assert main(["folder", "list"]) == 1
+
+    shown = capsys.readouterr()
+    leaked = end in shown.out + shown.err
+
+    assert not leaked
+    assert WITHHELD in shown.err
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize("cut", range(9))
 def test_a_password_split_by_a_literal_is_not_shown(
     serve, configured, capsys, cut

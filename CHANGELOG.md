@@ -8,8 +8,10 @@ SECURITY:
 
 * **A refused login no longer shows part of a password in a malformed server
   answer** ([#762]). It needed a mail server that repeats the password with
-  no status before it, or glued to the status, and on IMAP a password that
-  starts with a space or with capital letters and then a space.
+  no status before it, glued to the status or to an alert, or split by a
+  literal as it hung up. Except for the last, on IMAP it also needed a
+  password that starts with a space or with capital letters and then a
+  space.
 
 FEATURES:
 
