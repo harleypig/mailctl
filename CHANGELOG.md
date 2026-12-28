@@ -13,8 +13,8 @@ FEATURES:
     and `--smtp-port`. Nothing reads them yet, and the defaults suit
     MXroute.
   * seven new error codes, listed in [docs/ERROR-CODES.md][codes].
-  * a setting, `send_as`, for the addresses you may send from besides your
-    mailbox's own ([#535]). Nothing reads it yet either.
+  * a setting, `send_as`, for other addresses you want to send from besides
+    your mailbox's own ([#535]). Nothing reads it yet either.
 
 ## 1.2.1
 

@@ -1,9 +1,10 @@
 """The addresses mail may be sent from, and the one a message was sent to.
 
-Offline, and it decides nothing: what the host documents of an address is
-reported beside it as a caution. Only the server's answer to a send says
-whether the login may use an address, and one was seen to take addresses its
-host's documentation says it refuses (#531 - send as an alias).
+Offline, and it never rules an address out for what the host documents: that
+is reported beside the address, as a caution at most. Only the server's
+answer to a send says whether the login may use an address, and one server
+was seen to take addresses that its host's documentation says it refuses
+(#531 - send as an alias).
 """
 
 from dataclasses import dataclass
@@ -41,9 +42,9 @@ class SendAs:
 class SentTo:
     """An address a message was sent to.
 
-    ``header`` is the header that names it, "" for the mailbox's own address
-    where none names any. ``own`` is whether it is the mailbox's own, and so
-    whether replying from it is an ordinary reply.
+    ``header`` is the header that names it, or "" where no header names an
+    address and this is the mailbox's own. ``own`` is whether it is the
+    mailbox's own, and so whether replying from it is an ordinary reply.
     """
 
     address: Address
@@ -67,7 +68,8 @@ def send_as_addresses(session: Session, config: Config) -> tuple[SendAs, ...]:
     """The mailbox's own address, then those the ``send_as`` setting names,
     in its order, each once.
 
-    A user setting that is not a whole address gives no address of its own.
+    Where the ``user`` setting is not a whole address, the mailbox's own is
+    left out.
     An entry that is not a bare address is refused.
     """
     found: dict[str, Address] = {}
@@ -81,8 +83,8 @@ def send_as_addresses(session: Session, config: Config) -> tuple[SendAs, ...]:
             where = f" (from {origin.describe()})" if origin else ""
 
             raise MailctlError(
-                f"send_as: {entry!r} is not an address mail can be sent "
-                f"from{where}",
+                f"send_as: {entry!r} is not a plain e-mail address, such as "
+                f"sales@example.com{where}",
                 code="setting_invalid",
                 fields={"setting": "send_as"},
             )
@@ -132,7 +134,8 @@ def _same(own: Address | None, address: Address) -> bool:
 
 # ----------------------------------------------------------------------------
 def _own_address(config: Config) -> Address | None:
-    """The mailbox's own address: the login, where that is one."""
+    """The mailbox's own address: the login, where the login is a whole
+    address."""
     return Address(config.user) if ADDRESS.fullmatch(config.user) else None
 
 
@@ -150,8 +153,9 @@ def sent_to(
     The first is the one to reply from as the recipient. There is another
     only where two of the host's headers disagree. A header that names
     several addresses, or one that cannot be read, does not say which it
-    was, and is passed over. Where none says, it is the mailbox's own; and
-    nothing, where the user setting is not a whole address either.
+    was, and is passed over. Where no header says, the result is the
+    mailbox's own address, or empty where the ``user`` setting is not a whole
+    address.
     """
     own = _own_address(config)
     found: dict[str, SentTo] = {}

@@ -119,9 +119,9 @@ OWN_ADDRESS = "own_address"
 SAME_DOMAIN = "same_domain"
 OTHER_DOMAIN = "other_domain"
 
-# What a host's documentation says of sending as an address: it may be, it
-# may be once a setting at the host is on, it may not be through this login,
-# or nothing mailctl knows of. The server's answer to a send may differ.
+# What a host's documentation says of sending as an address: allowed, allowed
+# once a setting at the host is on, not allowed through this login, or nothing
+# mailctl knows of. The server's answer to a send may differ.
 ALLOWED = "allowed"
 NEEDS_HOST_SETTING = "needs_host_setting"
 NOT_ALLOWED = "not_allowed"

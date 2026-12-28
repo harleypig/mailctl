@@ -240,6 +240,49 @@ def test_a_sender_cannot_plant_an_address_in_the_hosts_line(planted):
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "said",
+    [
+        {},
+        {"helo": " helo=x with LMTP y"},
+        {"sender": '"by x with LMTP y"@shop.example'},
+    ],
+    ids=["plain", "helo", "sender"],
+)
+def test_a_newest_line_that_is_not_the_lmtp_one_is_read(said):
+    """No hand-off line on top. Red if the newest line is dropped whatever
+    it is, or for ``with LMTP`` in what the sender's server said: the
+    sender's own line would then be read, and the list named."""
+    content = message(exim(ALIAS, **said), OLDER)
+
+    assert found(content) == [(ALIAS, "Received", False)]
+
+
+# ----------------------------------------------------------------------------
+def test_an_lmtp_line_with_comments_is_still_the_lmtp_one():
+    """Red if the tighter match misses it: the mailbox would be given as
+    named by Received."""
+    line = LMTP.replace(
+        "\r\n\tby mx.example.net",
+        (" ([192.0.2.1])\r\n\tby mx.example.net (Dovecot)"),
+    )
+
+    assert found(message(line, exim(ALIAS))) == [(ALIAS, "Received", False)]
+
+
+# ----------------------------------------------------------------------------
+def test_a_lone_envelope_to_is_believed_whoever_wrote_it():
+    """Pinned, not wished for: nothing tells the host's from the sender's.
+    The host's own line is still given, after it."""
+    content = message(LMTP, exim(ALIAS), OLDER, "Envelope-to: eve@example.net")
+
+    assert found(content) == [
+        ("eve@example.net", "Envelope-to", False),
+        (ALIAS, "Received", False),
+    ]
+
+
+# ----------------------------------------------------------------------------
 def test_a_name_in_the_header_is_not_kept():
     content = message(LMTP, f"Envelope-to: Your Bank <{ALIAS}>")
 
@@ -348,7 +391,9 @@ def test_a_setting_that_is_no_bare_address_is_refused(entry):
         sources={"send_as": Source(ENVIRONMENT, "MAILCTL_SEND_AS")},
     )
 
-    with pytest.raises(MailctlError, match="from environment") as refused:
+    with pytest.raises(
+        MailctlError, match=r"plain e-mail address.*from environment"
+    ) as refused:
         send_as_addresses(mxroute(), config)
 
     assert refused.value.code == "setting_invalid"

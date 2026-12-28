@@ -75,15 +75,17 @@ does, and nothing reads them until then:
 * `smtp_port` is its port. The default, `465`, uses TLS from the start.
   Ports `587` and `2525` begin without TLS and switch to it (STARTTLS)
   before the login. mailctl never logs in to a sending server without TLS.
-* `send_as` lists the addresses you may send from besides your mailbox's
-  own, such as an alias. It is a list in the config file
+* `send_as` lists other addresses you want to send from, such as an alias,
+  besides your mailbox's own. It is a list in the config file
   (`send_as = ["sales@example.com"]`), or comma-separated in
-  `MAILCTL_SEND_AS`, which replaces the config file's list. Each entry is an
-  address with no name.
+  `MAILCTL_SEND_AS`, which replaces the config file's list. Each entry is the
+  address alone, without a display name: `sales@example.com`, not
+  `Sales <sales@example.com>`.
 
 The first two resolve like every other setting: `--smtp-host` and
 `--smtp-port`, then `MAILCTL_SMTP_HOST` and `MAILCTL_SMTP_PORT`, then
-`smtp_host` and `smtp_port` in the config file. `send_as` has no flag. The user and password are the ones that read your mail.
+`smtp_host` and `smtp_port` in the config file. `send_as` has no flag. The
+user and password are the ones that read your mail.
 
 ## Folder and provider
 

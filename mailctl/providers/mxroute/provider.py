@@ -110,9 +110,10 @@ MXROUTE = Provider(
     folder_aliases_reference=(
         "https://docs.mxroute.com/docs/default-folders.html"
     ),
-    # As documented (RECORD.md, *Sending mail*). One account's server took
-    # sends the last two say it refuses (#531 - send as an alias), so they
-    # are a caution, never a reason to refuse a send.
+    # As documented (RECORD.md, *Sending mail*). One account's server took a
+    # send as an alias with the setting off, and one as an address on another
+    # domain (#531 - send as an alias), so the last two are a caution, never
+    # a reason to refuse a send.
     send_as={
         OWN_ADDRESS: SendAsTerms(ALLOWED, SMTP_REJECTIONS),
         SAME_DOMAIN: SendAsTerms(NEEDS_HOST_SETTING, SEND_AS_ALIAS),
