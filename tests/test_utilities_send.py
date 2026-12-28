@@ -454,8 +454,8 @@ def stores(monkeypatch):
     seen = Stores()
     real = FakeTransport.add_flags
 
-    def add_flags(self, folder, uids, flags):
-        seen.append((folder, uids, flags))
+    def add_flags(self, folder, uids, flags, uidvalidity=None):
+        seen.append((folder, uids, flags, uidvalidity))
 
         if seen.error is not None:
             raise seen.error
@@ -504,7 +504,7 @@ def test_a_reply_marks_the_message_it_answers(session, stores):
     assert stores == []
 
     assert answer(session) == send.AnsweredResult(True, "")
-    assert stores == [("INBOX", [7], ["\\Answered"])]
+    assert stores == [("INBOX", [7], ["\\Answered"], 42)]
 
 
 # ----------------------------------------------------------------------------
@@ -560,7 +560,7 @@ def test_an_original_with_no_uidvalidity_is_still_marked(session, stores):
     )
 
     assert send.execute_send(session, plan).answered.marked is True
-    assert len(stores) == 1
+    assert stores == [("INBOX", [7], ["\\Answered"], None)]
 
 
 # ----------------------------------------------------------------------------
@@ -585,6 +585,23 @@ def test_a_renumbered_folder_marks_nothing_and_says_so_after_the_send(
         "not marked as answered -- the server has renumbered the folder, so "
         "the message's UID may now name another message."
     )
+
+
+# ----------------------------------------------------------------------------
+def test_a_mark_refused_as_renumbered_is_known_not_to_be_there(
+    session, stores
+):
+    """The folder is remade after the look, so the store itself is refused
+    (#773). Red if that reads as a mark that may be there, or the error's
+    own code comes out."""
+    stores.error = failure("uidvalidity_changed")
+
+    result = answer(session)
+
+    assert (result.marked, result.reason) == (False, "answered_failed")
+    assert result.error is not None
+    assert result.error.fields == {"met": "uidvalidity_changed"}
+    assert len(stores) == 1
 
 
 # ----------------------------------------------------------------------------
