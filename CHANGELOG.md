@@ -4,6 +4,15 @@ Entries accumulate here under the usual headings — `BREAKING CHANGES:`,
 `SECURITY:`, `FEATURES:`, `ENHANCEMENTS:`, `BUG FIXES:`, `NOTES:` — and move
 under a `## X.Y.Z` heading when a tag is cut.
 
+SECURITY:
+
+* **A refused login no longer shows part of a password in a malformed server
+  answer** ([#762]). It needed a mail server that repeats the password with
+  no status before it, glued to the status or to an alert, or split by a
+  literal as it hung up. Except for the last, on IMAP it also needed a
+  password that starts with a space or with capital letters and then a
+  space.
+
 FEATURES:
 
 * **The groundwork for sending mail** ([#533]). mailctl can now hand a
@@ -3045,6 +3054,7 @@ NOTES:
 [#499]: https://github.com/harleypig/mailctl/issues/499
 [#742]: https://github.com/harleypig/mailctl/issues/742
 [#533]: https://github.com/harleypig/mailctl/issues/533
+[#762]: https://github.com/harleypig/mailctl/issues/762
 [#535]: https://github.com/harleypig/mailctl/issues/535
 [#536]: https://github.com/harleypig/mailctl/issues/536
 [#747]: https://github.com/harleypig/mailctl/issues/747

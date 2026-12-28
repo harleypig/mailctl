@@ -536,6 +536,171 @@ def test_an_acceptance_quoting_the_login_is_withheld(server, form):
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("form", FORMS, ids=["raw", "plain", "login"])
+@pytest.mark.parametrize(
+    "before",
+    ["550", "55", "5", "", "550-no\r\n550"],
+    ids=["status", "two digits", "one digit", "bare", "last line"],
+)
+@pytest.mark.parametrize("answer", ["MAIL", "RCPT", "DATA"])
+def test_a_malformed_refusal_quoting_the_login_is_withheld(
+    server, answer, before, form
+):
+    """#762. smtplib drops the first four characters of each line, where a
+    malformed answer has the start of what it repeats. Red if only what
+    smtplib hands on is looked at."""
+    here = server(**{answer: f"{before}{form}\r\n".encode()})
+
+    with (
+        opened(here) as live,
+        pytest.raises(component.SmtpRefusedError) as refused,
+    ):
+        live.send(USER, [FRIEND], SOURCE)
+
+    assert refused.value.reply == WITHHELD
+    assert form[4:] not in everything_in(refused.value)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("form", FORMS, ids=["raw", "plain", "login"])
+def test_a_malformed_acceptance_quoting_the_login_is_withheld(server, form):
+    """#762. As above, for the answer to the text."""
+    here = server(text=f"250{form}\r\n".encode())
+
+    with opened(here) as live:
+        assert live.send(USER, [FRIEND], SOURCE) == WITHHELD
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("password", "after"),
+    [("762-made-up", "550 no\r\n"), ("762 made-up", ""), ("  made-up", "")],
+    ids=["dash", "space", "leading spaces"],
+)
+def test_a_password_that_looks_like_an_answer_is_withheld(
+    server, password, after
+):
+    """#762. Sent alone, the first two read as a status and its text, and
+    smtplib trims the spaces off the last."""
+    here = server(MAIL=f"{password}\r\n{after}".encode())
+    live = session(here, password=password)
+    live.open()
+
+    with pytest.raises(component.SmtpRefusedError) as refused:
+        live.send(USER, [FRIEND], SOURCE)
+
+    live.close()
+
+    assert refused.value.reply == WITHHELD
+    assert password[4:] not in everything_in(refused.value)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("before", ["550:", "550=", ">>>>", "550 ", "550"])
+@pytest.mark.parametrize("form", FORMS, ids=["raw", "plain", "login"])
+def test_a_login_folded_over_two_lines_is_withheld(server, form, before):
+    """#762. Folded early in the password, so neither line holds enough of
+    its start. Red if the lines are not joined, without their statuses and
+    without the four characters smtplib takes for one."""
+    # PLAIN's holds the username first, in five fours of base64.
+    start = 20 if form == PLAIN else 0
+
+    for cut in range(start + 1, start + 4):
+        here = server(
+            MAIL=f"550-{form[:cut]}\r\n{before}{form[cut:]}\r\n".encode()
+        )
+
+        with (
+            opened(here) as live,
+            pytest.raises(component.SmtpRefusedError) as refused,
+        ):
+            live.send(USER, [FRIEND], SOURCE)
+
+        assert refused.value.reply == WITHHELD
+        assert form[cut + 1 :] not in everything_in(refused.value)
+
+
+# ----------------------------------------------------------------------------
+def test_an_encoded_login_that_starts_with_digits_is_withheld(server):
+    """#762. This password's base64 starts with three digits, so sent alone
+    it reads as a status. Red if its first three are not looked at."""
+    password = "\u05edade-up-762"
+    form = base64.b64encode(password.encode()).decode()
+    here = server(MAIL=f"{form}\r\n".encode())
+    live = session(here, password=password)
+    live.open()
+
+    with pytest.raises(component.SmtpRefusedError) as refused:
+        live.send(USER, [FRIEND], SOURCE)
+
+    live.close()
+
+    assert form[:3].isdigit()
+    assert refused.value.reply == WITHHELD
+    assert form[4:] not in everything_in(refused.value)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "written",
+    [
+        lambda text: text.encode("ascii", "backslashreplace"),
+        lambda text: ascii(text.encode())[2:-1].encode(),
+        lambda text: text.encode("ascii", "xmlcharrefreplace"),
+        lambda text: text.encode("ascii", "replace"),
+        lambda text: text.encode("iso-8859-2"),
+    ],
+    ids=["code point", "bytes", "html", "question mark", "latin-2"],
+)
+@pytest.mark.parametrize(
+    "password", ["\u017dmade-up-762", "a\u017d\u010dmade-up"]
+)
+def test_a_password_repeated_with_its_letters_escaped_is_withheld(
+    server, password, written
+):
+    """#762. Red if only the start of the password is looked for, which an
+    escape changes."""
+    here = server(MAIL=b"550 no " + written(password) + b"\r\n")
+    live = session(here, password=password)
+    live.open()
+
+    with pytest.raises(component.SmtpRefusedError) as refused:
+        live.send(USER, [FRIEND], SOURCE)
+
+    live.close()
+
+    assert refused.value.reply == WITHHELD
+    assert "made-up" not in everything_in(refused.value)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("answer", "shown"),
+    [
+        (b"550 no such user\r\n", "no such user"),
+        (b"550-no\r\n550 such user\r\n", "no such user"),
+        (b"550no such user\r\n", "no such user"),
+        (b"no such user\r\n", "no such user"),
+        (b"550\r\n", ""),
+        (b"5\n", "5"),
+    ],
+    ids=["usual", "two lines", "no space", "bare", "status", "short"],
+)
+def test_an_answer_that_repeats_nothing_is_shown(server, answer, shown):
+    """Red if a refusal is withheld for no reason, or shown with the status
+    of each line among its words."""
+    here = server(MAIL=answer)
+
+    with (
+        opened(here) as live,
+        pytest.raises(component.SmtpRefusedError) as refused,
+    ):
+        live.send(USER, [FRIEND], SOURCE)
+
+    assert refused.value.reply == shown
+
+
+# ----------------------------------------------------------------------------
 def test_text_after_the_login_is_a_lost_connection(server):
     """Red without the check: the stray line is read as MAIL's answer, and
     every answer after it as the one before."""
