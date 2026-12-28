@@ -16,6 +16,7 @@ from ...config import (
     DEFAULT_SMTP_PORT,
 )
 from ..base import (
+    ALLOWED,
     COPY,
     DELETE,
     DISCARD,
@@ -24,8 +25,14 @@ from ..base import (
     KEEP,
     LEAVE,
     MOVE,
+    NEEDS_HOST_SETTING,
+    NOT_ALLOWED,
+    OTHER_DOMAIN,
+    OWN_ADDRESS,
+    SAME_DOMAIN,
     Provider,
     ProviderCapabilities,
+    SendAsTerms,
 )
 from .dialect import MxrouteDialect
 from .imap import STARTTLS_PORT
@@ -33,6 +40,11 @@ from .smtp import STARTTLS_PORTS
 from .transport import MxrouteTransport
 
 __all__ = ["MXROUTE"]
+
+SEND_AS_ALIAS = "https://docs.mxroute.com/docs/send-as-alias.html"
+SMTP_REJECTIONS = (
+    "https://docs.mxroute.com/docs/troubleshooting/smtp-rejections.html"
+)
 
 MXROUTE = Provider(
     name="mxroute",
@@ -98,4 +110,12 @@ MXROUTE = Provider(
     folder_aliases_reference=(
         "https://docs.mxroute.com/docs/default-folders.html"
     ),
+    # As documented (RECORD.md, *Sending mail*). One account's server took
+    # sends the last two say it refuses (#531 - send as an alias), so they
+    # are a caution, never a reason to refuse a send.
+    send_as={
+        OWN_ADDRESS: SendAsTerms(ALLOWED, SMTP_REJECTIONS),
+        SAME_DOMAIN: SendAsTerms(NEEDS_HOST_SETTING, SEND_AS_ALIAS),
+        OTHER_DOMAIN: SendAsTerms(NOT_ALLOWED, SEND_AS_ALIAS),
+    },
 )

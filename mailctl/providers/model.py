@@ -21,6 +21,7 @@ from typing import Literal
 from ..config import Source
 
 __all__ = [
+    "ALLOWED",
     "COPY",
     "DELETE",
     "DISCARD",
@@ -31,16 +32,22 @@ __all__ = [
     "LEAVE",
     "MOVE",
     "NAMESPACE_KINDS",
+    "NEEDS_HOST_SETTING",
+    "NOT_ALLOWED",
     "OTHER",
+    "OTHER_DOMAIN",
+    "OWN_ADDRESS",
     "PLACE_AFTER",
     "PLACE_BEFORE",
     "PLACE_FIRST",
     "PLACE_LAST",
+    "SAME_DOMAIN",
     "SORT_KEYS",
     "SORT_RECEIVED",
     "SORT_SENT",
     "SORT_SIZE",
     "STOP",
+    "UNDOCUMENTED",
     "UNFLAG",
     "ActionSpec",
     "ActionStep",
@@ -63,6 +70,7 @@ __all__ = [
     "Namespace",
     "Placement",
     "ProbeRecord",
+    "SendAsTerms",
     "ServerAlert",
     "ServerDescription",
     "SortOrder",
@@ -104,6 +112,20 @@ PLACE_FIRST = "first"
 PLACE_LAST = "last"
 PLACE_BEFORE = "before"
 PLACE_AFTER = "after"
+
+# How an address stands to the login that would send as it, the kinds a
+# provider's ``send_as`` is keyed by. A subdomain is another domain.
+OWN_ADDRESS = "own_address"
+SAME_DOMAIN = "same_domain"
+OTHER_DOMAIN = "other_domain"
+
+# What a host's documentation says of sending as an address: it may be, it
+# may be once a setting at the host is on, it may not be through this login,
+# or nothing mailctl knows of. The server's answer to a send may differ.
+ALLOWED = "allowed"
+NEEDS_HOST_SETTING = "needs_host_setting"
+NOT_ALLOWED = "not_allowed"
+UNDOCUMENTED = "undocumented"
 
 # What a message listing can be ordered by. ``sent`` is the message's own
 # Date header, which its sender's clock wrote; ``received`` is when the
@@ -807,3 +829,18 @@ class ProbeRecord:
     mail: ServerDescription | None
     delimiter: str | None
     namespaces: tuple[Namespace, ...]
+
+
+# ############################################################################
+# Sending -- what a host says a login may send as
+# ############################################################################
+
+
+@dataclass(frozen=True)
+class SendAsTerms:
+    """What a host documents of sending as one kind of address: ``says`` is
+    ``ALLOWED``, ``NEEDS_HOST_SETTING``, ``NOT_ALLOWED``, or
+    ``UNDOCUMENTED``, and ``reference`` the page that says so."""
+
+    says: str = UNDOCUMENTED
+    reference: str = ""

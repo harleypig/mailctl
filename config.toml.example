@@ -85,6 +85,11 @@ password_cmd = "pass show email/you@yourdomain.com"
 #smtp_host = ""
 #smtp_port = 465
 
+# The addresses you may send from besides your mailbox's own, such as an
+# alias. No command sends mail yet, so nothing reads this. MAILCTL_SEND_AS
+# replaces it. Default: none.
+#send_as = ["sales@example.com"]
+
 # --- Behaviour ------------------------------------------------------------
 
 # The mail host mailctl talks to, by provider name. "mxroute" is the only

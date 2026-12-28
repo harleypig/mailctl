@@ -33,6 +33,7 @@ stores (ADR 0007). One module per subject:
 ``flags``      marking messages read, flagged, or with keywords
 ``folders``    listing, subscribing, and planning a rule's target folder
 ``folder_rename`` renaming a folder and repointing the rules filing into it
+``identities`` the addresses mail may be sent from, and was sent to
 ``mail``       the existing-mail pass, and criteria from a message
 ``move_delete`` moving one message to another folder, or deleting some
 ``messages``   finding and reading messages
@@ -56,6 +57,7 @@ from . import (
     flags,
     folder_rename,
     folders,
+    identities,
     mail,
     messages,
     migration,
@@ -82,6 +84,7 @@ __all__ = [
     "flags",
     "folder_rename",
     "folders",
+    "identities",
     "mail",
     "messages",
     "migration",

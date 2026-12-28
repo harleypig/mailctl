@@ -399,7 +399,7 @@ def build_reply(
     date, the current time unless given. Never raises on what the original
     holds.
     """
-    headers = _raw_headers(original.source)
+    headers = raw_headers(original.source)
     unreadable: list[str] = []
 
     def addresses(*names: str) -> tuple[Address, ...]:
@@ -446,8 +446,9 @@ def build_reply(
 
 
 # ----------------------------------------------------------------------------
-def _raw_headers(source: bytes) -> dict[str, list[str]]:
-    """Every header of a message, by lower-case name, still encoded.
+def raw_headers(source: bytes) -> dict[str, list[str]]:
+    """Every header of a message, by lower-case name, unfolded and still
+    encoded, each one's values in the order they stand.
 
     ``MessageContent.headers`` are decoded, and a name that decodes to
     ``a, eve@example.net`` would there read as a second recipient.
