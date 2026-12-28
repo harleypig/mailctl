@@ -105,8 +105,14 @@ docstring. Read the file before adding to it.
   tests are that a plan sends nothing, an execute sends once, and a message to
   nobody, or a provider without `send`, is refused; and that the copy goes to
   the sent folder once, and one that fails is in the result, never raised and
-  never a second send. `tests/outgoing.py` is the finished message they and
-  the container tier send.
+  never a second send. The tests of the `\Answered` mark are that each way it
+  can fail is reported after a single send: a renumbered folder, an original
+  that is gone, a refusal, a mark the server accepts and drops, and a lost
+  connection. Where the copy's login was refused, the mark does not log in
+  again. No error reported after the send suggests another send, in its own
+  text, in the CLI's output, or in the `--json` document; a server's words
+  that suggest one are quoted as the server's. `tests/outgoing.py` is the
+  finished message they and the container tier send.
 - **Building a reply** (`test_utilities_compose.py`) — mostly the bytes
   that would be sent, read back with the stdlib's strict parser: nothing
   the original holds adds a header or a recipient, and no recipient is lost
