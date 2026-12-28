@@ -71,9 +71,23 @@ layer may call.
   - `baseline.py` — a saved probe per host, and drift from it: the
     comparison is a pure function over two probe records and what the
     active script requires.
-  - `send.py` — a finished message checked (`plan_send`, offline), then
-    handed to the server once (`execute_send`). Which address it is sent
-    as is decided in one function, `_envelope_sender`.
+  - `compose.py` — a reply built from a message already read (`build_reply`),
+    as an `OutgoingMessage` a front-end lets its user edit before it is sent;
+    and addresses read out of a header, with any unreadable one named rather
+    than dropped. What the original holds is untrusted, so none of it may add
+    a header or a recipient; offline.
+  - `identities.py` — the addresses the account may send as, its own and those
+    the `send_as` setting names (`send_as_addresses`), each with what the host
+    documents of it, which never refuses one; and the address a message was
+    sent to, with the header that says so (`sent_to`); offline.
+  - `send.py` — a finished message checked (`plan_send`, offline), then handed
+    to the server once (`execute_send`). Which address it is sent as is
+    decided in one function, `_envelope_sender`. `plan_copy` finds the sent
+    folder, by the server's mark, then the `sent_folder` setting, then the
+    host's documented names, and never creates one. Once the message has gone,
+    a copy that fails for any reason but an interrupt is reported in the
+    result (`CopyResult`), not raised, since a raise would read as a send that
+    failed.
   - `extend.py` — matches added to a saved filter, given outright or taken
     from a message, and which of them it already has.
   - `flags.py` — marking messages read, flagged, or with keywords: a
@@ -149,7 +163,8 @@ layer may call.
   - `registry.py` — `PROVIDERS`, every provider by name, and
     `provider_for(config)`.
   - `mxroute/provider.py` — `MXROUTE`, the `Provider` record: MXroute's
-    capabilities, `MxrouteDialect`, and `MxrouteTransport`.
+    capabilities, `MxrouteDialect`, `MxrouteTransport`, and what MXroute
+    documents: its folder aliases, and which addresses a login may send as.
   - `mxroute/dialect.py` — `MxrouteDialect`, offline: a neutral rule into
     Sieve merged into the account's script and read back out, MXroute's
     refusals and its words for the server reports, backup paths, folder
@@ -161,6 +176,10 @@ layer may call.
     and the script functions bound to it, the translation of an
     `ActionSpec` into Sieve actions, the `disabled_extensions` checks, and
     a placement or diff crossing to and from the component's records.
+  - `mxroute/delivery.py` — the dialect's reading of a delivered message:
+    which headers MXroute writes to name the address it was sent to,
+    `Envelope-to` and then the `for` of Exim's own `Received` line, never
+    `To`, `Cc`, or `Delivered-To`; offline.
   - `mxroute/transport.py` — `MxrouteTransport`, communication only:
     ManageSieve for rules, IMAP for mail, and SMTP to send, each half its
     own connection, each operation one exchange handed to a layer-1
@@ -212,28 +231,36 @@ layer may call.
     `profile.py` holds a server's quirks as data, and `pigeonhole.py`
     carries none yet.
   - `smtp/client.py` — `SmtpSession`, over smtplib: a login sent once, by
-    one method, whose answer is never quoted; a message sent to every
-    recipient or to none; and an answer lost after the text went out told
-    apart (`send_unconfirmed`) from a refusal.
-  - `imap/client.py` — `ImapSession`, over IMAPClient, taking plain
-    connection parameters: `LIST` / `LSUB` and the delimiter, create and
-    subscribe (subscription confirmed by re-reading `LSUB`), the search and
-    the header fetch its caller re-checks against, flags, the move with its
-    COPY + EXPUNGE fallback (ADR 0006's I3), the copy that leaves the
-    originals where they are (`copy_messages`, for a rule that keeps its
-    mail), `BODY.PEEK` reads under `EXAMINE`, and the UIDVALIDITY each
-    `SELECT` or `EXAMINE` reports, kept for the selected folder so reading
-    it costs no round trip. Every `ALERT` the server sends once TLS is up
-    goes to `progress`, read by wrapping imaplib's response reader. On port
-    143, where STARTTLS is used, the session makes its own check as the OK
-    to STARTTLS is read, on every Python version, because some versions of
-    imaplib take text sent before TLS for the server's answer over it
-    ([#694 - text before mail TLS][i694]). Text already waiting behind the
-    OK is refused as `tls_failed`, with no login sent, and what came before
-    the OK is dropped. The re-check itself is the mail utility's. A failed
-    open shuts the connection down, and a socket error is raised as the
-    command's own coded error with the `OSError` its cause, so the session
-    reads it as a lost connection.
+    one method, whose answer is never quoted; a later answer that may
+    repeat the password withheld, each line read whole because smtplib
+    drops its first four characters (`_said` lists the limits accepted); a
+    message sent to every recipient or to none; and an answer lost after
+    the text went out told apart (`send_unconfirmed`) from a refusal.
+  - `imap/client.py` — `ImapSession`, over IMAPClient, taking plain connection
+    parameters: `LIST` / `LSUB` and the delimiter, create and subscribe
+    (subscription confirmed by re-reading `LSUB`), the search and the header
+    fetch its caller re-checks against, flags, the move with its COPY +
+    EXPUNGE fallback (ADR 0006's I3), the copy that leaves the originals where
+    they are (`copy_messages`, for a rule that keeps its mail), a whole
+    message put in a folder (`append_message`, which tells a lost answer,
+    `append_unconfirmed`, apart from a refusal), `BODY.PEEK` reads under
+    `EXAMINE`, and the UIDVALIDITY each `SELECT` or `EXAMINE` reports, kept
+    for the selected folder so reading it costs no round trip. Every `ALERT`
+    the server sends once TLS is up goes to `progress`, read by wrapping
+    imaplib's response reader. The server's words on a login that fails, or in
+    any alert read while logging in, whether or not the login is accepted, are
+    left out where they may repeat the password. The check reads the line as
+    it came too, because the start of the password may be in what was taken
+    off to leave the words (`_log_in` lists the limits accepted). On port 143,
+    where STARTTLS is used, the session makes its own check as the OK to
+    STARTTLS is read, on every Python version, because some versions of
+    imaplib take text sent before TLS for the server's answer over it ([#694 -
+    text before mail TLS][i694]). Text already waiting behind the OK is
+    refused as `tls_failed`, with no login sent, and what came before the OK
+    is dropped. The re-check itself is the mail utility's. A failed open shuts
+    the connection down, and a socket error is raised as the command's own
+    coded error with the `OSError` its cause, so the session reads it as a
+    lost connection.
   - `imap/alerts.py` — `ServerAlert`, the component's record of an
     `ALERT`, and whether a response line carries one and what it says;
     offline.
