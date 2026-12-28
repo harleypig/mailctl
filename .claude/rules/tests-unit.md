@@ -70,11 +70,11 @@ docstring. Read the file before adding to it.
     differs between Python versions. Look for the advice by its words,
     never by `993`: the message holds a random port that may contain it.
   - `test_login_sent.py` — `fields.login_sent` on either half, for a server
-    that hangs up, goes silent, or breaks TLS at each step: `false` only
-    where no login went out ([#599 - login_sent][i599]). Also that an
-    answer to a login that repeats the password, as a refusal, an alert, or
-    malformed, shows none of it, `--debug` included, while a refusal that
-    repeats nothing is still quoted ([#762 - malformed answers][i762]).
+    that hangs up, goes silent, or breaks TLS at each step: `false` only where
+    no login went out ([#599 - login_sent][i599]). It also pins that a login's
+    answer repeating the password, whether a refusal, an alert, or a malformed
+    line, shows none of it, `--debug` included, while a refusal that repeats
+    nothing is still quoted ([#762 - malformed answers][i762]).
 - `config` — the settings ladder, `Secret` rendering `<redacted>`, and
   `MAILCTL_BACKUP_ROOT` taken from the environment only. The utilities'
   half of the backup root is `test_utilities_backup.py`.
@@ -97,26 +97,25 @@ docstring. Read the file before adding to it.
   sessions sharing nothing, the idle probe, the checkpoint, and every
   transport operation's kind pinned so a change of kind is a deliberate
   diff.
-- **Sending** (`test_smtp.py`, `test_utilities_send.py`) — the SMTP
-  session and its MXroute side against a server on the loopback address
-  that records what it was sent: a login sent once and its answer never
-  quoted, a later answer that repeats the password withheld, malformed ones
-  included, a refusal at each step, nothing sent twice, and a lost answer
-  told apart. The utility's tests are that a plan sends nothing, an
-  execute sends once, and a message to nobody, or a provider without
-  `send`, is refused; and that the copy goes to the sent folder once, and
-  one that fails is in the result, never raised and never a second send.
-  `tests/outgoing.py` is the finished message they and the container tier
-  send.
+- **Sending** (`test_smtp.py`, `test_utilities_send.py`) — the SMTP session
+  and its MXroute side against a server on the loopback address that records
+  what it was sent: a login sent once and its answer never quoted; a later
+  answer that repeats the password, malformed or not, withheld; a refusal at
+  each step; nothing sent twice; and a lost answer told apart. The utility's
+  tests are that a plan sends nothing, an execute sends once, and a message to
+  nobody, or a provider without `send`, is refused; and that the copy goes to
+  the sent folder once, and one that fails is in the result, never raised and
+  never a second send. `tests/outgoing.py` is the finished message they and
+  the container tier send.
 - **Building a reply** (`test_utilities_compose.py`) — mostly the bytes
   that would be sent, read back with the stdlib's strict parser: nothing
   the original holds adds a header or a recipient, and no recipient is lost
   without being named in `unreadable`.
-- **Who mail is from, and was sent to** (`test_utilities_identities.py`) —
-  the address a message was sent to, read from headers shaped as MXroute's
-  were, a sender's planted address not believed in the host's own line; and
-  each address the account may send as listed with what the host documents
-  of it, cautions included.
+- **Who mail is from, and was sent to** (`test_utilities_identities.py`) — the
+  address a message was sent to, read from headers shaped as MXroute's are,
+  and an address the sender planted in the host's own `Received` line, through
+  its HELO or envelope sender, not believed; and each address the account may
+  send as listed with what the host documents of it, cautions included.
 - **The send check** (`test_send_check.py`) — `scripts/send_check.py` run
   whole, through its `main`, against `test_smtp.py`'s loopback server. The
   server refusing the sender, the recipient, or the text is a result, exit

@@ -131,11 +131,11 @@ tests/container/test_image.py` ([#387][i387]).
   Postfix, on 587 and 465, checks logins against this Dovecot and delivers
   into it. These tests send with `smtplib`: they prove the server, not
   mailctl. `test_send.py` ([#533 - the sending core][i533]) sends through
-  `utilities.send`, on both ports, and reads the message back. It also
-  reads back the copy ([#536 - the sent copy][i536]): one, marked read, in
-  the folder the server marks `\Sent` or the one `sent_folder` names; none,
-  and no folder made, where there is neither; and a copy the server refuses
-  reported, with the message sent once.
+  `utilities.send`, on both ports, and reads the message back. It also checks
+  the copy ([#536 - the sent copy][i536]): one, marked read, goes in the
+  folder the server marks `\Sent` or the one `sent_folder` names; where there
+  is neither, no copy is kept and no folder is made; and a copy the server
+  refuses is reported, with the message sent once.
 - **The oracle is not mailctl.** Each test reads the server back with
   sievelib's and IMAPClient's own clients, and a byte-exact claim with the
   script file on the container's disk, so a write that mailctl both gets

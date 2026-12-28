@@ -211,7 +211,7 @@ a password prompt, is `mailctl/api/`'s (`INBOX_LIMIT`).
   alias][i531]; the MXroute [record][rec-mxroute] *Sending mail*).
 - **Which address a message was sent to is the dialect's to read**
   (`Dialect.delivery_headers`), since each host writes it in headers of its
-  own. A host that writes none returns nothing.
+  own. For a host that writes none, it returns nothing.
 - **A default comes from the capabilities.** `ActionSpec.stop` None is the
   provider's default, which `utilities.rules.resolve_stop` settles from the
   `stop` capability: a host that cannot stop is never asked to, so its
