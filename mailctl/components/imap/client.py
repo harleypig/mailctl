@@ -400,7 +400,9 @@ class ImapSession:
         says: a server that cannot parse the line may answer with what is
         left of it. The answer is checked as it came too, because imaplib
         takes any capitals before its first space for a status and drops
-        them, and a password may start with some.
+        them, and a password may start with some. One with a literal in it
+        is not quoted either, since imaplib leaves the literal out, and the
+        start of the password may be there.
 
         Two limits are accepted for a ``NO``, a ``BYE``, or an alert. One
         that shows only the middle or the end of the password, or an encoded
@@ -427,10 +429,12 @@ class ImapSession:
             client.login(self.username, password.reveal())
 
         except (LoginError, ConnectionResetError) as exc:
-            withheld = str(exc).startswith(
-                "LOGIN command error: BAD"
-            ) or password.repeated_in(
-                f"{exc}\n{came.decode('utf-8', 'replace')}"
+            withheld = (
+                str(exc).startswith("LOGIN command error: BAD")
+                or came.endswith(b"}")
+                or password.repeated_in(
+                    f"{exc}\n{came.decode('utf-8', 'replace')}"
+                )
             )
             reason = WITHHELD if withheld else str(exc)
             cause = None if withheld else exc

@@ -82,6 +82,9 @@ GUARD = b">"
 # The guard, and the status after it as far as there is one.
 STATUS = re.compile(rb"(?m)^" + GUARD + rb"(?:\d{3}[ -]?)?")
 
+# The guard, and what smtplib takes for a status whatever it is.
+FIRST_FOUR = re.compile(rb"(?m)^" + GUARD + rb".{0,4}")
+
 # A bare address that is safe inside the <> of a command: ASCII, and no
 # space or bracket outside a quoted local part.
 ADDRESS = re.compile(
@@ -573,15 +576,24 @@ class SmtpSession:
     def _said(self, reply: bytes) -> str:
         """The server's words, unless they may repeat part of the login.
 
-        Four limits are accepted. An answer that shows only the middle or
-        the end of the password, or a form of it other than those the login
-        methods send, is not caught. Nor is one that escapes the characters
-        of a password that are not ASCII, where it has no four in a row that
-        are: no list of the ways to escape them would be whole. A status is
-        shown even so, and is the first three characters of a password that
-        starts with digits and is sent as the whole answer. And leaving an
-        answer out tells someone who knows the server's usual words that the
-        password may start like them, or hold them where it is not ASCII.
+        Some limits are accepted. Not caught is an answer that:
+
+        * shows only the middle or the end of the password;
+        * writes it in a form the login methods do not send, such as in hex,
+          percent-encoded, or with its letters spaced out;
+        * escapes the characters of a password that are not ASCII, where it
+          has no four in a row that are: no list of the ways to escape them
+          would be whole;
+        * folds the login, encoded or not, before the fourth character of the
+          password, and either starts each line with more than a status, such
+          as an enhanced status code (``550-5.5.2``), or folds it at a space
+          of the password's own.
+
+        A status is shown even so, and is the first three characters of a
+        password that starts with digits and is sent as the whole answer.
+        And leaving an answer out tells someone who knows the server's usual
+        words that the password may start like them, or hold them where it
+        is not ASCII.
         """
         words = _words(reply)
 
@@ -590,8 +602,17 @@ class SmtpSession:
 
         # As it came as well, since a password may hold what tidying the
         # words took out, or start where a status goes.
-        came = re.sub(rb"(?m)^" + GUARD, b"", reply).decode("utf-8", "replace")
-        said = f"{came}\n{words}"
+        came = re.sub(rb"(?m)^" + GUARD, b"", reply)
+
+        # And with its lines joined, since it may be folded over them. What
+        # comes before each part is a status, or any four characters.
+        unfolded = [
+            start.sub(b"", reply).replace(b"\n", b"")
+            for start in (STATUS, FIRST_FOUR)
+        ]
+        said = b"\n".join([came, words.encode(), *unfolded]).decode(
+            "utf-8", "replace"
+        )
         user, password = self._credentials(self._sent)
 
         if (

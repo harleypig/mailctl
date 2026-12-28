@@ -708,6 +708,51 @@ def test_a_password_read_as_the_status_of_an_answer_is_not_shown(
 
 
 # ----------------------------------------------------------------------------
+def test_a_password_that_starts_with_a_space_is_not_shown(
+    serve, configured, capsys
+):
+    """#762. After ``NO`` with nothing between, its space reads as the one
+    before the server's words. Red if only those are looked at."""
+    password = " made-up-Pa55word-762"
+    port, _ = serve(mail_server, "login", f"NO{password}\r\n".encode())
+    configured(port, password)
+
+    assert main(["--debug", "folder", "list"]) == 1
+
+    shown = capsys.readouterr()
+
+    assert WITHHELD in shown.err
+    assert password[1:] not in shown.out + shown.err
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("cut", range(9))
+def test_a_password_split_by_a_literal_is_not_shown(
+    serve, configured, capsys, cut
+):
+    """#762. imaplib quotes only what follows a literal, so the start of the
+    password may be in the literal it left out. Red if that is not known."""
+    # It starts as an untagged line, so that mail_server adds no tag to it.
+    literal = b"* LOGIN user@example.com " + PASSWORD[:cut].encode()
+    port, _ = serve(
+        mail_server,
+        "login",
+        b"* BYE {%d}\r\n" % len(literal)
+        + literal
+        + PASSWORD[cut:].encode()
+        + b"\r\n",
+    )
+    configured(port)
+
+    assert main(["--debug", "folder", "list"]) == 1
+
+    shown = capsys.readouterr()
+
+    assert WITHHELD in shown.err
+    assert PASSWORD[cut:] not in shown.out + shown.err
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
     "answer",
     [b"NOmade-up-Pa55word-599", b"made-up-Pa55word-599", b""],

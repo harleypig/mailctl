@@ -596,6 +596,31 @@ def test_a_password_that_looks_like_an_answer_is_withheld(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("before", ["550:", "550=", ">>>>", "550 ", "550"])
+@pytest.mark.parametrize("form", FORMS, ids=["raw", "plain", "login"])
+def test_a_login_folded_over_two_lines_is_withheld(server, form, before):
+    """#762. Folded early in the password, so neither line holds enough of
+    its start. Red if the lines are not joined, without their statuses and
+    without the four characters smtplib takes for one."""
+    # PLAIN's holds the username first, in five fours of base64.
+    start = 20 if form == PLAIN else 0
+
+    for cut in range(start + 1, start + 4):
+        here = server(
+            MAIL=f"550-{form[:cut]}\r\n{before}{form[cut:]}\r\n".encode()
+        )
+
+        with (
+            opened(here) as live,
+            pytest.raises(component.SmtpRefusedError) as refused,
+        ):
+            live.send(USER, [FRIEND], SOURCE)
+
+        assert refused.value.reply == WITHHELD
+        assert form[cut + 1 :] not in everything_in(refused.value)
+
+
+# ----------------------------------------------------------------------------
 def test_an_encoded_login_that_starts_with_digits_is_withheld(server):
     """#762. This password's base64 starts with three digits, so sent alone
     it reads as a status. Red if its first three are not looked at."""
