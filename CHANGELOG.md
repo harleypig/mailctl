@@ -15,6 +15,15 @@ FEATURES:
   * seven new error codes, listed in [docs/ERROR-CODES.md][codes].
   * a setting, `send_as`, for other addresses you want to send from besides
     your mailbox's own ([#535]). Nothing reads it yet either.
+* **The groundwork for a copy of what you send** ([#536]). Once a command
+  sends mail, mailctl will put a copy of each message in your sent folder,
+  marked as read. What you can see of it today:
+  * a setting, `sent_folder` (`MAILCTL_SENT_FOLDER` in the environment). It
+    names that folder where your mail server marks none, and `folder list
+    --json` then shows the folder's role as `sent`, unless it has another
+    role.
+  * three new error codes, `append_failed`, `append_unconfirmed`, and
+    `copy_unexpected`.
 
 ## 1.2.1
 
@@ -3037,6 +3046,7 @@ NOTES:
 [#742]: https://github.com/harleypig/mailctl/issues/742
 [#533]: https://github.com/harleypig/mailctl/issues/533
 [#535]: https://github.com/harleypig/mailctl/issues/535
+[#536]: https://github.com/harleypig/mailctl/issues/536
 [#747]: https://github.com/harleypig/mailctl/issues/747
 [#503]: https://github.com/harleypig/mailctl/issues/503
 [#502]: https://github.com/harleypig/mailctl/issues/502

@@ -1,4 +1,5 @@
-"""mailctl sending through a real submission server (#533).
+"""mailctl sending through a real submission server (#533), and keeping a
+copy in the sent folder (#536).
 
 No command sends yet (#538), so these tests call the utility a front-end
 will call, on a session opened from the settings as a front-end opens one.
@@ -15,9 +16,10 @@ import uuid
 from email import message_from_bytes
 
 import pytest
-from dovecot_support import DOMAIN, new_user
+from dovecot_support import DOMAIN, HOST, new_user
+from imapclient import IMAPClient
 from outgoing import From, Outgoing
-from test_submission import ELSEWHERE, delivered
+from test_submission import ELSEWHERE, delivered, tls
 
 from mailctl import MailctlError, engine
 from mailctl.config import load_config
@@ -120,6 +122,127 @@ def test_the_text_arrives_as_it_was_written(account):
 
     # Compared by line: SMTP ends each with CRLF.
     assert arrived.get_content().splitlines() == TEXT.splitlines()
+
+
+# ############################################################################
+# The copy in the sent folder
+# ############################################################################
+
+SENT = "Sent"
+
+
+# ----------------------------------------------------------------------------
+def send_and_copy(made: Outgoing, before_send=lambda: None):
+    """Plan ``made`` and its copy as a front-end does, call ``before_send``,
+    and send it."""
+    config = load_config(argparse.Namespace())
+
+    with engine.connect(config) as session:
+        plan = send.plan_send(session, made, send.plan_copy(session, config))
+        before_send()
+
+        return send.execute_send(session, plan)
+
+
+# ----------------------------------------------------------------------------
+def held(account, folder: str) -> list[tuple[bytes, tuple[bytes, ...]]]:
+    """Every message in ``folder``: its bytes, and its flags but for
+    ``\\Recent``, which the server sets itself."""
+    with account.imap() as client:
+        client.select_folder(folder, readonly=True)
+        fetched = client.fetch(client.search("ALL"), ["BODY.PEEK[]", "FLAGS"])
+
+    return [
+        (
+            data[b"BODY[]"],
+            tuple(flag for flag in data[b"FLAGS"] if flag != b"\\Recent"),
+        )
+        for data in fetched.values()
+    ]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("folder", "setting"), [(SENT, ""), ("Outbox", "Outbox")]
+)
+def test_a_send_leaves_one_read_copy_in_the_sent_folder(
+    account, monkeypatch, folder, setting
+):
+    """In the folder the server marks, or where it marks none, the one the
+    setting names."""
+    monkeypatch.setenv("MAILCTL_SENT_FOLDER", setting)
+
+    with account.imap() as client:
+        client.create_folder(folder)
+
+    recipient = new_user()
+    made = message(account.user, recipient)
+
+    result = send_and_copy(made)
+
+    assert result.copy == send.CopyResult(True, folder, "")
+    assert held(account, folder) == [(made.as_bytes(), (b"\\Seen",))]
+    assert held(account, "INBOX") == []
+    assert delivered(account.server, recipient, made.subject)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("setting", "reason"),
+    [("", "no_sent_folder"), ("Gone", "sent_folder_missing")],
+)
+def test_with_no_sent_folder_the_message_goes_and_no_folder_is_made(
+    account, monkeypatch, setting, reason
+):
+    monkeypatch.setenv("MAILCTL_SENT_FOLDER", setting)
+    recipient = new_user()
+    made = message(account.user, recipient)
+
+    result = send_and_copy(made)
+
+    assert (result.copy.kept, result.copy.reason) == (False, reason)
+    assert delivered(account.server, recipient, made.subject)
+
+    with account.imap() as client:
+        assert [name for _, _, name in client.list_folders()] == ["INBOX"]
+
+
+# ----------------------------------------------------------------------------
+def test_a_refused_copy_is_reported_and_the_message_goes_once(account):
+    """The folder is deleted by another client between the plan and the
+    send, so the server refuses the copy."""
+    with account.imap() as client:
+        client.create_folder(SENT)
+
+    def delete():
+        with account.imap() as client:
+            client.delete_folder(SENT)
+
+    recipient = new_user()
+    made = message(account.user, recipient)
+
+    result = send_and_copy(made, delete)
+
+    assert (result.copy.kept, result.copy.reason) == (False, "append_failed")
+    assert str(result.copy.error).startswith("the message was sent, but no")
+    assert delivered(account.server, recipient, made.subject)
+
+    # A second message arriving shows a repeat of the first had its time to.
+    later = message(account.user, recipient)
+    attempt(later)
+
+    assert delivered(account.server, recipient, later.subject)
+
+    with IMAPClient(
+        HOST,
+        port=account.server.imap_port,
+        ssl=True,
+        ssl_context=tls(account.server),
+    ) as client:
+        client.login(recipient, account.server.password_file.read_text())
+        client.select_folder("INBOX", readonly=True)
+
+        assert len(client.search(f'SUBJECT "{made.subject}"')) == 1
 
 
 # ----------------------------------------------------------------------------

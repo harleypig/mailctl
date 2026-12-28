@@ -1522,6 +1522,42 @@ class ImapSession:
         return copied
 
     # ------------------------------------------------------------------------
+    def append_message(
+        self, folder: str, source: bytes, flags: Sequence[str]
+    ) -> None:
+        """APPEND ``source``, a whole message with CRLF line ends, to
+        ``folder`` with ``flags`` set.
+
+        Coded ``append_failed`` where the server refused it, and
+        ``append_unconfirmed`` where the connection was lost before it
+        answered, since the message may then be in the folder. A server
+        without ``LITERAL+`` that refuses before it is sent the message is
+        reported as ``append_unconfirmed`` too, though nothing was put there.
+        """
+        client = self._require_client()
+        self._log(f"APPEND a {len(source)}-byte message to {folder!r}")
+
+        try:
+            with self._waiting(self.write_timeout):
+                client.append(
+                    folder, source, flags=[flag.encode() for flag in flags]
+                )
+
+        except (IMAPClientError, OSError) as exc:
+            if connection_lost(exc):
+                raise MailctlError(
+                    f"the connection was lost before the server said whether "
+                    f"it put a copy of the message in {folder!r}, so the "
+                    f"copy may be there -- {exc}",
+                    code="append_unconfirmed",
+                ) from exc
+
+            raise MailctlError(
+                f"could not put a copy of the message in {folder!r} -- {exc}",
+                code="append_failed",
+            ) from exc
+
+    # ------------------------------------------------------------------------
     def delete(self, uids: list[int]) -> int:
         """Delete messages from the selected folder, permanently."""
         client = self._require_client()

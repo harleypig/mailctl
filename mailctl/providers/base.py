@@ -1015,6 +1015,19 @@ class Transport(ABC):
 
     @abstractmethod
     @classified(Operation(WRITE, MAIL))
+    def append_message(
+        self, folder: str, source: bytes, flags: Sequence[str]
+    ) -> None:
+        """Put ``source``, a finished message, in ``folder`` with ``flags``,
+        as the host names them. The folder must exist; none is created.
+
+        An error coded ``append_unconfirmed`` means the message may be in
+        the folder. Not undone by running it again: a second call puts a
+        second copy there.
+        """
+
+    @abstractmethod
+    @classified(Operation(WRITE, MAIL))
     def add_flags(
         self, folder: str, uids: list[int], flags: list[str]
     ) -> None:

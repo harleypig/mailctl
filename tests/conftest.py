@@ -607,6 +607,11 @@ class FakeIMAPClient:
         self.calls.append(("copy", tuple(uids), destination))
 
     # ------------------------------------------------------------------------
+    def append(self, folder, msg, flags=(), msg_time=None) -> None:
+        self._maybe_fail("append")
+        self.calls.append(("append", folder, msg, tuple(flags)))
+
+    # ------------------------------------------------------------------------
     def uid_expunge(self, uids) -> None:
         self.calls.append(("uid_expunge", tuple(uids)))
 

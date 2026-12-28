@@ -301,11 +301,12 @@ class Config:
     default_folder: str = ""
     source_folder: str = DEFAULT_SOURCE_FOLDER
 
-    # The folders holding deleted, junk, and draft mail, for a server that
-    # marks none with its role (RFC 6154); empty where not set.
+    # The folders holding deleted, junk, draft, and sent mail, for a server
+    # that marks none with its role (RFC 6154); empty where not set.
     trash_folder: str = ""
     junk_folder: str = ""
     drafts_folder: str = ""
+    sent_folder: str = ""
 
     delete_mode: str = DELETE_TO_TRASH
 
@@ -1404,14 +1405,14 @@ def load_config(args, environ: Mapping[str, str] | None = None) -> Config:
         default=(DEFAULT_SOURCE_FOLDER, Source(DEFAULT)),
     )
 
-    trash_folder, junk_folder, drafts_folder = (
+    trash_folder, junk_folder, drafts_folder, sent_folder = (
         resolve(
             f"{role}_folder",
             var=f"MAILCTL_{role.upper()}_FOLDER",
             key=f"{role}_folder",
             default=("", Source(DEFAULT)),
         )
-        for role in ("trash", "junk", "drafts")
+        for role in ("trash", "junk", "drafts", "sent")
     )
 
     delete_mode = resolve(
@@ -1474,6 +1475,7 @@ def load_config(args, environ: Mapping[str, str] | None = None) -> Config:
         trash_folder=trash_folder,
         junk_folder=junk_folder,
         drafts_folder=drafts_folder,
+        sent_folder=sent_folder,
         delete_mode=delete_mode,
         send_as=send_as,
         folder_alias_notice=folder_alias_notice,

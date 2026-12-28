@@ -67,8 +67,8 @@ not a file. `config migrate` reads no settings and takes neither option;
 
 ## Sending mail
 
-**No command sends mail yet.** Three settings are in place for when one
-does, and nothing reads them until then:
+**No command sends mail yet.** Four settings are in place for when one
+does. Nothing reads the first three until then:
 
 * `smtp_host` is the server that sends mail. Left unset, it is `host`,
   which is right for MXroute.
@@ -86,6 +86,13 @@ The first two resolve like every other setting: `--smtp-host` and
 `--smtp-port`, then `MAILCTL_SMTP_HOST` and `MAILCTL_SMTP_PORT`, then
 `smtp_host` and `smtp_port` in the config file. `send_as` has no flag. The
 user and password are the ones that read your mail.
+
+The fourth, `sent_folder`, names the folder that will hold a copy of each
+message you send. Set it only if your mail server marks no folder for sent
+mail; the setting is not read where the server marks one. mailctl does not
+create the folder. `mailctl folder list --json` already shows it with the
+role `sent`, unless it has another role. The setting resolves as
+`MAILCTL_SENT_FOLDER`, then `sent_folder` in the config file, then none.
 
 ## Folder and provider
 
