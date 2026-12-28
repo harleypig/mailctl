@@ -108,11 +108,12 @@ def pytest_runtest_setup(item):
 def no_network():
     """Lift the offline tier's socket block, here and nowhere else.
 
-    Reaching the container is this tier's whole job. The environment
-    scrubbing in ``tests/conftest.py`` is **not** lifted: it is what keeps
-    the developer's real ``MAILCTL_*`` settings -- and so their real
-    account -- out of these tests. The ``account`` fixture then sets every
-    setting mailctl reads.
+    Reaching the container is this tier's whole job, and it is on this
+    machine, so ``net_guard`` stays in force and refuses any other host
+    (#758). The environment scrubbing in ``tests/conftest.py`` is **not**
+    lifted either: it is what keeps the developer's real ``MAILCTL_*``
+    settings -- and so their real account -- out of these tests. The
+    ``account`` fixture then sets every setting mailctl reads.
     """
     return None
 

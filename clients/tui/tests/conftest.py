@@ -26,6 +26,8 @@ API_CHILD = REPO_TESTS / "api_child.py"
 # What both trees' tests use.
 sys.path.append(str(REPO_TESTS / "shared"))
 
+import suite_isolation  # noqa: E402
+from suite_isolation import suite_monkeypatch  # noqa: E402, F401 -- a fixture
 from whole_file import write_whole  # noqa: E402
 
 # A terminal tall and wide enough that no row or footer key is cut off.
@@ -324,6 +326,14 @@ class Scene:
 
 
 # ----------------------------------------------------------------------------
+def pytest_configure() -> None:
+    """Take the user's settings away for the whole run. Not a fixture, so
+    that no test can undo it (#758): the API a test starts is another
+    process, and inherits what is here."""
+    suite_isolation.isolate()
+
+
+# ----------------------------------------------------------------------------
 def pytest_addoption(parser) -> None:
     parser.addoption(
         "--shard",
@@ -361,7 +371,8 @@ def pytest_collection_modifyitems(config, items) -> None:
 @pytest.fixture(autouse=True)
 def own_config(tmp_path, monkeypatch) -> Path:
     """Every test keeps the TUI's settings and state in directories of its
-    own, never the user's, and starts with colour as a terminal has it."""
+    own, never another test's, and starts with colour as a terminal has it.
+    The user's are already out of reach (``suite_isolation``)."""
     config = tmp_path / "config"
     monkeypatch.setenv("XDG_CONFIG_HOME", str(config))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))

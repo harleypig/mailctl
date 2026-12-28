@@ -19,6 +19,15 @@ running Docker daemon and skips cleanly without one, or without
 `MAILCTL_CONTAINER=1` exactly — its own gate, never `MAILCTL_LIVE`, so a
 container run cannot be mistaken for an MXroute one ([#49][i49]).
 
+**The test process reaches this machine only**, whatever the gate variable
+says: the tier lifts `no_network`, and `net_guard` still refuses any host but
+loopback ([#758][i758]). It does not cover a program a test starts, such as
+the image build. `monkeypatch.undo()` is refused, since it would drop
+the `account` fixture's settings with the test's own; use
+`with monkeypatch.context() as patch:` for a change that ends early. An agent
+never calls the undo and never works round either refusal, in a throwaway
+test too: the test is what is wrong.
+
 **A file in `TESTARGS` does not narrow the run.** The target runs `pytest
 -v tests/container $(TESTARGS)`, so a file is added beside the tier and
 the whole tier runs; pytest collects the file once. One file runs alone
@@ -243,3 +252,4 @@ tests/container/test_image.py` ([#387][i387]).
 [i681]: https://github.com/harleypig/mailctl/issues/681
 [i690]: https://github.com/harleypig/mailctl/issues/690
 [i694]: https://github.com/harleypig/mailctl/issues/694
+[i758]: https://github.com/harleypig/mailctl/issues/758

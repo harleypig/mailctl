@@ -52,6 +52,11 @@ from textual.events import (
 )
 from textual.widgets import DataTable
 
+# Read before the suite's ``no_refresh`` fixture shortens it: one test below
+# pins the value as shipped, and undoing the fixture to see it is what #758
+# removed.
+QUIET_AS_SHIPPED = refresh.QUIET
+
 LISTS = "INBOX.Lists"
 INSIDE = "INBOX.Lists.Announce"
 BEHIND = "Folder changed; Ctrl+R lists it."
@@ -253,13 +258,9 @@ async def test_03_a_count_goes_up_with_no_key_pressed(scene):
 
 
 # ----------------------------------------------------------------------------
-async def test_03_the_interval_is_a_minute_and_the_quiet_three_seconds(
-    scene, monkeypatch
-):
+async def test_03_the_interval_is_a_minute_and_the_quiet_three_seconds(scene):
     """The values used where no test shortens them. Break: any other."""
-    monkeypatch.undo()
-
-    assert refresh.QUIET == 3.0
+    assert QUIET_AS_SHIPPED == 3.0
     assert prefs.Prefs().refresh_folders_every == 60
 
 

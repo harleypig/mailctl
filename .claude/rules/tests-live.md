@@ -91,6 +91,16 @@ Live tests touch a real mailbox, so the guards are not optional:
   it (`test_live_gate.py`, [#369][i369]). `MAILCTL_LIVE=1` is required,
   and it and `MAILCTL_LIVE_WRITE` are read from the environment only, so
   a plain `pytest` can never touch the account.
+- **The account comes back for one live test at a time.** The suite takes
+  the real settings and every host but this machine away as a run starts
+  ([#758][i758]). `pytest_runtest_protocol` in `tests/live/conftest.py` gives
+  both back for a test under `tests/live/`, its setup and teardown included,
+  and only with `MAILCTL_LIVE=1`; every other test in that run has neither.
+  A live run under `-n` (pytest-xdist) skips, since its workers start from
+  the cleared environment.
+- **A refusal is never worked round.** An agent never calls
+  `monkeypatch.undo()`, and never moves a test here or sets `MAILCTL_LIVE` to
+  get past the guard: a test it stops is wrong, and the guard is not.
 - **The password stays out of every artifact.** A live test's output, a
   captured log, and a failure traceback are all places a credential could
   surface — `Secret` is what prevents it, so a live test must never unwrap a
@@ -137,3 +147,4 @@ Live tests touch a real mailbox, so the guards are not optional:
 [i369]: https://github.com/harleypig/mailctl/issues/369
 [i388]: https://github.com/harleypig/mailctl/issues/388
 [i531]: https://github.com/harleypig/mailctl/issues/531
+[i758]: https://github.com/harleypig/mailctl/issues/758

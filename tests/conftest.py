@@ -19,6 +19,12 @@ Three hazards this file exists to remove:
 * A test that forgot to patch ``IMAPClient`` would open a socket. The
   ``no_network`` fixture below turns that into an immediate named failure
   rather than a slow, flaky pass against a real host.
+
+Both fixtures are monkeypatches, and on 2026-12-24 a test that undid them
+reached a real account (#758). So three things stand under them that are not:
+``suite_isolation`` takes the user's settings away as the run starts,
+``net_guard`` refuses any host but this machine, and the ``monkeypatch``
+every test gets refuses to be undone.
 """
 
 import datetime
@@ -29,9 +35,14 @@ import re
 import socket
 from types import SimpleNamespace
 
+import net_guard
 import pytest
 from imapclient import SocketTimeout
 from imapclient import exceptions as imapclient_exceptions
+from shared import suite_isolation
+from shared.suite_isolation import (  # noqa: F401 -- fixture, by import
+    suite_monkeypatch,
+)
 from sievelib import parser
 from utilities_support import DEFAULT_UIDVALIDITY, FakeSieveSession, mxroute
 
@@ -44,15 +55,16 @@ from mailctl.providers.mxroute.imap import new_imap_session
 # Environment isolation
 # ############################################################################
 
-# Variables that steer the test run rather than configure the tool. They
-# share the tool's prefix, so the scrubbing below has to step round them.
-TEST_CONTROLS = {
-    "MAILCTL_CONTAINER",
-    "MAILCTL_E2E",
-    "MAILCTL_E2E_ROUTE",
-    "MAILCTL_LIVE",
-    "MAILCTL_UPDATE_SNAPSHOTS",
-}
+
+# ----------------------------------------------------------------------------
+def pytest_configure() -> None:
+    """Put up, before any test is collected, what no test can undo (#758).
+
+    In a hook and not at import: ``api_child.py`` imports this file for its
+    doubles, in a process whose settings a test has just chosen for it.
+    """
+    suite_isolation.isolate(live=os.environ.get("MAILCTL_LIVE") == "1")
+    net_guard.install()
 
 
 # ----------------------------------------------------------------------------
@@ -64,13 +76,12 @@ def isolated_environment(monkeypatch, tmp_path):
     ``MAILCTL_*`` variables, and reports any old ``MXROUTE_*`` ones. Without
     this the suite would pass or fail depending on whose shell it ran in,
     and a real password could reach a test's assertion output.
-    """
-    for name in list(os.environ):
-        if name in TEST_CONTROLS:
-            continue
 
-        if name.startswith(("MAILCTL_", "MXROUTE_")):
-            monkeypatch.delenv(name, raising=False)
+    ``suite_isolation`` has already done as much for the whole session; this
+    gives each test directories of its own, so none sees another's files.
+    """
+    for name in suite_isolation.account_settings():
+        monkeypatch.delenv(name)
 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))

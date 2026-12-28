@@ -179,7 +179,8 @@ def no_network():
 
     The installed commands are other processes, which the block never
     reached; this lifts it for the readiness probe and any oracle a use
-    case opens. The environment scrubbing in ``tests/conftest.py`` stays.
+    case opens. ``net_guard`` still holds those to this machine, and the
+    environment scrubbing in ``tests/conftest.py`` stays.
     """
     return None
 

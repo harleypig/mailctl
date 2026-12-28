@@ -133,7 +133,7 @@ def test_wheel_holds_every_package_and_runs(tmp_path):
             " sys.exit(mailctl.cli.main(['--version']))",
         ],
         cwd=tmp_path,
-        env={"PYTHONPATH": path, "PATH": os.environ.get("PATH", "")},
+        env=_environment(path, tmp_path),
         capture_output=True,
         text=True,
         check=False,
@@ -145,6 +145,17 @@ def test_wheel_holds_every_package_and_runs(tmp_path):
 
     assert Path(where).is_relative_to(installed)
     assert version == f"mailctl {VERSION}"
+
+
+# ----------------------------------------------------------------------------
+def _environment(python_path: str, tmp_path: Path) -> dict[str, str]:
+    """Nothing of this process but PATH, and no way to the user's config."""
+    return {
+        "PYTHONPATH": python_path,
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(tmp_path / "home"),
+        "XDG_CONFIG_HOME": str(tmp_path / "home" / "config"),
+    }
 
 
 # ----------------------------------------------------------------------------
@@ -181,7 +192,7 @@ def test_wheel_declares_both_commands_and_the_api_one_runs(tmp_path):
             " sys.exit(mailctl.api.main(['--version']))",
         ],
         cwd=tmp_path,
-        env={"PYTHONPATH": path, "PATH": os.environ.get("PATH", "")},
+        env=_environment(path, tmp_path),
         capture_output=True,
         text=True,
         check=False,
