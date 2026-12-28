@@ -42,6 +42,7 @@ from ..config import Config
 from ..criteria import Criteria
 from ..rules import Rule, Slot
 from .model import (
+    ALLOWED,
     COPY,
     DELETE,
     DISCARD,
@@ -52,16 +53,22 @@ from .model import (
     LEAVE,
     MOVE,
     NAMESPACE_KINDS,
+    NEEDS_HOST_SETTING,
+    NOT_ALLOWED,
     OTHER,
+    OTHER_DOMAIN,
+    OWN_ADDRESS,
     PLACE_AFTER,
     PLACE_BEFORE,
     PLACE_FIRST,
     PLACE_LAST,
+    SAME_DOMAIN,
     SORT_KEYS,
     SORT_RECEIVED,
     SORT_SENT,
     SORT_SIZE,
     STOP,
+    UNDOCUMENTED,
     UNFLAG,
     ActionSpec,
     ActionStep,
@@ -84,6 +91,7 @@ from .model import (
     Namespace,
     Placement,
     ProbeRecord,
+    SendAsTerms,
     ServerAlert,
     ServerDescription,
     SortOrder,
@@ -95,6 +103,7 @@ from .model import (
 )
 
 __all__ = [
+    "ALLOWED",
     "CONNECTION",
     "COPY",
     "DELETE",
@@ -108,14 +117,19 @@ __all__ = [
     "MAIL",
     "MOVE",
     "NAMESPACE_KINDS",
+    "NEEDS_HOST_SETTING",
+    "NOT_ALLOWED",
     "OPERATIONS",
     "OTHER",
+    "OTHER_DOMAIN",
+    "OWN_ADDRESS",
     "PLACE_AFTER",
     "PLACE_BEFORE",
     "PLACE_FIRST",
     "PLACE_LAST",
     "READ",
     "RULES",
+    "SAME_DOMAIN",
     "SEND",
     "SORT_KEYS",
     "SORT_RECEIVED",
@@ -124,6 +138,7 @@ __all__ = [
     "STOP",
     "TRANSPORT_KINDS",
     "TRANSPORT_OPERATIONS",
+    "UNDOCUMENTED",
     "UNFLAG",
     "WRITE",
     "ActionSpec",
@@ -152,6 +167,7 @@ __all__ = [
     "Progress",
     "Provider",
     "ProviderCapabilities",
+    "SendAsTerms",
     "ServerAlert",
     "ServerDescription",
     "SortOrder",
@@ -649,6 +665,24 @@ class Dialect(ABC):
         """
 
     # ------------------------------------------------------------------------
+    # Messages
+    # ------------------------------------------------------------------------
+
+    @classmethod
+    @abstractmethod
+    def delivery_headers(
+        cls, headers: Mapping[str, Sequence[str]]
+    ) -> tuple[tuple[str, str], ...]:
+        """What this host wrote on a delivered message to say which address
+        it came in for: each header's name and the text naming the address,
+        the most reliable first; empty where the host writes nothing.
+
+        ``headers`` holds every value of each header, by lower-case name,
+        newest first, unfolded and still encoded. The text is not checked:
+        it may name several addresses, or none that can be read.
+        """
+
+    # ------------------------------------------------------------------------
     # Describing the host
     # ------------------------------------------------------------------------
 
@@ -1119,6 +1153,10 @@ class Provider:
     for one of its special folders, each with the role it stands for, and
     ``folder_aliases_reference`` is the page that says so. They match a
     folder at the top level or directly under the inbox, case included.
+
+    ``send_as`` is what the host documents of a login sending as each kind
+    of address (``OWN_ADDRESS``, ``SAME_DOMAIN``, ``OTHER_DOMAIN``); a kind
+    left out is undocumented.
     """
 
     name: str
@@ -1127,6 +1165,7 @@ class Provider:
     transport: type[Transport]
     folder_aliases: Mapping[str, str] = field(default_factory=dict)
     folder_aliases_reference: str = ""
+    send_as: Mapping[str, SendAsTerms] = field(default_factory=dict)
 
     # ------------------------------------------------------------------------
     @property

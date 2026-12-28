@@ -13,6 +13,8 @@ FEATURES:
     and `--smtp-port`. Nothing reads them yet, and the defaults suit
     MXroute.
   * seven new error codes, listed in [docs/ERROR-CODES.md][codes].
+  * a setting, `send_as`, for other addresses you want to send from besides
+    your mailbox's own ([#535]). Nothing reads it yet either.
 * **The groundwork for a copy of what you send** ([#536]). Once a command
   sends mail, mailctl will put a copy of each message in your sent folder,
   marked as read. What you can see of it today:
@@ -3043,6 +3045,7 @@ NOTES:
 [#499]: https://github.com/harleypig/mailctl/issues/499
 [#742]: https://github.com/harleypig/mailctl/issues/742
 [#533]: https://github.com/harleypig/mailctl/issues/533
+[#535]: https://github.com/harleypig/mailctl/issues/535
 [#536]: https://github.com/harleypig/mailctl/issues/536
 [#747]: https://github.com/harleypig/mailctl/issues/747
 [#503]: https://github.com/harleypig/mailctl/issues/503
