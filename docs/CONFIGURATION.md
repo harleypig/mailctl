@@ -67,7 +67,7 @@ not a file. `config migrate` reads no settings and takes neither option;
 
 ## Sending mail
 
-**No command sends mail yet.** Two settings are in place for when one
+**No command sends mail yet.** Three settings are in place for when one
 does, and nothing reads them until then:
 
 * `smtp_host` is the server that sends mail. Left unset, it is `host`,
@@ -75,10 +75,17 @@ does, and nothing reads them until then:
 * `smtp_port` is its port. The default, `465`, uses TLS from the start.
   Ports `587` and `2525` begin without TLS and switch to it (STARTTLS)
   before the login. mailctl never logs in to a sending server without TLS.
+* `send_as` lists other addresses you want to send from, such as an alias,
+  besides your mailbox's own. It is a list in the config file
+  (`send_as = ["sales@example.com"]`), or comma-separated in
+  `MAILCTL_SEND_AS`, which replaces the config file's list. Each entry is the
+  address alone, without a display name: `sales@example.com`, not
+  `Sales <sales@example.com>`.
 
-They resolve like every other setting: `--smtp-host` and `--smtp-port`, then
-`MAILCTL_SMTP_HOST` and `MAILCTL_SMTP_PORT`, then `smtp_host` and `smtp_port`
-in the config file. The user and password are the ones that read your mail.
+The first two resolve like every other setting: `--smtp-host` and
+`--smtp-port`, then `MAILCTL_SMTP_HOST` and `MAILCTL_SMTP_PORT`, then
+`smtp_host` and `smtp_port` in the config file. `send_as` has no flag. The
+user and password are the ones that read your mail.
 
 ## Folder and provider
 

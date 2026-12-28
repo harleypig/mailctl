@@ -1796,6 +1796,46 @@ def test_a_delete_mode_it_does_not_know_is_refused():
 
 
 # ----------------------------------------------------------------------------
+def test_the_addresses_to_send_as_climb_the_ladder_whole(
+    tmp_path, monkeypatch
+):
+    """Red if a variable is not split, or adds to the file's list."""
+    assert load_config(argparse.Namespace()).send_as == ()
+
+    write_config_file('send_as = ["Sales@example.com", "b@example.org"]\n')
+
+    assert load_config(argparse.Namespace()).send_as == (
+        "Sales@example.com",
+        "b@example.org",
+    )
+
+    monkeypatch.setenv("MAILCTL_SEND_AS", "c@example.com, d@example.com,")
+
+    assert load_config(argparse.Namespace()).send_as == (
+        "c@example.com",
+        "d@example.com",
+    )
+
+    env_path = write_env_file(
+        tmp_path / ".env", "MAILCTL_SEND_AS=e@example.com\n"
+    )
+    config = load_config(argparse.Namespace(env_file=str(env_path)))
+
+    assert config.send_as == ("e@example.com",)
+
+
+# ----------------------------------------------------------------------------
+def test_addresses_to_send_as_that_are_no_list_are_refused():
+    write_config_file('send_as = "sales@example.com"\n')
+
+    with pytest.raises(MailctlError, match="list of addresses") as caught:
+        load_config(argparse.Namespace())
+
+    assert caught.value.code == "setting_invalid"
+    assert caught.value.fields == {"setting": "send_as"}
+
+
+# ----------------------------------------------------------------------------
 def test_the_folder_alias_notice_is_on_unless_a_setting_turns_it_off(
     tmp_path, monkeypatch
 ):
@@ -1901,6 +1941,7 @@ def test_every_setting_records_a_source():
         "junk_folder",
         "drafts_folder",
         "delete_mode",
+        "send_as",
         "folder_alias_notice",
         "disabled_extensions",
     }

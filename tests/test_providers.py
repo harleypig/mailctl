@@ -417,6 +417,13 @@ class FakeDialect(Dialect):
     def assumed_folder(cls, name, delimiter):
         return name.replace("/", delimiter or "."), delimiter or "."
 
+    # -- messages ------------------------------------------------------------
+
+    @classmethod
+    def delivery_headers(cls, headers):
+        """This host does not say which address a message came in for."""
+        return ()
+
     # -- describing the host -------------------------------------------------
 
     @classmethod

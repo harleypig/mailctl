@@ -47,6 +47,7 @@ from ..base import (
     Placement,
     Wording,
 )
+from . import delivery
 from . import sieve as mxroute_sieve
 
 __all__ = ["ASSUMED_DELIMITER", "MxrouteDialect", "capability_facts"]
@@ -333,6 +334,17 @@ class MxrouteDialect(Dialect):
         assumed = delimiter or ASSUMED_DELIMITER
 
         return normalize_folder(name, assumed, None), assumed
+
+    # ########################################################################
+    # Messages
+    # ########################################################################
+
+    # ------------------------------------------------------------------------
+    @classmethod
+    def delivery_headers(
+        cls, headers: Mapping[str, Sequence[str]]
+    ) -> tuple[tuple[str, str], ...]:
+        return delivery.delivery_headers(headers)
 
     # ########################################################################
     # Describing the host
