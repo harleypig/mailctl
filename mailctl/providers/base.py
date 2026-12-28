@@ -1006,13 +1006,14 @@ class Transport(ABC):
         A plan that copies is not handed here: its copy is
         :meth:`copy_messages`, a write of its own.
 
-        Where ``plan.uidvalidity`` is set, the host's own answer on opening
-        the folder for this write must equal it, with no exchange between
-        the two that another client could renumber the folder in. Otherwise
-        nothing is sent, and it is refused, coded ``uidvalidity_changed``,
-        or ``no_uidvalidity`` where the host now reports none. The other
-        writes by UID hold their ``uidvalidity`` the same way; None checks
-        nothing.
+        Where ``plan.uidvalidity`` is set, the folder is opened for each
+        batch, and the value the host reports then must equal it. Otherwise
+        that batch and the later ones are not sent. The refusal is coded
+        ``uidvalidity_changed``, or ``no_uidvalidity`` where the host now
+        reports none, and either is ``partial_execution`` once a batch is
+        done. A host may still apply a move sent just before it learns that
+        the folder was made again. The other writes by UID open the folder
+        once and check it the same way; None checks nothing.
         """
 
     @abstractmethod

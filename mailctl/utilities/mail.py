@@ -634,9 +634,10 @@ def stopped(
     done = [source for source, _ in results]
     failed = plan.plans[index].source
     left = [each.source for each in plan.plans[index + 1 :]]
+    why = str(cause).rstrip(".")
 
     return MailctlError(
-        f"stopped at {failed!r}: {cause} Done: "
+        f"stopped at {failed!r}: {why}. Done: "
         f"{', '.join(map(repr, done)) or 'none'}; not started: "
         f"{', '.join(map(repr, left)) or 'none'}.",
         code="apply_stopped",

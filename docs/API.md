@@ -381,11 +381,19 @@ was shown is what runs.
 * `filter.apply.execute`, `mail.move.execute`, and `mail.delete.execute`
   hold the plan to its own ceiling again. Those three and
   `mail.mark.execute` also ask the server for the folder's UIDVALIDITY
-  again, and hold each change to it as it is made. So a folder deleted and
-  made again since the plan is refused, however long the session has had it
-  open. A refusal is `max_messages` or `uidvalidity_changed`, and touches
-  nothing. The one exception is a folder remade while a plan of several
-  changes is being carried out: the changes already made stay.
+  again, and hold each change to it as it is made. So a plan is refused if
+  its folder was deleted and made again since, however long the session has
+  had it open. A refusal is `max_messages`, `uidvalidity_changed`, or, where
+  the server no longer reports a UIDVALIDITY, `no_uidvalidity`, and touches
+  nothing. There are two exceptions:
+  * **A folder remade between two writes of one plan.** The writes already
+    made stay, and the rest are not sent. A large move or delete stopped
+    between its batches this way is `partial_execution`, and a
+    `filter.apply` over several folders is `apply_stopped`, with the failure's
+    own code as its `cause`.
+  * **A folder remade in the instant between mailctl's last check and a
+    move.** The server may still apply that move to the new folder, as
+    Dovecot does. Whether MXroute's server does is not tested.
 * **`filter.add.plan`** takes `filter`, a filter document, and `actions`,
   both required; then `name?`, `filterset?`, `replace?`, `activate?`,
   `create_folder?`, and `subscribe?` (true unless given, and false only

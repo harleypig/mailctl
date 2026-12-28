@@ -326,26 +326,32 @@ def _stopped(exc: MailctlError, plan: MailActionPlan) -> MailctlError:
         for name in ("done", "failed", "left")
     )
 
+    cause = str(exc.__cause__ or exc).rstrip(".")
+
     if plan.discard:
         did = f"deleted from {plan.source!r}"
         unsure = (
-            f"The {failed} being deleted when it failed may be gone, or "
+            f" The {failed} being deleted when it failed may be gone, or "
             f"still there and marked deleted."
         )
 
     else:
         did = f"moved to {plan.destination!r}"
         unsure = (
-            f"The {failed} being moved when it failed may be in either "
+            f" The {failed} being moved when it failed may be in either "
             f"folder, or in both."
         )
+
+    # None were, where the folder could not be opened for the next batch.
+    if not failed:
+        unsure = ""
 
     rest = f" The remaining {left} were not touched." if left else ""
 
     # The transport's own words end in that advice; its cause's do not.
     return MailctlError(
-        f"{exc.__cause__ or exc} -- stopped part-way: {done} of {plan.count} "
-        f"message(s) were {did}. {unsure}{rest} List {plan.source!r} again "
+        f"{cause} -- stopped part-way: {done} of {plan.count} "
+        f"message(s) were {did}.{unsure}{rest} List {plan.source!r} again "
         f"before trying the rest.",
         code=exc.code,
         fields=exc.fields,

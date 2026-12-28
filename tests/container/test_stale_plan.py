@@ -3,9 +3,9 @@ in one session, against a real Dovecot (#773 - a stale plan's wrong message).
 
 ``test_uidvalidity.py`` hands an old UIDVALIDITY to a new process, which has
 no folder open. Here the plan and the write share a connection that still has
-the old folder selected, which is what let the check pass. The oracle is
-IMAPClient: every message of every folder, by Message-ID, with its flags.
-Every test names, in its docstring, the break that turns it red.
+the old folder selected, so a check answered from that selection would pass.
+The oracle is IMAPClient: every message of every folder, by Message-ID, with
+its flags. Every test names, in its docstring, the break that turns it red.
 """
 
 import argparse
@@ -15,8 +15,10 @@ import uuid
 
 import pytest
 from api_support import Client
+from imapclient import IMAPClient
 
 from mailctl import MailctlError, engine, utilities
+from mailctl.components.imap import client as imap_client
 from mailctl.config import load_config
 from mailctl.criteria import Criteria
 from mailctl.providers.base import ActionSpec
@@ -74,6 +76,7 @@ class Remade:
     # ------------------------------------------------------------------------
     def __init__(self, account):
         self.account = account
+        self.folder = FOLDER
         self.flags: tuple[bytes, ...] = ()
         self.after: dict | None = None
 
@@ -82,35 +85,40 @@ class Remade:
                 client.create_folder(name)
 
     # ------------------------------------------------------------------------
-    def fill(self, flags: tuple[bytes, ...] = ()) -> None:
-        """Put the message the plan is made for in the folder."""
+    def fill(self, flags: tuple[bytes, ...] = (), count: int = 1) -> None:
+        """Put the messages the plan is made for in the folder."""
         self.flags = flags
-        uid = self.account.append(FOLDER, message("before"), flags)
+        self.count = count
+        self._append("before")
 
-        assert uid == 1
+    # ------------------------------------------------------------------------
+    def _append(self, subject: str) -> None:
+        for expected in range(1, self.count + 1):
+            uid = self.account.append(
+                self.folder, message(subject), self.flags
+            )
+
+            assert uid == expected, "the folder did not number from 1"
 
     # ------------------------------------------------------------------------
     def remake(self, *_args) -> None:
-        """Delete the folder, make it again, and put another message in it,
-        once. Dovecot's reuse of UID 1 is asserted, not assumed."""
+        """Delete the folder, make it again, and put as many other messages
+        in it, once. Dovecot's reuse of UID 1 is asserted, not assumed."""
         if self.after is not None:
             return
 
         with self.account.imap() as client:
-            client.delete_folder(FOLDER)
-            client.create_folder(FOLDER)
+            client.delete_folder(self.folder)
+            client.create_folder(self.folder)
 
-        uid = self.account.append(FOLDER, message("after"), self.flags)
-
-        assert uid == 1, "the new folder did not reuse UID 1"
-
+        self._append("after")
         self.after = everything(self.account)
 
     # ------------------------------------------------------------------------
     def untouched(self) -> bool:
         """Whether every folder is as it was once the folder was remade."""
         assert self.after is not None, "the folder was never remade"
-        assert len(self.after[FOLDER]) == 1
+        assert len(self.after[self.folder]) == self.count
 
         return everything(self.account) == self.after
 
@@ -155,11 +163,12 @@ def planned_delete(session, config, discard=False):
 
 
 # ----------------------------------------------------------------------------
-def planned_apply(session, _config, keep=False):
+def planned_apply(session, _config, spec=None):
     criteria = Criteria()
     criteria.add("From", SENDER)
+    spec = spec or ActionSpec(ARCHIVE)
     plan = utilities.mail.plan_mail(
-        session, criteria, ActionSpec(ARCHIVE, keep=keep), FOLDER, ARCHIVE
+        session, criteria, spec, FOLDER, spec.fileinto or ""
     )
 
     return lambda: utilities.mail.execute_mail(session, plan)
@@ -173,7 +182,14 @@ OPERATIONS = {
     "delete": (planned_delete, ()),
     "discard": (lambda s, c: planned_delete(s, c, discard=True), ()),
     "apply": (planned_apply, ()),
-    "apply-copy": (lambda s, c: planned_apply(s, c, keep=True), ()),
+    "apply-copy": (
+        lambda s, c: planned_apply(s, c, ActionSpec(ARCHIVE, keep=True)),
+        (),
+    ),
+    "apply-discard": (
+        lambda s, c: planned_apply(s, c, ActionSpec(discard=True)),
+        (),
+    ),
 }
 
 each_operation = pytest.mark.parametrize(
@@ -228,6 +244,41 @@ def test_a_folder_remade_after_the_check_is_still_refused(
     assert remade.untouched()
 
 
+# ----------------------------------------------------------------------------
+def test_a_folder_remade_between_two_batches_stops_the_second(
+    remade, monkeypatch
+):
+    """Red if the folder is opened once for every batch: Dovecot applies a
+    MOVE sent on the old selection to the new folder's messages."""
+    remade.fill(count=2)
+    config = load_config(argparse.Namespace())
+    move = IMAPClient.move
+
+    def then_remake(self, uids, destination):
+        move(self, uids, destination)
+        remade.remake()
+
+    monkeypatch.setattr(IMAPClient, "move", then_remake)
+    monkeypatch.setattr(
+        imap_client, "chunked", lambda uids: [[uid] for uid in uids]
+    )
+
+    with engine.connect(config, rules=False) as session:
+        execute = planned_apply(session, config)
+
+        with pytest.raises(MailctlError) as caught:
+            execute()
+
+    assert remade.untouched()
+    assert caught.value.code == "partial_execution"
+    assert caught.value.fields["given"] != caught.value.fields["current"]
+    assert [caught.value.fields[n] for n in ("done", "failed", "left")] == [
+        [1],
+        [],
+        [2],
+    ]
+
+
 # ############################################################################
 # The CLI, waiting at its question
 # ############################################################################
@@ -237,6 +288,7 @@ def test_a_folder_remade_after_the_check_is_still_refused(
 @pytest.mark.parametrize(
     ("argv", "flags"),
     [
+        (("filter", "apply", "--from", SENDER, "--discard"), ()),
         (("mail", "mark", "1", "--read"), ()),
         (("mail", "mark", "1", "--unread"), (b"\\Seen",)),
         (("mail", "move", "1", ARCHIVE), ()),
@@ -252,6 +304,7 @@ def test_a_folder_remade_after_the_check_is_still_refused(
         ),
     ],
     ids=[
+        "apply-discard",
         "mark",
         "unmark",
         "move",
@@ -278,6 +331,33 @@ def test_the_cli_refuses_a_folder_remade_at_its_question(
 
     result = account.run(*argv, "--folder", FOLDER)
 
+    assert result.code == 1, result.out
+    assert "the server has renumbered it" in result.err
+    assert remade.untouched()
+
+
+# ----------------------------------------------------------------------------
+def test_a_delete_in_the_trash_refuses_a_trash_remade_at_its_question(
+    account, remade, monkeypatch
+):
+    """With no ``--discard``, a message already in the trash is deleted for
+    good. Red if answering yes deletes the new one."""
+    remade.folder = TRASH
+    remade.fill()
+    asked = []
+
+    def answer(prompt: str) -> str:
+        asked.append(prompt)
+        remade.remake()
+
+        return "y"
+
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+    monkeypatch.setattr("builtins.input", answer)
+
+    result = account.run("mail", "delete", "1", "--folder", TRASH)
+
+    assert len(asked) == 1
     assert result.code == 1, result.out
     assert "the server has renumbered it" in result.err
     assert remade.untouched()

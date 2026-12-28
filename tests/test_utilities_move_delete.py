@@ -394,6 +394,37 @@ def test_a_group_that_stops_part_way_names_what_moved_and_what_did_not(
     assert ("not touched" in said) is bool(count)
 
 
+# ----------------------------------------------------------------------------
+def test_a_batch_whose_folder_was_remade_is_reported_as_never_sent(
+    sessions, mailbox, monkeypatch
+):
+    """The folder is remade once the first batch has gone. Red if the
+    second goes, or is reported as one that may have moved."""
+    mailbox.messages = {uid: note(uid) for uid in range(1, 601)}
+    plan = group(sessions, range(1, 601), max_messages=600)
+    move = mailbox.move
+
+    def then_remade(uids, destination):
+        move(uids, destination)
+        mailbox.uidvalidity[plan.mail.source] = 99
+
+    monkeypatch.setattr(mailbox, "move", then_remade)
+
+    with pytest.raises(MailctlError) as caught:
+        move_delete.execute_move_group(sessions, plan)
+
+    error = caught.value
+
+    assert error.code == "partial_execution"
+    assert error.fields["current"] == 99
+    assert error.fields["done"] == list(range(1, 251))
+    assert error.fields["failed"] == []
+    assert error.fields["left"] == list(range(251, 601))
+    assert "stays made -- stopped part-way: 250 of 600" in str(error)
+    assert "The remaining 350 were not touched." in str(error)
+    assert "may be in either" not in str(error)
+
+
 # ############################################################################
 # Deleting
 # ############################################################################

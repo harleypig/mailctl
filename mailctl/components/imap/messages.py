@@ -166,7 +166,14 @@ class PartialExecution(MailctlError):
         # finds what is left. The COPY fallback is the exception: a batch
         # can be copied and not yet expunged, so it still matches in the
         # source and a re-run copies it a second time.
-        if fallback:
+        if not fields["failed"]:
+            advice = (
+                "The next batch was not sent. Running the same command "
+                "again searches again, so mail already moved or deleted is "
+                "not matched twice."
+            )
+
+        elif fallback:
             advice = (
                 f"The failing batch may have been copied to {destination!r} "
                 f"but not yet removed from the source (this server has no "
@@ -183,8 +190,10 @@ class PartialExecution(MailctlError):
                 "set stays set."
             )
 
+        why = str(cause).rstrip(".")
+
         super().__init__(
-            f"{cause} -- stopped part-way: {done} of {total} message(s) were "
+            f"{why} -- stopped part-way: {done} of {total} message(s) were "
             f"fully processed, in batches of {BULK_CHUNK}; later batches were "
             f"not touched. {advice}",
             code=code,

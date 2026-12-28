@@ -42,22 +42,25 @@ FEATURES:
 
 BUG FIXES:
 
-* **A change can no longer land on a message you were not shown when its
-  folder is deleted and made again before you confirm** ([#773]). A new
+* **If a folder is deleted and made again before you confirm a change,
+  mailctl no longer changes the wrong message in it** ([#773]). A new
   folder numbers its messages from 1 again, so the number of the message you
   chose could now name another one. mailctl checked for this, but from what
   it already had open, so it missed it, changed the other message, and
-  reported success. `mail delete --discard` **deleted that message for
-  good**.
+  reported success. **Where the change was a permanent delete, the other
+  message was lost for good**: `mail delete --discard`, `filter apply
+  --discard`, or `mail delete` in the trash folder.
   * **Affected:** mailctl 1.2.1 or older, with `mail mark`, `mail move`,
     `mail delete`, and `filter apply`. Another mail program had to delete the
     folder, make it again, and put mail in it while mailctl waited at its
-    `[y/N]` question. In the API and the terminal UI, it was between showing
-    you the change and making it.
+    `[y/N]` question. In the API and the terminal UI, this had to happen
+    between showing you the change and making it.
   * **Now** mailctl asks the mail server again before it changes anything,
     and checks again as it makes each change. The command is refused with
     `uidvalidity_changed`, the error it was already meant to give, and the
     new message is left alone.
+  * **What remains:** a move sent in the instant after mailctl's last check
+    can still be applied to the new folder by the server.
 
 ## 1.2.1
 

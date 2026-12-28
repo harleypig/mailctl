@@ -1830,6 +1830,44 @@ def test_a_write_goes_out_on_the_select_that_was_checked(
 
 
 # ----------------------------------------------------------------------------
+def test_each_batch_is_held_to_the_value(imap_session, fake_imap, monkeypatch):
+    """The folder is remade after the first of three batches. Red if a later
+    one goes out, or the error says that any of it may have been."""
+    fake_imap.uidvalidity["INBOX"] = 7
+    move = fake_imap.move
+
+    def then_remade(uids, destination):
+        move(uids, destination)
+        fake_imap.uidvalidity["INBOX"] = 8
+
+    monkeypatch.setattr(fake_imap, "move", then_remade)
+
+    with pytest.raises(PartialExecution) as caught:
+        imap_session.execute(big_plan(uidvalidity=7))
+
+    assert chunk_sizes(fake_imap, "move") == [250]
+    assert caught.value.result.moved == 250
+    assert caught.value.fields["given"] == 7
+    assert caught.value.fields["failed"] == []
+    assert caught.value.fields["left"] == list(range(251, MANY + 1))
+    assert "may be partly applied" not in str(caught.value)
+    assert "The next batch was not sent." in str(caught.value)
+
+
+# ----------------------------------------------------------------------------
+def test_a_first_batch_refused_names_no_uids(imap_session, fake_imap):
+    """An error without ``done`` changed nothing, so a caller need not ask
+    which it reached."""
+    fake_imap.uidvalidity["INBOX"] = 8
+
+    with pytest.raises(MailctlError) as caught:
+        imap_session.execute(big_plan(uidvalidity=7))
+
+    assert caught.value.code == "uidvalidity_changed"
+    assert "done" not in caught.value.fields
+
+
+# ----------------------------------------------------------------------------
 def test_uidvalidity_is_read_afresh_only_when_asked(imap_session, fake_imap):
     """Red if the plain read selects again, which would pair UIDs read from
     the open folder with the value of its replacement."""

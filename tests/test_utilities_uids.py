@@ -14,7 +14,10 @@ from utilities_support import DEFAULT_UIDVALIDITY
 from mailctl import MailctlError
 from mailctl.criteria import Criteria
 from mailctl.providers.base import ActionSpec
-from mailctl.utilities import flags, mail, messages, uids
+from mailctl.utilities import flags, folders, mail, messages, uids
+
+# How a write refused after another of the same command went out ends.
+STAYS = "This change was not sent; any the command made before it stays made."
 
 WRITES = {"add_flags", "remove_flags", "move", "copy", "expunge"}
 STALE = DEFAULT_UIDVALIDITY - 1
@@ -186,7 +189,7 @@ def test_a_plan_is_refused_though_the_old_folder_is_still_open(
         execute()
 
     assert caught.value.code == "uidvalidity_changed"
-    assert "None was used, and nothing was changed" in str(caught.value)
+    assert "nothing in this folder was changed." in str(caught.value)
     assert writes(mailbox) == set()
 
 
@@ -237,16 +240,71 @@ def test_a_copy_is_held_to_it_after_the_flags_went(
         execute()
 
     assert caught.value.code == "uidvalidity_changed"
-    assert "nothing was changed" not in str(caught.value)
+    assert str(caught.value).endswith(STAYS)
+    assert writes(mailbox) == {"add_flags"}
+
+
+# ----------------------------------------------------------------------------
+def test_clearing_flags_is_held_to_it_after_others_were_set(
+    mailbox, sessions, monkeypatch
+):
+    """As above, for mark's two writes."""
+    mailbox.flags[1] = (b"\\Flagged",)
+    plan = flags.plan_mark(
+        sessions, "INBOX", [1], (flags.SEEN,), ("\\Flagged",)
+    )
+    store = mailbox.add_flags
+
+    def then_remade(uids, stored):
+        store(uids, stored)
+        mailbox.uidvalidity["INBOX"] = DEFAULT_UIDVALIDITY + 1
+
+    monkeypatch.setattr(mailbox, "add_flags", then_remade)
+
+    with pytest.raises(MailctlError) as caught:
+        flags.execute_mark(sessions, plan)
+
+    assert caught.value.code == "uidvalidity_changed"
+    assert str(caught.value).endswith(STAYS)
     assert writes(mailbox) == {"add_flags"}
 
 
 # ----------------------------------------------------------------------------
 def test_a_pass_over_folders_checks_each_before_the_first_write(
-    mailbox, sessions
+    mailbox, sessions, imap_config
 ):
-    """The folder planned last is the one still open. Red if its check
-    answers from that, so the first folder's mail moves before the refusal."""
+    """The first folder has no matches, so the one planned last is still
+    open when it is checked. Red if that check answers from it, or is left
+    to the folder's own turn: the destination is then created first."""
+    mailbox.folder_messages["INBOX"] = {}
+    folder = folders.plan_folder(sessions, imap_config, "Made", create=True)
+    criteria = Criteria()
+    criteria.add("From", "a@example.com")
+    plan = mail.plan_mail_folders(
+        sessions,
+        criteria,
+        ActionSpec("INBOX.Made"),
+        ["INBOX", "INBOX.Receipts"],
+        "INBOX.Made",
+    )
+    assert folders.folder_pending(sessions, folder)
+    assert len(plan.plans[1].messages) == 3
+    mailbox.uidvalidity["INBOX.Receipts"] = DEFAULT_UIDVALIDITY + 1
+
+    with pytest.raises(MailctlError) as caught:
+        mail.execute_mail_folders(sessions, plan, folder=folder)
+
+    assert caught.value.code == "uidvalidity_changed"
+    assert "create_folder" not in mailbox.names()
+    assert writes(mailbox) == set()
+
+
+# ----------------------------------------------------------------------------
+def test_a_folder_remade_during_a_pass_is_told_apart_from_those_done(
+    mailbox, sessions, monkeypatch
+):
+    """The second folder is remade once the first is done. Red if the
+    refusal says nothing at all was changed, or runs into ``Done:``."""
     criteria = Criteria()
     criteria.add("From", "a@example.com")
     plan = mail.plan_mail_folders(
@@ -256,13 +314,22 @@ def test_a_pass_over_folders_checks_each_before_the_first_write(
         ["INBOX", "INBOX.Receipts"],
         "INBOX.Lists",
     )
-    mailbox.uidvalidity["INBOX.Receipts"] = DEFAULT_UIDVALIDITY + 1
+    move = mailbox.move
+
+    def then_remade(uids, destination):
+        move(uids, destination)
+        mailbox.uidvalidity["INBOX.Receipts"] = DEFAULT_UIDVALIDITY + 1
+
+    monkeypatch.setattr(mailbox, "move", then_remade)
 
     with pytest.raises(MailctlError) as caught:
         mail.execute_mail_folders(sessions, plan)
 
-    assert caught.value.code == "uidvalidity_changed"
-    assert writes(mailbox) == set()
+    assert caught.value.code == "apply_stopped"
+    assert caught.value.fields["cause"] == "uidvalidity_changed"
+    assert (
+        "nothing in this folder was changed. Done: 'INBOX'; not started"
+    ) in str(caught.value)
 
 
 # ----------------------------------------------------------------------------

@@ -58,6 +58,9 @@ __all__ = [
     "connection_lost",
 ]
 
+# How a write refused by its own SELECT ends. A command may make several.
+UNSENT = "This change was not sent; any the command made before it stays made."
+
 # Every FETCH item here leaves \Seen alone. BODY[...] and RFC822 /
 # RFC822.TEXT set it (RFC 3501 6.4.5); the .PEEK forms and the metadata
 # items do not. Folders are also selected read-only (EXAMINE), which
@@ -1241,17 +1244,17 @@ class ImapSession:
         the UIDs the flag call would otherwise use. A failure after the
         first chunk raises :class:`PartialExecution` with the counts. Of
         several messages, the error's ``fields`` name the UIDs ``done``,
-        those of the chunk that ``failed``, and those ``left`` unsent.
+        those of the chunk that ``failed``, and those ``left`` unsent. One
+        met opening the folder for a chunk sent none of it, so that chunk
+        is ``left``.
 
         Nothing here asks the user anything: whether a plan should run at
         all is the caller's decision, already made by the time this is
-        called. A plan carrying a UIDVALIDITY the source no longer has is
-        refused with nothing sent (:meth:`_select_for_write`).
+        called. A chunk is refused where the source no longer has the
+        plan's UIDVALIDITY (:meth:`_select_for_write`).
         """
         if plan.is_empty:
             return MailActionResult()
-
-        self._select_for_write(plan.source, plan.uidvalidity)
 
         flags = [flag.encode() for flag in plan.flags]
         done = MailActionResult()
@@ -1259,18 +1262,22 @@ class ImapSession:
         sent = 0
 
         for chunk in chunked(plan.uids):
+            failed: list[int] = []
+
             try:
+                self._select_for_write(plan.source, plan.uidvalidity)
+                failed = chunk
                 step = self._execute_chunk(plan, chunk, flags)
 
             except MailctlError as exc:
-                if plan.count == 1:
+                if plan.count == 1 or not (sent or failed):
                     raise
 
                 reached = {
                     **exc.fields,
                     "done": plan.uids[:sent],
-                    "failed": chunk,
-                    "left": plan.uids[sent + len(chunk) :],
+                    "failed": failed,
+                    "left": plan.uids[sent + len(failed) :],
                 }
 
                 if not sent:
@@ -1374,9 +1381,11 @@ class ImapSession:
         the UIDVALIDITY this selection reports is ``expected``.
 
         A folder selected before now may have been deleted and made again
-        since, and goes on answering as it was. The write that follows is
-        on the very selection checked here, so no other client can renumber
-        the folder in between. None checks nothing.
+        since, and goes on answering as it was. Checking the selection the
+        write goes out on leaves only the time between this SELECT and the
+        write's commands. A server may still apply one to a folder made
+        again in that time: Dovecot does for MOVE, though not for STORE or
+        COPY. None checks nothing.
         """
         self._select(folder, readonly=readonly)
 
@@ -1388,8 +1397,7 @@ class ImapSession:
         if current is None:
             raise MailctlError(
                 f"the server reports no UIDVALIDITY for {folder!r}, so UIDs "
-                f"valid under {expected} cannot be checked; this change was "
-                f"not sent",
+                f"valid under {expected} cannot be checked. {UNSENT}",
                 code="no_uidvalidity",
                 fields={"folder": folder},
             )
@@ -1397,8 +1405,7 @@ class ImapSession:
         raise MailctlError(
             f"the UIDs for {folder!r} were valid under UIDVALIDITY "
             f"{expected}, but the folder's is now {current}: the server has "
-            f"renumbered it, so they may name other messages. This change "
-            f"was not sent.",
+            f"renumbered it, so they may name other messages. {UNSENT}",
             code="uidvalidity_changed",
             fields={
                 "folder": folder,
@@ -1419,9 +1426,10 @@ class ImapSession:
         connection holds already, or an EXAMINE made now, which a read that
         follows keeps using. None when the server reported none.
 
-        The selection held already gives the value the UIDs read from it
-        have, even once another client has deleted the folder and made it
-        again. ``fresh`` makes an EXAMINE now, to learn of that.
+        The selection this connection already holds gives the value that
+        UIDs read from it are valid under, even once another client has
+        deleted the folder and made it again. ``fresh`` makes an EXAMINE
+        now, which shows that.
         """
         if fresh:
             self._select(folder, readonly=True)
@@ -1470,7 +1478,8 @@ class ImapSession:
         uidvalidity: int | None = None,
     ) -> None:
         """STORE +FLAGS on ``uids`` in ``folder``, selected read-write, and
-        refused where that selection's UIDVALIDITY is not ``uidvalidity``."""
+        refused where that selection's UIDVALIDITY is not ``uidvalidity``.
+        ``uidvalidity`` None checks nothing."""
         client = self._require_client()
         self._store_flags(
             folder, uids, flags, uidvalidity, client.add_flags, "set"
@@ -1578,7 +1587,8 @@ class ImapSession:
         uidvalidity: int | None = None,
     ) -> int:
         """COPY ``uids`` from ``folder`` into ``destination``, refused where
-        the folder's UIDVALIDITY is not ``uidvalidity``.
+        the folder's UIDVALIDITY is not ``uidvalidity``. ``uidvalidity``
+        None checks nothing.
 
         The originals are left as they were: nothing is flagged
         ``\\Deleted`` and nothing is expunged. The copies carry the

@@ -447,9 +447,9 @@ def _mark_answered(
     could not connect or log in, this does not try to: that could send a
     refused password again (#704 - refused login repeated).
 
-    The mark itself is held to the folder's UIDVALIDITY too, so a folder made
-    again after the check is refused with nothing marked (#773 - a check that
-    can be out of date).
+    The mark itself is held to the folder's UIDVALIDITY too, so where the
+    folder is made again after the check, the mark is refused and nothing is
+    marked (#773 - a check that can be out of date).
     """
     original, reason = plan.answered.original, plan.answered.reason
 

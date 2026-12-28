@@ -923,7 +923,7 @@ def test_a_failure_stops_the_pass_and_says_what_was_done_and_left(
     assert error.fields["failed"] == "INBOX.Lists"
     assert error.fields["left"] == ["INBOX.Old"]
     assert error.fields["cause"] is not None
-    assert "the move failed" in str(error)
+    assert "the move failed. Done: 'INBOX'; not started" in str(error)
     assert ("move", (9,), "INBOX.spam") not in three_folders.calls
 
 
