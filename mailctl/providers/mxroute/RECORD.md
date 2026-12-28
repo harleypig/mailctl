@@ -153,7 +153,7 @@ Alias Sending (*Sending as another address, 2026-12-28*, below).
   on that exact domain send as any other address on it, and *"does not grant
   permission to send from another domain"* or a subdomain ([Send as
   alias][docs-alias]). **Observed otherwise on 2026-12-28**: a send as an
-  address on the account's second domain was accepted.
+  address on the account's second domain was accepted, with the switch on.
 - **400 messages an hour for each address** ([Service
   Limits][docs-limits]). The limit *"is tied to the authenticated mailbox
   login"*, whatever the From address ([SMTP rejections][docs-rejections]).
@@ -556,12 +556,14 @@ Gmail address. Each send put the address in both the envelope sender and the
 | `mailbox@domain`, the login | on | accepted | **accepted** (`OK id=…`) | yes |
 | `alias@domain` | on | accepted | **accepted** | yes |
 | `alias@domain` | **off** | refused, 550 | **accepted** | yes |
-| `someone@otherdomain`, the account's second domain | not recorded | refused | **accepted** | yes |
-| an address on `domain` with no mailbox or forwarder | not recorded | not stated | **accepted** | yes |
+| `someone@otherdomain`, the account's second domain | on | refused | **accepted** | yes |
+| an address on `domain` with no mailbox or forwarder | on | not stated | **accepted** | yes |
 
 **Nothing was refused, and no bounce was found** in the inbox or either spam
 folder afterwards. Every message arrived with its `From` as sent. For the
-send with the switch off, the panel was reopened and read *Off* first.
+send with the switch off, the panel was reopened and read *Off* first. For the
+last send in the table, *on* rests on the order: it came straight after the
+second-domain send, which the owner reports was made with the switch on.
 
 **So this server did not hold the login to its own address.** mailctl cannot
 count on MXroute to refuse a wrong `From`. The documented refusal may still
@@ -580,9 +582,10 @@ What Gmail's `Authentication-Results` said, for the three copies recorded:
   receiver forwards the message, SPF can be expected to fail, and DMARC with
   it. That last step is an inference; no forwarded copy was read.
 - **MXroute adds `X-Authenticated-Id: mailbox@domain`**, the login's address
-  whatever the `From`; every copy whose headers were read has it. So a
-  message sent as an alias still tells anyone who reads its headers which
-  mailbox sent it. None of the pages under *Sending mail* mentions it.
+  whatever the `From`; every copy whose headers were read has it. None of
+  the pages under *Sending mail* mentions it. mailctl states this and does
+  not work around it: hiding the login is the provider's job (operator,
+  2026-12-28, [#531][i531]).
 
 This is one account on one day, with one receiver. What it leaves open is
 under *Unknown*.
@@ -669,9 +672,9 @@ Say so plainly rather than filling the gap:
 - **How MXroute answers when only the `From` header names another address**
   and the envelope sender stays the login's. Every send of 2026-12-28 changed
   both.
-- **Whether Alias Sending bears on the second domain, or on an address with
-  no mailbox or forwarder.** How the switch stood for those two sends was not
-  recorded.
+- **Whether a send as an address on the second domain, or as one with no
+  mailbox or forwarder, is accepted with Alias Sending off.** Both sends of
+  2026-12-28 were made with it on.
 - **How a receiver other than Gmail judges such a message.**
 
 ## Not yet used
