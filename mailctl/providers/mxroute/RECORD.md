@@ -154,8 +154,8 @@ Alias Sending (*Sending as another address, 2026-12-28*, below).
   permission to send from another domain"* or a subdomain ([Send as
   alias][docs-alias]). **Observed otherwise on 2026-12-28**: a send as an
   address on the account's second domain was accepted, with the switch on.
-  `provider.py` holds what this entry and the one above document as
-  `send_as`, a caution and never a refusal.
+  `provider.py` records what this entry and the one above say, in its
+  `send_as` field. mailctl uses it to caution, never to refuse.
 - **400 messages an hour for each address** ([Service
   Limits][docs-limits]). The limit *"is tied to the authenticated mailbox
   login"*, whatever the From address ([SMTP rejections][docs-rejections]).
@@ -607,9 +607,10 @@ recorded.
 | `alias@domain`, in `To` | the same | `mailbox@domain` |
 | `alias2@domain`, in `Cc` | the same | `mailbox@domain` |
 | `alias3@domain`, by Bcc | the same | `mailbox@domain` |
-| `nonexistent@domain` and `word+tag@domain`, by the catch-all | the same | `mailbox@domain` |
+| `nonexistent@domain`, by the catch-all | the same | `mailbox@domain` |
+| `word+tag@domain`, by the catch-all | the same | `mailbox@domain` |
 | `mailbox+tag@domain`, a plus address | the same, tag kept | `mailbox@domain` |
-| a mailing list subscribed as `alias4@domain` | `alias4@domain` | `mailbox@domain` |
+| `alias4@domain`, by a mailing list it is subscribed to | the same | `mailbox@domain` |
 
 - **`Envelope-to` names the address the copy was sent to**, in every case.
   It was still there on the two list messages, which a filter had moved to
@@ -617,17 +618,18 @@ recorded.
 - **The `for` of the `Received` line Exim adds on taking the message in says
   the same**, in every case. Older `Received` lines are other servers'; on
   the list messages they name the list's address.
-- **That line is the second newest.** The newest is the local LMTP hand-off,
-  and on the six copies its `for` named the mailbox. In one message read for
-  the protocol words, the newest line said `with LMTP` and the one below it
-  `with esmtps`.
-- **`Delivered-To` always names the mailbox**, so it cannot tell an alias
-  from it.
+- **Exim's line is the second newest.** The newest is the local LMTP
+  hand-off: in the one message whose protocol words were read, the newest
+  line said `with LMTP` and the one below it `with esmtps`. On the six copies
+  the newest line's `for` named the mailbox. The position was read on that
+  one message and on the six copies only.
+- **`Delivered-To` named the mailbox in every case**, so it cannot tell an
+  alias from it.
 - **`To` and `Cc` are what the sender wrote.** They were the same on all six
   copies and left out the Bcc address. On the list messages they named no
   address of the mailbox's.
 - **The six copies arrived separately, one for each address, and share one
-  `Message-ID`.** [#764][i764] is to show such copies as one message.
+  `Message-ID`.** Showing such copies as one message is [#764][i764].
 - **Absent from all six copies:** `X-Original-To`, `X-Envelope-To`,
   `X-Delivered-To`, `X-Forwarded-To`, `X-Forwarded-For`, `X-Real-To`,
   `X-Rcpt-To`, `Original-Recipient`, and `Resent-To`.
@@ -696,16 +698,18 @@ Say so plainly rather than filling the gap:
 - **Which recipient a Sieve `envelope` test sees here.** A stored message
   names the address it was sent to in `Envelope-to`, but the LMTP hand-off
   names the mailbox (*Which header names the address a message was sent to,
-  2026-12-28*). Sieve runs after that hand-off, so `envelope "to"` may see
-  only the mailbox's address. That is an inference; no such rule has been
-  run. It decides which header the IMAP pass would read to reproduce one.
-  Whether a stored message names the envelope sender was not recorded.
+  2026-12-28*). Sieve is taken to run after that hand-off, so
+  `envelope "to"` may see only the mailbox's address. Both are inferences;
+  no such rule has been run. The answer decides which header the IMAP pass
+  would read to reproduce an `envelope` rule.
+- **Whether a stored message names the envelope sender in a header.** Not
+  recorded on 2026-12-28.
 - **What `Envelope-to` holds when one delivery answers several of the
-  mailbox's addresses.** Exim can write several there. It was not seen on
-  2026-12-28, when each address got its own copy. mailctl takes several as
-  not saying, and reads the `Received` line instead ([#532][i532]).
-- **Whether mail delivered before MXroute's current setup has
-  `Envelope-to`.** None was read.
+  mailbox's addresses.** It was not seen on 2026-12-28, when each address
+  got its own copy. When there are several, mailctl treats the header as not
+  settling the address, and reads the `for` of Exim's `Received` line
+  instead ([#532][i532]).
+- **Whether older mail has `Envelope-to`.** This was not checked.
 
 - **What makes `INBOX.spam`, and where mail judged spam is delivered**
   (2026-12-22, [#616][i616]): to `INBOX.spam`, to `Junk`, or to neither. The
@@ -958,7 +962,7 @@ serve mailctl. Each line says what it might do, not what will be built:
 | 2026-12-22 | *Observed*: identity, capability lists, Sieve extensions, active script, delimiter, and namespace, all unchanged; which folders have a role | `mailctl server probe --json` and `mailctl folder list --json`, read-only, run by the account's owner; server `heracles.mxrouting.net` (#616) |
 | 2026-12-24 | *Documented*: the sending ports, who a login may send as, Alias Sending, and the hourly limit. *Unknown*: how a send as another address is answered | The four pages fetched (#533); no probe run and nothing sent |
 | 2026-12-28 | *Observed*: sends as an alias (Alias Sending on and off), as an address on the second domain, and as an address with no mailbox or forwarder, all accepted; the alias send with it off and the second-domain send were against the documentation; the login's address added in `X-Authenticated-Id`. *Unknown*: what is left of how a send as another address is answered | `scripts/send_check.py`, run by the account's owner, and the headers of the copies Gmail received (#531); server name not recorded, and no page re-fetched |
-| 2026-12-28 | *Observed*: which headers name the address a message was sent to. *Unknown*: which recipient a Sieve `envelope` test sees, `Envelope-to` with several addresses, and older mail | The headers of delivered messages, read with the account's owner (#532); server name not recorded, and no probe run |
+| 2026-12-28 | *Observed*: which headers name the address a message was sent to. *Unknown*: which recipient a Sieve `envelope` test sees, whether a header names the envelope sender, `Envelope-to` with several addresses, and whether older mail has `Envelope-to` | The headers of delivered messages, read by the account's owner with `mailctl mail view --headers-only` (#532); server name not recorded, and no probe run |
 
 **Due next:** a probe, by 2027-03-22 on the quarterly cadence. It should also
 record each folder's `LIST` attributes, which no probe has. The in-house
