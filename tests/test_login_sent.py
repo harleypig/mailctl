@@ -689,6 +689,126 @@ def test_a_bad_answer_that_shows_the_end_of_the_password_is_not_quoted(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("before", ["", "NO"], ids=["no status", "no space"])
+def test_a_password_read_as_the_status_of_an_answer_is_not_shown(
+    serve, configured, capsys, before
+):
+    """#762. imaplib takes the capitals before the first space for a status
+    and drops them. Red if only the words it hands on are looked at."""
+    password = "MADE up-Pa55word-762"
+    port, _ = serve(mail_server, "login", f"{before}{password}\r\n".encode())
+    configured(port, password)
+
+    assert main(["--debug", "folder", "list"]) == 1
+
+    shown = capsys.readouterr()
+
+    assert WITHHELD in shown.err
+    assert password[5:] not in shown.out + shown.err
+
+
+# ----------------------------------------------------------------------------
+def test_a_password_that_starts_with_a_space_is_not_shown(
+    serve, configured, capsys
+):
+    """#762. After ``NO`` with nothing between, its space reads as the one
+    before the server's words. Red if only those are looked at."""
+    password = " made-up-Pa55word-762"
+    port, _ = serve(mail_server, "login", f"NO{password}\r\n".encode())
+    configured(port, password)
+
+    assert main(["--debug", "folder", "list"]) == 1
+
+    shown = capsys.readouterr()
+
+    assert WITHHELD in shown.err
+    assert password[1:] not in shown.out + shown.err
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("start", "answer"),
+    [
+        (" ", "NO [ALERT]"),
+        (" ", "* OK [ALERT]"),
+        (" ", "* BYE [ALERT]"),
+        ("[ALERT] ", "NO "),
+    ],
+    ids=["refusal", "untagged", "bye", "its own"],
+)
+def test_a_password_whose_start_reads_as_an_alerts_is_not_shown(
+    serve, configured, capsys, start, answer
+):
+    """#762. An alert's text starts after ``[ALERT]`` and a space, either of
+    which may be the password's. Red if only the text is looked at."""
+    end = "made-up-Pa55word-762"
+    line = f"{answer}{start}{end}\r\n"
+
+    if answer == "* OK [ALERT]":
+        line += "NO refused\r\n"
+
+    port, _ = serve(mail_server, "login", line.encode())
+    configured(port, start + end)
+
+    assert main(["folder", "list"]) == 1
+
+    shown = capsys.readouterr()
+    leaked = end in shown.out + shown.err
+
+    assert not leaked
+    assert WITHHELD in shown.err
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("cut", range(9))
+def test_a_password_split_by_a_literal_is_not_shown(
+    serve, configured, capsys, cut
+):
+    """#762. imaplib quotes only what follows a literal, so the start of the
+    password may be in the literal it left out. Red if that is not known."""
+    # It starts as an untagged line, so that mail_server adds no tag to it.
+    literal = b"* LOGIN user@example.com " + PASSWORD[:cut].encode()
+    port, _ = serve(
+        mail_server,
+        "login",
+        b"* BYE {%d}\r\n" % len(literal)
+        + literal
+        + PASSWORD[cut:].encode()
+        + b"\r\n",
+    )
+    configured(port)
+
+    assert main(["--debug", "folder", "list"]) == 1
+
+    shown = capsys.readouterr()
+
+    assert WITHHELD in shown.err
+    assert PASSWORD[cut:] not in shown.out + shown.err
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "answer",
+    [b"NOmade-up-Pa55word-599", b"made-up-Pa55word-599", b""],
+    ids=["no space", "no status", "no tag"],
+)
+def test_a_malformed_answer_to_the_login_shows_no_password(
+    serve, configured, capsys, answer
+):
+    """#762. One imaplib cannot read. Red if it is quoted."""
+    how = answer or b"* " + PASSWORD.encode()
+    port, _ = serve(mail_server, "login", how + b"\r\n")
+    configured(port)
+
+    assert main(["--debug", "folder", "list"]) == 1
+
+    shown = capsys.readouterr()
+
+    assert "could not be read" in shown.err
+    assert PASSWORD[4:] not in shown.out + shown.err
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("how", "code"),
     [

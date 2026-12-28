@@ -398,7 +398,11 @@ class ImapSession:
         An answer that may repeat the password is neither quoted nor
         chained, or a traceback would show it. No ``BAD`` is, whatever it
         says: a server that cannot parse the line may answer with what is
-        left of it.
+        left of it. The answer is checked as it came too, because imaplib
+        takes any capitals before its first space for a status and drops
+        them, and a password may start with some. One with a literal in it
+        is not quoted either, since imaplib leaves the literal out, and the
+        start of the password may be there.
 
         Two limits are accepted for a ``NO``, a ``BYE``, or an alert. One
         that shows only the middle or the end of the password, or an encoded
@@ -408,14 +412,30 @@ class ImapSession:
         """
         password = self.password()
         self._logging_in_with = password
+        imap: Any = client._imap
+        read = imap._get_response
+        came = b""
+
+        def read_keeping():
+            nonlocal came
+            line = read()
+            came = line or b""
+
+            return line
+
+        imap._get_response = read_keeping
 
         try:
             client.login(self.username, password.reveal())
 
         except (LoginError, ConnectionResetError) as exc:
-            withheld = str(exc).startswith(
-                "LOGIN command error: BAD"
-            ) or password.repeated_in(str(exc))
+            withheld = (
+                str(exc).startswith("LOGIN command error: BAD")
+                or came.endswith(b"}")
+                or password.repeated_in(
+                    f"{exc}\n{came.decode('utf-8', 'replace')}"
+                )
+            )
             reason = WITHHELD if withheld else str(exc)
             cause = None if withheld else exc
 
@@ -442,6 +462,7 @@ class ImapSession:
             ) from cause
 
         finally:
+            imap._get_response = read
             self._logging_in_with = None
 
     # ------------------------------------------------------------------------
@@ -538,22 +559,28 @@ class ImapSession:
 
             # None is a continuation request, which carries no status.
             if line is not None:
-                self._alert(alert_in_line(line))
+                self._alert(alert_in_line(line), line)
 
             return line
 
         imap._get_response = read_watching
 
     # ------------------------------------------------------------------------
-    def _alert(self, alert: ServerAlert | None) -> None:
+    def _alert(self, alert: ServerAlert | None, line: bytes = b"") -> None:
         """Hand over an alert, without its text where that answers the login
-        and may repeat the password."""
+        and may repeat the password.
+
+        ``line`` is the response it came in, checked as well: the password
+        may start with what was taken off to leave the text.
+        """
         if alert is None:
             return
 
         password = self._logging_in_with
 
-        if password is not None and password.repeated_in(alert.text):
+        if password is not None and password.repeated_in(
+            f"{alert.text}\n{line.decode('utf-8', 'replace')}"
+        ):
             alert = ServerAlert(WITHHELD)
 
         self._log(alert)
