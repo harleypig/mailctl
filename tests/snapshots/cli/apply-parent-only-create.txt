@@ -20,6 +20,7 @@ Moved 2 message(s) from 'INBOX' to 'INBOX.Money'
 ('select_folder', 'INBOX', True)
 ('search', [['FROM', 'noreply@github.com']])
 ('fetch', (1, 2, 3))
+('select_folder', 'INBOX', True)
 ('create_folder', 'INBOX.Money')
 ('subscribe_folder', 'INBOX.Money')
 ('select_folder', 'INBOX', False)

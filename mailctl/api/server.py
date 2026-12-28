@@ -1055,7 +1055,8 @@ def filter_apply_execute(
     """Carry out a ``filter.apply.plan``: any folder it creates, sent as an
     ``event``, then the messages it moves, flags, copies, or deletes.
     Refused, touching nothing, over the plan's ceiling or once the
-    folder's UIDs have been renumbered."""
+    folder's UIDs have been renumbered since the plan. A folder renumbered
+    while a pass of several writes is under way stops it there."""
     session, _config = server._open()
     plan_id = params.take("plan_id", str)
     params.done()
@@ -1646,7 +1647,8 @@ def mail_mark_plan(server: Server, params: Params, _ident: object) -> dict:
 def mail_mark_execute(server: Server, params: Params, _ident: object) -> dict:
     """Carry out a ``mail.mark.plan``: at most one write adding flags and
     one removing them. Refused, writing nothing, once the folder's UIDs
-    have been renumbered since the plan."""
+    have been renumbered since the plan; renumbered between the two
+    writes, the second is refused."""
     session, _config = server._open()
     plan_id = params.take("plan_id", str)
     params.done()

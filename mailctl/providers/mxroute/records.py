@@ -109,6 +109,7 @@ def session_plan(value: model.MailActionPlan) -> imap_records.MailActionPlan:
         list(value.flags),
         value.discard,
         [_session_summary(message) for message in value.messages],
+        value.uidvalidity,
     )
 
 

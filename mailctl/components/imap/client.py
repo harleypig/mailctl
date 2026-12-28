@@ -1245,12 +1245,13 @@ class ImapSession:
 
         Nothing here asks the user anything: whether a plan should run at
         all is the caller's decision, already made by the time this is
-        called.
+        called. A plan carrying a UIDVALIDITY the source no longer has is
+        refused with nothing sent (:meth:`_select_for_write`).
         """
         if plan.is_empty:
             return MailActionResult()
 
-        self._select(plan.source, readonly=False)
+        self._select_for_write(plan.source, plan.uidvalidity)
 
         flags = [flag.encode() for flag in plan.flags]
         done = MailActionResult()
@@ -1366,7 +1367,49 @@ class ImapSession:
         self._selected_validity = _validity(response)
 
     # ------------------------------------------------------------------------
-    def uidvalidity(self, folder: str) -> int | None:
+    def _select_for_write(
+        self, folder: str, expected: int | None, readonly: bool = False
+    ) -> None:
+        """Select ``folder`` afresh for a write by UID, refusing it unless
+        the UIDVALIDITY this selection reports is ``expected``.
+
+        A folder selected before now may have been deleted and made again
+        since, and goes on answering as it was. The write that follows is
+        on the very selection checked here, so no other client can renumber
+        the folder in between. None checks nothing.
+        """
+        self._select(folder, readonly=readonly)
+
+        current = self._selected_validity
+
+        if expected is None or current == expected:
+            return
+
+        if current is None:
+            raise MailctlError(
+                f"the server reports no UIDVALIDITY for {folder!r}, so UIDs "
+                f"valid under {expected} cannot be checked; this change was "
+                f"not sent",
+                code="no_uidvalidity",
+                fields={"folder": folder},
+            )
+
+        raise MailctlError(
+            f"the UIDs for {folder!r} were valid under UIDVALIDITY "
+            f"{expected}, but the folder's is now {current}: the server has "
+            f"renumbered it, so they may name other messages. This change "
+            f"was not sent.",
+            code="uidvalidity_changed",
+            fields={
+                "folder": folder,
+                "given": expected,
+                "current": current,
+                "operation": "mail search",
+            },
+        )
+
+    # ------------------------------------------------------------------------
+    def uidvalidity(self, folder: str, fresh: bool = False) -> int | None:
         """The UIDVALIDITY of ``folder``: what its UIDs are valid under.
 
         A UID names one message only together with this value (RFC 9051
@@ -1375,8 +1418,16 @@ class ImapSession:
         so the folder's own selection is where it is read: the one this
         connection holds already, or an EXAMINE made now, which a read that
         follows keeps using. None when the server reported none.
+
+        The selection held already gives the value the UIDs read from it
+        have, even once another client has deleted the folder and made it
+        again. ``fresh`` makes an EXAMINE now, to learn of that.
         """
-        self._ensure_selected(folder)
+        if fresh:
+            self._select(folder, readonly=True)
+
+        else:
+            self._ensure_selected(folder)
 
         return self._selected_validity
 
@@ -1412,19 +1463,32 @@ class ImapSession:
 
     # ------------------------------------------------------------------------
     def add_folder_flags(
-        self, folder: str, uids: list[int], flags: list[str]
+        self,
+        folder: str,
+        uids: list[int],
+        flags: list[str],
+        uidvalidity: int | None = None,
     ) -> None:
-        """STORE +FLAGS on ``uids`` in ``folder``, selected read-write."""
+        """STORE +FLAGS on ``uids`` in ``folder``, selected read-write, and
+        refused where that selection's UIDVALIDITY is not ``uidvalidity``."""
         client = self._require_client()
-        self._store_flags(folder, uids, flags, client.add_flags, "set")
+        self._store_flags(
+            folder, uids, flags, uidvalidity, client.add_flags, "set"
+        )
 
     # ------------------------------------------------------------------------
     def remove_folder_flags(
-        self, folder: str, uids: list[int], flags: list[str]
+        self,
+        folder: str,
+        uids: list[int],
+        flags: list[str],
+        uidvalidity: int | None = None,
     ) -> None:
-        """STORE -FLAGS on ``uids`` in ``folder``, selected read-write."""
+        """STORE -FLAGS, otherwise as :meth:`add_folder_flags`."""
         client = self._require_client()
-        self._store_flags(folder, uids, flags, client.remove_flags, "clear")
+        self._store_flags(
+            folder, uids, flags, uidvalidity, client.remove_flags, "clear"
+        )
 
     # ------------------------------------------------------------------------
     def _store_flags(
@@ -1432,6 +1496,7 @@ class ImapSession:
         folder: str,
         uids: list[int],
         flags: list[str],
+        uidvalidity: int | None,
         store: Callable,
         verb: str,
     ) -> None:
@@ -1440,7 +1505,7 @@ class ImapSession:
         if not uids or not flags:
             return
 
-        self._select(folder, readonly=False)
+        self._select_for_write(folder, uidvalidity)
         self._log(f"{verb} {flags} on {len(uids)} message(s) in {folder!r}")
 
         encoded = [flag.encode() for flag in flags]
@@ -1506,9 +1571,14 @@ class ImapSession:
 
     # ------------------------------------------------------------------------
     def copy_messages(
-        self, folder: str, uids: list[int], destination: str
+        self,
+        folder: str,
+        uids: list[int],
+        destination: str,
+        uidvalidity: int | None = None,
     ) -> int:
-        """COPY ``uids`` from ``folder`` into ``destination``.
+        """COPY ``uids`` from ``folder`` into ``destination``, refused where
+        the folder's UIDVALIDITY is not ``uidvalidity``.
 
         The originals are left as they were: nothing is flagged
         ``\\Deleted`` and nothing is expunged. The copies carry the
@@ -1521,7 +1591,7 @@ class ImapSession:
         if not uids:
             return 0
 
-        self._ensure_selected(folder)
+        self._select_for_write(folder, uidvalidity, readonly=True)
         self._log(f"COPY {len(uids)} message(s) to {destination!r}")
 
         copied = 0

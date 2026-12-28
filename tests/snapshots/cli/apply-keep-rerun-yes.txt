@@ -25,5 +25,6 @@ Copied 2 message(s) from 'INBOX' to 'INBOX.Lists'; the originals stay in 'INBOX'
 ('search', [['FROM', 'noreply@github.com']])
 ('fetch', (7,))
 ('select_folder', 'INBOX', True)
+('select_folder', 'INBOX', True)
 ('copy', (2, 4), 'INBOX.Lists')
 ('logout',)

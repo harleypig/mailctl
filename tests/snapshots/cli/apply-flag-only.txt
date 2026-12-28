@@ -17,6 +17,7 @@ Flagged 2 message(s) with \Flagged
 ('select_folder', 'INBOX', True)
 ('search', [['FROM', 'noreply@github.com']])
 ('fetch', (1, 2, 3))
+('select_folder', 'INBOX', True)
 ('select_folder', 'INBOX', False)
 ('add_flags', (1, 2), (b'\\Flagged',))
 ('logout',)

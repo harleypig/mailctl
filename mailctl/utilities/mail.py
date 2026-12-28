@@ -48,6 +48,7 @@ from .uids import (
     check_uidvalidity,
     current_uidvalidity,
     read_pinned,
+    recheck_uidvalidity,
     require_pinnable,
 )
 
@@ -358,7 +359,8 @@ def execute_mail(
 ) -> MailActionResult:
     """Carry out an approved plan, re-checking the cap and the source's
     UIDVALIDITY first: UIDs renumbered since the plan was made are refused
-    before anything is created or written.
+    before anything is created or written. Each write is held to the
+    UIDVALIDITY as well.
 
     ``folder`` is the destination's plan; one due for IMAP creation is
     created here, after the decision, rather than while planning.
@@ -370,8 +372,8 @@ def execute_mail(
     """
     check_message_cap(plan, max_messages)
 
-    if plan.messages and plan.uidvalidity is not None:
-        check_uidvalidity(session, plan.source, plan.uidvalidity)
+    if plan.messages:
+        recheck_uidvalidity(session, plan.source, plan.uidvalidity)
 
     if folder is not None:
         realize_folder(session, folder, on_event)
@@ -383,12 +385,16 @@ def execute_mail(
     flagged = 0
 
     if plan.flags and plan.uids:
-        transport.add_flags(plan.source, plan.uids, plan.flags)
+        transport.add_flags(
+            plan.source, plan.uids, plan.flags, plan.uidvalidity
+        )
         flagged = plan.count
 
     uids = plan.copy_uids
     copied = (
-        transport.copy_messages(plan.source, uids, plan.destination)
+        transport.copy_messages(
+            plan.source, uids, plan.destination, plan.uidvalidity
+        )
         if uids
         else 0
     )
@@ -591,8 +597,8 @@ def execute_mail_folders(
     check_message_cap(plan, max_messages)
 
     for each in plan.plans:
-        if each.messages and each.uidvalidity is not None:
-            check_uidvalidity(session, each.source, each.uidvalidity)
+        if each.messages:
+            recheck_uidvalidity(session, each.source, each.uidvalidity)
 
     if folder is not None:
         realize_folder(session, folder, on_event)

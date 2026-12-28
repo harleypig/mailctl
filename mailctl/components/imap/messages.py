@@ -85,6 +85,9 @@ class MailActionPlan:
     caller decides whether to render it, confirm it, or execute it -- which
     is what makes a dry run a matter of not calling ``execute``, rather than
     of a flag changing what some deeper function prints.
+
+    ``uidvalidity`` is what the source's UIDs must still be valid under when
+    the plan is executed, or None to check nothing.
     """
 
     source: str
@@ -92,6 +95,7 @@ class MailActionPlan:
     flags: list[str]
     discard: bool
     messages: list[MessageSummary] = field(default_factory=list)
+    uidvalidity: int | None = None
 
     # ------------------------------------------------------------------------
     @property

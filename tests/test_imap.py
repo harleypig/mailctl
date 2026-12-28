@@ -1709,6 +1709,108 @@ def test_a_large_flag_store_goes_out_in_chunks(imap_session, fake_imap):
 
 
 # ############################################################################
+# A write held to a UIDVALIDITY (#773)
+# ############################################################################
+
+# Each write by UID, given the UIDVALIDITY its UIDs are valid under.
+PINNED_WRITES = {
+    "set": lambda s, pin: s.add_folder_flags("INBOX", [1], ["\\Seen"], pin),
+    "clear": lambda s, pin: s.remove_folder_flags(
+        "INBOX", [1], ["\\Seen"], pin
+    ),
+    "copy": lambda s, pin: s.copy_messages("INBOX", [1], "INBOX.Lists", pin),
+    "move": lambda s, pin: s.execute(pinned_plan(pin)),
+    "delete": lambda s, pin: s.execute(pinned_plan(pin, discard=True)),
+}
+
+each_write = pytest.mark.parametrize(
+    "write", PINNED_WRITES.values(), ids=PINNED_WRITES
+)
+
+
+# ----------------------------------------------------------------------------
+def pinned_plan(pin, discard=False) -> MailActionPlan:
+    return MailActionPlan(
+        "INBOX",
+        "" if discard else "INBOX.Lists",
+        ["\\Flagged"],
+        discard,
+        [summary(1)],
+        pin,
+    )
+
+
+# ----------------------------------------------------------------------------
+def sent_after_select(fake_imap) -> list[str]:
+    """What went out after the last SELECT, which is the write's own."""
+    names = fake_imap.names()
+
+    return names[len(names) - names[::-1].index("select_folder") :]
+
+
+# ----------------------------------------------------------------------------
+@each_write
+def test_a_write_is_refused_by_its_own_select(imap_session, fake_imap, write):
+    """The folder is open with the expected value, and is then remade. Red
+    if the write trusts the open one, or anything is sent after the SELECT
+    that says otherwise."""
+    fake_imap.uidvalidity["INBOX"] = 7
+    assert imap_session.uidvalidity("INBOX") == 7
+    fake_imap.uidvalidity["INBOX"] = 8
+
+    with pytest.raises(MailctlError) as caught:
+        write(imap_session, 7)
+
+    assert caught.value.code == "uidvalidity_changed"
+    assert caught.value.fields == {
+        "folder": "INBOX",
+        "given": 7,
+        "current": 8,
+        "operation": "mail search",
+    }
+    assert sent_after_select(fake_imap) == []
+
+
+# ----------------------------------------------------------------------------
+@each_write
+def test_a_write_is_refused_where_the_value_is_no_longer_reported(
+    imap_session, fake_imap, write
+):
+    fake_imap.uidvalidity["INBOX"] = None
+
+    with pytest.raises(MailctlError) as caught:
+        write(imap_session, 7)
+
+    assert caught.value.code == "no_uidvalidity"
+    assert sent_after_select(fake_imap) == []
+
+
+# ----------------------------------------------------------------------------
+@each_write
+@pytest.mark.parametrize("pin", [7, None])
+def test_a_write_goes_out_on_the_select_that_was_checked(
+    imap_session, fake_imap, write, pin
+):
+    """Red if a matching value, or none, stops the write."""
+    fake_imap.uidvalidity["INBOX"] = 7
+    write(imap_session, pin)
+
+    assert sent_after_select(fake_imap)
+
+
+# ----------------------------------------------------------------------------
+def test_uidvalidity_is_read_afresh_only_when_asked(imap_session, fake_imap):
+    """Red if the plain read selects again, which would pair UIDs read from
+    the open folder with the value of its replacement."""
+    fake_imap.uidvalidity["INBOX"] = 7
+    imap_session.uidvalidity("INBOX")
+    fake_imap.uidvalidity["INBOX"] = 8
+
+    assert imap_session.uidvalidity("INBOX") == 7
+    assert imap_session.uidvalidity("INBOX", fresh=True) == 8
+
+
+# ############################################################################
 # The whole NAMESPACE response (#101)
 # ############################################################################
 

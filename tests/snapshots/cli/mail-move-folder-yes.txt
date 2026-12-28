@@ -12,6 +12,7 @@ Moved message 1 from 'INBOX.Lists' to 'INBOX'.
 ('login', 'user@example.com')
 ('select_folder', 'INBOX.Lists', True)
 ('fetch', (1,))
+('select_folder', 'INBOX.Lists', True)
 ('select_folder', 'INBOX.Lists', False)
 ('move', (1,), 'INBOX')
 ('logout',)

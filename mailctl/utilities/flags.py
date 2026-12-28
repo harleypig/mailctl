@@ -14,7 +14,12 @@ from .. import MailctlError
 from ..engine import Session
 from .messages import LIST_PAGE
 from .rules import require_capability
-from .uids import check_uid, check_uidvalidity, require_pinnable
+from .uids import (
+    check_uid,
+    check_uidvalidity,
+    recheck_uidvalidity,
+    require_pinnable,
+)
 
 # The two system flags mark sets and clears by name, as IMAP spells them.
 SEEN = "\\Seen"
@@ -219,22 +224,27 @@ def execute_mark(session: Session, plan: MarkPlan) -> MarkResult:
     """Carry out an approved plan: add, then remove, each one write over
     the messages that need it. A plan that changes nothing sends nothing.
 
-    The folder's UIDVALIDITY is checked again first, so UIDs renumbered
-    since the plan was made are refused before either write.
+    The folder's UIDVALIDITY is asked of the server again first, so UIDs
+    renumbered since the plan was made are refused before either write, and
+    each write is held to it as well.
     """
     require_capability(session, "mark")
 
     gaining = [message.uid for message in plan.messages if message.add]
     losing = [message.uid for message in plan.messages if message.remove]
 
-    if (gaining or losing) and plan.uidvalidity is not None:
-        check_uidvalidity(session, plan.folder, plan.uidvalidity)
+    if gaining or losing:
+        recheck_uidvalidity(session, plan.folder, plan.uidvalidity)
 
     if gaining:
-        session.transport.add_flags(plan.folder, gaining, list(plan.add))
+        session.transport.add_flags(
+            plan.folder, gaining, list(plan.add), plan.uidvalidity
+        )
 
     if losing:
-        session.transport.remove_flags(plan.folder, losing, list(plan.remove))
+        session.transport.remove_flags(
+            plan.folder, losing, list(plan.remove), plan.uidvalidity
+        )
 
     return MarkResult(added=len(gaining), removed=len(losing))
 

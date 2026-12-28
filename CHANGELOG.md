@@ -34,6 +34,25 @@ FEATURES:
   * three new error codes, `append_failed`, `append_unconfirmed`, and
     `copy_unexpected`.
 
+BUG FIXES:
+
+* **A change can no longer land on a message you were not shown when its
+  folder is deleted and made again before you confirm** ([#773]). A new
+  folder numbers its messages from 1 again, so the number of the message you
+  chose could now name another one. mailctl checked for this, but from what
+  it already had open, so it missed it, changed the other message, and
+  reported success. `mail delete --discard` **deleted that message for
+  good**.
+  * **Affected:** mailctl 1.2.1 or older, with `mail mark`, `mail move`,
+    `mail delete`, and `filter apply`. Another mail program had to delete the
+    folder, make it again, and put mail in it while mailctl waited at its
+    `[y/N]` question. In the API and the terminal UI, it was between showing
+    you the change and making it.
+  * **Now** mailctl asks the mail server again before it changes anything,
+    and checks again as it makes each change. The command is refused with
+    `uidvalidity_changed`, the error it was already meant to give, and the
+    new message is left alone.
+
 ## 1.2.1
 
 SECURITY:
@@ -3055,6 +3074,7 @@ NOTES:
 [#742]: https://github.com/harleypig/mailctl/issues/742
 [#533]: https://github.com/harleypig/mailctl/issues/533
 [#762]: https://github.com/harleypig/mailctl/issues/762
+[#773]: https://github.com/harleypig/mailctl/issues/773
 [#535]: https://github.com/harleypig/mailctl/issues/535
 [#536]: https://github.com/harleypig/mailctl/issues/536
 [#747]: https://github.com/harleypig/mailctl/issues/747

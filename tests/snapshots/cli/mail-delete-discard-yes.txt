@@ -12,6 +12,7 @@ Deleted message 2 from 'INBOX', for good.
 ('login', 'user@example.com')
 ('select_folder', 'INBOX', True)
 ('fetch', (2,))
+('select_folder', 'INBOX', True)
 ('select_folder', 'INBOX', False)
 ('add_flags', (2,), (b'\\Deleted',))
 ('uid_expunge', (2,))

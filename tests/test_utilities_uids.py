@@ -131,6 +131,153 @@ def test_a_folder_renumbered_after_planning_is_refused_at_execute(
 
 
 # ############################################################################
+# A folder remade while this connection has it open (#773)
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def planned(mailbox, sessions, name: str):
+    """One plan of each kind over UID 1 in INBOX, and what carries it out."""
+    criteria = Criteria()
+    criteria.add("From", "a@example.com")
+    mailbox.folder_messages["INBOX.Lists"] = {}
+
+    if name in ("mark", "unmark"):
+        mailbox.flags[1] = (b"\\Seen",) if name == "unmark" else ()
+        seen = (flags.SEEN,)
+        plan = flags.plan_mark(
+            sessions,
+            "INBOX",
+            [1],
+            seen if name == "mark" else (),
+            seen if name == "unmark" else (),
+        )
+
+        return lambda: flags.execute_mark(sessions, plan)
+
+    spec = {
+        "move": ActionSpec("INBOX.Lists"),
+        "discard": ActionSpec(discard=True),
+        "copy": ActionSpec("INBOX.Lists", keep=True),
+        "flag-copy": ActionSpec("INBOX.Lists", keep=True, flags=("\\Seen",)),
+    }[name]
+    passed = mail.plan_mail(sessions, criteria, spec, "INBOX", "INBOX.Lists")
+
+    return lambda: mail.execute_mail(sessions, passed)
+
+
+each_plan = pytest.mark.parametrize(
+    "name", ["mark", "unmark", "move", "discard", "copy", "flag-copy"]
+)
+
+
+# ----------------------------------------------------------------------------
+@each_plan
+def test_a_plan_is_refused_though_the_old_folder_is_still_open(
+    mailbox, sessions, name
+):
+    """No reconnect, unlike the test above. Red if the check at execute
+    answers from the selection the plan left open."""
+    execute = planned(mailbox, sessions, name)
+    sessions.transport.uidvalidity("INBOX")
+    mailbox.uidvalidity["INBOX"] = DEFAULT_UIDVALIDITY + 1
+
+    with pytest.raises(MailctlError) as caught:
+        execute()
+
+    assert caught.value.code == "uidvalidity_changed"
+    assert "None was used, and nothing was changed" in str(caught.value)
+    assert writes(mailbox) == set()
+
+
+# ----------------------------------------------------------------------------
+@each_plan
+def test_each_write_is_held_to_the_plans_value(
+    mailbox, sessions, monkeypatch, name
+):
+    """The folder is remade once the check has passed. Red if the utility
+    does not hand its write the plan's UIDVALIDITY."""
+    execute = planned(mailbox, sessions, name)
+    asked = sessions.transport.imap.uidvalidity
+
+    def then_remade(folder, fresh=False):
+        value = asked(folder, fresh)
+
+        if fresh:
+            mailbox.uidvalidity["INBOX"] = DEFAULT_UIDVALIDITY + 1
+
+        return value
+
+    monkeypatch.setattr(sessions.transport.imap, "uidvalidity", then_remade)
+
+    with pytest.raises(MailctlError) as caught:
+        execute()
+
+    assert caught.value.code == "uidvalidity_changed"
+    assert "This change was not sent" in str(caught.value)
+    assert writes(mailbox) == set()
+
+
+# ----------------------------------------------------------------------------
+def test_a_copy_is_held_to_it_after_the_flags_went(
+    mailbox, sessions, monkeypatch
+):
+    """Two writes, and the folder remade between them. Red if the copy goes
+    unchecked, or its refusal says nothing was changed."""
+    execute = planned(mailbox, sessions, "flag-copy")
+    store = mailbox.add_flags
+
+    def then_remade(uids, stored):
+        store(uids, stored)
+        mailbox.uidvalidity["INBOX"] = DEFAULT_UIDVALIDITY + 1
+
+    monkeypatch.setattr(mailbox, "add_flags", then_remade)
+
+    with pytest.raises(MailctlError) as caught:
+        execute()
+
+    assert caught.value.code == "uidvalidity_changed"
+    assert "nothing was changed" not in str(caught.value)
+    assert writes(mailbox) == {"add_flags"}
+
+
+# ----------------------------------------------------------------------------
+def test_a_pass_over_folders_checks_each_before_the_first_write(
+    mailbox, sessions
+):
+    """The folder planned last is the one still open. Red if its check
+    answers from that, so the first folder's mail moves before the refusal."""
+    criteria = Criteria()
+    criteria.add("From", "a@example.com")
+    plan = mail.plan_mail_folders(
+        sessions,
+        criteria,
+        ActionSpec("INBOX.Lists"),
+        ["INBOX", "INBOX.Receipts"],
+        "INBOX.Lists",
+    )
+    mailbox.uidvalidity["INBOX.Receipts"] = DEFAULT_UIDVALIDITY + 1
+
+    with pytest.raises(MailctlError) as caught:
+        mail.execute_mail_folders(sessions, plan)
+
+    assert caught.value.code == "uidvalidity_changed"
+    assert writes(mailbox) == set()
+
+
+# ----------------------------------------------------------------------------
+@each_plan
+def test_a_host_reporting_no_value_is_written_to_unchecked(
+    mailbox, sessions, name
+):
+    """Red if a plan with no UIDVALIDITY to hold to is refused."""
+    mailbox.uidvalidity["INBOX"] = None
+    planned(mailbox, sessions, name)()
+
+    assert writes(mailbox)
+
+
+# ############################################################################
 # Reading one message
 # ############################################################################
 

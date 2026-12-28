@@ -968,10 +968,15 @@ class Transport(ABC):
 
     @abstractmethod
     @classified(Operation(READ, MAIL))
-    def uidvalidity(self, folder: str) -> int | None:
+    def uidvalidity(self, folder: str, fresh: bool = False) -> int | None:
         """What the UIDs in ``folder`` are valid under: a UID names the
         same message only while this is unchanged. None where the host
-        reported none."""
+        reported none.
+
+        It may be answered from the folder as this connection has it open,
+        which is what UIDs just read from it are valid under. ``fresh``
+        asks the host now, since another client may have deleted the folder
+        and made it again."""
 
     @abstractmethod
     @classified(Operation(READ, MAIL))
@@ -1000,15 +1005,28 @@ class Transport(ABC):
 
         A plan that copies is not handed here: its copy is
         :meth:`copy_messages`, a write of its own.
+
+        Where ``plan.uidvalidity`` is set, the host's own answer on opening
+        the folder for this write must equal it, with no exchange between
+        the two that another client could renumber the folder in. Otherwise
+        nothing is sent, and it is refused, coded ``uidvalidity_changed``,
+        or ``no_uidvalidity`` where the host now reports none. The other
+        writes by UID hold their ``uidvalidity`` the same way; None checks
+        nothing.
         """
 
     @abstractmethod
     @classified(Operation(WRITE, MAIL))
     def copy_messages(
-        self, folder: str, uids: list[int], destination: str
+        self,
+        folder: str,
+        uids: list[int],
+        destination: str,
+        uidvalidity: int | None = None,
     ) -> int:
         """Copy ``uids`` from ``folder`` into ``destination``, leaving them
-        in ``folder``; return how many were copied.
+        in ``folder``; return how many were copied. ``uidvalidity`` is held
+        as :meth:`apply_mail` holds a plan's.
 
         Not undone by running it again: a second call files second copies.
         """
@@ -1029,21 +1047,31 @@ class Transport(ABC):
     @abstractmethod
     @classified(Operation(WRITE, MAIL))
     def add_flags(
-        self, folder: str, uids: list[int], flags: list[str]
+        self,
+        folder: str,
+        uids: list[int],
+        flags: list[str],
+        uidvalidity: int | None = None,
     ) -> None:
         """Add ``flags`` to ``uids`` in ``folder``, as the host names them.
 
         A flag a message has already is left as it is. Removing one is
-        :meth:`remove_flags`, a write of its own.
+        :meth:`remove_flags`, a write of its own. ``uidvalidity`` is held as
+        :meth:`apply_mail` holds a plan's.
         """
 
     @abstractmethod
     @classified(Operation(WRITE, MAIL))
     def remove_flags(
-        self, folder: str, uids: list[int], flags: list[str]
+        self,
+        folder: str,
+        uids: list[int],
+        flags: list[str],
+        uidvalidity: int | None = None,
     ) -> None:
         """Remove ``flags`` from ``uids`` in ``folder``; a flag a message
-        does not have is no error."""
+        does not have is no error. ``uidvalidity`` is held as
+        :meth:`apply_mail` holds a plan's."""
 
     @abstractmethod
     @classified(Operation(READ, MAIL))

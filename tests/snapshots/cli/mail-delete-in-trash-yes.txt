@@ -13,6 +13,7 @@ Deleted message 5 from 'Bin', for good.
 ('login', 'user@example.com')
 ('select_folder', 'Bin', True)
 ('fetch', (5,))
+('select_folder', 'Bin', True)
 ('select_folder', 'Bin', False)
 ('add_flags', (5,), (b'\\Deleted',))
 ('uid_expunge', (5,))

@@ -380,8 +380,12 @@ was shown is what runs.
   trying again.
 * `filter.apply.execute`, `mail.move.execute`, and `mail.delete.execute`
   hold the plan to its own ceiling again. Those three and
-  `mail.mark.execute` also check the folder's UIDVALIDITY again. A refusal
-  is `max_messages` or `uidvalidity_changed`, and touches nothing.
+  `mail.mark.execute` also ask the server for the folder's UIDVALIDITY
+  again, and hold each change to it as it is made. So a folder deleted and
+  made again since the plan is refused, however long the session has had it
+  open. A refusal is `max_messages` or `uidvalidity_changed`, and touches
+  nothing. The one exception is a folder remade while a plan of several
+  changes is being carried out: the changes already made stay.
 * **`filter.add.plan`** takes `filter`, a filter document, and `actions`,
   both required; then `name?`, `filterset?`, `replace?`, `activate?`,
   `create_folder?`, and `subscribe?` (true unless given, and false only

@@ -7,6 +7,14 @@ new UIDVALIDITY, and every UID from before may then name another message.
 RFC 4549 section 4.1 has a client drop what it remembered and cancel what
 it meant to do with those UIDs, which is what a refusal here does.
 
+A plan's UIDs are held to this twice when it is carried out. First
+:func:`recheck_uidvalidity` asks the server afresh, before anything is
+created or written: the connection may still have the folder open as it was
+when the plan was made, and that would answer with the old value. Then each
+write by UID is handed the value too, and the transport refuses it unless
+the folder it opens for that write still has it, so a folder made again
+after the first check is not written to either.
+
 Only a provider declaring the ``uidvalidity`` capability can be checked; a
 pin given to one that does not is refused rather than ignored.
 """
@@ -79,14 +87,41 @@ def check_uidvalidity(
     for reporting. Otherwise the value the folder reports must equal it,
     and a host that reports none cannot vouch for the UIDs, so it is
     refused too. Read-only; called before the UIDs are used for anything.
+
+    The value is the one the UIDs read next, on the same connection, are
+    valid under, which is what a plan records. Carrying a plan out takes
+    :func:`recheck_uidvalidity`.
     """
     if expected is None:
         return current_uidvalidity(session, folder)
 
     require_pinnable(session, expected)
 
-    current = session.transport.uidvalidity(folder)
+    return _held_to(folder, expected, session.transport.uidvalidity(folder))
 
+
+# ----------------------------------------------------------------------------
+def recheck_uidvalidity(
+    session: Session, folder: str, expected: int | None
+) -> None:
+    """Refuse a plan's UIDs, as :func:`check_uidvalidity` does, by what the
+    server says of ``folder`` now, whatever this connection has open.
+
+    Called before a plan creates or writes anything. ``expected`` None, a
+    plan made where the host reports no value, checks nothing.
+    """
+    if expected is None:
+        return
+
+    require_pinnable(session, expected)
+    _held_to(
+        folder, expected, session.transport.uidvalidity(folder, fresh=True)
+    )
+
+
+# ----------------------------------------------------------------------------
+def _held_to(folder: str, expected: int, current: int | None) -> int:
+    """``current``, refused unless it is ``expected``."""
     if current is None:
         raise MailctlError(
             f"the server reports no UIDVALIDITY for {folder!r}, so UIDs "
