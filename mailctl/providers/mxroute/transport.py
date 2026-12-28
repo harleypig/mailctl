@@ -347,6 +347,12 @@ class MxrouteTransport(Transport):
         return self._imap().copy_messages(folder, uids, destination)
 
     # ------------------------------------------------------------------------
+    def append_message(
+        self, folder: str, source: bytes, flags: Sequence[str]
+    ) -> None:
+        self._imap().append_message(folder, source, flags)
+
+    # ------------------------------------------------------------------------
     def add_flags(
         self, folder: str, uids: list[int], flags: list[str]
     ) -> None:

@@ -6838,6 +6838,8 @@ ERROR_TEXT = {
     ),
     # The message says all there is: no flag of this front-end acts on it.
     "age_invalid": lambda message, _: message,
+    "append_failed": lambda message, _: message,
+    "append_unconfirmed": lambda message, _: message,
     "apply_stopped": lambda message, _: message,
     "auth_failed": lambda message, _: message,
     "backup_exists": lambda message, _: message,
@@ -6849,6 +6851,7 @@ ERROR_TEXT = {
     "config_invalid": lambda message, _: message,
     "config_unreadable": lambda message, _: message,
     "copy_failed": lambda message, _: message,
+    "copy_unexpected": lambda message, _: message,
     "credentials_not_ascii": lambda message, _: message,
     "credentials_not_utf8": lambda message, _: message,
     "criteria_and_raw": lambda message, _: message,

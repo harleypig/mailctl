@@ -301,13 +301,18 @@ class Config:
     default_folder: str = ""
     source_folder: str = DEFAULT_SOURCE_FOLDER
 
-    # The folders holding deleted, junk, and draft mail, for a server that
-    # marks none with its role (RFC 6154); empty where not set.
+    # The folders holding deleted, junk, draft, and sent mail, for a server
+    # that marks none with its role (RFC 6154); empty where not set.
     trash_folder: str = ""
     junk_folder: str = ""
     drafts_folder: str = ""
+    sent_folder: str = ""
 
     delete_mode: str = DELETE_TO_TRASH
+
+    # The addresses mail may be sent from besides the mailbox's own, as
+    # given; ``utilities.identities`` checks them.
+    send_as: tuple[str, ...] = ()
 
     # Whether a front-end says so when a folder is given a name the host
     # documents as an alias. The finding is in the plan either way.
@@ -1192,17 +1197,12 @@ def _as_bool(value: object, name: str, origin: Source) -> bool:
 
 
 # ----------------------------------------------------------------------------
-def _as_extension_names(value, origin: Source) -> frozenset[str]:
-    """Normalize ``disabled_extensions`` from whichever source won.
+def _as_list(value, name: str, items: str, origin: Source) -> list[str]:
+    """Read setting ``name``, a list of ``items``, dropping blanks.
 
-    The flag and the config file give a list, and a variable gives one
+    A flag and the config file give a list, and a variable gives one
     comma-separated string -- TOML has lists, so a string there is refused
-    rather than guessed at. Names are case-insensitive, as Sieve's own
-    are, so they are kept lower-cased; blanks are dropped.
-
-    ``none`` is reserved: alone it is an explicitly empty list, which --
-    unlike an empty value -- stops the ladder, so one run can clear a
-    config-file list. Beside another name it is refused.
+    rather than guessed at.
     """
     if isinstance(value, str) and origin.kind != CONFIG_FILE:
         value = value.split(",")
@@ -1211,13 +1211,31 @@ def _as_extension_names(value, origin: Source) -> frozenset[str]:
         isinstance(item, str) for item in value
     ):
         raise MailctlError(
-            f"disabled_extensions: expected a list of extension names "
-            f"(from {origin.describe()})",
+            f"{name}: expected a list of {items} (from {origin.describe()})",
             code="setting_invalid",
-            fields={"setting": "disabled_extensions"},
+            fields={"setting": name},
         )
 
-    names = frozenset(item.strip().lower() for item in value if item.strip())
+    return [item.strip() for item in value if item.strip()]
+
+
+# ----------------------------------------------------------------------------
+def _as_extension_names(value, origin: Source) -> frozenset[str]:
+    """Normalize ``disabled_extensions`` from whichever source won.
+
+    Names are case-insensitive, as Sieve's own are, so they are kept
+    lower-cased.
+
+    ``none`` is reserved: alone it is an explicitly empty list, which --
+    unlike an empty value -- stops the ladder, so one run can clear a
+    config-file list. Beside another name it is refused.
+    """
+    names = frozenset(
+        item.lower()
+        for item in _as_list(
+            value, "disabled_extensions", "extension names", origin
+        )
+    )
 
     if DISABLE_NOTHING not in names:
         return names
@@ -1387,14 +1405,14 @@ def load_config(args, environ: Mapping[str, str] | None = None) -> Config:
         default=(DEFAULT_SOURCE_FOLDER, Source(DEFAULT)),
     )
 
-    trash_folder, junk_folder, drafts_folder = (
+    trash_folder, junk_folder, drafts_folder, sent_folder = (
         resolve(
             f"{role}_folder",
             var=f"MAILCTL_{role.upper()}_FOLDER",
             key=f"{role}_folder",
             default=("", Source(DEFAULT)),
         )
-        for role in ("trash", "junk", "drafts")
+        for role in ("trash", "junk", "drafts", "sent")
     )
 
     delete_mode = resolve(
@@ -1412,6 +1430,16 @@ def load_config(args, environ: Mapping[str, str] | None = None) -> Config:
             code="setting_invalid",
             fields={"setting": "delete_mode"},
         )
+
+    send_as_raw = resolve(
+        "send_as",
+        var="MAILCTL_SEND_AS",
+        key="send_as",
+        default=((), Source(DEFAULT)),
+    )
+    send_as = tuple(
+        _as_list(send_as_raw, "send_as", "addresses", sources["send_as"])
+    )
 
     folder_alias_notice = _as_bool(
         resolve(
@@ -1447,7 +1475,9 @@ def load_config(args, environ: Mapping[str, str] | None = None) -> Config:
         trash_folder=trash_folder,
         junk_folder=junk_folder,
         drafts_folder=drafts_folder,
+        sent_folder=sent_folder,
         delete_mode=delete_mode,
+        send_as=send_as,
         folder_alias_notice=folder_alias_notice,
         disabled_extensions=disabled_extensions,
         # Four fields rather than two: which source a credential came from

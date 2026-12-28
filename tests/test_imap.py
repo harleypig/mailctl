@@ -13,7 +13,11 @@ import ast
 from pathlib import Path
 
 import pytest
-from imapclient.exceptions import IMAPClientError, LoginError
+from imapclient.exceptions import (
+    IMAPClientAbortError,
+    IMAPClientError,
+    LoginError,
+)
 from utilities_support import mxroute
 
 from mailctl import MailctlError, utilities
@@ -32,6 +36,7 @@ from mailctl.components.imap import (
     split_path,
 )
 from mailctl.components.imap import capabilities as imap_capabilities
+from mailctl.components.imap import client as imap_client
 from mailctl.config import Secret
 from mailctl.criteria import Criteria
 from mailctl.providers.base import ActionSpec
@@ -825,6 +830,12 @@ SOCKET_ERROR_COMMANDS = [
         "copy_failed",
     ),
     (
+        "append_message",
+        lambda s: s.append_message("INBOX.Lists", b"x", ["\\Seen"]),
+        "append",
+        "append_unconfirmed",
+    ),
+    (
         "delete",
         lambda s: (s.uidvalidity("INBOX"), s.delete([1])),
         "add_flags",
@@ -1530,6 +1541,50 @@ def test_a_copy_failing_part_way_says_how_many_were_copied(
     assert "copy messages to 'INBOX.Lists'" in message
     assert "250 of 600 were copied" in message
     assert "a second time" in message
+
+
+# ----------------------------------------------------------------------------
+def test_appending_sends_the_bytes_and_flags_once(imap_session, fake_imap):
+    """And selects nothing, so the folder being read stays selected."""
+    before = len(fake_imap.calls)
+
+    imap_session.append_message("INBOX.Lists", b"A: b\r\n\r\nc", ["\\Seen"])
+
+    assert fake_imap.calls[before:] == [
+        ("append", "INBOX.Lists", b"A: b\r\n\r\nc", (b"\\Seen",))
+    ]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (IMAPClientError("append failed: NO over quota"), "append_failed"),
+        (IMAPClientAbortError("socket error: EOF"), "append_unconfirmed"),
+        (TimeoutError("timed out"), "append_unconfirmed"),
+    ],
+    ids=["refused", "hung-up", "silent"],
+)
+def test_an_append_with_no_answer_is_told_apart_from_a_refused_one(
+    imap_session, fake_imap, error, code
+):
+    """A refused message is not in the folder; one unanswered may be. Neither
+    says to try again, which a user would read as sending again."""
+    fake_imap.failures["append"] = error
+
+    with pytest.raises(MailctlError) as caught:
+        imap_session.append_message("INBOX.Lists", b"x", [])
+
+    message = str(caught.value)
+
+    assert caught.value.code == code
+    assert "a copy of the message in 'INBOX.Lists'" in message
+    assert ("may be there" in message) is (code == "append_unconfirmed")
+    assert "again" not in message
+    assert fake_imap.socket_timeouts == [
+        imap_client.WRITE_TIMEOUT,
+        imap_client.READ_TIMEOUT,
+    ]
 
 
 # ----------------------------------------------------------------------------

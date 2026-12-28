@@ -1796,6 +1796,46 @@ def test_a_delete_mode_it_does_not_know_is_refused():
 
 
 # ----------------------------------------------------------------------------
+def test_the_addresses_to_send_as_climb_the_ladder_whole(
+    tmp_path, monkeypatch
+):
+    """Red if a variable is not split, or adds to the file's list."""
+    assert load_config(argparse.Namespace()).send_as == ()
+
+    write_config_file('send_as = ["Sales@example.com", "b@example.org"]\n')
+
+    assert load_config(argparse.Namespace()).send_as == (
+        "Sales@example.com",
+        "b@example.org",
+    )
+
+    monkeypatch.setenv("MAILCTL_SEND_AS", "c@example.com, d@example.com,")
+
+    assert load_config(argparse.Namespace()).send_as == (
+        "c@example.com",
+        "d@example.com",
+    )
+
+    env_path = write_env_file(
+        tmp_path / ".env", "MAILCTL_SEND_AS=e@example.com\n"
+    )
+    config = load_config(argparse.Namespace(env_file=str(env_path)))
+
+    assert config.send_as == ("e@example.com",)
+
+
+# ----------------------------------------------------------------------------
+def test_addresses_to_send_as_that_are_no_list_are_refused():
+    write_config_file('send_as = "sales@example.com"\n')
+
+    with pytest.raises(MailctlError, match="list of addresses") as caught:
+        load_config(argparse.Namespace())
+
+    assert caught.value.code == "setting_invalid"
+    assert caught.value.fields == {"setting": "send_as"}
+
+
+# ----------------------------------------------------------------------------
 def test_the_folder_alias_notice_is_on_unless_a_setting_turns_it_off(
     tmp_path, monkeypatch
 ):
@@ -1900,7 +1940,9 @@ def test_every_setting_records_a_source():
         "trash_folder",
         "junk_folder",
         "drafts_folder",
+        "sent_folder",
         "delete_mode",
+        "send_as",
         "folder_alias_notice",
         "disabled_extensions",
     }
@@ -1912,6 +1954,28 @@ def test_the_imap_host_records_that_it_was_copied_from_the_host():
 
     assert config.sources["imap_host"] == Source(DERIVED, "host")
     assert config.sources["imap_host"].describe() == "same as host"
+
+
+# ----------------------------------------------------------------------------
+def test_the_sent_folder_is_unset_then_the_files_then_the_variables(
+    monkeypatch, tmp_path
+):
+    assert load_config(argparse.Namespace(host="h")).sent_folder == ""
+
+    config_path().parent.mkdir(parents=True, exist_ok=True)
+    config_path().write_text('sent_folder = "file"\n')
+
+    assert load_config(argparse.Namespace(host="h")).sent_folder == "file"
+
+    monkeypatch.setenv("MAILCTL_SENT_FOLDER", "ambient")
+
+    assert load_config(argparse.Namespace(host="h")).sent_folder == "ambient"
+
+    env_file = tmp_path / "account.env"
+    env_file.write_text("MAILCTL_SENT_FOLDER=named\n")
+    named = argparse.Namespace(host="h", env_file=str(env_file))
+
+    assert load_config(named).sent_folder == "named"
 
 
 # ----------------------------------------------------------------------------

@@ -85,6 +85,11 @@ password_cmd = "pass show email/you@yourdomain.com"
 #smtp_host = ""
 #smtp_port = 465
 
+# Other addresses you want to send from, such as an alias, besides your
+# mailbox's own. No command sends mail yet, so nothing reads this.
+# MAILCTL_SEND_AS replaces it. Default: none.
+#send_as = ["sales@example.com"]
+
 # --- Behaviour ------------------------------------------------------------
 
 # The mail host mailctl talks to, by provider name. "mxroute" is the only
@@ -144,6 +149,11 @@ password_cmd = "pass show email/you@yourdomain.com"
 #trash_folder = "Trash"
 #junk_folder = "Junk"
 #drafts_folder = "Drafts"
+
+# The folder a copy of each message you send will go to. Read only where
+# the server marks no folder for sent mail. No command sends mail yet.
+# MAILCTL_SENT_FOLDER overrides it. Default: none.
+#sent_folder = "Sent"
 
 # What `mail delete` does when given neither --trash nor --discard: "trash"
 # moves the messages to the trash folder, "discard" removes them from the
