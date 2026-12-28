@@ -19,6 +19,7 @@ import pytest
 from mailctl import MailctlError
 from mailctl.utilities.compose import (
     Address,
+    Original,
     build_reply,
     read_addresses,
 )
@@ -573,3 +574,20 @@ def test_addresses_are_read_or_named(text, readable, unreadable):
 def test_an_address_as_shown_reads_back(address):
     """A front-end fills a field with it, and reads the field again."""
     assert read_addresses(str(address)) == ((address,), ())
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_says_which_message_it_answers_and_never_sends_it():
+    """``answers`` survives a front-end's edit of the reply, since the
+    original is marked from it."""
+    read = replace(ann(), uid=7, folder="INBOX.Shop", uidvalidity=42)
+
+    made = replace(reply(read), body="Edited.\n")
+
+    assert made.answers == Original("INBOX.Shop", 7, 42)
+    assert b"INBOX.Shop" not in made.as_bytes()
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_to_a_message_from_no_folder_answers_none():
+    assert reply(ann()).answers is None

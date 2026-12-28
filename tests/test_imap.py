@@ -1588,6 +1588,37 @@ def test_an_append_with_no_answer_is_told_apart_from_a_refused_one(
 
 
 # ----------------------------------------------------------------------------
+def test_one_message_s_flags_are_read_on_a_fresh_selection(
+    imap_session, fake_imap
+):
+    """Though the folder is selected already: a flag the server took only
+    for that selection is not kept, and the numbering may have changed.
+    Red if the selection held is reused."""
+    fake_imap.messages = {7: b"A: b\r\n\r\nc"}
+    fake_imap.flags = {7: (b"\\Answered",)}
+    before_validity = imap_session.uidvalidity("INBOX")
+    fake_imap.uidvalidity["INBOX"] = before_validity + 1
+    before = len(fake_imap.calls)
+
+    assert imap_session.fetch_message_flags("INBOX", 7) == ("\\Answered",)
+    assert fake_imap.calls[before:] == [
+        ("select_folder", "INBOX", True),
+        ("fetch", (7,)),
+    ]
+    assert imap_session.uidvalidity("INBOX") == before_validity + 1
+
+
+# ----------------------------------------------------------------------------
+def test_the_flags_of_a_message_that_is_gone_are_none(imap_session, fake_imap):
+    """None, and not the empty flags of a message that has none."""
+    fake_imap.messages = {7: b"A: b\r\n\r\nc"}
+    transport = mxroute(imap=imap_session).transport
+
+    assert transport.message_flags("INBOX", 7) == ()
+    assert transport.message_flags("INBOX", 8) is None
+
+
+# ----------------------------------------------------------------------------
 def test_copying_nothing_is_a_no_op(imap_session, fake_imap):
     assert imap_session.copy_messages("INBOX", [], "INBOX.Lists") == 0
     assert fake_imap.calls == [("login", "user@example.com")]

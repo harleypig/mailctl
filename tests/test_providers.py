@@ -655,6 +655,12 @@ class FakeTransport(Transport):
 
         return self.messages[uid].encode(), ()
 
+    def message_flags(self, folder, uid):
+        if uid not in self.messages:
+            return None
+
+        return self.flags.get(uid, ())
+
     def sort_messages(self, folder, order, criteria, expression):
         # As coarse as search: every message, ordered by size or by UID.
         def key(uid):
