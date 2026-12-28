@@ -52,8 +52,9 @@ docstring. Read the file before adding to it.
   second silence coded, a write never resent, the idle probe's short wait.
 - **Connecting, on a real loopback socket** — what a double cannot show,
   since the library runs for real and a wait has to end. Each file replaces
-  the suite's `no_network` guard with its own fixture, and a server that
-  speaks TLS uses a context with no certificate on either side.
+  the suite's `no_network` guard with its own fixture, and `net_guard` still
+  holds it to loopback. A server that speaks TLS uses a context with no
+  certificate on either side.
   - `test_managesieve_connect.py` — the filter server: the wait for each
     address, for the login, and for any other answer; a refused STARTTLS
     and a failed handshake coded `tls_failed`, never `auth_failed`; and
@@ -212,6 +213,19 @@ docstring. Read the file before adding to it.
   driven through the utilities and must receive the same calls as
   `mxroute`'s; fakes without each capability pin what that removes from
   the help and what is refused.
+- **No real account in reach** (`test_net_guard.py`, [#758][i758]) — over
+  three protections, installed for the whole session. `tests/net_guard.py`
+  refuses a connection from the test process to any host but this machine.
+  `tests/shared/suite_isolation.py`, which the TUI's suite uses too, takes
+  the account variables out of the environment and points mailctl at an
+  empty config directory, and refuses `monkeypatch.undo()`. The incident is
+  replayed in a pytest process of its own with each protection taken away.
+  - **Never call `monkeypatch.undo()`**, and never work round a refusal from
+    either module: a refusal means the test is wrong, not the guard. A
+    change that must end before the test does goes in
+    `with monkeypatch.context() as patch:`.
+  - Both go up in `pytest_configure`, never as `conftest.py` is imported:
+    `api_child.py` imports it in a process whose settings a test chose.
 - **The doubles' state files** (`test_whole_file.py`) —
   `tests/shared/whole_file.py`'s `write_whole`, which both this suite and
   the TUI's use for a JSON file another process may be reading: a reader
@@ -229,3 +243,4 @@ nothing. A new guard needs one too.
 [i693]: https://github.com/harleypig/mailctl/issues/693
 [i694]: https://github.com/harleypig/mailctl/issues/694
 [i704]: https://github.com/harleypig/mailctl/issues/704
+[i758]: https://github.com/harleypig/mailctl/issues/758

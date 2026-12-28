@@ -118,6 +118,17 @@ checking nothing.
   quit key on a screen, Textual's system commands let into the list, and
   a withheld command listed — so none passes for reading nothing, and
   the walk is checked to reach every module.
+- **The isolation** (`test_isolation.py`, [#758][i758]) — the API a test
+  starts inherits the test's environment, so the suite takes the user's
+  account settings out of it for the whole session
+  (`tests/shared/suite_isolation.py`, shared with the root suite), and
+  `own_config` gives each test directories of its own on top.
+  `monkeypatch.undo()` is refused; `with monkeypatch.context() as patch:` is
+  the scoped form. There is no connection guard here, because the TUI opens
+  no connection and the only APIs its tests run are the stub and
+  `api_child.py`, whose protocol clients are doubles. **So never start the
+  installed `mailctl-api` from a test**, never call the undo, and never work
+  round its refusal: the test is wrong, not the suite.
 - **The frame** (`test_frame.py`, [#513][i513]) — the acceptance checks
   of the agreed design for the screens the frame has, against the stub:
   the sections (`offer.SECTIONS`) named in every section's Go menu, with the
@@ -228,3 +239,4 @@ Add a new file to its row.
 [i670]: https://github.com/harleypig/mailctl/issues/670
 [i676]: https://github.com/harleypig/mailctl/issues/676
 [i705]: https://github.com/harleypig/mailctl/issues/705
+[i758]: https://github.com/harleypig/mailctl/issues/758

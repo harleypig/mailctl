@@ -37,6 +37,14 @@ only under `MAILCTL_E2E_PULL=1`, because a release is not the checkout.
   virtualenvs: a passing run leaves only pytest's own empty
   `pytest-of-<user>` directory under `$TMPDIR`. On a host whose `/tmp` is
   small, point `TMPDIR` somewhere larger.
+- **What it can reach.** The test process reaches this machine only,
+  whatever the gate variable says: `net_guard` refuses any host but loopback
+  ([#758][i758]). It does not cover the programs a test starts, so an install
+  still downloads its packages; what keeps an installed command off a real
+  account is its environment, built from nothing. `monkeypatch.undo()` is
+  refused, and `with monkeypatch.context() as patch:` is the scoped form. An
+  agent never calls the undo and never works round a refusal: it means the
+  test needs fixing, not the guard.
 - **Where it lives.** `tests/e2e/conftest.py` holds the framework;
   `tests/dovecot_support.py` holds the test server both tiers start, so
   neither copies it.
@@ -139,3 +147,4 @@ it downloads Debian packages, a base image, and Python packages.
 [i485]: https://github.com/harleypig/mailctl/issues/485
 [i497]: https://github.com/harleypig/mailctl/issues/497
 [i589]: https://github.com/harleypig/mailctl/issues/589
+[i758]: https://github.com/harleypig/mailctl/issues/758
