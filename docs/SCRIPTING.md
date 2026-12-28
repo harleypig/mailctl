@@ -40,13 +40,13 @@ exit status. `server probe --json` prints its own versioned document (see
   of the roles `trash`, `junk`, or `drafts`, the folder named by that role's
   setting (`trash_folder`, `junk_folder`, or `drafts_folder`) has it.
   `sent_folder` does the same for `sent`, but only for a folder that has no
-  other role. A folder
-  with no role by then has a special folder's role where it sits at the top
-  level or directly under the inbox and is named as the mail host documents
-  that folder may be: on MXroute `INBOX.spam` is `junk`, `Sent Items` is
-  `sent`, and `Archives` is `archive` (see [*MXroute specifics*][mxroute]). So
-  more than one folder can have the same role. Every other folder's `role` is
-  `null`, the inbox's included: know it by its name, `INBOX`.
+  other role. A folder with no role by then has a special folder's role where
+  it sits at the top level or directly under the inbox and is named as the
+  mail host documents that folder may be: on MXroute `INBOX.spam` is `junk`,
+  `Sent Items` is `sent`, and `Archives` is `archive` (see [*MXroute
+  specifics*][mxroute]). So more than one folder can have the same role. Every
+  other folder's `role` is `null`, the inbox's included: know it by its name,
+  `INBOX`.
 * A folder's `parent_only` is `true` where the server lists it only as the
   parent of other folders, so it cannot hold mail, and `false` for every
   other folder. With `--counts` its counts are `null`, but `null` counts

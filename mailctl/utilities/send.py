@@ -28,15 +28,20 @@ from .rules import require_capability
 SEEN = "\\Seen"
 
 # Why no copy is kept, known before anything is sent. After a send the
-# reason can also be the code of the error that stopped the copy.
+# reason can also be the code of the error the copy met.
 NOT_PLANNED = "not_planned"
 NO_MAIL_CONNECTION = "no_mail_connection"
 NO_SENT_FOLDER = "no_sent_folder"
 SENT_FOLDER_MISSING = "sent_folder_missing"
 SENT_FOLDER_PARENT_ONLY = "sent_folder_parent_only"
 
-# The one error after which nobody knows whether the copy was kept.
+# The server's answer to the copy: refused, or lost, after which nobody
+# knows whether the copy was kept.
+REFUSED = "append_failed"
 UNCONFIRMED = "append_unconfirmed"
+
+# The copy met an error mailctl did not expect, so nobody knows either.
+UNEXPECTED = "copy_unexpected"
 
 
 class Sender(Protocol):
@@ -73,9 +78,9 @@ class CopyPlan:
 
     ``reason`` is empty where one will be, and otherwise one of
     ``NOT_PLANNED``, ``NO_MAIL_CONNECTION``, ``NO_SENT_FOLDER``,
-    ``SENT_FOLDER_MISSING``, and ``SENT_FOLDER_PARENT_ONLY``, the last for
-    a folder that only holds other folders. The last two name the
-    ``folder``.
+    ``SENT_FOLDER_MISSING``, and ``SENT_FOLDER_PARENT_ONLY``.
+    ``SENT_FOLDER_PARENT_ONLY`` is for a folder that only holds other
+    folders. It and ``SENT_FOLDER_MISSING`` come with the ``folder``.
     """
 
     folder: str = ""
@@ -87,9 +92,11 @@ class CopyResult:
     """What became of the copy of a message that was sent.
 
     ``kept`` is None where the connection was lost before the server
-    answered, so the copy may be in ``folder``. ``reason`` is empty where
-    it was kept, and otherwise the plan's reason, or the code of ``error``,
-    which stopped the copy.
+    answered, or mailctl met an error it did not expect, so the copy may be
+    in ``folder``. ``reason`` is empty where it was kept, and otherwise the
+    plan's reason, or the code of ``error``, the error the copy met. The
+    text of ``error`` says first that the message was sent; the error as it
+    was raised is its cause.
     """
 
     kept: bool | None = False
@@ -105,7 +112,8 @@ class SendPlan:
     ``sender`` is the address the server is told it comes from,
     ``recipients`` everyone it goes to, and ``source`` its exact bytes.
     ``unreadable`` is who it will not go to, for a front-end to show before
-    asking: untrusted text, never sent. ``copy`` is where a copy goes.
+    asking: untrusted text, never sent. ``copy`` is where a copy
+    will go, or why none will be kept.
     """
 
     sender: str
@@ -134,9 +142,9 @@ def plan_copy(session: Session, config: Config) -> CopyPlan:
     """Find the folder a copy of a sent message goes to. Read-only.
 
     It is the folder the server marks for sent mail; where it marks none,
-    the one ``sent_folder`` names; where that is unset, one named as the
-    provider says such a folder may be. A folder that cannot be used is
-    reported, never created and never swapped for a lower choice.
+    the one ``sent_folder`` names; where that is unset, a folder with a
+    name the provider documents for sent mail. A folder that cannot be used
+    is reported, never created and never swapped for a lower choice.
     """
     if not session.has_mail:
         return CopyPlan(reason=NO_MAIL_CONNECTION)
@@ -202,7 +210,10 @@ def execute_send(session: Session, plan: SendPlan) -> SendResult:
     """Send an approved plan, once, then keep the copy it plans. Each call
     sends the message again.
 
-    An error raised here is about the send, never about the copy.
+    A ``MailctlError`` raised here is about the send, never about the copy.
+    An interrupt, such as ``KeyboardInterrupt``, is not caught: one that
+    comes during the copy leaves the message sent and the copy unknown, and
+    the caller has to say so.
     """
     require_capability(session, "send")
 
@@ -215,8 +226,11 @@ def execute_send(session: Session, plan: SendPlan) -> SendResult:
 
 # ----------------------------------------------------------------------------
 def _keep_copy(session: Session, plan: SendPlan) -> CopyResult:
-    """Put a message already sent in its folder, marked read. A failure is
-    returned, never raised."""
+    """Put a copy of the sent message in the planned folder, marked read.
+
+    A failure of any kind is returned, since raising it would lose the fact
+    that the message was sent; only an interrupt gets through.
+    """
     folder, reason = plan.copy.folder, plan.copy.reason
 
     if reason:
@@ -225,14 +239,54 @@ def _keep_copy(session: Session, plan: SendPlan) -> CopyResult:
     try:
         session.transport.append_message(folder, plan.source, [SEEN])
 
-    except MailctlError as error:
-        code = error.code or "append_failed"
+    except Exception as error:
+        told = _copy_error(folder, error)
+        unknown = told.code in (UNCONFIRMED, UNEXPECTED)
 
         return CopyResult(
-            None if code == UNCONFIRMED else False, folder, code, error
+            None if unknown else False, folder, told.code or REFUSED, told
         )
 
     return CopyResult(True, folder, "")
+
+
+# ----------------------------------------------------------------------------
+def _copy_error(folder: str, error: Exception) -> MailctlError:
+    """``error``, met by the copy, worded for a user whose message has
+    gone, with the error itself as its cause."""
+    if not isinstance(error, MailctlError):
+        # Its type alone: the text of an error nobody foresaw may hold
+        # anything, a password included.
+        told = MailctlError(
+            f"the message was sent, but mailctl met an unexpected error "
+            f"while keeping a copy in {folder!r}, so the copy may be there "
+            f"-- {type(error).__name__}",
+            code="copy_unexpected",
+        )
+
+    elif error.code == UNCONFIRMED:
+        told = MailctlError(
+            f"the message was sent, but the connection was lost before the "
+            f"server said whether it kept a copy in {folder!r}, so the copy "
+            f"may be there -- {error.__cause__ or error}",
+            code=UNCONFIRMED,
+            fields=error.fields,
+        )
+
+    else:
+        # The transport's own words for a refusal repeat this sentence,
+        # so the server's are shown; any other error has its own.
+        detail = error.__cause__ if error.code == REFUSED else None
+        told = MailctlError(
+            f"the message was sent, but no copy was kept in {folder!r} -- "
+            f"{detail or error}",
+            code=error.code or REFUSED,
+            fields=error.fields,
+        )
+
+    told.__cause__ = error
+
+    return told
 
 
 # ----------------------------------------------------------------------------

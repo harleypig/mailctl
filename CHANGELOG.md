@@ -16,10 +16,12 @@ FEATURES:
 * **The groundwork for a copy of what you send** ([#536]). Once a command
   sends mail, mailctl will put a copy of each message in your sent folder,
   marked as read. What you can see of it today:
-  * a setting, `sent_folder`, or `MAILCTL_SENT_FOLDER`. It names that folder
-    where your mail server marks none, and `folder list --json` then shows
-    the folder's role as `sent`.
-  * two new error codes, `append_failed` and `append_unconfirmed`.
+  * a setting, `sent_folder` (`MAILCTL_SENT_FOLDER` in the environment). It
+    names that folder where your mail server marks none, and `folder list
+    --json` then shows the folder's role as `sent`, unless it has another
+    role.
+  * three new error codes, `append_failed`, `append_unconfirmed`, and
+    `copy_unexpected`.
 
 ## 1.2.1
 

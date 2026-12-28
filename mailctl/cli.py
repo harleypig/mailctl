@@ -6851,6 +6851,7 @@ ERROR_TEXT = {
     "config_invalid": lambda message, _: message,
     "config_unreadable": lambda message, _: message,
     "copy_failed": lambda message, _: message,
+    "copy_unexpected": lambda message, _: message,
     "credentials_not_ascii": lambda message, _: message,
     "credentials_not_utf8": lambda message, _: message,
     "criteria_and_raw": lambda message, _: message,

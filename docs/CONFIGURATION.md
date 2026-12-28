@@ -80,12 +80,12 @@ They resolve like every other setting: `--smtp-host` and `--smtp-port`, then
 `MAILCTL_SMTP_HOST` and `MAILCTL_SMTP_PORT`, then `smtp_host` and `smtp_port`
 in the config file. The user and password are the ones that read your mail.
 
-The third, `sent_folder`, names the folder a copy of each message you send
-will go to. Set it only if your mail server marks no folder for sent mail;
-the setting is not read where the server marks one. mailctl does not create
-the folder. `mailctl folder list --json` already shows it with the role
-`sent`, unless it has another role. It resolves as `MAILCTL_SENT_FOLDER`,
-then `sent_folder` in the config file, then none.
+The third, `sent_folder`, names the folder that will hold a copy of each
+message you send. Set it only if your mail server marks no folder for sent
+mail; the setting is not read where the server marks one. mailctl does not
+create the folder. `mailctl folder list --json` already shows it with the
+role `sent`, unless it has another role. The setting resolves as
+`MAILCTL_SENT_FOLDER`, then `sent_folder` in the config file, then none.
 
 ## Folder and provider
 

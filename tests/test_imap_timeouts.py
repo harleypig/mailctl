@@ -449,7 +449,6 @@ WRITES = [
     ),
     ("move", lambda s: s.move([7], "INBOX.Lists")),
     ("copy", lambda s: s.copy_messages("INBOX", [7], "INBOX.Lists")),
-    ("append", lambda s: s.append_message("INBOX.Lists", b"x", [])),
     ("add_flags", lambda s: s.delete([7])),
 ]
 

@@ -280,8 +280,8 @@ def test_a_failed_copy_is_reported_and_nothing_is_sent_again(
     session, monkeypatch, code, kept, dropped
 ):
     """Red if the error is raised, which reads as a send that failed; if the
-    message goes twice; or if the append does, as it would classified a
-    read."""
+    message goes twice; or if the append goes twice, as it would if it were
+    classified as a read."""
     error = MailctlError("no room", code=code)
     tried = []
 
@@ -299,7 +299,109 @@ def test_a_failed_copy_is_reported_and_nothing_is_sent_again(
     assert len(session.connection.sent) == 1
     assert len(tried) == 1
     assert (result.recipients, result.answer) == ((ANN, BOB), "taken")
-    assert result.copy == send.CopyResult(kept, SENT, code, error)
+    assert (result.copy.kept, result.copy.folder) == (kept, SENT)
+    assert result.copy.reason == code
+    assert result.copy.error is not None
+    assert result.copy.error.code == code
+    assert result.copy.error.__cause__ is error
+
+
+# ----------------------------------------------------------------------------
+def failed_copy(session, monkeypatch, error) -> send.CopyResult:
+    """What a send says of its copy where the append raises ``error``."""
+
+    def fail(*_):
+        raise error
+
+    monkeypatch.setattr(FakeTransport, "append_message", fail)
+    plan = send.plan_send(session, MESSAGE, send.CopyPlan(SENT, ""))
+
+    return send.execute_send(session, plan).copy
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("code", "cause", "expected"),
+    [
+        (
+            "append_failed",
+            OSError("over quota"),
+            "the message was sent, but no copy was kept in 'INBOX.Sent' -- "
+            "over quota",
+        ),
+        (
+            "connection_failed",
+            OSError("refused"),
+            "the message was sent, but no copy was kept in 'INBOX.Sent' -- "
+            "the transport's words",
+        ),
+        (
+            "append_unconfirmed",
+            OSError("EOF"),
+            "the message was sent, but the connection was lost before the "
+            "server said whether it kept a copy in 'INBOX.Sent', so the copy "
+            "may be there -- EOF",
+        ),
+    ],
+)
+def test_a_failed_copy_says_first_that_the_message_was_sent(
+    session, monkeypatch, code, cause, expected
+):
+    """Only the append's own errors give way to their cause: a login's may
+    hold what the transport took care to leave out."""
+    error = MailctlError(
+        "the transport's words", code=code, fields={"half": "mail"}
+    )
+    error.__cause__ = cause
+
+    told = failed_copy(session, monkeypatch, error).error
+
+    assert str(told) == expected
+    assert str(told).startswith("the message was sent")
+    assert told is not None and told.fields["half"] == "mail"
+
+
+# ----------------------------------------------------------------------------
+def test_an_unexpected_error_in_the_copy_still_says_the_message_was_sent(
+    session, monkeypatch
+):
+    """Red if only a ``MailctlError`` is caught. Its text is not shown,
+    since nobody has vetted it."""
+    error = BrokenPipeError("something private")
+    tried = []
+
+    def fail(*copy):
+        tried.append(copy)
+
+        raise error
+
+    monkeypatch.setattr(FakeTransport, "append_message", fail)
+    plan = send.plan_send(session, MESSAGE, send.CopyPlan(SENT, ""))
+
+    result = send.execute_send(session, plan)
+
+    assert (len(session.connection.sent), len(tried)) == (1, 1)
+    assert (result.copy.kept, result.copy.reason) == (None, "copy_unexpected")
+    assert result.copy.error is not None
+    assert result.copy.error.code == "copy_unexpected"
+    assert result.copy.error.__cause__ is error
+
+    text = str(result.copy.error)
+
+    assert text.startswith("the message was sent")
+    assert "BrokenPipeError" in text
+    assert "private" not in text
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit])
+def test_an_interrupt_during_the_copy_gets_through(
+    session, monkeypatch, interrupt
+):
+    with pytest.raises(interrupt):
+        failed_copy(session, monkeypatch, interrupt())
+
+    assert len(session.connection.sent) == 1
 
 
 # ----------------------------------------------------------------------------

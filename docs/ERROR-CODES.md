@@ -265,8 +265,9 @@ all come before the message is handed over, so it was not sent.
 | `flags_failed` | setting or clearing flags failed |
 | `move_failed` | moving messages failed |
 | `copy_failed` | copying messages failed |
-| `append_failed` | the server refused to put a copy of a sent message in the sent folder; the message itself was sent. No command or API method sends mail yet, so neither this code nor the next can be met today |
-| `append_unconfirmed` | the connection was lost before the server said whether it put that copy in the sent folder, so it may be there; the message itself was sent |
+| `append_failed` | the message was sent, but the server refused to put a copy of it in the sent folder. Do not send the message again |
+| `append_unconfirmed` | the message was sent, but the connection was lost before the server said whether it put a copy in the sent folder, so the copy may be there. Do not send the message again |
+| `copy_unexpected` | the message was sent, but mailctl met an error it did not expect while putting a copy in the sent folder, so the copy may be there. Do not send the message again |
 | `delete_failed` | deleting messages failed |
 | `partial_execution` | a pass over existing mail, or a move or delete of several messages, stopped part-way |
 | `filterset_list_failed` | listing the filter sets failed |
@@ -277,6 +278,9 @@ all come before the message is handed over, so it was not sent.
 | `filterset_upload_failed` | storing a filter set failed |
 | `filterset_activate_failed` | activating a filter set, or leaving none active, failed |
 | `internal_error` | a guard on mailctl's own use of itself; only a bug reaches it |
+
+No command or API method sends mail yet, so `append_failed`,
+`append_unconfirmed`, and `copy_unexpected` cannot be met today.
 
 **A `mail move`, `mail delete`, or `filter apply` of several messages that
 fails once started says which it reached.** The error's `fields` then hold

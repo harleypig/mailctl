@@ -1530,7 +1530,9 @@ class ImapSession:
 
         Coded ``append_failed`` where the server refused it, and
         ``append_unconfirmed`` where the connection was lost before it
-        answered, since the message may then be in the folder.
+        answered, since the message may then be in the folder. A server
+        without ``LITERAL+`` that refuses before it is sent the message is
+        reported as ``append_unconfirmed`` too, though nothing was put there.
         """
         client = self._require_client()
         self._log(f"APPEND a {len(source)}-byte message to {folder!r}")
@@ -1545,13 +1547,13 @@ class ImapSession:
             if connection_lost(exc):
                 raise MailctlError(
                     f"the connection was lost before the server said whether "
-                    f"it put the message in {folder!r} -- {exc}"
-                    f"{_write_outcome(exc)}",
+                    f"it put a copy of the message in {folder!r}, so the "
+                    f"copy may be there -- {exc}",
                     code="append_unconfirmed",
                 ) from exc
 
             raise MailctlError(
-                f"could not put the message in {folder!r} -- {exc}",
+                f"could not put a copy of the message in {folder!r} -- {exc}",
                 code="append_failed",
             ) from exc
 

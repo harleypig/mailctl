@@ -224,7 +224,7 @@ def test_a_refused_copy_is_reported_and_the_message_goes_once(account):
     result = send_and_copy(made, delete)
 
     assert (result.copy.kept, result.copy.reason) == (False, "append_failed")
-    assert result.copy.error is not None
+    assert str(result.copy.error).startswith("the message was sent, but no")
     assert delivered(account.server, recipient, made.subject)
 
     # A second message arriving shows a repeat of the first had its time to.
