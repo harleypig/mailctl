@@ -193,8 +193,8 @@ tests/container/test_image.py` ([#387][i387]).
   seed `managesieve` where it matters); no `INBOX.spam`, `Junk`, or other
   default folders exist, though `Trash`, `Junk`, `Drafts`, and `Sent` get
   their special-use marks once a test makes them; any user name
-  logs in with the run's password; a user named `alert-*` is sent an `ALERT` at login, where whether
-  MXroute ever sends one is unknown; and `redirect` is **not** refused by
+  logs in with the run's password; a user named `alert-*` is sent an
+  `ALERT` at login, where whether MXroute ever sends one is unknown; and `redirect` is **not** refused by
   the server, which MXroute's is (mailctl refuses it itself). IMAP runs on
   implicit TLS only: mailctl treats only port 143 as STARTTLS, and
   Docker's port is not 143. `test_starttls_login.py` is the exception: it
