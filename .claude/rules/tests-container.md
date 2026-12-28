@@ -137,17 +137,18 @@ tests/container/test_image.py` ([#387][i387]).
   is neither, no copy is kept and no folder is made; and a copy the server
   refuses is reported, with the message sent once. It also checks the mark
   ([#537 - the answered mark][i537]): a reply leaves its original `\Answered`.
-  Nothing is marked, and the result says so, where the original's folder was
-  deleted and made again, the original was deleted, or the folder became
-  read-only after the plan was made.
+  Nothing is marked, and the result says so, where, after the plan was made,
+  the original's folder was deleted and made again, the original itself was
+  deleted, or the folder became read-only.
 - **A plan whose folder is remade** (`test_stale_plan.py`, [#773 - a stale
   plan's wrong message][i773]). Another client deletes the folder and makes it
   again between plan and execute, while mailctl's connection still has the old
   one open. The write is refused, and the messages in the new folder are left
-  as they are. Separate tests remake the folder before the check at execute,
-  after that check, while the CLI waits at its question, and between the API's
-  plan and execute calls. Another remakes it between two batches of one write:
-  the first batch is done, and the second is refused.
+  as they are. Separate tests remake the folder before `recheck_uidvalidity`
+  runs at execute, after it has run, while the CLI waits at its question, and
+  between the API's plan and execute calls. Another test remakes it between
+  two batches of one write: the first batch is done, and the second is
+  refused.
 - **The oracle is not mailctl.** Each test reads the server back with
   sievelib's and IMAPClient's own clients, and a byte-exact claim with the
   script file on the container's disk, so a write that mailctl both gets

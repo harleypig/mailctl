@@ -109,10 +109,10 @@ docstring. Read the file before adding to it.
   can fail is reported after a single send: a renumbered folder, an original
   that is gone, a refusal, a mark the server accepts and drops, and a lost
   connection. Where the copy's login was refused, the mark does not log in
-  again. No error met after the send suggests another send, whether it is read
-  as the error's own text, the CLI's, or the `--json` document's.
-  `tests/outgoing.py` is the finished message they and the container tier
-  send.
+  again. No error reported after the send suggests another send, in its own
+  text, in the CLI's output, or in the `--json` document; a server's words
+  that suggest one are quoted as the server's. `tests/outgoing.py` is the
+  finished message they and the container tier send.
 - **Building a reply** (`test_utilities_compose.py`) — mostly the bytes
   that would be sent, read back with the stdlib's strict parser: nothing
   the original holds adds a header or a recipient, and no recipient is lost

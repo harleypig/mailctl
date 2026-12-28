@@ -37,13 +37,13 @@ parsed script becomes `Rule` values.
   with the server, or a composite the host performs natively. It does not
   loop unless the protocol does, and it builds and validates nothing: it
   tries to store what it is handed and reports success, or raises
-  `MailctlError` with the server's answer. It makes one check of its own. A
-  write to messages by UID (`apply_mail`, `copy_messages`, `add_flags`,
-  `remove_flags`) that is given a UIDVALIDITY opens the folder afresh for each
-  batch, and refuses the batch unless the folder still reports that value.
-  The utilities cannot make this check, because only the selection the write
-  goes out on can show it. The same guard holds a
-  transport's modules to importing no building helper and no utility.
+  `MailctlError` with the server's answer. There is one exception. A write to
+  messages by UID (`apply_mail`, `copy_messages`, `add_flags`, `remove_flags`)
+  that is given a UIDVALIDITY opens the folder afresh for each batch, and
+  refuses the batch unless the folder still reports that value. The utilities
+  cannot make this check, because only the selection the write goes out on can
+  show it. `tests/test_layer_purity.py` also holds a transport's modules to
+  importing no building helper and no utility.
 
 **Every transport operation is classified**, once, on the `Transport`
 interface in `base.py`: which half it uses (`rules`, `mail`, or `send`) and

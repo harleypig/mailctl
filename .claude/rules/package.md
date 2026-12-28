@@ -91,16 +91,17 @@ layer may call.
     `\Answered`. If either fails for any reason but an interrupt, the failure
     is reported in the result (`SendResult.copy`, `SendResult.answered`), not
     raised, since a raise would read as a send that failed. The error in the
-    result opens with *the message was sent, but*. It has a code of its own.
-    Its only field is `met`, the code of the error the copy or the mark met,
-    left out where that error had none. The met error's own text and fields
-    are never passed on, because they may hold advice that would lead to a
-    second send. What the server answered may be quoted, as the server's
-    words. The mark reads the message's flags on a
-    fresh selection, then checks the UIDVALIDITY that selection reported, and
-    does both again after the flag is stored, because a server may accept a
-    flag and not keep it. If the copy could not connect or log in, the mark is
-    not tried.
+    result opens with *the message was sent, but*, has a code of its own, and
+    has one field, `met`: the code of the error the copy or the mark met, left
+    out where that error had none. The met error's own text and fields are
+    never passed on, because they may hold advice that would lead to a second
+    send. Only its cause may be quoted, which is what the server or the
+    connection answered, and the text says so: *the mail server or the
+    connection reported:*. The mark reads the message's flags on a fresh
+    selection, then checks the UIDVALIDITY that selection reported, and does
+    both again after the flag is stored, because a server may accept a flag
+    and not keep it. If the copy could not connect or log in, the mark is not
+    tried.
   - `extend.py` — matches added to a saved filter, given outright or taken
     from a message, and which of them it already has.
   - `flags.py` — marking messages read, flagged, or with keywords: a
@@ -265,21 +266,21 @@ layer may call.
     for the selected folder so reading it costs no round trip, unless the
     caller asks for it `fresh`. One message's flags are read on a new
     selection (`fetch_message_flags`, the transport's `message_flags`). Every
-    write by UID goes out on a selection made by `_select_for_write`, which
-    refuses the write unless that selection reports the UIDVALIDITY the plan
-    recorded. A write sent in batches is selected and checked again for each
-    batch. This narrows the gap between the check and the write, and does not
-    close it: Dovecot applies a MOVE to a folder made again after the
-    selection. Pass the plan's UIDVALIDITY to every new write by UID, since
-    None checks nothing. Every `ALERT`
-    the server sends once TLS is up goes to `progress`, read by wrapping
-    imaplib's response reader. The server's words on a login that fails, or in
-    any alert read while logging in, whether or not the login is accepted, are
-    left out where they may repeat the password. The check reads the line as
-    it came too, because the start of the password may be in what was taken
-    off to leave the words (`_log_in` lists the limits accepted). On port 143,
-    where STARTTLS is used, the session makes its own check as the OK to
-    STARTTLS is read, on every Python version, because some versions of
+    write by UID goes out on a selection made by `_select_for_write`. Given
+    the plan's UIDVALIDITY, it refuses the write unless that selection reports
+    the same value; given `None`, it checks nothing, so pass the plan's
+    UIDVALIDITY to every new write by UID. A write sent in batches is selected
+    and checked again for each batch. This narrows the gap between the check
+    and the write, and does not close it: if the folder is deleted and made
+    again after the selection, Dovecot still applies a MOVE to the new one.
+    Every `ALERT` the server sends once TLS is up goes to `progress`, read by
+    wrapping imaplib's response reader. The server's words on a login that
+    fails, or in any alert read while logging in, whether or not the login is
+    accepted, are left out where they may repeat the password. The check reads
+    the line as it came too, because the start of the password may be in what
+    was taken off to leave the words (`_log_in` lists the limits accepted). On
+    port 143, where STARTTLS is used, the session makes its own check as the
+    OK to STARTTLS is read, on every Python version, because some versions of
     imaplib take text sent before TLS for the server's answer over it ([#694 -
     text before mail TLS][i694]). Text already waiting behind the OK is
     refused as `tls_failed`, with no login sent, and what came before the OK
