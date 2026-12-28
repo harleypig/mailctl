@@ -6838,6 +6838,9 @@ ERROR_TEXT = {
     ),
     # The message says all there is: no flag of this front-end acts on it.
     "age_invalid": lambda message, _: message,
+    "answered_not_kept": lambda message, _: message,
+    "answered_unconfirmed": lambda message, _: message,
+    "answered_unexpected": lambda message, _: message,
     "append_failed": lambda message, _: message,
     "append_unconfirmed": lambda message, _: message,
     "apply_stopped": lambda message, _: message,

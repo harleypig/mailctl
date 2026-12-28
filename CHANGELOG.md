@@ -24,6 +24,12 @@ FEATURES:
     role.
   * three new error codes, `append_failed`, `append_unconfirmed`, and
     `copy_unexpected`.
+* **The groundwork for marking a message as answered** ([#537]). Once a
+  command sends replies, mailctl will mark the message you replied to as
+  answered, so your other mail programs show that it was. If it cannot, the
+  reply is still sent, and mailctl will say what went wrong. What you can see
+  of it today is three new error codes, `answered_not_kept`,
+  `answered_unconfirmed`, and `answered_unexpected`.
 
 ## 1.2.1
 
@@ -3047,6 +3053,7 @@ NOTES:
 [#533]: https://github.com/harleypig/mailctl/issues/533
 [#535]: https://github.com/harleypig/mailctl/issues/535
 [#536]: https://github.com/harleypig/mailctl/issues/536
+[#537]: https://github.com/harleypig/mailctl/issues/537
 [#747]: https://github.com/harleypig/mailctl/issues/747
 [#503]: https://github.com/harleypig/mailctl/issues/503
 [#502]: https://github.com/harleypig/mailctl/issues/502

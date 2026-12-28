@@ -1,5 +1,6 @@
 """``utilities.send``: a message planned offline, then sent once (#533),
-and its copy kept in the sent folder (#536)."""
+its copy kept in the sent folder (#536), and the message it answers marked
+as answered (#537)."""
 
 from dataclasses import replace
 
@@ -12,6 +13,7 @@ from mailctl.config import Config
 from mailctl.engine import Session
 from mailctl.providers.base import MAIL, SEND, FolderListing
 from mailctl.utilities import send
+from mailctl.utilities.compose import Original
 
 ME = "me@example.com"
 ANN, BOB = "ann@example.com", "bob@example.com"
@@ -422,3 +424,383 @@ def test_a_message_not_known_to_be_sent_leaves_no_copy(
 
     assert failed.value.code == code
     assert session.connection.appended == []
+
+
+# ############################################################################
+# Marking the message a reply answers
+# ############################################################################
+
+# Message 7 of the fake mailbox, whose folders are valid under 42.
+ORIGINAL = Original("INBOX", 7, 42)
+REPLY = replace(MESSAGE, answers=ORIGINAL)
+FLAGS_FAILED = "flags_failed"
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture
+def stores(monkeypatch):
+    """Every request to add flags, and what the server does with it: raise
+    ``stores.error``, or drop the flag where ``stores.drop`` is set."""
+
+    class Stores(list):
+        error: BaseException | None = None
+        drop = False
+
+    seen = Stores()
+    real = FakeTransport.add_flags
+
+    def add_flags(self, folder, uids, flags):
+        seen.append((folder, uids, flags))
+
+        if seen.error is not None:
+            raise seen.error
+
+        if not seen.drop:
+            real(self, folder, uids, flags)
+
+    monkeypatch.setattr(FakeTransport, "add_flags", add_flags)
+
+    return seen
+
+
+# ----------------------------------------------------------------------------
+def failure(code=FLAGS_FAILED, cause="NO [NOPERM] not here") -> MailctlError:
+    """An error as the transport raises one."""
+    error = MailctlError("the transport's words", code=code)
+    error.__cause__ = OSError(cause)
+
+    return error
+
+
+# ----------------------------------------------------------------------------
+def answer(session, copy=None) -> send.AnsweredResult:
+    """Send the reply, and return what became of the mark. Whatever that
+    is, the message goes once, and an error opens by saying it went."""
+    result = send.execute_send(session, send.plan_send(session, REPLY, copy))
+
+    assert len(session.connection.sent) == 1
+    assert (result.recipients, result.answer) == ((ANN, BOB), "taken")
+
+    if result.answered.error is not None:
+        assert str(result.answered.error).startswith(
+            "the message was sent, but "
+        )
+        assert result.answered.error.code == result.answered.reason
+
+    return result.answered
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_marks_the_message_it_answers(session, stores):
+    plan = send.plan_send(session, REPLY)
+
+    assert plan.answered == send.AnsweredPlan(ORIGINAL, "")
+    assert session.opened == ()
+    assert stores == []
+
+    assert answer(session) == send.AnsweredResult(True, "")
+    assert stores == [("INBOX", [7], ["\\Answered"])]
+
+
+# ----------------------------------------------------------------------------
+def test_a_message_that_is_no_reply_marks_nothing(session, stores):
+    plan = send.plan_send(session, MESSAGE)
+    result = send.execute_send(session, plan)
+
+    assert plan.answered == send.AnsweredPlan(None, "not_a_reply")
+    assert result.answered == send.AnsweredResult(False, "not_a_reply")
+    assert stores == []
+    assert session.opened == (SEND,)
+
+
+# ----------------------------------------------------------------------------
+def test_a_session_without_mail_sends_the_reply_and_marks_nothing(stores):
+    session = Session(FAKE, FakeTransport(), mail=False)
+
+    plan = send.plan_send(session, REPLY)
+
+    assert plan.answered == send.AnsweredPlan(ORIGINAL, "no_mail_connection")
+    assert answer(session) == send.AnsweredResult(False, "no_mail_connection")
+    assert stores == []
+
+
+# ----------------------------------------------------------------------------
+def test_a_provider_that_cannot_mark_is_not_asked_to(session, stores):
+    session.provider = replace(
+        FAKE, capabilities=replace(FAKE.capabilities, mark=False)
+    )
+
+    plan = send.plan_send(session, REPLY)
+
+    assert plan.answered == send.AnsweredPlan(ORIGINAL, "mark_unsupported")
+    assert answer(session) == send.AnsweredResult(False, "mark_unsupported")
+    assert stores == []
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("flag", ["\\Answered", "\\answered"])
+def test_a_message_answered_before_is_not_marked_again(session, stores, flag):
+    session.connection.flags[7] = (flag,)
+
+    assert answer(session) == send.AnsweredResult(True, "")
+    assert stores == []
+
+
+# ----------------------------------------------------------------------------
+def test_an_original_with_no_uidvalidity_is_still_marked(session, stores):
+    """As ``mail mark`` marks one on a host that reports none."""
+    plan = replace(
+        send.plan_send(session, REPLY),
+        answered=send.AnsweredPlan(Original("INBOX", 7), ""),
+    )
+
+    assert send.execute_send(session, plan).answered.marked is True
+    assert len(stores) == 1
+
+
+# ----------------------------------------------------------------------------
+def test_a_renumbered_folder_marks_nothing_and_says_so_after_the_send(
+    session, stores
+):
+    """Red if the UIDVALIDITY is not checked, or is checked before the
+    send, where it would stop the reply."""
+    plan = send.plan_send(session, REPLY)
+    session.connection.validity["INBOX"] = 43
+
+    result = send.execute_send(session, plan)
+
+    assert len(session.connection.sent) == 1
+    assert stores == []
+    assert result.answered.marked is False
+    assert result.answered.reason == "uidvalidity_changed"
+    assert str(result.answered.error) == (
+        "the message was sent, but the message it answers, in 'INBOX', was "
+        "not marked as answered -- the server has renumbered the folder, so "
+        "its UID may now name another message"
+    )
+
+
+# ----------------------------------------------------------------------------
+def test_the_numbering_is_checked_on_a_fresh_look_at_the_folder(
+    session, monkeypatch, stores
+):
+    """A connection that still has the folder open from before the user
+    wrote the reply answers with the numbering from then. Red if the
+    UIDVALIDITY is read before the flags."""
+    order = []
+
+    for name in ("message_flags", "uidvalidity"):
+        real = getattr(FakeTransport, name)
+
+        def noted(self, *args, _real=real, _name=name):
+            order.append(_name)
+
+            return _real(self, *args)
+
+        monkeypatch.setattr(FakeTransport, name, noted)
+
+    answer(session)
+
+    assert order[:2] == ["message_flags", "uidvalidity"]
+
+
+# ----------------------------------------------------------------------------
+def test_an_original_gone_by_the_send_is_reported(session, stores):
+    """Deleted, or moved elsewhere, by another client. A server accepts a
+    flag for a UID it does not have, so asking it would report success."""
+    del session.connection.messages[7]
+
+    result = answer(session)
+
+    assert (result.marked, result.reason) == (False, "no_such_message")
+    assert stores == []
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("code", "text"),
+    [
+        (FLAGS_FAILED, "NO [NOPERM] not here"),
+        ("folder_unopenable", "the transport's words"),
+    ],
+    ids=["store", "read-only-folder"],
+)
+def test_a_refused_mark_is_reported(session, stores, code, text):
+    stores.error = failure(code)
+
+    result = answer(session)
+
+    assert (result.marked, result.reason) == (False, code)
+    assert str(result.error) == (
+        f"the message was sent, but the message it answers, in 'INBOX', was "
+        f"not marked as answered -- {text}"
+    )
+    assert result.error is not None
+    assert result.error.__cause__ is stores.error
+    assert len(stores) == 1
+
+
+# ----------------------------------------------------------------------------
+def test_a_mark_the_server_drops_without_a_word_is_reported(session, stores):
+    """Red if the server's acceptance is taken as the mark being there."""
+    stores.drop = True
+
+    result = answer(session)
+
+    assert (result.marked, result.reason) == (False, "answered_not_kept")
+    assert len(stores) == 1
+
+
+# ----------------------------------------------------------------------------
+def test_a_connection_lost_during_the_mark_leaves_it_unknown(
+    session, monkeypatch, stores
+):
+    """Red if it is reported as not marked, or if the mark or the message
+    is sent again."""
+    stores.error = failure(cause="socket error: EOF")
+    monkeypatch.setattr(FakeTransport, "dropped", lambda *_: True)
+
+    result = answer(session)
+
+    assert (result.marked, result.reason) == (None, "answered_unconfirmed")
+    assert str(result.error).endswith(" -- socket error: EOF")
+    assert "could not tell whether" in str(result.error)
+    assert len(stores) == 1
+    assert MAIL not in session.opened
+
+
+# ----------------------------------------------------------------------------
+def test_a_connection_lost_opening_the_folder_means_not_marked(
+    session, monkeypatch, stores
+):
+    """The mark had not been sent."""
+    stores.error = failure("folder_select_failed")
+    monkeypatch.setattr(FakeTransport, "dropped", lambda *_: True)
+
+    result = answer(session)
+
+    assert (result.marked, result.reason) == (False, "folder_select_failed")
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("code", ["fetch_failed", "auth_failed"])
+def test_a_mark_that_cannot_be_checked_is_unknown(
+    session, monkeypatch, stores, code
+):
+    """Accepted, and then the read that would confirm it fails. A login's
+    cause is not shown: the transport left it out on purpose."""
+    real = FakeTransport.message_flags
+
+    def once(self, folder, uid):
+        if stores:
+            raise failure(code, "private")
+
+        return real(self, folder, uid)
+
+    monkeypatch.setattr(FakeTransport, "message_flags", once)
+
+    result = answer(session)
+
+    assert (result.marked, result.reason) == (None, "answered_unconfirmed")
+    assert "private" not in str(result.error)
+
+
+# ----------------------------------------------------------------------------
+def test_an_unexpected_error_in_the_mark_is_reported_without_its_text(
+    session, stores
+):
+    """Red if only a ``MailctlError`` is caught."""
+    stores.error = BrokenPipeError("something private")
+
+    result = answer(session)
+
+    assert (result.marked, result.reason) == (None, "answered_unexpected")
+    assert "BrokenPipeError" in str(result.error)
+    assert "private" not in str(result.error)
+    assert result.error is not None
+    assert result.error.__cause__ is stores.error
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit])
+def test_an_interrupt_during_the_mark_gets_through(session, stores, interrupt):
+    stores.error = interrupt()
+
+    with pytest.raises(interrupt):
+        answer(session)
+
+    assert len(session.connection.sent) == 1
+
+
+# ----------------------------------------------------------------------------
+def test_the_copy_is_kept_before_the_mark(session, monkeypatch, stores):
+    """So an interrupt during the mark cannot cost the user the copy."""
+    stores.error = KeyboardInterrupt()
+
+    with pytest.raises(KeyboardInterrupt):
+        answer(session, send.CopyPlan(SENT, ""))
+
+    assert len(session.connection.appended) == 1
+
+
+# ----------------------------------------------------------------------------
+def test_a_failed_copy_does_not_stop_the_mark(session, monkeypatch, stores):
+    def refuse(*_):
+        raise failure("append_failed")
+
+    monkeypatch.setattr(FakeTransport, "append_message", refuse)
+
+    assert answer(session, send.CopyPlan(SENT, "")).marked is True
+
+
+# ----------------------------------------------------------------------------
+def test_a_failed_mark_leaves_the_copy_s_result_alone(session, stores):
+    stores.error = failure()
+    plan = send.plan_send(session, REPLY, send.CopyPlan(SENT, ""))
+
+    result = send.execute_send(session, plan)
+
+    assert result.copy == send.CopyResult(True, SENT, "")
+    assert result.answered.marked is False
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "code", ["auth_failed", "connection_failed", "tls_failed"]
+)
+def test_a_login_the_copy_was_refused_is_not_sent_again(
+    session, monkeypatch, stores, code
+):
+    """Red if the mark connects anyway: a password just refused would be
+    sent a second time."""
+    connects = []
+
+    def refuse(_self, half):
+        connects.append(half)
+
+        if half == MAIL:
+            raise failure(code, "private")
+
+    monkeypatch.setattr(FakeTransport, "connect", refuse)
+
+    result = answer(session, send.CopyPlan(SENT, ""))
+
+    assert connects == [SEND, MAIL]
+    assert (result.marked, result.reason) == (False, code)
+    assert str(result.error).endswith(" -- the transport's words")
+    assert stores == []
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_not_known_to_be_sent_marks_nothing(
+    session, monkeypatch, stores
+):
+    def fail(*_):
+        raise MailctlError("no", code="send_unconfirmed")
+
+    monkeypatch.setattr(FakeTransport, "send_message", fail)
+
+    with pytest.raises(MailctlError):
+        answer(session)
+
+    assert stores == []

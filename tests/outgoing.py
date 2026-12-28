@@ -6,6 +6,8 @@ clever: what the real builder writes is that module's own to test (#534).
 
 from dataclasses import dataclass
 
+from mailctl.utilities.compose import Original
+
 
 @dataclass(frozen=True)
 class From:
@@ -19,6 +21,7 @@ class Outgoing:
     subject: str = "hello"
     body: str = "Hi Ann.\n"
     unreadable: tuple[str, ...] = ()
+    answers: Original | None = None
 
     def as_bytes(self) -> bytes:
         text = (

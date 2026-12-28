@@ -1300,6 +1300,7 @@ WRITE_STEPS = frozenset(
         "folders.realize_folder",
         "scripts.upload_script",
         "send._keep_copy",
+        "send._mark_answered",
     }
 )
 
@@ -1328,6 +1329,7 @@ KNOWN_READERS = (
     "rules.read_rules",
     "scripts.read_script",
     "send.plan_copy",
+    "send.plan_send",
     "uids.check_uidvalidity",
     "uids.current_uidvalidity",
 )
@@ -1576,6 +1578,7 @@ def test_the_analysis_sees_the_writes_that_exist():
     assert UTILITY_REACH["send.execute_send"] == {
         "send_message",
         "append_message",
+        "add_flags",
     }
     assert "store_rule_set" in UTILITY_REACH["backup.execute_restore"]
     assert "create_folder" in UTILITY_REACH["rules.execute_script_change"]
