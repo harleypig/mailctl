@@ -32,12 +32,12 @@ It exists for a second reason too: webmail's filter and search screens are
 too restricted, and mailctl is meant to replace them, not work within them.
 Filters you made in webmail are kept when mailctl changes the filter set.
 
-## Not yet: sending mail
+## Sending mail: replies only, so far
 
-mailctl sends no mail today. Replying is planned: to a message's sender
-from the mailbox's own address, and from the address the message was sent
-to, such as an alias. Writing a new message, saving a draft, and adding a
-signature are planned with it. Forwarding a message you are reading,
+`mailctl mail reply` answers a message, from the mailbox's own address or
+from the address the message was sent to, such as an alias. Only the command
+line can send, not yet the terminal UI or the API. Writing a new message,
+saving a draft, and adding a signature are planned. Forwarding a message you are reading,
 attaching a file to a message you send, an address book, and saving or
 opening an attachment come later; today an attachment is named, never
 saved or opened. [#499][i499] tracks this.

@@ -13,6 +13,8 @@ from .. import MailctlError
 from ..config import Config
 from ..engine import Session
 from ..providers.base import (
+    NEEDS_HOST_SETTING,
+    NOT_ALLOWED,
     OTHER_DOMAIN,
     OWN_ADDRESS,
     SAME_DOMAIN,
@@ -20,6 +22,16 @@ from ..providers.base import (
 )
 from .compose import ADDRESS, Address, raw_headers, read_addresses
 from .messages import MessageContent
+
+__all__ = [
+    "NEEDS_HOST_SETTING",
+    "NOT_ALLOWED",
+    "SendAs",
+    "SentTo",
+    "send_as",
+    "send_as_addresses",
+    "sent_to",
+]
 
 
 @dataclass(frozen=True)

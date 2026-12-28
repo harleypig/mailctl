@@ -1,0 +1,10 @@
+$ mailctl mail reply 5 --text - --yes
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: the reply has no text, so there is nothing to send
+
+--- sieve calls
+--- imap calls
+--- smtp calls

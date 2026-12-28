@@ -1,0 +1,42 @@
+$ mailctl mail reply 5 --text - --yes
+exit: 0
+--- stdout
+Replying to message 5 in 'INBOX':
+  From:    user@example.com
+  To:      Ann Buyer <ann@shop.example>
+  Subject: Re: Quote for 40 units
+
+Hi Ann,
+
+40 units are 12.00 each.
+
+On Tue 03 Feb 2026 04:05, Ann Buyer wrote:
+> Could you quote 40 units?
+
+A copy will be kept in 'Sent'.
+Message 5 will be marked as answered.
+Sent from user@example.com to ann@shop.example.
+Marked message 5 as answered.
+
+--- stderr
+warning: the message was sent, but the connection was lost before the server said whether it kept a copy in 'Sent', so the copy may be there -- the mail server or the connection reported: connection reset by peer
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (5,))
+('logout',)
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (5,))
+('select_folder', 'INBOX', False)
+('add_flags', (5,), (b'\\Answered',))
+('select_folder', 'INBOX', True)
+('fetch', (5,))
+('logout',)
+--- smtp calls
+('connect', 'mail.example.com', 465)
+('login',)
+('send', 'user@example.com', ('ann@shop.example',), b'From: user@example.com\r\nTo: Ann Buyer <ann@shop.example>\r\nSubject: Re: Quote for 40 units\r\nDate: <DATE>\r\nMessage-ID: <<ID>@example.com>\r\nIn-Reply-To: <q1@shop.example>\r\nReferences: <q1@shop.example>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset="utf-8"\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHi Ann,\r\n\r\n40 units are 12.00 each.\r\n\r\nOn Tue 03 Feb 2026 04:05, Ann Buyer wrote:\r\n> Could you quote 40 units?\r\n')
+('close',)

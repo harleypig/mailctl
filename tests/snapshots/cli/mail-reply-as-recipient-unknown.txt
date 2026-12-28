@@ -1,0 +1,26 @@
+$ mailctl mail reply 2 --text - --as-recipient --dry-run
+exit: 0
+--- stdout
+Replying to message 2 in 'INBOX':
+  From:    user@example.com
+  To:      Someone <noreply@github.com>
+  Subject: Re: Issue closed
+
+Hi Ann,
+
+40 units are 12.00 each.
+
+No header says which address the message was sent to, so the reply is from your mailbox's own.
+A copy will be kept in 'Sent'.
+Message 2 will be marked as answered.
+[dry-run] would send this reply from user@example.com to noreply@github.com; nothing was sent.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (2,))
+('logout',)
+--- smtp calls

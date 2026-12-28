@@ -67,8 +67,8 @@ not a file. `config migrate` reads no settings and takes neither option;
 
 ## Sending mail
 
-**No command sends mail yet.** Four settings are in place for when one
-does. Nothing reads the first three until then:
+`mail reply` sends mail (see [*Reply to a message*][reply]). Four settings
+are about sending:
 
 * `smtp_host` is the server that sends mail. Left unset, it is `host`,
   which is right for MXroute.
@@ -80,25 +80,26 @@ does. Nothing reads the first three until then:
   (`send_as = ["sales@example.com"]`), or comma-separated in
   `MAILCTL_SEND_AS`, which replaces the config file's list. Each entry is the
   address alone, without a display name: `sales@example.com`, not
-  `Sales <sales@example.com>`.
+  `Sales <sales@example.com>`. `mail reply` lists them as choices for its
+  `--from`, which takes any other address too.
 
 The first two resolve like every other setting: `--smtp-host` and
 `--smtp-port`, then `MAILCTL_SMTP_HOST` and `MAILCTL_SMTP_PORT`, then
 `smtp_host` and `smtp_port` in the config file. `send_as` has no flag. The
 user and password are the ones that read your mail.
 
-The fourth, `sent_folder`, names the folder that will hold a copy of each
+The fourth, `sent_folder`, names the folder that holds a copy of each
 message you send. Set it only if your mail server marks no folder for sent
 mail; the setting is not read where the server marks one. mailctl does not
-create the folder. `mailctl folder list --json` already shows it with the
+create the folder. `mailctl folder list --json` shows it with the
 role `sent`, unless it has another role. The setting resolves as
 `MAILCTL_SENT_FOLDER`, then `sent_folder` in the config file, then none.
 
 ## Folder and provider
 
 `--folder`, on the commands that read mail (`filter apply`, `mail search`,
-`mail senders`, `mail view`, `mail mark`, `mail move`, `mail delete`,
-and `filter add --like`),
+`mail senders`, `mail view`, `mail reply`, `mail mark`, `mail move`,
+`mail delete`, and `filter add --like`),
 resolves the same way:
 `MAILCTL_SOURCE_FOLDER`, then `source_folder` in the config file, then
 `INBOX`.
@@ -283,3 +284,4 @@ mailctl config migrate
 [changelog]: ../CHANGELOG.md
 [codes]: ERROR-CODES.md
 [mxroute]: MXROUTE.md#documented
+[reply]: USAGE.md#reply-to-a-message

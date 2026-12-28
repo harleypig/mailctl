@@ -5,7 +5,8 @@
   `filter remove`, `filter move`, `filter disable`, `filter enable`, and
   `filter rename`; the list of matching messages for `filter apply`; each
   message's flags and what would change for `mail mark`; the messages and
-  where they would go for `mail move` and `mail delete`; the file that would
+  where they would go for `mail move` and `mail delete`; the whole message,
+  and what else sending it would do, for `mail reply`; the file that would
   have been written for `filterset backup`; the folders that would move, and
   the diff, for `folder rename`; each proposed change, and the diff, for
   `filter optimize`.
@@ -53,6 +54,16 @@
   of plain ASCII (`$Todo`, `Work-1`); a space, a bracket, or a leading `\`
   is refused, since `\Seen` and `\Flagged` are set by name and no other
   system flag is.
+* `mail reply` **sends the message once, and never by itself again.** It
+  shows the whole message first — who it is from and to, the subject, and all
+  of the text — with the folder its copy goes to and whether the original
+  will be marked as answered. Then `--dry-run` stops, or you confirm. If the
+  copy or the mark then fails, it says that the message was sent and what
+  went wrong, and exits 0, so a script that repeats a failed command does not
+  send it twice. If the connection is lost before the server answers, it says
+  the message may have been sent. Interrupted after the server took the
+  message, it says the message was sent, and that the copy and the mark are
+  not known.
 * `mail move` and `mail delete` act on **only the messages you name by
   UID**. Each shows them first — date, sender, and subject, the first 20 of
   a long list — then `--dry-run` stops, or you confirm. A UID the folder

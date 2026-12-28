@@ -3799,6 +3799,7 @@ def test_a_server_alert_is_sent_always_and_once_per_session(start):
 NOT_IN_THE_API = {
     "help": "the CLI's help for its own command line; a client learns what "
     "it can call from initialize's capabilities and this method set",
+    "mail reply": "the CLI came first; its method is #539",
 }
 
 

@@ -279,6 +279,8 @@ PROVIDER_FUNCTIONS = {
     # Actions MXroute refuses, or mailctl does not write for it.
     "--redirect": re.compile(r"'redirect' action"),
     "--vacation": re.compile(r"'vacation' action"),
+    # What would let a refused address send, in the host's control panel.
+    "--as-recipient": re.compile(r"turn on Alias Sending for \S+ in the "),
     # A library's own name and version, on a line of their own (#612).
     "version": re.compile(r"^IMAPClient \d\S*$"),
 }

@@ -1,0 +1,28 @@
+$ mailctl mail reply 5 --text -
+exit: 1
+--- stdout
+Replying to message 5 in 'INBOX':
+  From:    user@example.com
+  To:      Ann Buyer <ann@shop.example>
+  Subject: Re: Quote for 40 units
+
+Hi Ann,
+
+40 units are 12.00 each.
+
+On Tue 03 Feb 2026 04:05, Ann Buyer wrote:
+> Could you quote 40 units?
+
+A copy will be kept in 'Sent'.
+Message 5 will be marked as answered.
+
+--- stderr
+mailctl: Send this reply from user@example.com to ann@shop.example? -- refusing to continue without a terminal to ask. Re-run with --yes to confirm, or --dry-run to preview.
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (5,))
+('logout',)
+--- smtp calls

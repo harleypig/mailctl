@@ -39,6 +39,8 @@ and 1 where one of the command's own checks refuses it after parsing.
 | `confirmation_needed` | a write needs confirming and there is no terminal to ask; give `--yes` or `--dry-run` |
 | `filter_file_unreadable` | the `--filter` file cannot be read |
 | `filter_file_not_utf8` | the `--filter` file is not UTF-8 |
+| `text_file_unreadable` | the `--text` file, or standard input, cannot be read |
+| `text_file_not_utf8` | the `--text` file, or standard input, is not UTF-8 |
 | `nothing_to_derive` | the `--like` message has none of the headers asked for |
 
 A bad `--imap-port`, `--sieve-port`, `--sieve-tls`, or `--smtp-port` is
@@ -191,11 +193,13 @@ A bad `--imap-port`, `--sieve-port`, `--sieve-tls`, or `--smtp-port` is
 
 ## Sending a message
 
-No command or API method sends a message yet, so none of these can be met
-today.
+`mail reply` can meet these. No API method sends a message yet.
 
 | Code | Means |
 |------|-------|
+| `text_empty` | the reply has no text of its own; nothing was sent |
+| `address_invalid` | the address to send from is not a plain e-mail address, such as `sales@example.com`; nothing was sent |
+| `no_sender` | nothing says which address to send from: the `user` setting is not a whole e-mail address and, for `mail reply --as-recipient`, no header says which address the message was sent to. Name one with `--from` |
 | `no_recipients` | the message goes to nobody; `fields.unreadable` holds any recipient left out because its address could not be read |
 | `message_unsafe` | an address, or the text, could be read by a mail server as more than it is, or holds a character that cannot be sent: a line break, a misplaced space or bracket, or a character that is not ASCII in an address; or, in the text, a line break that is not CRLF, a NUL, or a character that is not ASCII. Nothing was sent; `fields.parts` names which of `sender`, `recipients`, and `content` are at fault |
 | `sender_refused` | the login may not send as the message's From address; the error's own text says what would allow it. `fields.sender` and `fields.login` name the two |
@@ -284,12 +288,10 @@ all come before the message is handed over, so it was not sent.
 | `filterset_activate_failed` | activating a filter set, or leaving none active, failed |
 | `internal_error` | a guard on mailctl's own use of itself; only a bug reaches it |
 
-No command or API method sends mail yet, so the codes that begin with
-`append_` or `answered_`, `copy_not_kept`, and `copy_unexpected` cannot be
-met today.
-
-**Once a command sends mail, a failure after the message has gone always has
-one of those codes.** Keeping the copy, or marking the message that a reply
+**A failure after a message has gone always has a code that begins with
+`append_` or `answered_`, or is `copy_not_kept` or `copy_unexpected`.** `mail
+reply` prints the error's text as a warning and still exits 0, since the
+message was sent. Keeping the copy, or marking the message that a reply
 answers, can meet an error listed elsewhere on this page, such as
 `connection_failed` or `uidvalidity_changed`. That code is then in
 `fields.met`, and the error's text starts with "the message was sent, but".

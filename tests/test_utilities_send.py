@@ -69,6 +69,43 @@ def test_a_failed_send_is_not_tried_again(session, monkeypatch):
 
 
 # ----------------------------------------------------------------------------
+def test_the_caller_is_told_once_the_server_has_the_message(
+    session, folders, monkeypatch
+):
+    """Before the copy, so an interrupt there is known to follow a send."""
+    folders(SENT, roles={SENT: "sent"})
+    steps = []
+    monkeypatch.setattr(
+        FakeTransport, "append_message", lambda *_: steps.append("copy")
+    )
+    plan = send.plan_send(session, MESSAGE, send.CopyPlan(SENT, ""))
+
+    send.execute_send(
+        session,
+        plan,
+        lambda: steps.append(f"{len(session.connection.sent)} sent"),
+    )
+
+    assert steps == ["1 sent", "copy"]
+
+
+# ----------------------------------------------------------------------------
+def test_a_refused_message_is_not_reported_as_taken(session, monkeypatch):
+    def refused(*_):
+        raise MailctlError("no", code="send_refused")
+
+    monkeypatch.setattr(FakeTransport, "send_message", refused)
+    told = []
+
+    with pytest.raises(MailctlError):
+        send.execute_send(
+            session, send.plan_send(session, MESSAGE), lambda: told.append(1)
+        )
+
+    assert told == []
+
+
+# ----------------------------------------------------------------------------
 def test_a_provider_that_cannot_send_refuses_the_plan():
     session = Session(BARE, BareTransport())
 

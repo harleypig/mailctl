@@ -31,6 +31,7 @@ from utilities_support import DEFAULT_UIDVALIDITY
 from mailctl import __version__, cli, criteria, json_output, utilities
 from mailctl.components.managesieve import client as sieve_client
 from mailctl.components.managesieve.responses import ServerWarning
+from mailctl.components.smtp.client import SmtpRefusedError
 from mailctl.utilities import baseline, reports
 from mailctl.utilities.about import About, Library
 
@@ -221,8 +222,10 @@ def message(
 # raises), imap_welcome (the greeting), imap_responses (an IMAPClient
 # method, and the response lines the server sends while it runs),
 # sieve_warnings (checkscript or putscript, and the WARNINGS text its OK
-# carries), and sieve_login (False for a ManageSieve login the server
-# refuses).
+# carries), sieve_login (False for a ManageSieve login the server
+# refuses), and answer (what a person at a terminal types at the question,
+# None for Ctrl-C). ``fake_smtp`` reads smtp_refusal, stop,
+# and drops_flags.
 
 # Host from the env file over the exported MAILCTL_HOST, port from a flag
 # over the env file, TLS from the config file, and the password named
@@ -312,6 +315,63 @@ PARENT_ONLY = {
         ("INBOX.Money.Shop", True),
     ],
 }
+
+
+# #538: a folder the server marks for sent mail, and mail to answer: 4 came
+# in to an alias, 5 to the mailbox, 6 to a list of people one of whom has no
+# readable address, 7 is hostile, 8 and 10 leave nobody to answer, and 9 has
+# two headers that disagree.
+
+
+# ----------------------------------------------------------------------------
+def asked(*headers: str) -> bytes:
+    return "\r\n".join(
+        [
+            "From: Ann Buyer <ann@shop.example>",
+            "Subject: Quote for 40 units",
+            "Date: Tue, 3 Feb 2026 04:05:06 +0000",
+            "Message-ID: <q1@shop.example>",
+            *headers,
+            "",
+            "Could you quote 40 units?",
+            "",
+        ]
+    ).encode()
+
+
+REPLIES = {
+    "folders": [("Sent", True, b"\\Sent")],
+    "stdin": "Hi Ann,\n\n40 units are 12.00 each.\n",
+    "mail": {
+        4: asked("Envelope-to: sales@example.com", "To: sales@example.com"),
+        5: asked("Envelope-to: user@example.com", "To: user@example.com"),
+        6: asked(
+            "Envelope-to: user@example.com",
+            "To: user@example.com, Bob <bob@shop.example>, x at y",
+            "Cc: sales@example.com, eve@shop.example",
+        ),
+        # The composer drops terminal escapes; a direction override gets
+        # past it, for the front-end to show.
+        7: (
+            "From: \x1b[31mEve\u202e <eve@shop.example>\r\n"
+            "Subject: \x1b]0;owned\x07 h\u202ei\r\n"
+            "To: \x1b[2J\u202e at nowhere\r\n"
+            "Envelope-to: user@example.com\r\n"
+            "Content-Type: text/plain; charset=utf-8\r\n"
+            "\r\n"
+            "\x1b[2Jgo\u202ene\r\n"
+        ).encode(),
+        10: "From: ann\x1b[31m\u202e at shop\r\n\r\nhi\r\n".encode(),
+        8: b"Subject: nobody to answer\r\n\r\nhi\r\n",
+        9: asked(
+            "Envelope-to: sales@example.com",
+            "Received: from a.example by mx.example.net with esmtps"
+            " for user@example.com; Tue, 3 Feb 2026 04:05:06 +0000",
+        ),
+    },
+}
+REPLY = ["mail", "reply", "5", "--text", "-"]
+
 
 # Thirty matching messages in each of two folders.
 THIRTY_EACH = {
@@ -667,6 +727,10 @@ SIEVE_WARNINGS = {
 }
 
 HOSTILE = {
+    "mail-reply-hostile": (
+        ["mail", "reply", "7", "--text", "-", "--all", "--dry-run"],
+        REPLIES,
+    ),
     "add-like-hostile": (
         [
             "filter",
@@ -1715,6 +1779,181 @@ SCENARIOS = {
     "mail-delete-both-refused": (
         ["mail", "delete", "2", "--trash", "--discard"],
         {},
+    ),
+    # #538: a reply is shown whole, then sent once, copied, and its original
+    # marked. "smtp calls" is empty wherever nothing may be sent.
+    "mail-reply-help": (["mail", "reply", "--help"], {}),
+    "mail-reply-dry": ([*REPLY, "--dry-run"], REPLIES),
+    "mail-reply-dry-json": ([*REPLY, "--dry-run", "--json"], REPLIES),
+    "mail-reply-json-nodry": ([*REPLY, "--yes", "--json"], REPLIES),
+    "mail-reply-yes": ([*REPLY, "--yes"], REPLIES),
+    "mail-reply-notty": (REPLY, REPLIES),
+    "mail-reply-answered-yes": (REPLY, {**REPLIES, "answer": "y"}),
+    "mail-reply-declined": (REPLY, {**REPLIES, "answer": ""}),
+    "mail-reply-file-yes": (
+        ["mail", "reply", "5", "--text", "<FILE>", "--yes"],
+        {**REPLIES, "file": "From a file: \u00e9.\n"},
+    ),
+    "mail-reply-as-recipient-yes": (
+        ["mail", "reply", "4", "--text", "-", "--as-recipient", "--yes"],
+        REPLIES,
+    ),
+    "mail-reply-as-recipient-dry-json": (
+        [
+            *("mail", "reply", "4", "--text", "-", "--as-recipient"),
+            *("--dry-run", "--json"),
+        ],
+        REPLIES,
+    ),
+    "mail-reply-as-recipient-unknown": (
+        ["mail", "reply", "2", "--text", "-", "--as-recipient", "--dry-run"],
+        REPLIES,
+    ),
+    "mail-reply-two-candidates": (
+        ["mail", "reply", "9", "--text", "-", "--dry-run"],
+        {**REPLIES, "config": 'send_as = ["help@example.com"]\n'},
+    ),
+    "mail-reply-from-other-domain-yes": (
+        [*REPLY, "--from", "me@example.org", "--yes"],
+        REPLIES,
+    ),
+    "mail-reply-all-dry": (
+        ["mail", "reply", "6", "--text", "-", "--all", "--dry-run"],
+        {**REPLIES, "config": 'send_as = ["sales@example.com"]\n'},
+    ),
+    "mail-reply-from-invalid": (
+        [*REPLY, "--from", "Sales <sales@example.com>", "--yes"],
+        REPLIES,
+    ),
+    "mail-reply-from-both": (
+        [*REPLY, "--from", "sales@example.com", "--as-recipient"],
+        REPLIES,
+    ),
+    "mail-reply-no-sender": (
+        [*REPLY, "--user", "mailbox", "--yes"],
+        REPLIES,
+    ),
+    "mail-reply-no-text-option": (["mail", "reply", "5"], REPLIES),
+    "mail-reply-text-empty": ([*REPLY, "--yes"], {**REPLIES, "stdin": " \n"}),
+    "mail-reply-text-missing": (
+        ["mail", "reply", "5", "--text", "/no/such/file", "--yes"],
+        REPLIES,
+    ),
+    "mail-reply-text-not-utf8": (
+        [*REPLY, "--yes"],
+        {**REPLIES, "stdin": "caf\udce9"},
+    ),
+    "mail-reply-no-recipient": (
+        ["mail", "reply", "8", "--text", "-", "--yes"],
+        REPLIES,
+    ),
+    "mail-reply-missing": (
+        ["mail", "reply", "99", "--text", "-", "--yes"],
+        REPLIES,
+    ),
+    "mail-reply-stale-uidvalidity": (
+        [*REPLY, "--uidvalidity", STALE, "--yes"],
+        REPLIES,
+    ),
+    "mail-reply-no-sent-folder-yes": (
+        [*REPLY, "--yes"],
+        {**REPLIES, "folders": []},
+    ),
+    "mail-reply-sent-folder-missing": (
+        [*REPLY, "--dry-run"],
+        {**REPLIES, "folders": [], "config": 'sent_folder = "Gone"\n'},
+    ),
+    "mail-reply-sent-folder-parent-only": (
+        [*REPLY, "--dry-run"],
+        {**REPLIES, "folders": [("Sent", True, b"\\Sent", b"\\Noselect")]},
+    ),
+    # The setting is obeyed as written, so the folder is named beforehand.
+    "mail-reply-sent-folder-trash": (
+        [*REPLY, "--dry-run"],
+        {
+            **REPLIES,
+            "folders": [("Bin", True, b"\\Trash")],
+            "config": 'sent_folder = "Bin"\n',
+        },
+    ),
+    # After the send, a step that fails is a warning, and the exit is 0.
+    "mail-reply-copy-refused": (
+        [*REPLY, "--yes"],
+        {**REPLIES, "imap_failures": {"append": "[OVERQUOTA] full"}},
+    ),
+    "mail-reply-copy-unknown": (
+        [*REPLY, "--yes"],
+        {**REPLIES, "imap_drops": ["append"]},
+    ),
+    "mail-reply-mark-refused": (
+        [*REPLY, "--yes"],
+        {**REPLIES, "imap_failures": {"add_flags": "[NOPERM] no"}},
+    ),
+    "mail-reply-mark-not-kept": (
+        [*REPLY, "--yes"],
+        {**REPLIES, "drops_flags": True},
+    ),
+    "mail-reply-mark-unknown": (
+        [*REPLY, "--yes"],
+        {**REPLIES, "imap_drops": ["add_flags"]},
+    ),
+    "mail-reply-sender-refused": (
+        ["mail", "reply", "4", "--text", "-", "--as-recipient", "--yes"],
+        {
+            **REPLIES,
+            "smtp_refusal": SmtpRefusedError(
+                "content",
+                550,
+                "From header is not permitted for your login",
+                sender_barred=True,
+                code="send_refused",
+            ),
+        },
+    ),
+    "mail-reply-refused": (
+        [*REPLY, "--yes"],
+        {
+            **REPLIES,
+            "smtp_refusal": SmtpRefusedError(
+                "content", 554, "no", code="send_refused"
+            ),
+        },
+    ),
+    # Ctrl-C: at the question nothing was sent; after that it says what is
+    # known of the message.
+    "mail-reply-interrupted-at-question": (REPLY, {**REPLIES, "answer": None}),
+    "mail-reply-interrupted-at-password": (
+        [*REPLY, "--yes"],
+        {
+            **REPLIES,
+            "unset": ["MAILCTL_PASSWORD"],
+            "prompt_eof": KeyboardInterrupt(),
+        },
+    ),
+    # One listing finds both the original and the copy's folder.
+    "mail-reply-folders-unreachable": (
+        [*REPLY, "--yes"],
+        {**REPLIES, "imap_drops": ["list_folders"]},
+    ),
+    "mail-reply-unexpected-error": (
+        [*REPLY, "--yes"],
+        {**REPLIES, "stop": ("send", RuntimeError("surprise"))},
+    ),
+    "mail-reply-no-readable-recipient": (
+        ["mail", "reply", "10", "--text", "-", "--yes"],
+        REPLIES,
+    ),
+    "mail-reply-interrupted-sending": (
+        [*REPLY, "--yes"],
+        {**REPLIES, "stop": ("send", KeyboardInterrupt())},
+    ),
+    "mail-reply-interrupted-copying": (
+        [*REPLY, "--yes"],
+        {**REPLIES, "stop": ("copy", KeyboardInterrupt())},
+    ),
+    "mail-reply-interrupted-marking": (
+        [*REPLY, "--yes"],
+        {**REPLIES, "stop": ("mark", KeyboardInterrupt())},
     ),
     "view-stale-uidvalidity": (
         ["mail", "view", "4", "--uidvalidity", STALE],
@@ -3882,7 +4121,7 @@ def drop_once(imap, method, monkeypatch) -> None:
     """Reset the mail connection at the next ``method``, once."""
     real = getattr(imap, method)
 
-    def dropping(*args):
+    def dropping(*args, **kwargs):
         monkeypatch.setattr(imap, method, real)
 
         raise ConnectionResetError("connection reset by peer")
@@ -3909,6 +4148,61 @@ def refuse_logins_after(accepted, imap, monkeypatch) -> None:
         raise LoginError("[AUTHENTICATIONFAILED] Authentication failed.")
 
     monkeypatch.setattr(imap, "login", login)
+
+
+# ----------------------------------------------------------------------------
+def fake_smtp(options, imap, monkeypatch) -> list[tuple]:
+    """Stand in for the connection that sends, and return the calls it
+    gets. The mail server keeps the flags it is given, so that a mark can be
+    read back. ``smtp_refusal`` is the refusal the server answers with, and
+    ``stop`` a step, "send", "copy", or "mark", and what is raised at it."""
+    calls: list[tuple] = []
+    stops_at, stop = options.get("stop", ("", KeyboardInterrupt()))
+
+    class FakeSmtp:
+        def __init__(self, **settings):
+            calls.append(("connect", settings["host"], settings["port"]))
+
+        def open(self):
+            calls.append(("login",))
+
+        def close(self):
+            calls.append(("close",))
+
+        def send(self, sender, recipients, source):
+            calls.append(("send", sender, tuple(recipients), source))
+
+            if stops_at == "send":
+                raise stop
+
+            if "smtp_refusal" in options:
+                raise options["smtp_refusal"]
+
+            return "2.0.0 Ok: queued"
+
+    monkeypatch.setattr("mailctl.providers.mxroute.smtp.SmtpSession", FakeSmtp)
+
+    store, append = imap.add_flags, imap.append
+
+    def add_flags(uids, flags):
+        if stops_at == "mark":
+            raise stop
+
+        store(uids, flags)
+
+        if not options.get("drops_flags"):
+            imap.flags = {uid: tuple(flags) for uid in uids}
+
+    def append_copy(*args, **kwargs):
+        if stops_at == "copy":
+            raise stop
+
+        append(*args, **kwargs)
+
+    monkeypatch.setattr(imap, "add_flags", add_flags)
+    monkeypatch.setattr(imap, "append", append_copy)
+
+    return calls
 
 
 # ----------------------------------------------------------------------------
@@ -3995,11 +4289,12 @@ def run_scenario(argv, options, imap, script, monkeypatch, tmp_path) -> str:
     for name in options.get("unset", ()):
         monkeypatch.delenv(name)
 
-    # Ctrl-D at a terminal: the prompt is shown, so one must be there.
-    if options.get("prompt_eof"):
+    # Ctrl-D, or what else is given to end it, at a terminal: the prompt is
+    # shown, so one must be there.
+    if ending := options.get("prompt_eof"):
 
         def ended(prompt):
-            raise EOFError
+            raise EOFError if ending is True else ending
 
         monkeypatch.setattr(cli, "terminal_available", lambda: True)
         monkeypatch.setattr("getpass.getpass", ended)
@@ -4007,7 +4302,24 @@ def run_scenario(argv, options, imap, script, monkeypatch, tmp_path) -> str:
     if options.get("no_terminal"):
         monkeypatch.setattr(cli, "terminal_available", lambda: False)
 
-    monkeypatch.setattr(sys, "stdin", io.StringIO(options.get("stdin", "")))
+    stdin = io.StringIO(options.get("stdin", ""))
+    monkeypatch.setattr(sys, "stdin", stdin)
+    replying = argv[:2] == ["mail", "reply"]
+    smtp_calls = fake_smtp(options, imap, monkeypatch) if replying else []
+
+    # What a person at a terminal types at the question; None is Ctrl-C.
+    if "answer" in options:
+
+        def answer(prompt):
+            print(prompt)
+
+            if options["answer"] is None:
+                raise KeyboardInterrupt
+
+            return options["answer"]
+
+        monkeypatch.setattr(stdin, "isatty", lambda: True, raising=False)
+        monkeypatch.setattr("builtins.input", answer)
 
     # What is really installed and checked out differs by machine and by
     # commit; tests/test_utilities_about.py is what reads it.
@@ -4046,6 +4358,13 @@ def run_scenario(argv, options, imap, script, monkeypatch, tmp_path) -> str:
         text = re.sub(r"(Probed: )\d{4}-\d\d-\d\d", r"\1<DATE>", text)
         text = text.replace(f"mailctl `{__version__}`", "mailctl `<VERSION>`")
 
+        if replying:
+            text = re.sub(
+                r"(\\r\\nDate: ).*?(\\r\\nMessage-ID: <).*?@",
+                r"\1<DATE>\2<ID>@",
+                text,
+            )
+
         # 'probe' dates itself, extended form.
         return re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", "<STAMP>", text)
 
@@ -4059,8 +4378,15 @@ def run_scenario(argv, options, imap, script, monkeypatch, tmp_path) -> str:
         "--- sieve calls",
         *(repr(call) for call in sieve.calls),
         "--- imap calls",
-        *(repr(call) for call in imap.calls),
+        *(
+            scrub(repr(call)) if replying else repr(call)
+            for call in imap.calls
+        ),
     ]
+
+    # Present even where it is empty, which shows that nothing was sent.
+    if replying:
+        sections += ["--- smtp calls", *(scrub(repr(c)) for c in smtp_calls)]
 
     return "\n".join(sections).rstrip("\n") + "\n"
 

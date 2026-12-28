@@ -1,0 +1,14 @@
+$ mailctl mail reply 10 --text - --yes
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: the message has no recipient -- mailctl cannot read these as addresses: ann [31m\u202e at shop
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (10,))
+('logout',)
+--- smtp calls

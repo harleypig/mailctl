@@ -79,14 +79,14 @@ password_cmd = "pass show email/you@yourdomain.com"
 #sieve_port = 4190
 #sieve_tls = "starttls"
 
-# Sending mail. No command sends mail yet, so nothing reads these today.
+# Sending mail, which `mailctl mail reply` does.
 # When smtp_host is unset mailctl uses `host`. Port 465 is implicit TLS;
 # 587 and 2525 are also accepted and switch to STARTTLS. Default 465.
 #smtp_host = ""
 #smtp_port = 465
 
 # Other addresses you want to send from, such as an alias, besides your
-# mailbox's own. No command sends mail yet, so nothing reads this.
+# mailbox's own. `mailctl mail reply` lists them as choices for its --from.
 # MAILCTL_SEND_AS replaces it. Default: none.
 #send_as = ["sales@example.com"]
 
@@ -150,8 +150,8 @@ password_cmd = "pass show email/you@yourdomain.com"
 #junk_folder = "Junk"
 #drafts_folder = "Drafts"
 
-# The folder a copy of each message you send will go to. Read only where
-# the server marks no folder for sent mail. No command sends mail yet.
+# The folder a copy of each message you send goes to. Read only where the
+# server marks no folder for sent mail. mailctl does not create it.
 # MAILCTL_SENT_FOLDER overrides it. Default: none.
 #sent_folder = "Sent"
 

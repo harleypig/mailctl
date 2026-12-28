@@ -121,11 +121,11 @@ Marks: `[built]` built, `[partial]` partly built, `[—]` not built;
 ## Composing and sending
 
 * SHOULD — **Compose**: write and send a new message. Common practice; [RFC 1820 §3.5][1820] `[—]` `[planned]`
-* SHOULD — **Reply**: reply to the Reply-To address, else the From. [RFC 5322 §3.6.2][5322-3.6.2] `[—]` `[planned]`
-* SHOULD — **Reply in thread**: keep a reply in its conversation. [RFC 5322 §3.6.4][5322-3.6.4] `[—]` `[planned]`
-* MAY — **Reply as the recipient**: reply from the address the message was sent to, such as an alias, not the mailbox's own. `[—]` `[planned]`
+* SHOULD — **Reply**: reply to the Reply-To address, else the From. [RFC 5322 §3.6.2][5322-3.6.2] `[built]`
+* SHOULD — **Reply in thread**: keep a reply in its conversation. [RFC 5322 §3.6.4][5322-3.6.4] `[built]`
+* MAY — **Reply as the recipient**: reply from the address the message was sent to, such as an alias, not the mailbox's own. `[built]`
 * SHOULD — **Forward**: forward a message, inline or attached. Common practice; [RFC 1820 §3.5][1820] `[—]` `[planned]`
-* SHOULD — **Submission over TLS**: send through the submission port with TLS. [RFC 8314 §3.3][8314-3.3] `[—]` `[planned]`
+* SHOULD — **Submission over TLS**: send through the submission port with TLS. [RFC 8314 §3.3][8314-3.3] `[built]`
 * SHOULD — **Read receipts**: send a read receipt only with the user's consent. [RFC 8098 §2.1][8098-2.1] `[—]` `[out]`
 * MAY — **Drafts**: save an unfinished message and resume it. `[—]` `[planned]`
 * MAY — **Signatures**: add a signature block. `[—]` `[planned]`

@@ -82,6 +82,19 @@ exit status. `server probe --json` prints its own versioned document (see
   as the parent of others, so it cannot hold mail; its `status` is then the
   one a folder that does not exist would have. `diff.label` names the
   language the diff's text is in (`sieve` on MXroute).
+* A `mail reply` plan holds `folder`, `uid`, and `uidvalidity`, the message
+  it answers; `from`, `from_choices`, `to`, `cc`, `subject`, `in_reply_to`,
+  `references`, and `body`, the whole text with the quoted original; and
+  `unreadable`, the recipients left out because their address cannot be read.
+  `from` and each of `from_choices` is `{"address", "own", "header",
+  "documented", "reference"}`: `own` is whether it is the mailbox's own;
+  `header` the original's header naming it as the address it was sent to, or
+  `null`; `documented` what the mail host's documentation says of sending as
+  it, `allowed`, `needs_host_setting`, `not_allowed`, or `undocumented`; and
+  `reference` the page saying so. `to` and `cc` are lists of `{"name",
+  "address"}`. `copy` is `{"folder", "reason"}` and `answered` `{"reason"}`:
+  a `reason` of `null` means the copy will be kept, or the original marked;
+  any other names why not. The plan always sends a message.
 * A `mail move` plan holds `folder`, `uidvalidity`, `destination`, and
   `message`, the one message, as in `search`; with several UIDs, `count`
   and `messages` take the place of `message`. A `mail delete` plan holds
@@ -170,7 +183,7 @@ the error line.
 
 | Status | Means |
 |--------|-------|
-| 0 | done, including "nothing to change" |
+| 0 | done, including "nothing to change"; for `mail reply`, the message was sent, even if its copy was not kept or the original was not marked, which stderr then says |
 | 1 | a failure or a refusal, with the reason on stderr (one JSON line under `--json`) |
 | 2 | the command line was rejected before anything ran — an unknown command or option, a value that cannot be read, `--no-subscribe` without `--create-folder`; the usage and the reason are text, and under `--json` one coded JSON line follows them |
 | 3, 4 | `server baseline check` only: informational, or serious, drift |

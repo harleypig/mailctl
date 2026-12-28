@@ -1,0 +1,12 @@
+$ mailctl mail reply 5 --text - --yes
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: LIST failed -- connection reset by peer
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('logout',)
+--- smtp calls

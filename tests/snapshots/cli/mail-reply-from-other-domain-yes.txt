@@ -1,0 +1,42 @@
+$ mailctl mail reply 5 --text - --from me@example.org --yes
+exit: 0
+--- stdout
+Replying to message 5 in 'INBOX':
+  From:    me@example.org
+  To:      Ann Buyer <ann@shop.example>
+  Subject: Re: Quote for 40 units
+
+Hi Ann,
+
+40 units are 12.00 each.
+
+On Tue 03 Feb 2026 04:05, Ann Buyer wrote:
+> Could you quote 40 units?
+
+A copy will be kept in 'Sent'.
+Message 5 will be marked as answered.
+Sent from me@example.org to ann@shop.example.
+Kept a copy in 'Sent'.
+Marked message 5 as answered.
+
+--- stderr
+warning: your mail host's documentation says a login may not send as an address on another domain, so it may refuse me@example.org. See https://docs.mxroute.com/docs/send-as-alias.html
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (5,))
+('append', 'Sent', b'From: me@example.org\r\nTo: Ann Buyer <ann@shop.example>\r\nSubject: Re: Quote for 40 units\r\nDate: <DATE>\r\nMessage-ID: <<ID>@example.org>\r\nIn-Reply-To: <q1@shop.example>\r\nReferences: <q1@shop.example>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset="utf-8"\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHi Ann,\r\n\r\n40 units are 12.00 each.\r\n\r\nOn Tue 03 Feb 2026 04:05, Ann Buyer wrote:\r\n> Could you quote 40 units?\r\n', (b'\\Seen',))
+('select_folder', 'INBOX', True)
+('fetch', (5,))
+('select_folder', 'INBOX', False)
+('add_flags', (5,), (b'\\Answered',))
+('select_folder', 'INBOX', True)
+('fetch', (5,))
+('logout',)
+--- smtp calls
+('connect', 'mail.example.com', 465)
+('login',)
+('send', 'me@example.org', ('ann@shop.example',), b'From: me@example.org\r\nTo: Ann Buyer <ann@shop.example>\r\nSubject: Re: Quote for 40 units\r\nDate: <DATE>\r\nMessage-ID: <<ID>@example.org>\r\nIn-Reply-To: <q1@shop.example>\r\nReferences: <q1@shop.example>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset="utf-8"\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHi Ann,\r\n\r\n40 units are 12.00 each.\r\n\r\nOn Tue 03 Feb 2026 04:05, Ann Buyer wrote:\r\n> Could you quote 40 units?\r\n')
+('close',)

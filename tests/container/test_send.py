@@ -1,8 +1,8 @@
 """mailctl sending through a real submission server (#533), keeping a copy
 in the sent folder (#536), and marking the message a reply answers (#537).
 
-No command sends yet (#538), so these tests call the utility a front-end
-will call, on a session opened from the settings as a front-end opens one.
+The command is tested in ``test_reply``; these tests call the utility under
+it, on a session opened from the settings as a front-end opens one.
 Postfix takes the message and delivers it into the tier's Dovecot, where
 IMAPClient, not mailctl, reads it back.
 """

@@ -26,6 +26,7 @@ passed on (:func:`_after_send`, :func:`_detail`).
 Building the message, and checking the addresses in it, is not done here.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -311,9 +312,17 @@ def _plan_answered(session: Session, message: Message) -> AnsweredPlan:
 
 
 # ----------------------------------------------------------------------------
-def execute_send(session: Session, plan: SendPlan) -> SendResult:
+def execute_send(
+    session: Session,
+    plan: SendPlan,
+    on_accepted: Callable[[], None] | None = None,
+) -> SendResult:
     """Send an approved plan, once, then keep the copy it plans and mark
     the message it answers. Each call sends the message again.
+
+    ``on_accepted`` is called as soon as the server has taken the message,
+    so that a caller interrupted later can say it was sent. It must not
+    raise.
 
     A ``MailctlError`` raised here is about the send, never about what
     follows it. An interrupt, such as ``KeyboardInterrupt``, is not caught:
@@ -325,6 +334,9 @@ def execute_send(session: Session, plan: SendPlan) -> SendResult:
     answer = session.transport.send_message(
         plan.sender, plan.recipients, plan.source
     )
+
+    if on_accepted is not None:
+        on_accepted()
 
     copy = _keep_copy(session, plan)
 
