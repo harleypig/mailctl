@@ -101,6 +101,13 @@ docstring. Read the file before adding to it.
   execute sends once, and a message to nobody, or a provider without
   `send`, is refused. `tests/outgoing.py` is the finished message they and
   the container tier send.
+- **The send check** (`test_send_check.py`) — `scripts/send_check.py` run
+  whole, through its `main`, against `test_smtp.py`'s loopback server. The
+  server refusing the sender, the recipient, or the text is a result, exit
+  0; a refused login, no connection, or a lost answer is not, exit 1. It
+  asks before it connects, and prints no password, whether the server
+  repeats it or it is mistyped into the command line. What the script is
+  for is [tests-live.md](tests-live.md) *The send check*.
 - **Sieve extensions** (`test_extensions.py`) — the emit table checked
   against sievelib's `require` line over every rule shape, and
   `disabled_extensions`. Its ladder is in `test_config.py`.

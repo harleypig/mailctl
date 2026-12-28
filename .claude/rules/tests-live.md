@@ -4,6 +4,7 @@ paths:
   - "tests/live_write.py"
   - "tests/container/test_live_*.py"
   - "scripts/live-readonly.sh"
+  - "scripts/send_check.py"
 ---
 
 # mailctl Tests — the live tier
@@ -58,6 +59,15 @@ backup --output`, a pause apart, into the run's own temp directory, and the
 two files compared byte for byte; any difference fails it ([#299][i299]). It
 is skipped where `MAILCTL_BACKUP_ROOT` keeps a backup out of that directory.
 Its first run against the real account is [#298][i298].
+
+## The send check
+
+**`scripts/send_check.py` sends real mail, so only the operator runs it,
+never an agent.** It logs in as the mailbox in mailctl's config, sends one
+message from the address `--from` names, and prints the server's answer
+([#531][i531]). It is not a mailctl command, not a test in the live tier,
+and not part of `make livecheck`, which never writes. An agent changing it
+runs `tests/test_send_check.py`, which is offline.
 
 ## Live-test credentials & safety
 
@@ -126,3 +136,4 @@ Live tests touch a real mailbox, so the guards are not optional:
 [i403]: https://github.com/harleypig/mailctl/issues/403
 [i369]: https://github.com/harleypig/mailctl/issues/369
 [i388]: https://github.com/harleypig/mailctl/issues/388
+[i531]: https://github.com/harleypig/mailctl/issues/531
