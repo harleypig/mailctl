@@ -1,77 +1,77 @@
-"""A guard no test can undo: a connection only goes where the suite says.
+"""A guard no test can undo: only the live tier leaves this machine.
 
 On 2026-12-24 a throwaway container test undid the suite's monkeypatch. That
 removed the test-server settings the suite had put in place, so the commands
 that followed used the machine's own configuration -- the maintainer's real
 mail account -- and three ``folder rename --yes`` runs went at it (#758).
 
-The offline tier's ``no_network`` fixture is a monkeypatch, so an undo takes
-it away with everything else. This module is installed once, when the suite's
-``conftest`` is imported, by plain assignment: nothing records it, so nothing
-undoes it. It stays for the whole session.
+The offline tier's ``no_network`` fixture is a monkeypatch, and the other
+tiers lift it. This module is installed once, from ``pytest_configure`` in
+the suite's ``conftest``, by plain assignment: nothing records it, so nothing
+undoes it.
+It stays for the whole session.
 
-A connection is allowed when the host is this machine (loopback, or a name
-ending in ``.localhost``), or the run owns its servers (``MAILCTL_CONTAINER=1``
-or ``MAILCTL_E2E=1``), or the run carries the live gate (``MAILCTL_LIVE=1``).
+A connection is allowed when it goes to this machine: a loopback address,
+``localhost``, or a Unix socket. That is every tier's rule, the container
+and e2e tiers included, since Docker publishes their server on 127.0.0.1
+(``dovecot_support.HOST``). No variable widens it. The one exception is a
+test under ``tests/live/`` in a run started with ``MAILCTL_LIVE=1``, for as
+long as that test runs (``tests/live/conftest.py``).
+
+It covers this process only. A program a test starts is kept off a real
+account by ``shared/suite_isolation.py``, whose settings it inherits.
 
 A write against a real account needs the second opt-in as well
 (``MAILCTL_LIVE_WRITE=1``). That half is ``write_mailbox`` in
-``tests/live_write.py``, which every live write test has to reach; see
+``tests/live/conftest.py``, which every live write test has to reach; see
 ``tests/test_live_gate.py``.
 """
 
-import os
+import ipaddress
 import socket
-
-# Names that are this machine, whatever they resolve to.
-LOCAL_NAMES = frozenset({"", "0.0.0.0", "::", "::1", "127.0.0.1", "localhost"})
-
-# Runs that bring up their own servers, so any host they name is a test one.
-TEST_TIERS = ("MAILCTL_CONTAINER", "MAILCTL_E2E")
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 MESSAGE = (
     "net_guard (#758): this test tried to reach {host}:{port}, and only a "
-    "local test server may be reached. Patch the client at mailctl's import "
-    "boundary, or run the live tier with MAILCTL_LIVE=1 (and "
-    "MAILCTL_LIVE_WRITE=1 to write)."
+    "server on this machine may be reached. Patch the client at mailctl's "
+    "import boundary, or point it at the tier's own test server; only a "
+    "test under tests/live/, run with MAILCTL_LIVE=1, may leave this "
+    "machine."
 )
 
 _installed = False
-_enabled = True
-
-# What the suite had before the guard went in. A test that wants the state an
-# undone monkeypatch leaves behind puts these back, rather than undoing.
-ORIGINAL_CREATE_CONNECTION = None
-ORIGINAL_SOCKET = None
-
-# What the guard put in its place: the state an undo of the suite's fixture
-# restores, because that fixture patched over these.
-GUARDED_CREATE_CONNECTION = None
+_open = False
 
 
 # ----------------------------------------------------------------------------
 class RefusedByGuard(RuntimeError):
-    """A test tried to reach a host the suite has not been told to use."""
+    """A test tried to reach a host that is not this machine."""
 
 
 # ----------------------------------------------------------------------------
 def allowed(host: str) -> bool:
-    """Whether a connection to ``host`` is one the suite permits."""
+    """Whether ``host`` is this machine.
+
+    A name other than ``localhost`` is refused without being looked up,
+    whatever it would resolve to.
+    """
     name = host.strip("[]").casefold()
 
-    if name in LOCAL_NAMES or name.endswith(".localhost"):
+    if name == "localhost":
         return True
 
-    if any(os.environ.get(tier) == "1" for tier in TEST_TIERS):
-        return True
+    try:
+        return ipaddress.ip_address(name).is_loopback
 
-    return os.environ.get("MAILCTL_LIVE") == "1"
+    except ValueError:
+        return False
 
 
 # ----------------------------------------------------------------------------
 def check(address: object) -> None:
     """Refuse ``address`` unless the suite permits it, naming this module."""
-    if not _enabled:
+    if _open:
         return
 
     if isinstance(address, tuple) and len(address) >= 2:
@@ -87,34 +87,39 @@ def check(address: object) -> None:
 
 
 # ----------------------------------------------------------------------------
-def set_enabled(enabled: bool) -> None:
-    """Turn the guard off, so a test can show what it stops.
+@contextmanager
+def opened() -> Iterator[None]:
+    """Let connections out while one live test runs, and only then."""
+    global _open
 
-    Only ``tests/test_net_guard.py`` uses this, and it turns it back on.
-    """
-    global _enabled
+    _open = True
 
-    _enabled = enabled
+    try:
+        yield
+
+    finally:
+        _open = False
 
 
 # ----------------------------------------------------------------------------
 def install() -> None:
-    """Put the guard in front of the two ways a socket is opened.
+    """Put the guard in front of the ways a connection is opened.
 
-    ``socket.create_connection`` is what ``imaplib`` and ``IMAPClient`` call,
-    and ``socket.socket.connect`` is what everything else calls. Assigning
-    them here is deliberate: a ``monkeypatch`` would come back off.
+    ``socket.create_connection`` is what mailctl's clients call, and
+    checking there refuses a name before it is looked up. Everything else
+    goes through ``socket.socket``, whose ``connect`` sees the address a
+    name resolved to. Assigning them is deliberate: a ``monkeypatch`` would
+    come back off.
     """
-    global _installed, ORIGINAL_CREATE_CONNECTION, ORIGINAL_SOCKET
+    global _installed
 
     if _installed:
         return
 
     _installed = True
-    ORIGINAL_CREATE_CONNECTION = socket.create_connection
-    ORIGINAL_SOCKET = socket.socket
-    create_connection = ORIGINAL_CREATE_CONNECTION
+    create_connection = socket.create_connection
     connect = socket.socket.connect
+    connect_ex = socket.socket.connect_ex
 
     def guarded_create_connection(address, *args, **kwargs):
         check(address)
@@ -122,13 +127,17 @@ def install() -> None:
         return create_connection(address, *args, **kwargs)
 
     def guarded_connect(self, address):
-        check(address)
+        if self.family != socket.AF_UNIX:
+            check(address)
 
         return connect(self, address)
 
+    def guarded_connect_ex(self, address):
+        if self.family != socket.AF_UNIX:
+            check(address)
+
+        return connect_ex(self, address)
+
     socket.create_connection = guarded_create_connection
     socket.socket.connect = guarded_connect
-
-    global GUARDED_CREATE_CONNECTION
-
-    GUARDED_CREATE_CONNECTION = guarded_create_connection
+    socket.socket.connect_ex = guarded_connect_ex

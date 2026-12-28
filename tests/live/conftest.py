@@ -45,7 +45,9 @@ no gate, which is why a writing test must use them.
 
 import argparse
 import os
+from pathlib import Path
 
+import net_guard
 import pytest
 from live_write import (  # noqa: F401 -- fixtures, registered by import
     LIVE_ENV_FILE,
@@ -54,9 +56,12 @@ from live_write import (  # noqa: F401 -- fixtures, registered by import
     scratch_folder,
     write_gate_reason,
 )
+from shared import suite_isolation
 
 from mailctl import MailctlError
 from mailctl.config import Config, load_config
+
+LIVE_DIR = Path(__file__).parent
 
 LIVE_FLAG = "MAILCTL_LIVE"
 LIVE_VALUE = "1"
@@ -144,6 +149,27 @@ def gate_reason() -> str | None:
 
 
 # ----------------------------------------------------------------------------
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item):
+    """Give a live test the user's settings, and let it off this machine.
+
+    The suite took both away as the run started (#758). They come back for one
+    test at a time, its setup and teardown included, and go again after it,
+    so an offline or container test in the same run has neither. pytest
+    calls this hook for every test in the run, not only those here, which
+    is why it looks at where the test is. Without ``MAILCTL_LIVE=1`` the
+    suite kept no settings to give back, and the gate below skips the test.
+    """
+    if os.environ.get(LIVE_FLAG) != LIVE_VALUE or (
+        LIVE_DIR not in item.path.parents
+    ):
+        return (yield)
+
+    with suite_isolation.real_settings(), net_guard.opened():
+        return (yield)
+
+
+# ----------------------------------------------------------------------------
 def pytest_runtest_setup(item):
     """Skip every test in this directory unless the gate is fully open.
 
@@ -170,7 +196,8 @@ def isolated_environment():
     ``tests/conftest.py`` clears every ``MAILCTL_*`` variable so the unit
     tests cannot depend on the developer's account. The live tier is the
     one place those variables are the input, so the scrubbing is
-    disabled here rather than worked around inside each test.
+    disabled here rather than worked around inside each test. The real ones
+    are back by now: ``pytest_runtest_protocol`` above.
     """
     return None
 
