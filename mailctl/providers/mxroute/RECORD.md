@@ -22,7 +22,7 @@ can rely on, what it must still probe, and what it is leaving unused.
 | Tier | Last refreshed |
 |---|---|
 | Documented | 2026-12-22 (every MXroute URL re-fetched; the panel itself is behind a login) |
-| Observed | 2026-12-22 (one account, `heracles.mxrouting.net`) |
+| Observed | 2026-12-28 for sending (one account, server name not recorded); 2026-12-22 for the rest (one account, `heracles.mxrouting.net`) |
 
 ## Documented
 
@@ -133,8 +133,9 @@ All three pages fetched 2026-12-22.
 
 ### Sending mail
 
-Every page here was fetched 2026-12-24. Nothing has been sent through
-MXroute by mailctl, so none of it has been observed.
+Every page here was fetched 2026-12-24. The sends of 2026-12-28 did not
+match two of these entries, the ones on who a login may send as and on
+Alias Sending (*Sending as another address, 2026-12-28*, below).
 
 - **SMTP 465 (SSL/TLS), or 587 or 2525 (STARTTLS)**, on the same hostname as
   IMAP, with the mailbox's own login: *"Set outgoing SMTP to port 465 with
@@ -145,12 +146,14 @@ MXroute by mailctl, so none of it has been observed.
   your login [login]"* and *"550 From header is not permitted for your login
   [login]"*, and the *"exact wording can vary between servers"* ([SMTP
   rejections][docs-rejections]). `smtp.py` reads `sender_refused` from the
-  words the two share.
+  words the two share. **Observed otherwise on 2026-12-28**: a send as an
+  alias was accepted with Alias Sending off.
 - **Alias Sending is a switch on each domain**, in the control panel under
   Domains › the gear icon (Settings) › Alias Sending. It lets every mailbox
   on that exact domain send as any other address on it, and *"does not grant
   permission to send from another domain"* or a subdomain ([Send as
-  alias][docs-alias]).
+  alias][docs-alias]). **Observed otherwise on 2026-12-28**: a send as an
+  address on the account's second domain was accepted, with the switch on.
 - **400 messages an hour for each address** ([Service
   Limits][docs-limits]). The limit *"is tied to the authenticated mailbox
   login"*, whatever the From address ([SMTP rejections][docs-rejections]).
@@ -541,6 +544,53 @@ drops any old name still listed, and reads `LSUB` back afterwards. The
 container tier's Dovecot 2.4 did the same on 2026-09-29, keeping the old
 names subscribed; that is a local server, not an MXroute one.
 
+### Sending as another address, 2026-12-28
+
+Recorded on [#531][i531]. The account's owner sent each message with
+`scripts/send_check.py` at `d2aa9a7`, logged in as `mailbox@domain`, to one
+Gmail address. Each send put the address under *Sent as* in both the envelope
+sender and the `From` header. The server's name was not recorded.
+
+| Sent as | Alias Sending | Documented | Server's answer | Arrived |
+|---|---|---|---|---|
+| `mailbox@domain`, the login | on | accepted | **accepted** (`OK id=…`) | yes |
+| `alias@domain` | on | accepted | **accepted** | yes |
+| `alias@domain` | **off** | refused, 550 | **accepted** | yes |
+| `someone@otherdomain`, the account's second domain | on | refused | **accepted** | yes |
+| an address on `domain` with no mailbox or forwarder | on | not stated for such an address | **accepted** | yes |
+
+**Nothing was refused, and no bounce was found** in the inbox or either spam
+folder afterwards. Every message arrived with its `From` as sent. For the
+send with the switch off, the panel was reopened and read *Off* first. For the
+last send in the table, *on* is inferred from the order: it came straight
+after the second-domain send, which the owner reports was made with the
+switch on.
+
+**So this server did not hold the login to its own address.** mailctl cannot
+count on MXroute to refuse a wrong `From`. The documented refusal may still
+come on another account or server, so `sender_refused` stays.
+
+What Gmail's `Authentication-Results` said, for the three copies recorded:
+
+| Sent as | SPF | DKIM | DMARC |
+|---|---|---|---|
+| `mailbox@domain` | pass | pass, signed as `domain` | pass |
+| `alias@domain`, switch off | pass | pass, signed as `domain` | pass |
+| `someone@otherdomain` | pass | pass, **signed as `domain`**, the login's | pass, **on SPF alone** |
+
+- **A message from the second domain is signed by the login's domain.** That
+  signature does not match the `From` domain, so DMARC rests on SPF. If a
+  receiver forwards the message, SPF can be expected to fail, and DMARC with
+  it. This is an inference; no forwarded copy was read.
+- **MXroute adds `X-Authenticated-Id: mailbox@domain`**, the login's address
+  whatever the `From`; every copy whose headers were read has it. None of
+  the pages under *Sending mail* mentions it. mailctl does not work around
+  it: hiding the login is the mail host's job, not mailctl's (operator,
+  2026-12-28, [#531][i531]).
+
+This is one account on one day, with one receiver. What it leaves open is
+under *Unknown*.
+
 ### The 2026-09-27 library evaluation
 
 The evaluation behind [ADR 0006][adr6] was about `sievelib` and
@@ -616,9 +666,18 @@ Say so plainly rather than filling the gap:
   delivering to either folder. MXroute's page says `Junk` *"Stores messages
   flagged as spam"*, which has not been seen to happen.
 
-- **How MXroute answers a send as another address**, with Alias Sending on
-  and off: the step it refuses at, its words, and whether it changes the
-  message ([#531][i531]).
+- **When MXroute refuses a send as another address.** Its pages document a
+  refusal, but on 2026-12-28 one account met none (*Sending as another
+  address, 2026-12-28*; [#531][i531]). Whether another account or server
+  refuses, at which step, and in what words has not been seen.
+- **How MXroute answers when only the `From` header names another address**
+  and the envelope sender stays the login's. Every send as another address on
+  2026-12-28 changed both.
+- **Whether a send as an address on the second domain, or as one with no
+  mailbox or forwarder, is accepted with Alias Sending off.** On 2026-12-28
+  both were sent with it on.
+- **How a receiver other than Gmail judges a message sent as another
+  address.**
 
 ## Not yet used
 
@@ -845,6 +904,7 @@ serve mailctl. Each line says what it might do, not what will be built:
 | 2026-12-22 | *Documented*: every public MXroute source re-fetched; the removed spam-folder option, the spam settings, port 143, and the 4.1 items added; the branding guide found and the 2023 webmail post read. *Unknown*: the likely origin of `INBOX.spam` | Each URL fetched and its quotes checked; OpenAPI paths counted (still 26); the text of all 77 pages in the documentation's sidebar searched for Sieve (#616). The IANA, RFC, and Roundcube sources were not re-read |
 | 2026-12-22 | *Observed*: identity, capability lists, Sieve extensions, active script, delimiter, and namespace, all unchanged; which folders have a role | `mailctl server probe --json` and `mailctl folder list --json`, read-only, run by the account's owner; server `heracles.mxrouting.net` (#616) |
 | 2026-12-24 | *Documented*: the sending ports, who a login may send as, Alias Sending, and the hourly limit. *Unknown*: how a send as another address is answered | The four pages fetched (#533); no probe run and nothing sent |
+| 2026-12-28 | *Observed*: sends as an alias (Alias Sending on and off), as an address on the second domain, and as an address with no mailbox or forwarder, all accepted; the alias send with it off and the second-domain send were against the documentation; the login's address added in `X-Authenticated-Id`. *Unknown*: what is left of how a send as another address is answered | `scripts/send_check.py`, run by the account's owner, and the headers of the copies Gmail received (#531); server name not recorded, and no page re-fetched |
 
 **Due next:** a probe, by 2027-03-22 on the quarterly cadence. It should also
 record each folder's `LIST` attributes, which no probe has. The in-house
