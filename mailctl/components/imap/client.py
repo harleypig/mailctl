@@ -398,7 +398,9 @@ class ImapSession:
         An answer that may repeat the password is neither quoted nor
         chained, or a traceback would show it. No ``BAD`` is, whatever it
         says: a server that cannot parse the line may answer with what is
-        left of it.
+        left of it. The answer is checked as it came too, because imaplib
+        takes any capitals before its first space for a status and drops
+        them, and a password may start with some.
 
         Two limits are accepted for a ``NO``, a ``BYE``, or an alert. One
         that shows only the middle or the end of the password, or an encoded
@@ -408,6 +410,18 @@ class ImapSession:
         """
         password = self.password()
         self._logging_in_with = password
+        imap: Any = client._imap
+        read = imap._get_response
+        came = b""
+
+        def read_keeping():
+            nonlocal came
+            line = read()
+            came = line or b""
+
+            return line
+
+        imap._get_response = read_keeping
 
         try:
             client.login(self.username, password.reveal())
@@ -415,7 +429,9 @@ class ImapSession:
         except (LoginError, ConnectionResetError) as exc:
             withheld = str(exc).startswith(
                 "LOGIN command error: BAD"
-            ) or password.repeated_in(str(exc))
+            ) or password.repeated_in(
+                f"{exc}\n{came.decode('utf-8', 'replace')}"
+            )
             reason = WITHHELD if withheld else str(exc)
             cause = None if withheld else exc
 
@@ -442,6 +458,7 @@ class ImapSession:
             ) from cause
 
         finally:
+            imap._get_response = read
             self._logging_in_with = None
 
     # ------------------------------------------------------------------------

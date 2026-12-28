@@ -689,6 +689,47 @@ def test_a_bad_answer_that_shows_the_end_of_the_password_is_not_quoted(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("before", ["", "NO"], ids=["no status", "no space"])
+def test_a_password_read_as_the_status_of_an_answer_is_not_shown(
+    serve, configured, capsys, before
+):
+    """#762. imaplib takes the capitals before the first space for a status
+    and drops them. Red if only the words it hands on are looked at."""
+    password = "MADE up-Pa55word-762"
+    port, _ = serve(mail_server, "login", f"{before}{password}\r\n".encode())
+    configured(port, password)
+
+    assert main(["--debug", "folder", "list"]) == 1
+
+    shown = capsys.readouterr()
+
+    assert WITHHELD in shown.err
+    assert password[5:] not in shown.out + shown.err
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "answer",
+    [b"NOmade-up-Pa55word-599", b"made-up-Pa55word-599", b""],
+    ids=["no space", "no status", "no tag"],
+)
+def test_a_malformed_answer_to_the_login_shows_no_password(
+    serve, configured, capsys, answer
+):
+    """#762. One imaplib cannot read. Red if it is quoted."""
+    how = answer or b"* " + PASSWORD.encode()
+    port, _ = serve(mail_server, "login", how + b"\r\n")
+    configured(port)
+
+    assert main(["--debug", "folder", "list"]) == 1
+
+    shown = capsys.readouterr()
+
+    assert "could not be read" in shown.err
+    assert PASSWORD[4:] not in shown.out + shown.err
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("how", "code"),
     [

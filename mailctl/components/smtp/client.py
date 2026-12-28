@@ -30,7 +30,7 @@ import re
 import smtplib
 import ssl
 from collections.abc import Callable, Iterator, Sequence
-from typing import Protocol
+from typing import Any, Protocol
 
 from ... import MailctlError
 
@@ -75,6 +75,12 @@ WITHHELD = "[answer withheld: it may repeat part of the login]"
 # How much of the start of a password gives it away, as Secret.repeated_in
 # has it. A server may cut short what it repeats.
 TELLING = 4
+
+# What WholeLines puts before a line, so that smtplib trims no space off it.
+GUARD = b">"
+
+# The guard, and the status after it as far as there is one.
+STATUS = re.compile(rb"(?m)^" + GUARD + rb"(?:\d{3}[ -]?)?")
 
 # A bare address that is safe inside the <> of a command: ASCII, and no
 # space or bracket outside a quoted local part.
@@ -155,6 +161,35 @@ class SmtpRefusedError(MailctlError):
         self.closing = closing
 
 
+class WholeLines:
+    """What smtplib reads answers through once logged in, so that each comes
+    back whole.
+
+    smtplib drops the first four characters of every line, taking them for
+    a status. A malformed answer has its words there, and what is left of a
+    password without its start is not known for one. So each line is given
+    its first four again, for smtplib to read and drop.
+    """
+
+    # ------------------------------------------------------------------------
+    def __init__(self, file: Any):
+        self._file = file
+
+    # ------------------------------------------------------------------------
+    def readline(self, size: int) -> bytes:
+        line = self._file.readline(size)
+
+        return line and line[:4].ljust(4) + GUARD + line
+
+    # ------------------------------------------------------------------------
+    def peek(self, size: int) -> bytes:
+        return self._file.peek(size)
+
+    # ------------------------------------------------------------------------
+    def close(self) -> None:
+        self._file.close()
+
+
 # ----------------------------------------------------------------------------
 def connection_lost(error: BaseException) -> bool:
     """Whether the connection ``error`` came from is gone: lost, or closed
@@ -175,9 +210,10 @@ def connection_lost(error: BaseException) -> bool:
 
 # ----------------------------------------------------------------------------
 def _words(reply: bytes) -> str:
-    """The server's words on one line, with nothing a terminal would act
+    """The server's words on one line, without the statuses
+    :class:`WholeLines` leaves in, and with nothing a terminal would act
     on."""
-    text = reply.decode("utf-8", "replace")
+    text = STATUS.sub(b"", reply).decode("utf-8", "replace")
 
     return " ".join(
         "".join(char if char.isprintable() else " " for char in text).split()
@@ -241,6 +277,21 @@ def _base64(login: bytes) -> str:
 def _base64_start(login: bytes) -> str:
     """The base64 of ``login`` that stays the same whatever follows it."""
     return _base64(login)[: len(login) * 8 // 6]
+
+
+# ----------------------------------------------------------------------------
+def _repeats_ascii(words: str, password: bytes) -> bool:
+    """Whether ``words`` hold the first four ASCII characters in a row of
+    ``password``, in any case and whatever the backslashes.
+
+    A server may escape a character that is not ASCII, in more ways than can
+    be listed, but the ASCII beside it stays as it is.
+    """
+    run = re.search(rb"[ -~]{%d}" % TELLING, password.replace(b"\\", b""))
+
+    return run is not None and (
+        run[0].decode("ascii").casefold() in words.replace("\\", "").casefold()
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -401,6 +452,7 @@ class SmtpSession:
 
             raise self._lost(f"{what} -- {exc}.") from exc
 
+        client.file = WholeLines(client.file)
         self.client = client
         self._log("logged in")
 
@@ -521,11 +573,15 @@ class SmtpSession:
     def _said(self, reply: bytes) -> str:
         """The server's words, unless they may repeat part of the login.
 
-        Two limits are accepted. An answer that shows only the middle or the
-        end of the password, or a form of it other than those the login
-        methods send, is not caught. And leaving an answer out tells someone
-        who knows the server's usual words that the password may start like
-        them.
+        Four limits are accepted. An answer that shows only the middle or
+        the end of the password, or a form of it other than those the login
+        methods send, is not caught. Nor is one that escapes the characters
+        of a password that are not ASCII, where it has no four in a row that
+        are: no list of the ways to escape them would be whole. A status is
+        shown even so, and is the first three characters of a password that
+        starts with digits and is sent as the whole answer. And leaving an
+        answer out tells someone who knows the server's usual words that the
+        password may start like them, or hold them where it is not ASCII.
         """
         words = _words(reply)
 
@@ -533,11 +589,15 @@ class SmtpSession:
             return words
 
         # As it came as well, since a password may hold what tidying the
-        # words took out.
-        came = reply.decode("utf-8", "replace")
+        # words took out, or start where a status goes.
+        came = re.sub(rb"(?m)^" + GUARD, b"", reply).decode("utf-8", "replace")
+        said = f"{came}\n{words}"
+        user, password = self._credentials(self._sent)
 
-        if self._sent.repeated_in(f"{came}\n{words}") or _repeats_encoded(
-            words, *self._credentials(self._sent)
+        if (
+            self._sent.repeated_in(said)
+            or _repeats_ascii(said, password)
+            or _repeats_encoded(said, user, password)
         ):
             return WITHHELD
 
