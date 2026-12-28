@@ -25,6 +25,7 @@ from test_submission import ELSEWHERE, delivered, tls
 from mailctl import MailctlError, engine
 from mailctl.config import load_config
 from mailctl.providers.base import SEND
+from mailctl.providers.mxroute import MxrouteTransport
 from mailctl.utilities import send
 from mailctl.utilities.compose import Address, build_reply
 from mailctl.utilities.messages import read_message
@@ -338,6 +339,48 @@ def test_a_folder_renumbered_before_the_send_marks_nothing(account, asked):
     assert result.answered.error is not None
     assert result.answered.error.fields == {"met": "uidvalidity_changed"}
     assert marks(account) == [set()]
+    assert delivered(account.server, asked, made.subject)
+
+
+# ----------------------------------------------------------------------------
+def test_a_folder_remade_as_the_mark_is_made_marks_nothing(
+    account, asked, monkeypatch
+):
+    """The folder is remade once the look at it has passed and the store is
+    next (#773). Red if the store is not held to the numbering the original
+    was read under: the new UID 1 is then marked as answered."""
+    store = MxrouteTransport.add_flags
+    sending = MxrouteTransport.send_message
+    remade, sent = [], []
+
+    def remake_then_store(self, *args, **kwargs):
+        with account.imap() as client:
+            client.delete_folder(FOLDER)
+            client.create_folder(FOLDER)
+
+        remade.append(account.append(FOLDER, question(asked)))
+
+        return store(self, *args, **kwargs)
+
+    def counted(self, *args):
+        sent.append(args)
+
+        return sending(self, *args)
+
+    monkeypatch.setattr(MxrouteTransport, "add_flags", remake_then_store)
+    monkeypatch.setattr(MxrouteTransport, "send_message", counted)
+
+    made, result = reply_to(account, 1)
+
+    assert remade == [1], "the new folder did not reuse UID 1"
+    assert marks(account) == [set()]
+    assert (result.answered.marked, result.answered.reason) == (
+        False,
+        "answered_failed",
+    )
+    assert result.answered.error is not None
+    assert result.answered.error.fields == {"met": "uidvalidity_changed"}
+    assert len(sent) == 1
     assert delivered(account.server, asked, made.subject)
 
 

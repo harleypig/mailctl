@@ -13,6 +13,7 @@ Moved 2 messages from 'INBOX' to 'Bin'.
 ('login', 'user@example.com')
 ('select_folder', 'INBOX', True)
 ('fetch', (3, 1))
+('select_folder', 'INBOX', True)
 ('select_folder', 'INBOX', False)
 ('move', (3, 1), 'Bin')
 ('logout',)

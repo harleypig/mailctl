@@ -40,6 +40,33 @@ FEATURES:
   can see of it today is four new error codes, `answered_failed`,
   `answered_not_kept`, `answered_unconfirmed`, and `answered_unexpected`.
 
+BUG FIXES:
+
+* **If a folder is deleted and made again before you confirm a change,
+  mailctl no longer changes the wrong message in it** ([#773]). A new
+  folder numbers its messages from 1 again, so the number of the message you
+  chose could now name another one. mailctl checked for this, but from what
+  it already had open, so it missed it, changed the other message, and
+  reported success. **Where the change was a permanent delete, the other
+  message was lost for good**: `mail delete --discard`, `filter apply
+  --discard`, or `mail delete` in the trash folder.
+  * **Affected:** mailctl 1.2.1 or older, with `mail mark`, `mail move`,
+    `mail delete`, and `filter apply`. Another mail program had to delete the
+    folder, make it again, and put mail in it while mailctl waited at its
+    `[y/N]` question. In the API and the terminal UI, this had to happen
+    between showing you the change and making it.
+  * **Now** mailctl asks the mail server again before it changes anything,
+    and checks again as it makes each change. The command is refused with
+    `uidvalidity_changed`, the error it was already meant to give, and,
+    except as below, the new message is left alone.
+  * **What remains:** one very small gap. If the folder is made again in the
+    instant between mailctl's last check and a move, the server may still
+    move the new message. This can happen with `mail move`, `mail delete` to
+    the trash, and `filter apply --move-to`. The message is moved, not
+    deleted. Permanent deletes, flag changes and copies sent in that gap were
+    refused by our test server. Our test server does apply the move;
+    MXroute's has not been tested.
+
 ## 1.2.1
 
 SECURITY:
@@ -3061,6 +3088,7 @@ NOTES:
 [#742]: https://github.com/harleypig/mailctl/issues/742
 [#533]: https://github.com/harleypig/mailctl/issues/533
 [#762]: https://github.com/harleypig/mailctl/issues/762
+[#773]: https://github.com/harleypig/mailctl/issues/773
 [#535]: https://github.com/harleypig/mailctl/issues/535
 [#536]: https://github.com/harleypig/mailctl/issues/536
 [#537]: https://github.com/harleypig/mailctl/issues/537

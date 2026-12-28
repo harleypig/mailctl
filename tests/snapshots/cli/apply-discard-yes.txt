@@ -17,6 +17,7 @@ Deleted 2 message(s) from 'INBOX'
 ('select_folder', 'INBOX', True)
 ('search', [['FROM', 'noreply@github.com']])
 ('fetch', (1, 2, 3))
+('select_folder', 'INBOX', True)
 ('select_folder', 'INBOX', False)
 ('add_flags', (1, 2), (b'\\Deleted',))
 ('uid_expunge', (1, 2))

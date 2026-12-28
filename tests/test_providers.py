@@ -594,7 +594,7 @@ class FakeTransport(Transport):
     def search_messages(self, folder, expression):
         return sorted(self.messages)
 
-    def uidvalidity(self, folder):
+    def uidvalidity(self, folder, fresh=False):
         return self.validity.get(folder, 42)
 
     def fetch_headers(self, uids, folder):
@@ -620,17 +620,17 @@ class FakeTransport(Transport):
     def apply_mail(self, plan):
         return MailActionResult(moved=plan.count)
 
-    def copy_messages(self, folder, uids, destination):
+    def copy_messages(self, folder, uids, destination, uidvalidity=None):
         return len(uids)
 
     def append_message(self, folder, source, flags):
         self.appended.append((folder, source, tuple(flags)))
 
-    def add_flags(self, folder, uids, flags):
+    def add_flags(self, folder, uids, flags, uidvalidity=None):
         for uid in uids:
             self.flags[uid] = (*self.flags.get(uid, ()), *flags)
 
-    def remove_flags(self, folder, uids, flags):
+    def remove_flags(self, folder, uids, flags, uidvalidity=None):
         for uid in uids:
             self.flags[uid] = tuple(
                 flag for flag in self.flags.get(uid, ()) if flag not in flags

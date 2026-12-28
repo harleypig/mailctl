@@ -35,6 +35,7 @@ from ... import MailctlError
 from .alerts import ServerAlert, alert_in_line, alert_in_text
 from .folders import case_variant_hint, same_folder, selectable
 from .messages import (
+    BULK_CHUNK,
     FetchedMessage,
     MailActionPlan,
     MailActionResult,
@@ -57,6 +58,9 @@ __all__ = [
     "Revealable",
     "connection_lost",
 ]
+
+# How a write refused by its own SELECT ends. A command may make several.
+UNSENT = "This change was not sent; any the command made before it stays made."
 
 # Every FETCH item here leaves \Seen alone. BODY[...] and RFC822 /
 # RFC822.TEXT set it (RFC 3501 6.4.5); the .PEEK forms and the metadata
@@ -1242,15 +1246,17 @@ class ImapSession:
         first chunk raises :class:`PartialExecution` with the counts. Of
         several messages, the error's ``fields`` name the UIDs ``done``,
         those of the chunk that ``failed``, and those ``left`` unsent.
+        Where opening the folder for a chunk fails, none of that chunk was
+        sent, so it is ``left``. Where that is the first chunk, the error
+        is raised as it is, naming no UIDs.
 
         Nothing here asks the user anything: whether a plan should run at
         all is the caller's decision, already made by the time this is
-        called.
+        called. A chunk is refused where the source no longer has the
+        plan's UIDVALIDITY (:meth:`_select_for_write`).
         """
         if plan.is_empty:
             return MailActionResult()
-
-        self._select(plan.source, readonly=False)
 
         flags = [flag.encode() for flag in plan.flags]
         done = MailActionResult()
@@ -1258,18 +1264,22 @@ class ImapSession:
         sent = 0
 
         for chunk in chunked(plan.uids):
+            failed: list[int] = []
+
             try:
+                self._select_for_write(plan.source, plan.uidvalidity)
+                failed = chunk
                 step = self._execute_chunk(plan, chunk, flags)
 
             except MailctlError as exc:
-                if plan.count == 1:
+                if plan.count == 1 or not (sent or failed):
                     raise
 
                 reached = {
                     **exc.fields,
                     "done": plan.uids[:sent],
-                    "failed": chunk,
-                    "left": plan.uids[sent + len(chunk) :],
+                    "failed": failed,
+                    "left": plan.uids[sent + len(failed) :],
                 }
 
                 if not sent:
@@ -1366,7 +1376,89 @@ class ImapSession:
         self._selected_validity = _validity(response)
 
     # ------------------------------------------------------------------------
-    def uidvalidity(self, folder: str) -> int | None:
+    def _select_for_write(
+        self, folder: str, expected: int | None, readonly: bool = False
+    ) -> None:
+        """Select ``folder`` afresh for a write by UID, refusing it unless
+        the UIDVALIDITY this selection reports is ``expected``.
+
+        A folder selected before now may have been deleted and made again
+        since, and goes on answering as it was. Checking the selection the
+        write goes out on leaves only the time between this SELECT and the
+        write's commands. A server may still apply one to a folder made
+        again in that time: Dovecot does for MOVE, though not for STORE or
+        COPY. None checks nothing.
+        """
+        self._select(folder, readonly=readonly)
+
+        current = self._selected_validity
+
+        if expected is None or current == expected:
+            return
+
+        if current is None:
+            raise MailctlError(
+                f"the server reports no UIDVALIDITY for {folder!r}, so UIDs "
+                f"valid under {expected} cannot be checked. {UNSENT}",
+                code="no_uidvalidity",
+                fields={"folder": folder},
+            )
+
+        raise MailctlError(
+            f"the UIDs for {folder!r} were valid under UIDVALIDITY "
+            f"{expected}, but the folder's is now {current}: the server has "
+            f"renumbered it, so they may name other messages. {UNSENT}",
+            code="uidvalidity_changed",
+            fields={
+                "folder": folder,
+                "given": expected,
+                "current": current,
+                "operation": "mail search",
+            },
+        )
+
+    # ------------------------------------------------------------------------
+    def _checked_chunks(
+        self,
+        folder: str,
+        uids: list[int],
+        uidvalidity: int | None,
+        readonly: bool = False,
+    ) -> Iterator[list[int]]:
+        """``uids`` in chunks, ``folder`` selected and checked for each
+        (:meth:`_select_for_write`) just before it is given. A refusal after
+        the first is ``partial_execution``, with the UIDs as
+        :meth:`execute` names them."""
+        sent = 0
+
+        for chunk in chunked(uids):
+            try:
+                self._select_for_write(folder, uidvalidity, readonly)
+
+            except MailctlError as exc:
+                if not sent:
+                    raise
+
+                why = str(exc).rstrip(".")
+
+                raise MailctlError(
+                    f"{why} -- stopped part-way: {sent} of {len(uids)} "
+                    f"message(s) were fully processed, in batches of "
+                    f"{BULK_CHUNK}; later batches were not touched.",
+                    code="partial_execution",
+                    fields={
+                        **exc.fields,
+                        "done": uids[:sent],
+                        "failed": [],
+                        "left": uids[sent:],
+                    },
+                ) from exc
+
+            yield chunk
+            sent += len(chunk)
+
+    # ------------------------------------------------------------------------
+    def uidvalidity(self, folder: str, fresh: bool = False) -> int | None:
         """The UIDVALIDITY of ``folder``: what its UIDs are valid under.
 
         A UID names one message only together with this value (RFC 9051
@@ -1375,8 +1467,17 @@ class ImapSession:
         so the folder's own selection is where it is read: the one this
         connection holds already, or an EXAMINE made now, which a read that
         follows keeps using. None when the server reported none.
+
+        The selection this connection already holds gives the value that
+        UIDs read from it are valid under, even once another client has
+        deleted the folder and made it again. ``fresh`` makes an EXAMINE
+        now, which shows that.
         """
-        self._ensure_selected(folder)
+        if fresh:
+            self._select(folder, readonly=True)
+
+        else:
+            self._ensure_selected(folder)
 
         return self._selected_validity
 
@@ -1412,19 +1513,33 @@ class ImapSession:
 
     # ------------------------------------------------------------------------
     def add_folder_flags(
-        self, folder: str, uids: list[int], flags: list[str]
+        self,
+        folder: str,
+        uids: list[int],
+        flags: list[str],
+        uidvalidity: int | None = None,
     ) -> None:
-        """STORE +FLAGS on ``uids`` in ``folder``, selected read-write."""
+        """STORE +FLAGS on ``uids`` in ``folder``, selected read-write, and
+        refused where that selection's UIDVALIDITY is not ``uidvalidity``.
+        ``uidvalidity`` None checks nothing."""
         client = self._require_client()
-        self._store_flags(folder, uids, flags, client.add_flags, "set")
+        self._store_flags(
+            folder, uids, flags, uidvalidity, client.add_flags, "set"
+        )
 
     # ------------------------------------------------------------------------
     def remove_folder_flags(
-        self, folder: str, uids: list[int], flags: list[str]
+        self,
+        folder: str,
+        uids: list[int],
+        flags: list[str],
+        uidvalidity: int | None = None,
     ) -> None:
-        """STORE -FLAGS on ``uids`` in ``folder``, selected read-write."""
+        """STORE -FLAGS, otherwise as :meth:`add_folder_flags`."""
         client = self._require_client()
-        self._store_flags(folder, uids, flags, client.remove_flags, "clear")
+        self._store_flags(
+            folder, uids, flags, uidvalidity, client.remove_flags, "clear"
+        )
 
     # ------------------------------------------------------------------------
     def _store_flags(
@@ -1432,6 +1547,7 @@ class ImapSession:
         folder: str,
         uids: list[int],
         flags: list[str],
+        uidvalidity: int | None,
         store: Callable,
         verb: str,
     ) -> None:
@@ -1440,22 +1556,21 @@ class ImapSession:
         if not uids or not flags:
             return
 
-        self._select(folder, readonly=False)
         self._log(f"{verb} {flags} on {len(uids)} message(s) in {folder!r}")
 
         encoded = [flag.encode() for flag in flags]
 
-        try:
-            with self._waiting(self.write_timeout):
-                for chunk in chunked(uids):
+        for chunk in self._checked_chunks(folder, uids, uidvalidity):
+            try:
+                with self._waiting(self.write_timeout):
                     store(chunk, encoded)
 
-        except (IMAPClientError, OSError) as exc:
-            raise MailctlError(
-                f"could not {verb} flags in {folder!r} -- {exc}"
-                f"{_write_outcome(exc)}",
-                code="flags_failed",
-            ) from exc
+            except (IMAPClientError, OSError) as exc:
+                raise MailctlError(
+                    f"could not {verb} flags in {folder!r} -- {exc}"
+                    f"{_write_outcome(exc)}",
+                    code="flags_failed",
+                ) from exc
 
     # ------------------------------------------------------------------------
     def move(self, uids: list[int], destination: str) -> int:
@@ -1506,9 +1621,15 @@ class ImapSession:
 
     # ------------------------------------------------------------------------
     def copy_messages(
-        self, folder: str, uids: list[int], destination: str
+        self,
+        folder: str,
+        uids: list[int],
+        destination: str,
+        uidvalidity: int | None = None,
     ) -> int:
-        """COPY ``uids`` from ``folder`` into ``destination``.
+        """COPY ``uids`` from ``folder`` into ``destination``, refused where
+        the folder's UIDVALIDITY is not ``uidvalidity``. ``uidvalidity``
+        None checks nothing.
 
         The originals are left as they were: nothing is flagged
         ``\\Deleted`` and nothing is expunged. The copies carry the
@@ -1521,30 +1642,32 @@ class ImapSession:
         if not uids:
             return 0
 
-        self._ensure_selected(folder)
         self._log(f"COPY {len(uids)} message(s) to {destination!r}")
 
         copied = 0
 
-        try:
-            with self._waiting(self.write_timeout):
-                for chunk in chunked(uids):
+        for chunk in self._checked_chunks(
+            folder, uids, uidvalidity, readonly=True
+        ):
+            try:
+                with self._waiting(self.write_timeout):
                     client.copy(chunk, destination)
-                    copied += len(chunk)
 
-        except (IMAPClientError, OSError) as exc:
-            done = (
-                f" {copied} of {len(uids)} were copied before it failed, "
-                f"and copying again would copy them a second time."
-                if copied
-                else ""
-            )
+            except (IMAPClientError, OSError) as exc:
+                done = (
+                    f" {copied} of {len(uids)} were copied before it failed, "
+                    f"and copying again would copy them a second time."
+                    if copied
+                    else ""
+                )
 
-            raise MailctlError(
-                f"could not copy messages to {destination!r} -- {exc}"
-                f"{_write_outcome(exc)}.{done}",
-                code="copy_failed",
-            ) from exc
+                raise MailctlError(
+                    f"could not copy messages to {destination!r} -- {exc}"
+                    f"{_write_outcome(exc)}.{done}",
+                    code="copy_failed",
+                ) from exc
+
+            copied += len(chunk)
 
         return copied
 

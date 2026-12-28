@@ -85,6 +85,9 @@ class MailActionPlan:
     caller decides whether to render it, confirm it, or execute it -- which
     is what makes a dry run a matter of not calling ``execute``, rather than
     of a flag changing what some deeper function prints.
+
+    ``uidvalidity`` is what the source's UIDs must still be valid under when
+    the plan is executed, or None to check nothing.
     """
 
     source: str
@@ -92,6 +95,7 @@ class MailActionPlan:
     flags: list[str]
     discard: bool
     messages: list[MessageSummary] = field(default_factory=list)
+    uidvalidity: int | None = None
 
     # ------------------------------------------------------------------------
     @property
@@ -162,7 +166,13 @@ class PartialExecution(MailctlError):
         # finds what is left. The COPY fallback is the exception: a batch
         # can be copied and not yet expunged, so it still matches in the
         # source and a re-run copies it a second time.
-        if fallback:
+        if not fields["failed"]:
+            advice = (
+                "Running the same command again searches again, so mail "
+                "already moved or deleted is not matched twice."
+            )
+
+        elif fallback:
             advice = (
                 f"The failing batch may have been copied to {destination!r} "
                 f"but not yet removed from the source (this server has no "
@@ -179,8 +189,10 @@ class PartialExecution(MailctlError):
                 "set stays set."
             )
 
+        why = str(cause).rstrip(".")
+
         super().__init__(
-            f"{cause} -- stopped part-way: {done} of {total} message(s) were "
+            f"{why} -- stopped part-way: {done} of {total} message(s) were "
             f"fully processed, in batches of {BULK_CHUNK}; later batches were "
             f"not touched. {advice}",
             code=code,

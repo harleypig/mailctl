@@ -7,6 +7,16 @@ new UIDVALIDITY, and every UID from before may then name another message.
 RFC 4549 section 4.1 has a client drop what it remembered and cancel what
 it meant to do with those UIDs, which is what a refusal here does.
 
+A plan's UIDs are held to this twice when it is carried out. First
+:func:`recheck_uidvalidity` asks the server afresh, before anything is
+written to the folder, though a pass over several may have changed earlier
+ones: the connection may still have the folder open as it was when the plan
+was made, and that would answer with the old value. Then each
+write by UID is handed the value too, and the transport refuses it unless
+the folder it opens for that write still has it. That narrows the gap to the
+time between opening the folder and the write's own commands, in which a
+server may still apply a move to a folder made again.
+
 Only a provider declaring the ``uidvalidity`` capability can be checked; a
 pin given to one that does not is refused rather than ignored.
 """
@@ -79,14 +89,42 @@ def check_uidvalidity(
     for reporting. Otherwise the value the folder reports must equal it,
     and a host that reports none cannot vouch for the UIDs, so it is
     refused too. Read-only; called before the UIDs are used for anything.
+
+    The value may come from the folder as this connection has it open. UIDs
+    read next on the connection are valid under that value, so it is the one
+    a plan records. To carry a plan out, use :func:`recheck_uidvalidity`.
     """
     if expected is None:
         return current_uidvalidity(session, folder)
 
     require_pinnable(session, expected)
 
-    current = session.transport.uidvalidity(folder)
+    return _held_to(folder, expected, session.transport.uidvalidity(folder))
 
+
+# ----------------------------------------------------------------------------
+def recheck_uidvalidity(
+    session: Session, folder: str, expected: int | None
+) -> None:
+    """Refuse a plan's UIDs as :func:`check_uidvalidity` does, but ask the
+    server about ``folder`` now, whatever this connection has open.
+
+    Called before anything is written to ``folder``; in a pass over several,
+    earlier folders may already be done. ``expected`` None, a
+    plan made where the host reports no value, checks nothing.
+    """
+    if expected is None:
+        return
+
+    require_pinnable(session, expected)
+    _held_to(
+        folder, expected, session.transport.uidvalidity(folder, fresh=True)
+    )
+
+
+# ----------------------------------------------------------------------------
+def _held_to(folder: str, expected: int, current: int | None) -> int:
+    """``current``, refused unless it is ``expected``."""
     if current is None:
         raise MailctlError(
             f"the server reports no UIDVALIDITY for {folder!r}, so UIDs "
@@ -156,7 +194,7 @@ def stale(folder: str, given: int, current: int) -> MailctlError:
         f"the UIDs for {folder!r} were valid under UIDVALIDITY {given}, but "
         f"the folder's is now {current}: the server has renumbered it, so "
         f"they may name other messages. None was used, and nothing was "
-        f"changed.",
+        f"changed with them.",
         code="uidvalidity_changed",
         fields={
             "folder": folder,

@@ -447,9 +447,9 @@ def _mark_answered(
     could not connect or log in, this does not try to: that could send a
     refused password again (#704 - refused login repeated).
 
-    A folder made again between the check and the mark, about one round trip
-    apart, can still have the wrong message marked (#773 - a check that can
-    be out of date).
+    The mark itself is held to the folder's UIDVALIDITY too, so where the
+    folder is made again after the check, the mark is refused and nothing is
+    marked (#773 - a check that can be out of date).
     """
     original, reason = plan.answered.original, plan.answered.reason
 
@@ -469,7 +469,10 @@ def _mark_answered(
             return AnsweredResult(True, "")
 
         session.transport.add_flags(
-            original.folder, [original.uid], [ANSWERED]
+            original.folder,
+            [original.uid],
+            [ANSWERED],
+            original.uidvalidity,
         )
         accepted = True
 

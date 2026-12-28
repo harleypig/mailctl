@@ -12,6 +12,7 @@ Marked 1 message(s) in 'INBOX'.
 ('login', 'user@example.com')
 ('select_folder', 'INBOX', True)
 ('fetch', (3,))
+('select_folder', 'INBOX', True)
 ('select_folder', 'INBOX', False)
 ('remove_flags', (3,), (b'\\Seen', b'\\Flagged', b'$Todo'))
 ('logout',)

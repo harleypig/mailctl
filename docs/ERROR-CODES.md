@@ -274,7 +274,7 @@ all come before the message is handed over, so it was not sent.
 | `answered_unconfirmed` | the message was sent, but mailctl could not tell whether the message it answers was marked as answered, because the connection was lost or the check failed, so the mark may be there. Do not send the message again |
 | `answered_unexpected` | the message was sent, but mailctl met an error it did not expect while marking the message it answers, so the mark may be there. Do not send the message again |
 | `delete_failed` | deleting messages failed |
-| `partial_execution` | a pass over existing mail, or a move or delete of several messages, stopped part-way |
+| `partial_execution` | a pass over existing mail, or a mark, move, or delete of several messages, stopped part-way |
 | `filterset_list_failed` | listing the filter sets failed |
 | `filterset_read_failed` | reading a filter set failed |
 | `filterset_not_utf8` | the filter set is not UTF-8 |
@@ -301,7 +301,10 @@ three lists of UIDs: `done`, the ones finished; `failed`, the ones being
 sent when it failed, which may or may not have been changed; and `left`, the
 ones never sent. The code is `partial_execution` where any were done, and
 otherwise the failure's own: `move_failed`, `delete_failed`, or
-`flags_failed`. A `filter apply` that copies, with `--keep`, names none.
+`flags_failed`. A `mail mark`, or a `filter apply` that copies, with
+`--keep`, names them only where the folder could not be opened again for a
+later batch, as when it was renumbered: `partial_execution`, with `failed`
+empty.
 
 **A mail server that stops answering ends in one of these codes, not in a
 wait with no end.** mailctl gives up when the server sends nothing for 15

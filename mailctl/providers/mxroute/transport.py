@@ -313,8 +313,8 @@ class MxrouteTransport(Transport):
         return self._imap().raw_search(folder, expression)
 
     # ------------------------------------------------------------------------
-    def uidvalidity(self, folder: str) -> int | None:
-        return self._imap().uidvalidity(folder)
+    def uidvalidity(self, folder: str, fresh: bool = False) -> int | None:
+        return self._imap().uidvalidity(folder, fresh)
 
     # ------------------------------------------------------------------------
     def fetch_headers(
@@ -342,9 +342,15 @@ class MxrouteTransport(Transport):
 
     # ------------------------------------------------------------------------
     def copy_messages(
-        self, folder: str, uids: list[int], destination: str
+        self,
+        folder: str,
+        uids: list[int],
+        destination: str,
+        uidvalidity: int | None = None,
     ) -> int:
-        return self._imap().copy_messages(folder, uids, destination)
+        return self._imap().copy_messages(
+            folder, uids, destination, uidvalidity
+        )
 
     # ------------------------------------------------------------------------
     def append_message(
@@ -354,15 +360,23 @@ class MxrouteTransport(Transport):
 
     # ------------------------------------------------------------------------
     def add_flags(
-        self, folder: str, uids: list[int], flags: list[str]
+        self,
+        folder: str,
+        uids: list[int],
+        flags: list[str],
+        uidvalidity: int | None = None,
     ) -> None:
-        self._imap().add_folder_flags(folder, uids, flags)
+        self._imap().add_folder_flags(folder, uids, flags, uidvalidity)
 
     # ------------------------------------------------------------------------
     def remove_flags(
-        self, folder: str, uids: list[int], flags: list[str]
+        self,
+        folder: str,
+        uids: list[int],
+        flags: list[str],
+        uidvalidity: int | None = None,
     ) -> None:
-        self._imap().remove_folder_flags(folder, uids, flags)
+        self._imap().remove_folder_flags(folder, uids, flags, uidvalidity)
 
     # ------------------------------------------------------------------------
     def message_headers(self, folder: str, uid: int) -> Message | None:

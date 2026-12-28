@@ -18,6 +18,7 @@ Moved 2 message(s) from 'INBOX' to 'INBOX.Lists'
 ('select_folder', 'INBOX', True)
 ('search', [['FROM', 'noreply@github.com']])
 ('fetch', (1, 2, 3))
+('select_folder', 'INBOX', True)
 ('select_folder', 'INBOX', False)
 ('move', (1, 2), 'INBOX.Lists')
 ('logout',)
