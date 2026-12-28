@@ -244,6 +244,16 @@ def one_line(text: str) -> str:
 
 
 @dataclass(frozen=True)
+class Original:
+    """Which message a reply answers: its UID in ``folder``, valid under
+    ``uidvalidity``, which is None where the host reports none."""
+
+    folder: str
+    uid: int
+    uidvalidity: int | None = None
+
+
+@dataclass(frozen=True)
 class OutgoingMessage:
     """A plain-text message to be sent, as fields a front-end can show and
     change; :meth:`as_bytes` is what is sent.
@@ -257,6 +267,10 @@ class OutgoingMessage:
     ``recipients``. ``unreadable`` is each recipient of the original that
     was left out because its address could not be read, for a front-end to
     show; it is never sent, and is untrusted text.
+
+    ``answers`` is the message this one replies to, to be marked as
+    answered once this one is sent; None where it is no reply, or the
+    original was not read from a folder. It is never sent.
     """
 
     sender: Address
@@ -269,6 +283,7 @@ class OutgoingMessage:
     in_reply_to: str = ""
     references: tuple[str, ...] = ()
     unreadable: tuple[str, ...] = ()
+    answers: Original | None = None
 
     # ------------------------------------------------------------------------
     @property
@@ -442,6 +457,12 @@ def build_reply(
         in_reply_to=in_reply_to,
         references=references,
         unreadable=tuple(dict.fromkeys(unreadable)),
+        # A message parsed from bytes alone has no UID.
+        answers=(
+            Original(original.folder, original.uid, original.uidvalidity)
+            if original.uid
+            else None
+        ),
     )
 
 

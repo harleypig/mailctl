@@ -401,6 +401,14 @@ class MxrouteTransport(Transport):
             return None
 
     # ------------------------------------------------------------------------
+    def message_flags(self, folder: str, uid: int) -> tuple[str, ...] | None:
+        try:
+            return self._imap().fetch_message_flags(folder, uid)
+
+        except imap_component.NoSuchMessage:
+            return None
+
+    # ------------------------------------------------------------------------
     def sort_messages(
         self,
         folder: str,

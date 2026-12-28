@@ -1096,6 +1096,13 @@ class Transport(ABC):
 
     @abstractmethod
     @classified(Operation(READ, MAIL))
+    def message_flags(self, folder: str, uid: int) -> tuple[str, ...] | None:
+        """One message's flags as the host keeps them, read afresh; None
+        where ``folder`` holds no message ``uid``. A :meth:`uidvalidity`
+        that follows is as fresh."""
+
+    @abstractmethod
+    @classified(Operation(READ, MAIL))
     def sort_messages(
         self,
         folder: str,

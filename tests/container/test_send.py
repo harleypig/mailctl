@@ -1,5 +1,5 @@
-"""mailctl sending through a real submission server (#533), and keeping a
-copy in the sent folder (#536).
+"""mailctl sending through a real submission server (#533), keeping a copy
+in the sent folder (#536), and marking the message a reply answers (#537).
 
 No command sends yet (#538), so these tests call the utility a front-end
 will call, on a session opened from the settings as a front-end opens one.
@@ -12,6 +12,7 @@ import base64
 import email.policy
 import logging
 import smtplib
+import subprocess
 import uuid
 from email import message_from_bytes
 
@@ -25,6 +26,8 @@ from mailctl import MailctlError, engine
 from mailctl.config import load_config
 from mailctl.providers.base import SEND
 from mailctl.utilities import send
+from mailctl.utilities.compose import Address, build_reply
+from mailctl.utilities.messages import read_message
 
 pytestmark = pytest.mark.container
 
@@ -243,6 +246,150 @@ def test_a_refused_copy_is_reported_and_the_message_goes_once(account):
         client.select_folder("INBOX", readonly=True)
 
         assert len(client.search(f'SUBJECT "{made.subject}"')) == 1
+
+
+# ############################################################################
+# Marking the message a reply answers
+# ############################################################################
+
+FOLDER = "Shop"
+
+
+# ----------------------------------------------------------------------------
+def question(sender: str) -> bytes:
+    """A message to answer."""
+    return message(sender, "you@example.test").as_bytes()
+
+
+# ----------------------------------------------------------------------------
+def reply_to(account, uid: int, before_send=lambda: None):
+    """Read ``uid``, answer it as a front-end does, call ``before_send``,
+    and send the reply, all in one session; the reply and the result."""
+    config = load_config(argparse.Namespace())
+
+    with engine.connect(config) as session:
+        original = read_message(session, FOLDER, uid)
+        made = build_reply(original, Address(account.user), text="Yes.\n")
+        plan = send.plan_send(session, made, send.plan_copy(session, config))
+
+        # A front-end may show the original while the reply is written,
+        # which leaves its folder selected.
+        read_message(session, FOLDER, uid)
+        before_send()
+
+        return made, send.execute_send(session, plan)
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture
+def asked(account):
+    """A folder holding two messages from a customer: the first, which a
+    reply answers, and another, which it must leave alone."""
+    customer = new_user()
+
+    with account.imap() as client:
+        client.create_folder(SENT)
+        client.create_folder(FOLDER)
+
+    assert account.append(FOLDER, question(customer), [b"\\Flagged"]) == 1
+    assert account.append(FOLDER, question(customer)) == 2
+
+    return customer
+
+
+# ----------------------------------------------------------------------------
+def marks(account) -> list[set[bytes]]:
+    """The flags of each message in the folder."""
+    return [set(flags) for _, flags in held(account, FOLDER)]
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_leaves_the_original_answered(account, asked):
+    made, result = reply_to(account, 1)
+
+    assert result.answered == send.AnsweredResult(True, "")
+    assert result.copy.kept is True
+    assert marks(account) == [{b"\\Flagged", b"\\Answered"}, set()]
+    assert delivered(account.server, asked, made.subject)
+
+
+# ----------------------------------------------------------------------------
+def test_a_folder_renumbered_before_the_send_marks_nothing(account, asked):
+    """Another client deletes the folder and makes it again, so UID 1 is
+    another message. Red if the numbering is not checked. Taking it from the
+    folder as this session last opened it is mostly red here too, but not
+    every time; ``test_one_message_s_flags_are_read_on_a_fresh_selection`` is
+    what holds that."""
+
+    def remake():
+        with account.imap() as client:
+            client.delete_folder(FOLDER)
+            client.create_folder(FOLDER)
+
+        assert account.append(FOLDER, question(asked)) == 1
+
+    made, result = reply_to(account, 1, remake)
+
+    assert (result.answered.marked, result.answered.reason) == (
+        False,
+        "answered_failed",
+    )
+    assert str(result.answered.error).startswith("the message was sent, but")
+    assert result.answered.error is not None
+    assert result.answered.error.fields == {"met": "uidvalidity_changed"}
+    assert marks(account) == [set()]
+    assert delivered(account.server, asked, made.subject)
+
+
+# ----------------------------------------------------------------------------
+def test_an_original_deleted_before_the_send_is_reported(account, asked):
+    def delete():
+        with account.imap() as client:
+            client.select_folder(FOLDER)
+            client.delete_messages([1])
+            client.uid_expunge([1])
+
+    made, result = reply_to(account, 1, delete)
+
+    assert (result.answered.marked, result.answered.reason) == (
+        False,
+        "answered_failed",
+    )
+    assert result.answered.error is not None
+    assert result.answered.error.fields == {"met": "no_such_message"}
+    assert marks(account) == [set()]
+    assert delivered(account.server, asked, made.subject)
+
+
+# ----------------------------------------------------------------------------
+def test_a_folder_that_became_read_only_is_reported(account, asked):
+    """The folder's directories lose their write permission between the
+    plan and the send."""
+
+    def lock():
+        path = f"/srv/vmail/{account.user}/Maildir/.{FOLDER}"
+        subprocess.run(
+            [
+                "docker",
+                "exec",
+                account.server.container,
+                *("chmod", "-R", "a-w", path),
+            ],
+            check=True,
+            capture_output=True,
+        )
+
+    made, result = reply_to(account, 1, lock)
+
+    assert (result.answered.marked, result.answered.reason) == (
+        False,
+        "answered_failed",
+    )
+    assert str(result.answered.error).startswith("the message was sent, but")
+    assert result.answered.error is not None
+    assert result.answered.error.fields == {"met": "folder_unopenable"}
+    assert marks(account) == [{b"\\Flagged"}, set()]
+    assert delivered(account.server, asked, made.subject)
 
 
 # ----------------------------------------------------------------------------

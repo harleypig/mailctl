@@ -1700,6 +1700,19 @@ class ImapSession:
         return data.get(b"BODY[]") or b"", flag_names(data.get(b"FLAGS"))
 
     # ------------------------------------------------------------------------
+    def fetch_message_flags(self, folder: str, uid: int) -> tuple[str, ...]:
+        """Return one message's flags as the server keeps them.
+
+        ``folder`` is selected again, even where it is already. The value
+        ``uidvalidity`` then gives is the folder's as it is now, and a flag
+        the server took only until the folder was next selected (RFC 9051
+        section 7.1, PERMANENTFLAGS) is not among the flags.
+        """
+        data = self._fetch_one(folder, uid, ["FLAGS"])
+
+        return flag_names(data.get(b"FLAGS"))
+
+    # ------------------------------------------------------------------------
     def _fetch_one(self, folder: str, uid: int, items: list[str]) -> dict:
         """FETCH ``items`` for one UID from ``folder``, selected read-only."""
         client = self._require_client()
