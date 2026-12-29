@@ -140,6 +140,13 @@ tests/container/test_image.py` ([#387][i387]).
   Nothing is marked, and the result says so, where, after the plan was made,
   the original's folder was deleted and made again, the original itself was
   deleted, or the folder became read-only.
+- **Replying** (`test_reply.py`, #538 - the reply command). `mail reply` run
+  whole: the reply delivered once, its copy kept, and the original marked;
+  sent as the alias the message came to on a domain that allows it, with the
+  host's caution shown, and refused on one that does not, with nothing sent,
+  copied, or marked; and a dry run changing nothing. Where another client
+  deletes the sent folder, or remakes the original's, at the question, the
+  reply is still sent and the lost copy or mark is reported.
 - **A plan whose folder is remade** (`test_stale_plan.py`, [#773 - a stale
   plan's wrong message][i773]). Another client deletes the folder and makes it
   again between plan and execute, while mailctl's connection still has the old

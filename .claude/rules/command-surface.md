@@ -134,6 +134,37 @@ not exist is refused, never made ([#547 - move or delete one message][i547],
 `message`, which scripts read; with several it has `count` and `messages`. In
 the API the parameter decides, `uid` or `uids`, whatever the list's length.
 
+**`mail reply UID --text FILE|-` sends one reply, once** (#538 - the reply
+command). It shows the whole reply, asks, sends, keeps a copy, and marks the
+original as answered. `--json` prints the plan, so it needs `--dry-run`.
+
+- **The exit status says whether the message went**, because a script that
+  repeats a failure would send it twice. 0 is a message sent, a dry run, or a
+  no at the question; a copy not kept, a mark not made, or a report that could
+  not be printed is a warning, still 0. 1 is a failure with nothing sent, and
+  its text says so. 2 is a command line refused before anything ran. 5
+  (`SEND_UNKNOWN`) is a message that was, or may have been, sent by a command
+  that then failed. 130 is an interrupt at any point, and the text says which.
+- **`args.sending` holds how far the send has got**, and `main` words every
+  failure and interrupt from it: `NOTHING_SENT` from the parser's defaults,
+  `MAYBE_SENT` just before the send, `SENT_REST_UNKNOWN` from `on_accepted`,
+  then `SENT`. Between the first two, stdout is flushed, so that output that
+  cannot be written stops the run while nothing has gone. At `MAYBE_SENT` only
+  a code in `NOT_TAKEN` exits 1. Add a code there only where it proves that
+  the server never took the message. A new command that sends sets
+  `args.sending` in the same way.
+- **What the host's documentation says against an address is a warning, never
+  a refusal** (operator, 2026-12-28: *"caution is fine, don't block"*;
+  [providers.md](providers.md)). The server's own refusal is exit 1.
+- **`--as-recipient` is refused where no header names the address the message
+  was sent to**, coded `no_sender`. It never falls back to the mailbox's own
+  address, which the user asked not to write from.
+- **`--text` refuses a file the run reads its password from**, coded
+  `credential_file`, on standard input too: the text is shown and sent. The
+  path is checked before the file is opened, and the open file again. No error
+  quotes the value of `--text` or an invalid `--from`, since either may be a
+  misplaced password.
+
 **`folder rename` reports what it could not finish, and exits non-zero.** A
 subscription change that fails is reported and the next one tried. After a
 refused login or a failed connection, no other change is tried and the account
