@@ -238,7 +238,7 @@ async def test_ctrl_s_before_the_rows_are_in(scene, monkeypatch):
 @pytest.mark.parametrize(
     "early",
     [
-        lambda: Select.Changed(Select([("a", "a")], id="from"), "a"),
+        lambda: Select.Changed(Select[Any]([], id="from"), Select.NULL),
         lambda: Checkbox.Changed(Checkbox("all", id="to-all"), True),
         lambda: Input.Changed(Input(id="to"), "ann@shop.example"),
         lambda: Input.Blurred(Input(id="to"), "ann@shop.example"),
