@@ -27,7 +27,11 @@ from mailctl.config import load_config
 from mailctl.providers.base import SEND
 from mailctl.providers.mxroute import MxrouteTransport
 from mailctl.utilities import send
-from mailctl.utilities.compose import Address, build_reply
+from mailctl.utilities.compose import (
+    Address,
+    build_reply,
+    read_reply_parts,
+)
 from mailctl.utilities.messages import read_message
 
 pytestmark = pytest.mark.container
@@ -270,7 +274,9 @@ def reply_to(account, uid: int, before_send=lambda: None):
 
     with engine.connect(config) as session:
         original = read_message(session, FOLDER, uid)
-        made = build_reply(original, Address(account.user), text="Yes.\n")
+        made = build_reply(
+            read_reply_parts(original), Address(account.user), text="Yes.\n"
+        )
         plan = send.plan_send(session, made, send.plan_copy(session, config))
 
         # A front-end may show the original while the reply is written,

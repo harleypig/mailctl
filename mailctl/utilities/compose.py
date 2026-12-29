@@ -178,6 +178,34 @@ def read_recipients(
 
 
 # ----------------------------------------------------------------------------
+def given_recipients(
+    to: Iterable[str], cc: Iterable[str]
+) -> tuple[tuple[Address, ...], tuple[Address, ...]]:
+    """The To and Cc a user gave, as :func:`read_recipients` reads each;
+    refused, naming the place of each that cannot be read.
+
+    By place and never quoted: it may be a password given to the wrong
+    option.
+    """
+    to_read, to_unreadable = read_recipients(to)
+    cc_read, cc_unreadable = read_recipients(cc)
+    places = [
+        f"{field} address {place}"
+        for field, found in (("To", to_unreadable), ("Cc", cc_unreadable))
+        for place in found
+    ]
+
+    if places:
+        raise MailctlError(
+            f"no e-mail address could be read at {', '.join(places)}",
+            code="recipient_unreadable",
+            fields={"to": to_unreadable, "cc": cc_unreadable},
+        )
+
+    return to_read, cc_read
+
+
+# ----------------------------------------------------------------------------
 def _holds_more(entry: str, address: Address) -> bool:
     """Whether ``entry`` holds, outside quotes, an address besides
     ``address`` or a group's name. An address given as its own name is
@@ -319,7 +347,8 @@ class OutgoingMessage:
     to; whatever sends the message refuses one with no
     ``recipients``. ``unreadable`` is each recipient of the original that
     was left out because its address could not be read, for a front-end to
-    show; it is never sent, and is untrusted text.
+    show; it is never sent, and is untrusted text. ``unreadable_in`` says,
+    in the same order, whether each would have been in ``to`` or ``cc``.
 
     ``answers`` is the message this one replies to, to be marked as
     answered once this one is sent; None where it is no reply, or the
@@ -336,6 +365,7 @@ class OutgoingMessage:
     in_reply_to: str = ""
     references: tuple[str, ...] = ()
     unreadable: tuple[str, ...] = ()
+    unreadable_in: tuple[str, ...] = ()
     answers: Original | None = None
 
     # ------------------------------------------------------------------------
@@ -482,69 +512,165 @@ def _new_message_id(sender: Address) -> str:
 # ############################################################################
 
 
+@dataclass(frozen=True)
+class ReplyParts:
+    """What a message read gives a reply to it, whatever the reply says.
+
+    ``author`` is who its From names. ``to`` is its Reply-To, or its From
+    where there is no Reply-To. ``recipients`` is everyone in its To and Cc,
+    and ``own`` the account's addresses, in lower case.
+
+    ``unreadable`` is each entry of the headers ``to`` came from that could
+    not be read, and ``others_unreadable`` the same for ``others``; both are
+    untrusted text. ``reply_to_unreadable`` says it asked for replies at an
+    address that could not be read, so ``to`` is its From. ``quote`` is the
+    original under a line saying who wrote it and when, "" where it has no
+    text.
+    """
+
+    original: MessageContent
+    author: tuple[Address, ...]
+    to: tuple[Address, ...]
+    recipients: tuple[Address, ...]
+    own: frozenset[str]
+    unreadable: tuple[str, ...]
+    others_unreadable: tuple[str, ...]
+    reply_to_unreadable: bool
+    subject: str
+    quote: str
+
+    # ------------------------------------------------------------------------
+    @property
+    def others(self) -> tuple[Address, ...]:
+        """Whom a reply to all that goes to ``to`` adds in Cc."""
+        return self.others_beside(self.to)[0]
+
+    # ------------------------------------------------------------------------
+    def others_beside(
+        self, to: Iterable[Address]
+    ) -> tuple[tuple[Address, ...], tuple[Address, ...]]:
+        """The recipients a reply to all that goes to ``to`` adds in Cc, and
+        those it leaves out as the account's own."""
+        in_to = {address.key for address in to}
+        rest = [item for item in self.recipients if item.key not in in_to]
+
+        return (
+            tuple(item for item in rest if item.key not in self.own),
+            tuple(item for item in rest if item.key in self.own),
+        )
+
+
+# ----------------------------------------------------------------------------
+def read_reply_parts(
+    original: MessageContent, own: Collection[str] = ()
+) -> ReplyParts:
+    """What ``original`` gives a reply to it. ``own`` is the account's
+    addresses, compared without regard to case. Never raises on what the
+    original holds."""
+    headers = raw_headers(original.source)
+
+    def addresses(
+        *names: str,
+    ) -> tuple[tuple[Address, ...], tuple[str, ...]]:
+        read = [
+            read_addresses(value)
+            for name in names
+            for value in headers.get(name, ())
+        ]
+
+        return (
+            _distinct(address for found, _ in read for address in found),
+            tuple(dict.fromkeys(entry for _, bad in read for entry in bad)),
+        )
+
+    author, author_unreadable = addresses("from")
+    asked, unreadable = addresses("reply-to")
+    reply_to_unreadable = bool(unreadable) and not asked
+    recipients, others_unreadable = addresses("to", "cc")
+    to = asked or author
+
+    if not asked:
+        unreadable = tuple(dict.fromkeys((*unreadable, *author_unreadable)))
+
+    return ReplyParts(
+        original,
+        author,
+        to,
+        recipients,
+        frozenset(address.lower() for address in own),
+        unreadable,
+        others_unreadable,
+        reply_to_unreadable,
+        _reply_subject(original.header("Subject")),
+        _quote(original, author),
+    )
+
+
 # ----------------------------------------------------------------------------
 def build_reply(
-    original: MessageContent,
+    parts: ReplyParts,
     sender: Address,
     *,
     to_all: bool = False,
-    own: Collection[str] = (),
+    to: Iterable[Address] | None = None,
+    cc: Iterable[Address] | None = None,
     text: str = "",
+    quote: bool = True,
     now: datetime | None = None,
 ) -> OutgoingMessage:
-    """A reply to ``original`` from ``sender``, ready to edit or send.
+    """A reply from ``sender`` to the message ``parts`` was read from, ready
+    to edit or send.
 
-    It goes to the original's Reply-To, or its From where there is no
-    Reply-To. With ``to_all`` the original's other recipients are in Cc,
-    less ``sender`` and every address in ``own`` (the account's addresses),
-    compared without regard to case.
+    It goes to ``parts.to``; with ``to_all``, everyone else the original was
+    sent to is in Cc, less ``sender`` and the account's own addresses.
+    ``to`` and ``cc``, where given, each take the place of what would be
+    filled in, and are never left out, even an address of the account's own;
+    someone in both is in To.
 
-    ``text`` is placed above the quoted original. ``now`` is the reply's
-    date, the current time unless given. Never raises on what the original
-    holds.
+    ``text`` is placed above the quoted original, or is the whole body where
+    ``quote`` is false. ``now`` is the reply's date, the current time unless
+    given.
     """
-    headers = raw_headers(original.source)
-    unreadable: list[str] = []
+    original = parts.original
+    unreadable: dict[str, str] = {}
 
-    def addresses(*names: str) -> tuple[Address, ...]:
-        found: list[Address] = []
+    if to is None:
+        to = parts.to
+        unreadable |= dict.fromkeys(parts.unreadable, "to")
 
-        for name in names:
-            for value in headers.get(name, ()):
-                readable, others = read_addresses(value)
-                found += readable
-                unreadable.extend(others)
+    to = _distinct(to)
 
-        return _distinct(found)
+    if cc is None:
+        cc = ()
 
-    to = addresses("reply-to") or addresses("from")
-    cc: tuple[Address, ...] = ()
+        if to_all:
+            others, _ = parts.others_beside(to)
+            cc = [item for item in others if item.key != sender.key]
 
-    if to_all:
-        left_out = {
-            sender.key,
-            *(address.lower() for address in own),
-            *(address.key for address in to),
-        }
-        cc = tuple(
-            address
-            for address in addresses("to", "cc")
-            if address.key not in left_out
-        )
+            for entry in parts.others_unreadable:
+                unreadable.setdefault(entry, "cc")
 
+    in_to = {address.key for address in to}
     in_reply_to, references = _thread(original)
 
     return OutgoingMessage(
         sender=sender,
         to=to,
-        cc=cc,
-        subject=_reply_subject(original.header("Subject")),
-        body=_reply_body(original, text, headers.get("from", ())),
+        cc=tuple(
+            address for address in _distinct(cc) if address.key not in in_to
+        ),
+        subject=parts.subject,
+        body=(
+            "\n".join([text.rstrip("\n"), "", parts.quote])
+            if quote and parts.quote
+            else text
+        ),
         message_id=_new_message_id(sender),
         date=now or datetime.now().astimezone(),
         in_reply_to=in_reply_to,
         references=references,
-        unreadable=tuple(dict.fromkeys(unreadable)),
+        unreadable=tuple(unreadable),
+        unreadable_in=tuple(unreadable.values()),
         # A message parsed from bytes alone has no UID.
         answers=(
             Original(original.folder, original.uid, original.uidvalidity)
@@ -616,15 +742,13 @@ def _thread(original: MessageContent) -> tuple[str, tuple[str, ...]]:
 
 
 # ----------------------------------------------------------------------------
-def _reply_body(
-    original: MessageContent, text: str, senders: Iterable[str]
-) -> str:
-    """``text``, then the original quoted under a line saying who wrote it
-    and when. An original with no text is not quoted."""
+def _quote(original: MessageContent, author: tuple[Address, ...]) -> str:
+    """The original quoted under a line saying who wrote it and when, ""
+    where it has no text."""
     quoted = body_text(original.body).strip("\n")
 
     if not quoted.strip():
-        return text
+        return ""
 
     lines = [
         # A line already quoted keeps its marks together: ">> ".
@@ -632,19 +756,14 @@ def _reply_body(
         for line in quoted.split("\n")
     ]
 
-    return "\n".join(
-        [text.rstrip("\n"), "", _attribution(original, senders), *lines, ""]
-    )
+    return "\n".join([_attribution(original, author), *lines, ""])
 
 
 # ----------------------------------------------------------------------------
-def _attribution(original: MessageContent, senders: Iterable[str]) -> str:
+def _attribution(original: MessageContent, author: tuple[Address, ...]) -> str:
     """``On Thu 17 Dec 2026 09:14, Ann Buyer wrote:``, the time as the
     sender's own clock had it; without a date where none can be read."""
-    authors = [
-        author for value in senders for author in read_addresses(value)[0]
-    ]
-    who = (authors[0].name or authors[0].address) if authors else "the sender"
+    who = (author[0].name or author[0].address) if author else "the sender"
 
     try:
         sent = parsedate_to_datetime(original.header("Date"))

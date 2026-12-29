@@ -276,3 +276,30 @@ def test_a_folder_remade_at_the_question_marks_nothing(
     assert len(received(account, customer, subject)) == 1
     assert len(held(account, SENT)) == 1
     assert [flags for _, flags in held(account, FOLDER)] == [()]
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_goes_to_whom_the_user_names_without_the_original(
+    account, sends, text
+):
+    """Red if ``--to`` is added to the original's sender, ``--cc`` is lost,
+    or ``--no-quote`` still quotes."""
+    _, subject = ask(account, account.user)
+    first, second = new_user(), new_user()
+
+    result = reply(
+        account, text, "--to", first, "--cc", second, "--no-quote", "--yes"
+    )
+
+    assert (result.code, result.err) == (0, "")
+    assert sends == [account.user]
+
+    for user in (first, second):
+        (source,) = received(account, user, subject)
+        arrived = message_from_bytes(source, policy=email.policy.default)
+
+        assert (arrived["To"], arrived["Cc"]) == (first, second)
+        assert arrived.get_content().splitlines() == [
+            "Ja, für 40.",
+            ".a line starting with a dot",
+        ]

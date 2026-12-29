@@ -327,15 +327,24 @@ def test_each_address_says_what_the_host_documents_of_it():
     )
 
     assert send_as_addresses(mxroute(), config) == (
-        SendAs(Address(MAILBOX), True, "allowed", REJECTIONS_PAGE),
+        SendAs(Address(MAILBOX), True, "allowed", REJECTIONS_PAGE, True),
         SendAs(
             Address("Sales@Example.com"),
             False,
             "needs_host_setting",
             ALIAS_PAGE,
+            True,
         ),
-        SendAs(Address("me@example.org"), False, "not_allowed", ALIAS_PAGE),
-        SendAs(Address("x@sub.example.com"), False, "not_allowed", ALIAS_PAGE),
+        SendAs(
+            Address("me@example.org"), False, "not_allowed", ALIAS_PAGE, True
+        ),
+        SendAs(
+            Address("x@sub.example.com"),
+            False,
+            "not_allowed",
+            ALIAS_PAGE,
+            True,
+        ),
     )
 
 
@@ -356,6 +365,22 @@ def test_an_address_the_setting_does_not_name_can_be_asked_about():
     asked = send_as(mxroute(), CONFIG, Address("me@example.org"))
 
     assert (asked.own, asked.says) == (False, "not_allowed")
+    assert not asked.configured
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("address", "expected"),
+    [
+        ("Mailbox@Example.com", True),
+        ("sales@example.com", True),
+        ("help@example.com", False),
+    ],
+)
+def test_only_the_settings_make_an_address_configured(address, expected):
+    config = Config(user=MAILBOX, send_as=(ALIAS.upper(),))
+
+    assert send_as(mxroute(), config, Address(address)).configured is expected
 
 
 # ----------------------------------------------------------------------------
@@ -364,8 +389,8 @@ def test_a_provider_that_documents_nothing_says_so():
     config = Config(user=MAILBOX, send_as=(ALIAS,))
 
     assert send_as_addresses(session, config) == (
-        SendAs(Address(MAILBOX), True, "undocumented", ""),
-        SendAs(Address(ALIAS), False, "undocumented", ""),
+        SendAs(Address(MAILBOX), True, "undocumented", "", True),
+        SendAs(Address(ALIAS), False, "undocumented", "", True),
     )
     assert session.opened == ()
 
@@ -376,7 +401,7 @@ def test_a_user_that_is_no_address_leaves_nothing_to_compare_with():
     config = Config(user="mailbox", send_as=(ALIAS,))
 
     assert send_as_addresses(mxroute(), config) == (
-        SendAs(Address(ALIAS), False, "undocumented", ""),
+        SendAs(Address(ALIAS), False, "undocumented", "", True),
     )
 
 

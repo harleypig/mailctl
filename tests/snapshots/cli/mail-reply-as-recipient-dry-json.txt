@@ -9,9 +9,16 @@ exit: 0
     "folder": "INBOX",
     "uid": 4,
     "uidvalidity": 1727000000,
+    "author": [
+      {
+        "name": "Ann Buyer",
+        "address": "ann@shop.example"
+      }
+    ],
     "from": {
       "address": "sales@example.com",
       "own": false,
+      "configured": false,
       "header": "Envelope-to",
       "documented": "needs_host_setting",
       "reference": "https://docs.mxroute.com/docs/send-as-alias.html"
@@ -20,6 +27,7 @@ exit: 0
       {
         "address": "sales@example.com",
         "own": false,
+        "configured": false,
         "header": "Envelope-to",
         "documented": "needs_host_setting",
         "reference": "https://docs.mxroute.com/docs/send-as-alias.html"
@@ -27,6 +35,7 @@ exit: 0
       {
         "address": "user@example.com",
         "own": true,
+        "configured": true,
         "header": null,
         "documented": "allowed",
         "reference": "https://docs.mxroute.com/docs/troubleshooting/smtp-rejections.html"
@@ -40,6 +49,8 @@ exit: 0
     ],
     "cc": [],
     "unreadable": [],
+    "unreadable_in": [],
+    "left_out": [],
     "reply_to_unreadable": false,
     "only_to_self": false,
     "subject": "Re: Quote for 40 units",

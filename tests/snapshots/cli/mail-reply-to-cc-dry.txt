@@ -1,0 +1,32 @@
+$ mailctl mail reply 5 --text - --to Bob <bob@shop.example>, user@example.com --cc eve@shop.example --cc x@example.org --dry-run
+exit: 0
+--- stdout
+Replying to message 5 in 'INBOX':
+  From:    user@example.com
+  To:      Bob <bob@shop.example>, user@example.com
+  Cc:      eve@shop.example, x@example.org
+  Subject: Re: Quote for 40 units
+
+Hi Ann,
+
+40 units are 12.00 each.
+
+On Tue 03 Feb 2026 04:05, Ann Buyer wrote:
+> Could you quote 40 units?
+
+A copy will be kept in 'Sent'.
+Message 5 will be marked as answered.
+The reply goes to:
+  To:      Bob <bob@shop.example>, user@example.com
+  Cc:      eve@shop.example, x@example.org
+[dry-run] would send this reply from user@example.com to 4 recipients; nothing was sent.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (5,))
+('logout',)
+--- smtp calls

@@ -679,7 +679,8 @@ def initialize(server: Server, params: Params, _ident: object) -> dict:
     ``log`` asks for the protocol chatter as ``log`` notifications.
     ``old_name`` is what the rename from ``mxfilter`` left behind, by name
     and place, as the CLI warns of it before every command. ``account``
-    names the login and the host it is made on; no credential is in it.
+    names the login, the host it is made on, and the addresses it is set to
+    send from; no credential is in it.
     """
     log = params.take("log", bool, False)
     params.done()
@@ -704,6 +705,16 @@ def initialize(server: Server, params: Params, _ident: object) -> dict:
     )
     server.config, server.session, server._log = config, session, log
 
+    account: tuple[utilities.identities.SendAs, ...] = ()
+    refused = None
+
+    # A bad ``send_as`` stops sending, never the client's start.
+    try:
+        account = utilities.identities.send_as_addresses(session, config)
+
+    except MailctlError as exc:
+        refused = exc
+
     return {
         "protocol": PROTOCOL_VERSION,
         "json_version": json_output.JSON_VERSION,
@@ -714,7 +725,11 @@ def initialize(server: Server, params: Params, _ident: object) -> dict:
             utilities.migration.check_legacy_settings(config),
             utilities.migration.check_config_dir(),
         ),
-        "account": {"user": config.user, "host": config.host},
+        "account": {
+            "user": config.user,
+            "host": config.host,
+            "sending": json_output.sending(account, refused),
+        },
     }
 
 
@@ -875,6 +890,25 @@ def mail_view(server: Server, params: Params, _ident: object) -> dict:
 
 
 # ----------------------------------------------------------------------------
+def mail_reply_start(server: Server, params: Params, _ident: object) -> dict:
+    """How a reply to message ``uid`` in ``folder`` begins, before the user
+    has written anything: whom it could be from and would go to, its subject,
+    and the quoted original. A read: no plan is kept, and the message is not
+    marked read. ``uidvalidity`` as for ``mail.view``."""
+    session, config = server._open()
+    uid = params.take("uid", int)
+    folder = params.take("folder", str, config.source_folder)
+    uidvalidity = params.take("uidvalidity", int, None)
+    params.done()
+
+    return json_output.reply_start(
+        utilities.reply.start_reply(
+            session, config, folder, uid, uidvalidity=uidvalidity
+        )
+    )
+
+
+# ----------------------------------------------------------------------------
 def mail_reply_plan(server: Server, params: Params, _ident: object) -> dict:
     """Plan ``mail reply``: a reply saying ``text`` to message ``uid`` in
     ``folder``, read without marking it read, and nothing sent.
@@ -882,7 +916,9 @@ def mail_reply_plan(server: Server, params: Params, _ident: object) -> dict:
     ``text`` is the text itself and never a path, so nothing on this host
     is read for it. ``from`` is the address to reply from; ``as_recipient``
     true takes the one the message was sent to. ``to_all`` adds its other
-    recipients. ``uidvalidity`` as for ``mail.move.plan``."""
+    recipients. ``to`` and ``cc``, lists as for ``mail.send.plan``, take the
+    place of whom the original would fill in, and ``quote`` false makes
+    ``text`` the whole body. ``uidvalidity`` as for ``mail.move.plan``."""
     session, config = server._open()
     uid = params.take("uid", int)
     text = params.take("text", str)
@@ -891,11 +927,19 @@ def mail_reply_plan(server: Server, params: Params, _ident: object) -> dict:
     sender = params.take("from", str, None)
     as_recipient = params.take("as_recipient", bool, False)
     to_all = params.take("to_all", bool, False)
+    to = params.take("to", list, None)
+    cc = params.take("cc", list, None)
+    quote = params.take("quote", bool, True)
     params.done()
 
     if sender is not None and as_recipient:
         raise RpcError(
             INVALID_PARAMS, "give either 'from' or 'as_recipient', not both"
+        )
+
+    if cc is not None and to_all:
+        raise RpcError(
+            INVALID_PARAMS, "give either 'cc' or 'to_all', not both"
         )
 
     plan = utilities.reply.plan_reply(
@@ -908,6 +952,9 @@ def mail_reply_plan(server: Server, params: Params, _ident: object) -> dict:
         sender=sender,
         as_recipient=as_recipient,
         to_all=to_all,
+        to=to,
+        cc=cc,
+        quote=quote,
     )
 
     return {
@@ -2334,6 +2381,7 @@ METHODS: dict[str, Callable[[Server, Params, object], Any]] = {
     "folder.subscribe.execute": subscription_execute(True),
     "folder.unsubscribe.plan": subscription_plan(False),
     "folder.unsubscribe.execute": subscription_execute(False),
+    "mail.reply.start": mail_reply_start,
     "mail.reply.plan": mail_reply_plan,
     "mail.reply.execute": mail_reply_execute,
     "mail.send.plan": mail_send_plan,

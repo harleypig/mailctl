@@ -44,13 +44,16 @@ class SendAs:
     ``own`` is whether it is the mailbox's own. ``says`` is what the host
     documents of this login sending as it (``ALLOWED``,
     ``NEEDS_HOST_SETTING``, ``NOT_ALLOWED``, or ``UNDOCUMENTED``), and
-    ``reference`` the page that says so, "" where none does.
+    ``reference`` the page that says so, "" where none does. ``configured``
+    is whether the user's own settings name it, as the login or in
+    ``send_as``; one only a message names may be its sender's doing.
     """
 
     address: Address
     own: bool
     says: str
     reference: str
+    configured: bool
 
 
 @dataclass(frozen=True)
@@ -134,7 +137,15 @@ def send_as(session: Session, config: Config, address: Address) -> SendAs:
     if own is not None:
         terms = session.provider.send_as.get(_kind(own, address), terms)
 
-    return SendAs(address, _same(own, address), terms.says, terms.reference)
+    is_own = _same(own, address)
+
+    return SendAs(
+        address,
+        is_own,
+        terms.says,
+        terms.reference,
+        is_own or address.key in {entry.lower() for entry in config.send_as},
+    )
 
 
 # ----------------------------------------------------------------------------

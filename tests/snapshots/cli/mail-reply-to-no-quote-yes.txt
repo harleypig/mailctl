@@ -1,0 +1,38 @@
+$ mailctl mail reply 5 --text - --to bob@shop.example --no-quote --yes
+exit: 0
+--- stdout
+Replying to message 5 in 'INBOX':
+  From:    user@example.com
+  To:      bob@shop.example
+  Subject: Re: Quote for 40 units
+
+Hi Ann,
+
+40 units are 12.00 each.
+
+A copy will be kept in 'Sent'.
+Message 5 will be marked as answered.
+Sent from user@example.com to bob@shop.example.
+Kept a copy in 'Sent'.
+Marked message 5 as answered.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (5,))
+('append', 'Sent', b'From: user@example.com\r\nTo: bob@shop.example\r\nSubject: Re: Quote for 40 units\r\nDate: <DATE>\r\nMessage-ID: <<ID>@example.com>\r\nIn-Reply-To: <q1@shop.example>\r\nReferences: <q1@shop.example>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset="utf-8"\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHi Ann,\r\n\r\n40 units are 12.00 each.\r\n', (b'\\Seen',))
+('select_folder', 'INBOX', True)
+('fetch', (5,))
+('select_folder', 'INBOX', False)
+('add_flags', (5,), (b'\\Answered',))
+('select_folder', 'INBOX', True)
+('fetch', (5,))
+('logout',)
+--- smtp calls
+('connect', 'mail.example.com', 465)
+('login',)
+('send', 'user@example.com', ('bob@shop.example',), b'From: user@example.com\r\nTo: bob@shop.example\r\nSubject: Re: Quote for 40 units\r\nDate: <DATE>\r\nMessage-ID: <<ID>@example.com>\r\nIn-Reply-To: <q1@shop.example>\r\nReferences: <q1@shop.example>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset="utf-8"\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHi Ann,\r\n\r\n40 units are 12.00 each.\r\n')
+('close',)
