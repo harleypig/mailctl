@@ -25,6 +25,11 @@ already holds, so what was shown is what runs. An id is used once:
 executed, failed, or discarded, it is gone. Only the newest
 ``PLANS_KEPT`` plans wait; making another drops the oldest, whose id is
 then refused as any used one is.
+
+A request that sends mail says whether the message went. A result means it
+did, whatever became of its copy; an error met once the send has begun
+carries ``sent`` in its data, and says the same in words
+(:meth:`Server._say_sent`).
 """
 
 import argparse
@@ -33,7 +38,7 @@ import secrets
 import sys
 import traceback
 from collections.abc import Callable, Collection
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn, TextIO, TypeGuard
@@ -262,6 +267,10 @@ class Server:
         # A backup the request in hand wrote before anything was stored.
         self._backup: str | None = None
 
+        # How far the request in hand has got with a message it sends, as
+        # ``json_output.send_failure`` takes it; None where it sends none.
+        self._sending: str | None = None
+
     # ------------------------------------------------------------------------
     def run(self) -> None:
         """Serve requests until ``shutdown`` or the end of input, then
@@ -334,6 +343,7 @@ class Server:
         self._current = ident
         self._cancel_asked = self._committed = False
         self._backup = None
+        self._sending = None
 
         try:
             if waited_cancelled:
@@ -417,7 +427,7 @@ class Server:
                 # Nothing was written: the line is built whole before it
                 # is sent, and a value no document maps is refused first.
                 self._diagnose(ident, name)
-                self.channel.fail(ident, unexpected(exc))
+                self._answer(False, ident, unexpected(exc))
 
         return name == "shutdown"
 
@@ -426,9 +436,30 @@ class Server:
         self, notification: bool, ident: object, error: RpcError
     ) -> bool:
         if not notification:
-            self.channel.fail(ident, error)
+            self.channel.fail(ident, self._say_sent(error))
 
         return False
+
+    # ------------------------------------------------------------------------
+    def _say_sent(self, error: RpcError) -> RpcError:
+        """``error`` saying whether the message was sent, where the request
+        had begun to send one: a client that took a plain error for *not
+        sent* would send the message again. ``sent`` in its data is false,
+        true, or null where the message may have gone. A cancelled request
+        stopped before the send, and its answer says that already."""
+        if self._sending is None or error.code == REQUEST_CANCELLED:
+            return error
+
+        data = dict(error.data or {})
+        refusal = data.get("error", {})
+        message, sent = json_output.send_failure(
+            error.message, refusal.get("code"), self._sending
+        )
+
+        if refusal:
+            data["error"] = {**refusal, "message": message}
+
+        return RpcError(error.code, message, {**data, "sent": sent})
 
     # ------------------------------------------------------------------------
     def _checkpoint(self, write: bool) -> None:
@@ -838,7 +869,85 @@ def mail_view(server: Server, params: Params, _ident: object) -> dict:
             )
         )
 
-    return json_output.message(content)
+    return json_output.message(
+        content, utilities.identities.sent_to(session, config, content)
+    )
+
+
+# ----------------------------------------------------------------------------
+def mail_reply_plan(server: Server, params: Params, _ident: object) -> dict:
+    """Plan ``mail reply``: a reply saying ``text`` to message ``uid`` in
+    ``folder``, read without marking it read, and nothing sent.
+
+    ``text`` is the text itself and never a path, so nothing on this host
+    is read for it. ``from`` is the address to reply from; ``as_recipient``
+    true takes the one the message was sent to. ``to_all`` adds its other
+    recipients. ``uidvalidity`` as for ``mail.move.plan``."""
+    session, config = server._open()
+    uid = params.take("uid", int)
+    text = params.take("text", str)
+    folder = params.take("folder", str, config.source_folder)
+    uidvalidity = params.take("uidvalidity", int, None)
+    sender = params.take("from", str, None)
+    as_recipient = params.take("as_recipient", bool, False)
+    to_all = params.take("to_all", bool, False)
+    params.done()
+
+    if sender is not None and as_recipient:
+        raise RpcError(
+            INVALID_PARAMS, "give either 'from' or 'as_recipient', not both"
+        )
+
+    plan = utilities.reply.plan_reply(
+        session,
+        config,
+        folder,
+        uid,
+        text,
+        uidvalidity=uidvalidity,
+        sender=sender,
+        as_recipient=as_recipient,
+        to_all=to_all,
+    )
+
+    return {
+        "plan_id": server._keep("mail reply", plan),
+        "document": json_output.reply_plan(plan),
+    }
+
+
+# ----------------------------------------------------------------------------
+def mail_reply_execute(server: Server, params: Params, ident: object) -> dict:
+    """Carry out a ``mail.reply.plan``: send the reply once, then keep its
+    copy and mark the original as answered. A result means it was sent; a
+    copy or a mark that failed is in it, never an error."""
+    session, config = server._open()
+    plan_id = params.take("plan_id", str)
+    params.done()
+    record = server._take_plan(plan_id, "mail reply").record
+
+    def accepted() -> None:
+        server._sending = json_output.SENT_REST_UNKNOWN
+
+        # A client that has gone must not cost the user the copy.
+        with suppress(OSError):
+            server._events(ident)(
+                utilities.events.MessageSent(record.send.recipients)
+            )
+
+    server._sending = json_output.MAYBE_SENT
+    result = utilities.send.execute_send(session, record.send, accepted)
+    server._sending = json_output.SENT
+
+    # A login refused after the send raises nothing, so ``handle`` never
+    # sees it; its password would fail every later request.
+    for error in (result.copy.error, result.answered.error):
+        met = None if error is None else error.__cause__
+
+        if isinstance(met, MailctlError) and password_refused(met):
+            config.forget_prompted_password()
+
+    return json_output.reply_result(record, result)
 
 
 # ----------------------------------------------------------------------------
@@ -2173,6 +2282,8 @@ METHODS: dict[str, Callable[[Server, Params, object], Any]] = {
     "folder.subscribe.execute": subscription_execute(True),
     "folder.unsubscribe.plan": subscription_plan(False),
     "folder.unsubscribe.execute": subscription_execute(False),
+    "mail.reply.plan": mail_reply_plan,
+    "mail.reply.execute": mail_reply_execute,
     "mail.mark.plan": mail_mark_plan,
     "mail.mark.execute": mail_mark_execute,
     "mail.move.plan": mail_move_plan,

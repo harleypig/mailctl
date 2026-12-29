@@ -25,7 +25,14 @@ exit: 0
     ],
     "body": "This week\n\nOne & two.",
     "body_from_html": true,
-    "attachments": []
+    "attachments": [],
+    "sent_to": [
+      {
+        "address": "user@example.com",
+        "own": true,
+        "header": null
+      }
+    ]
   }
 }
 

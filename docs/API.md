@@ -83,7 +83,7 @@ anything connects, as the command line refuses the option it hides.
 | `filterset.backups` | | the `filterset backups --json` document |
 | `folder.list` | `counts?` | the `folder list --json` document, each folder's `role` and `parent_only` included, with `counts` as `--counts` gives it |
 | `mail.search` | `folder?`, `filter?`, `raw?`, `limit?`, `sort?`, `like?`, `build_filter?`, `previews?` | the `mail search --json` document, each message with its `preview`, or with `build_filter` a filter document |
-| `mail.view` | `uid`, `folder?`, `uidvalidity?`, `raw?`, `max_bytes?` | the `mail view --json` document, or with `raw` `{"version", "source"}` (below) |
+| `mail.view` | `uid`, `folder?`, `uidvalidity?`, `raw?`, `max_bytes?` | the `mail view --json` document, `sent_to` included, or with `raw` `{"version", "source"}` (both below) |
 | `mail.senders` | `folder?`, `filter?`, `by?`, `top?`, `minimum?`, `max_messages?` | the `mail senders --json` document |
 | `server.test` | | `{"version", "test": {…}}` (below) |
 | `config.test` | `partial?` | `{"version", "test": {…}}`, `server.test`'s cut short (below) |
@@ -111,6 +111,7 @@ The pairs. Every `.plan` returns `{"plan_id", "document"}`, and every
 | `folder.create` | `folder`, `subscribe?` | `{"command", "folder", "subscribed", "subscribe_error", "by_subscription"}` |
 | `folder.rename` | `old`, `new` | `{"command", "old", "new", "filterset", "backup", "subscribed", "unsubscribed", "subscription_errors", "subscriptions_not_attempted", "ok", "checks"}` |
 | `folder.subscribe`, `folder.unsubscribe` | `folder` | `{"command", "folder", "subscribed"}` |
+| `mail.reply` | `uid`, `text`, `folder?`, `uidvalidity?`, `from?`, `as_recipient?`, `to_all?` | `{"command", "folder", "uid", "from", "recipients", "sent", "copy", "answered"}` (see *Sending a reply*) |
 | `mail.mark` | `uids`, `folder?`, `uidvalidity?`, `read?`, `flagged?`, `keywords?`, `no_keywords?` | `{"command", "folder", "added", "removed"}` |
 | `mail.move` | `uid` or `uids`, `destination`, `folder?`, `uidvalidity?`, `max_messages?` | `{"command", "folder", "destination", "uid", "moved"}`; for `uids`, `uid` gives way to `uids` |
 | `mail.delete` | `uids`, `folder?`, `uidvalidity?`, `discard?`, `max_messages?` | `{"command", "folder", "destination", "uids", "moved", "deleted"}` |
@@ -227,6 +228,15 @@ show nothing.
   with `build_filter`. These are the combinations `mail search` refuses.
   A `uid` below 1 is refused with `uid_below_one`, and one the folder does
   not hold with `no_such_message`, as `mail.view` refuses both.
+* **`mail.view`'s `sent_to`** is the addresses the message may have been
+  sent to, the likeliest first, each `{"address", "own", "header"}`. `own` is
+  whether it is the mailbox's own address, and `header` the header that names
+  it, or `null` where none does and mailctl falls back to the mailbox's own.
+  Offer to reply as the recipient where the first has a `header` and its
+  `own` is `false`: that is the address `mail.reply.plan` takes with
+  `as_recipient`. The list holds more than one only where two headers
+  disagree. It is empty where no header says which address it was and the
+  `user` setting is not a whole address.
 * **`mail.view` with `raw: true`** returns the message's source as text,
   `{"version", "source": {"uid", "folder", "uidvalidity", "size",
   "truncated", "omitted", "text"}}`, as `mail view --raw` shows it on a
@@ -545,6 +555,83 @@ was shown is what runs.
   when it started, so only a process started afterwards reads what
   moved.
 
+### Sending a reply
+
+`mail.reply.plan` builds the whole reply and sends nothing;
+`mail.reply.execute` sends it, once. Offer replying only where
+`capabilities` has `send` true.
+
+* **`text` is the reply's text itself**, never a path: mailctl opens no file
+  for it and expands nothing in it. A client that reads the text from a file
+  is the one to check that the file is the right one. A `text` that is blank
+  is refused with `text_empty`.
+* `from` is the address to reply from, with no display name, and the
+  mailbox's own unless given. `as_recipient: true` replies from the address
+  the message was sent to, and is refused with `no_sender` where no header
+  says which that was. Both together are refused with `-32602`. `to_all: true`
+  adds the original's other recipients in Cc, as `mail reply --all` does.
+* **The plan's `document`** is described in [*Output for
+  scripts*][scripting]. Show all of it before sending: who the reply is from
+  and to, the whole `body`, and what else will happen.
+* **Show every `address`, never a `name` alone.** The names come from the
+  message being answered, so whoever wrote it chose them. Before showing
+  one, remove or escape its control characters, and the Unicode characters
+  that change the direction of text, which can make an address read as
+  another.
+* **`to` may have nothing to do with who wrote the message**: it is the
+  original's Reply-To where there is one. Point out an address there that is
+  not the original's From.
+* Five more things in the plan are for the user to be told, and none of them
+  stops the reply:
+  * `from.header` is not `null`: that header of the message names the address
+    to reply from, and a header can be forged.
+  * `from.documented` is `needs_host_setting` or `not_allowed`: the mail host
+    may refuse that address, and `from.reference` is the page saying so.
+  * `from.own` is `false`: the mail host may still put the mailbox's own
+    address in a header the recipient can read, as MXroute does.
+  * `unreadable` lists recipients the reply will not go to, and
+    `reply_to_unreadable` is `true` where it goes to the original's From
+    because its Reply-To cannot be read.
+  * `only_to_self` is `true`: every recipient is one of the user's own
+    addresses.
+
+**Read `sent` to learn whether the reply was sent**, never the answer being
+an error. An error without it stopped before the send began.
+
+| Answer to `mail.reply.execute` | The reply | Do |
+|--------------------------------|-----------|----|
+| a result; its `sent` is always `true` | was sent | never send it again; show what `copy` and `answered` say |
+| an error whose `data.sent` is `false` | was not sent | show the error; a new plan may be made and sent |
+| an error whose `data.sent` is `null` | may have been sent | tell the user to check with the recipient before sending again |
+| an error whose `data.sent` is `true` | was sent, and mailctl could not say what followed | never send it again |
+| an error with no `data.sent` | this request sent nothing | show the error; for `plan_unknown`, first check what an earlier execute of the plan answered |
+
+* `data.sent` is beside `data.error`, not in it. An unexpected failure
+  (`-32603`) carries it too, and its `data` holds nothing else. The error's
+  message says the same in words, so showing it is enough.
+* An error with no `data.sent` stopped before the send began: a parameter
+  refused (`-32602`), a request cancelled (`-32800`), or `plan_unknown`.
+  **`plan_unknown` says nothing about an earlier execute of the same plan**,
+  which may have sent the reply.
+* **A copy or a mark that fails after the send is never an error.** The
+  result's `copy` is `{"kept", "folder", "reason", "error"}` and `answered`
+  is `{"marked", "reason", "error"}`. `kept` and `marked` are `true`,
+  `false`, or `null` where the server's answer was lost and nobody knows.
+  `error` is `{"message", "code", "fields"}` where the step failed, and
+  `null` otherwise. `reason` is `null` where the step was done, the code of
+  `error` where it failed, and the plan's `reason` where the plan had already
+  left it out. Where the copy failed because mailctl could not connect to
+  the mail server, securely where it must, or the server refused the login,
+  the mark is not tried, and counts as failed. The error's `message` opens by
+  saying that the reply was sent; the codes are in
+  [docs/ERROR-CODES.md][codes].
+* **A `message_sent` event comes the moment the server takes the reply**,
+  before the copy and the mark. If mailctl's process ends before it answers,
+  the reply was sent if that event came, and may have been if it did not.
+* A cancel stops the request until mailctl starts to hand the reply over, so
+  also while the login before it waits for a password. Later it is ignored,
+  and the answer comes as usual.
+
 ## The password
 
 No method takes a password, and a request with a `password` parameter is
@@ -571,12 +658,19 @@ the client, with a request of its own, the first time a server needs it:
   forgets it and asks again on the next request. It does the same when it
   could not send the password because of a character the login cannot carry
   (`credentials_not_ascii`, `credentials_not_utf8`). Both hold too where
-  `config.test` with `partial` reports the failure in its document.
+  `config.test` with `partial` reports the failure in its document, and
+  where a `mail.reply.execute` result does, in its `copy` or `answered`.
 * An empty password in the answer is refused as `no_password`, and the next
   request asks again.
 * Cancelling the request that needed the password ends the wait (see
-  *Cancelling a request*). An answer sent after that answers nothing, and
-  the next request that needs the password asks again.
+  *Cancelling a request*), unless a write has already been sent: then the
+  cancel is ignored, and the client ends the wait by declining the prompt.
+  An answer sent after the wait has ended answers nothing, and the next
+  request that needs the password asks again.
+* A prompt can come after a reply was sent, to keep its copy or to mark the
+  original. Declining it leaves `mail.reply.execute` with a result, never
+  an error: that step's `error` has `password_declined` as its
+  `fields.met`. Declining the copy's prompt can bring another, for the mark.
 * The client is holding the user's password. Never log it.
 
 ## Cancelling a request
@@ -592,7 +686,8 @@ name for it, with the id of the request to stop:
   first write.** A write may have landed, and is never sent again, so a
   request that has sent one runs to its end and is answered as usual: a
   result means it ran. One stopped in time is refused with `-32800` (see
-  *Errors*).
+  *Errors*). The login before the first write is not part of it, so a
+  request can still be stopped there.
 * **A cancel names only a request sent before it**: the one in hand, or
   one still waiting its turn ahead of it, which is then refused when its
   turn comes, without running. A cancel for any other id is ignored: one
@@ -626,6 +721,7 @@ it came from: `filter` or `mail`.
 | `filterset_uploaded` | `filterset`, `activated` | the same, once it has uploaded |
 | `filterset_activated` | `filterset` | `filterset.activate` and `filterset.deactivate`, once the switch is made; `filterset` is `null` where none runs |
 | `folder_created` | `folder`, `subscribed`, `subscribe_error`, `by_subscription` | `filter.add`, and `filter.apply` before it touches a message |
+| `message_sent` | `recipients` | `mail.reply`, once the server has taken the reply |
 | `folder_renamed` | `old`, `new`, `children` | `folder.rename` |
 | `subscription_changed` | `folder`, `subscribed` | `folder.rename` |
 | `file_moved` | `source`, `destination` | `config.migrate` |
@@ -649,6 +745,9 @@ the server was changed`, and its `data` is `{"written": false}`: no write
 was sent, though a read, such as the server's check of a filter set, may
 already have sent it text. Where the request wrote a backup before it
 stopped, `data` also carries `backup`, the backup's path.
+
+An error from `mail.reply.execute` can carry `sent` in its `data`, beside
+`error`: whether the reply was sent (see *Sending a reply*).
 
 A refusal's `data` is the error document from [*Output for
 scripts*][scripting], `{"version", "error": {"message", "code", "fields"}}`,

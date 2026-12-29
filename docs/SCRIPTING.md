@@ -21,7 +21,7 @@ exit status. `server probe --json` prints its own versioned document (see
 | `folder list` | `{"version", "delimiter", "prefix", "folders": [{"name", "subscribed", "role", "parent_only"}]}`; `role` is what the folder is for, and `parent_only` whether it only holds other folders (both below); with `--counts`, each folder also has `"messages", "unseen", "size"` (`null` where the server gave none) |
 | `mail search` | `{"version", "folder", "uidvalidity", "more", "sort", "messages": [{"uid", "received", "size", "flags", "has_attachments", "from", "subject", "folder", "preview"}]}`; `preview` is the message's opening line of text, `""` where it has none |
 | `mail senders` | `{"version", "folder", "by", "messages", "unread", "groups", "senders": [{"key", "name", "total", "unread", "unread_percent"}]}` — busiest first; `messages`, `unread`, and `groups` count everything matched, rows `--top` and `--min` left out included; `key` is `null` for mail with no address or no List-Id |
-| `mail view` | `{"version", "message": {"uid", "folder", "uidvalidity", "size", "flags", "headers": [{"name", "value"}], "body", "body_from_html", "attachments": [{"name", "content_type", "size"}]}}` |
+| `mail view` | `{"version", "message": {"uid", "folder", "uidvalidity", "size", "flags", "headers": [{"name", "value"}], "body", "body_from_html", "attachments": [{"name", "content_type", "size"}], "sent_to": [{"address", "own", "header"}]}}`; `sent_to` is the addresses the message may have been sent to, the likeliest first: `own` is whether it is the mailbox's own, and `header` the header that names it, `null` where none does |
 | `filter list` | `{"version", "filterset", "filters": [{"position", "name", "disabled", "stops", "combinator", "tests", "actions", "steps": [{"kind", "argument", "creates"}], "unmodelled", "document", "document_error", "source"}], "findings": [{"certainty", "broad", "narrow", "reason"}]}`; `document` is the filter as `filter add` takes it, `{"filter", "actions"}` (see [*API*][api]'s `filter.list`), or `null` with `document_error` saying why; `source` is the filter's own text in the filter set |
 | a write, `--dry-run` | `{"version", "plan": {"command", "changes", ...}}` — `command` is the command's path, such as `"filter add"`; what else a plan holds depends on the command |
 | `server baseline check` | `{"version", "host", "baseline", "baseline_taken", "taken", "account_recorded", "requires_known", "serious", "informational", "drift": [{"severity", "kind", "half", "name", "before", "after"}]}` |
@@ -86,6 +86,9 @@ exit status. `server probe --json` prints its own versioned document (see
   it answers; `from`, `from_choices`, `to`, `cc`, `subject`, `in_reply_to`,
   `references`, and `body`, the whole text with the quoted original; and
   `unreadable`, the recipients left out because their address cannot be read.
+  `reply_to_unreadable` is `true` where the original asks for replies at an
+  address mailctl cannot read, so that the reply goes to its From instead, and
+  `only_to_self` where every recipient is one of your own addresses.
   `from` and each of `from_choices` is `{"address", "own", "header",
   "documented", "reference"}`: `own` is whether it is the mailbox's own;
   `header` is the header of the original that says the original was sent to

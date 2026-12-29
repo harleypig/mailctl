@@ -18,12 +18,13 @@ from typing import TypeGuard
 
 import pytest
 
-from mailctl import MailctlError
+from mailctl import MailctlError, json_output
 from mailctl.api import protocol
 from mailctl.api import server as server_module
 from mailctl.api.protocol import (
     INVALID_PARAMS,
     PARSE_ERROR,
+    REQUEST_CANCELLED,
     Channel,
     ClientGone,
     InputFull,
@@ -638,6 +639,45 @@ def served(*lines: bytes) -> tuple[Server, io.BytesIO]:
 
 
 # ----------------------------------------------------------------------------
+def test_a_send_stopped_by_a_cancel_is_answered_as_any_cancel_is():
+    """The checkpoint raises only before the message goes. Red if the
+    answer says the message may have been sent."""
+    server, _out = served()
+    server._sending = json_output.MAYBE_SENT
+    cancelled = RpcError(REQUEST_CANCELLED, "cancelled", {"written": False})
+
+    assert server._say_sent(cancelled) is cancelled
+
+
+# ----------------------------------------------------------------------------
+def test_a_failure_between_the_send_and_its_result_says_it_was_sent(
+    monkeypatch,
+):
+    """Red if the server taking the reply is not noted at once: the answer
+    then says that it only may have been sent."""
+
+    def execute_send(_session, _plan, on_accepted):
+        on_accepted()
+
+        raise ValueError("unforeseen")
+
+    monkeypatch.setattr(
+        server_module.utilities.send, "execute_send", execute_send
+    )
+    server, out = served()
+    monkeypatch.setattr(server, "_open", lambda: (None, None))
+    sending = argparse.Namespace(recipients=("ann@shop.example",))
+    plan_id = server._keep("mail reply", argparse.Namespace(send=sending))
+
+    server.handle(request(7, "mail.reply.execute", {"plan_id": plan_id}))
+
+    error = json.loads(out.getvalue().splitlines()[-1])["error"]
+
+    assert error["code"] == -32603
+    assert error["data"] == {"sent": True}
+
+
+# ----------------------------------------------------------------------------
 def test_a_plan_of_another_command_is_refused_and_left_waiting():
     """Checked before it is taken: an execute of the wrong command must
     not cost the plan its right one."""
@@ -726,8 +766,13 @@ def test_an_error_whose_fields_cannot_be_sent_keeps_its_code_and_goes_on(
 # ############################################################################
 
 
-def request(ident: object, method: str) -> dict:
-    return {"jsonrpc": "2.0", "id": ident, "method": method, "params": {}}
+def request(ident: object, method: str, params: dict | None = None) -> dict:
+    return {
+        "jsonrpc": "2.0",
+        "id": ident,
+        "method": method,
+        "params": params or {},
+    }
 
 
 def cancel_of(ident: object) -> dict:

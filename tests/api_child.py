@@ -41,6 +41,14 @@ instead, ``silent`` never answers it, and ``unreachable`` is refused
 before any login. ``write_drops`` names a mail write whose next call
 resets the connection.
 
+A message sent is appended to ``smtp_sent``, as its sender, recipients, and
+text. ``smtp_fails`` is what the submission server does instead: a code of
+``SMTP_FAILS``, before it has the message, or ``"unconfirmed"`` or
+``"crash"``, once it has. Where ``client_leaves`` is set, nobody reads this
+process's stdout from the moment that server has the message. Where
+``result_breaks`` is set, what a reply did is a document that cannot be
+written.
+
 The items each IMAP FETCH asks for are appended to the file's
 ``imap_fetches``, so a test can see what was never read.
 
@@ -52,7 +60,7 @@ capabilities, comma separated, the provider is to declare false, so a
 test reaches the refusal a provider without them meets.
 
 The file's ``hold`` slows a request down so a test can cancel it in
-flight: it maps a double's method (``fetch``, ``create_folder``,
+flight: it maps a double's method (``fetch``, ``append``, ``create_folder``,
 ``getscript_bytes``, ``checkscript``, ``putscript``) to how many of its
 next calls wait.
 Each such call appends the method's name to ``held``, then waits until
@@ -79,15 +87,22 @@ from conftest import FakeIMAPClient
 from imapclient.exceptions import IMAPClientError, LoginError
 from shared.whole_file import write_whole
 
-from mailctl import api
+from mailctl import api, json_output
 from mailctl.components.imap import client as imap_client
 from mailctl.components.managesieve import client as sieve_client
+from mailctl.components.smtp.client import (
+    SmtpAuthenticationError,
+    SmtpConnectionError,
+    SmtpRefusedError,
+)
 from mailctl.providers import registry
+from mailctl.providers.mxroute import smtp as mxroute_smtp
 
 # Every IMAP command the double takes that changes the mailbox.
 IMAP_WRITES = (
     "add_flags",
     "remove_flags",
+    "append",
     "move",
     "copy",
     "uid_expunge",
@@ -295,6 +310,76 @@ class FileSieveClient:
         return f'"SIEVE" "{listed}"\r\n'.encode()
 
 
+# How the submission server refuses, by the ``smtp_fails`` that asks for it.
+SMTP_FAILS = {
+    "sender_refused": SmtpRefusedError(
+        "sender",
+        550,
+        "From header is not permitted for your login",
+        sender_barred=True,
+        code="send_refused",
+    ),
+    "send_refused": SmtpRefusedError(
+        "content", 451, "Try again later", code="send_refused"
+    ),
+}
+
+
+class FileSmtpSession:
+    """``SmtpSession`` over the state file: what it takes is kept there."""
+
+    # ------------------------------------------------------------------------
+    def __init__(self, *, username, password, **_kwargs):
+        self.username = username
+        self.password = password
+
+    # ------------------------------------------------------------------------
+    def open(self) -> None:
+        if not accepted(self.password().reveal(), "send"):
+            raise SmtpAuthenticationError(
+                self.username, "SMTP 535", code="auth_failed"
+            )
+
+    # ------------------------------------------------------------------------
+    def noop(self) -> None:
+        pass
+
+    # ------------------------------------------------------------------------
+    def close(self) -> None:
+        pass
+
+    # ------------------------------------------------------------------------
+    def send(self, sender, recipients, source) -> str:
+        state = load()
+        how = state.get("smtp_fails")
+
+        if how in SMTP_FAILS:
+            raise SMTP_FAILS[how]
+
+        state.setdefault("smtp_sent", []).append(
+            [sender, list(recipients), source.decode("ascii")]
+        )
+        save(state)
+
+        if state.get("client_leaves"):
+            unread, stdout = os.pipe()
+            os.close(unread)
+            # The API has sent sys.stdout to stderr by now.
+            os.dup2(stdout, 1)
+
+        if how == "unconfirmed":
+            raise SmtpConnectionError(
+                "no usable answer came back. It may have been sent: check "
+                "with the recipient before sending it again.",
+                code="send_unconfirmed",
+            )
+
+        if how == "crash":
+            raise ValueError("unforeseen")
+
+        return "taken"
+
+
 # ----------------------------------------------------------------------------
 def imap_double() -> FakeIMAPClient:
     """The suite's IMAP double, holding the state file's messages, with
@@ -373,6 +458,7 @@ def imap_double() -> FakeIMAPClient:
 
     client.fetch = holding("fetch", fetching)
     client.create_folder = holding("create_folder", client.create_folder)
+    client.append = holding("append", client.append)
 
     select = client.select_folder
 
@@ -490,7 +576,7 @@ def recorded(name: str, write):
     """``write``, appending its name and arguments to the file's
     ``imap_writes`` before it runs."""
 
-    def call(*args):
+    def call(*args, **kwargs):
         state = load()
         state.setdefault("imap_writes", []).append(
             json.loads(json.dumps([name, *args], default=str))
@@ -502,7 +588,7 @@ def recorded(name: str, write):
         if dropped:
             raise ConnectionResetError("connection reset by peer")
 
-        return write(*args)
+        return write(*args, **kwargs)
 
     return call
 
@@ -556,5 +642,9 @@ if __name__ == "__main__":
 
     imap_client.IMAPClient = opening  # type: ignore[assignment]
     sieve_client.SieveClient = FileSieveClient  # type: ignore[assignment,misc]
+    mxroute_smtp.SmtpSession = FileSmtpSession  # type: ignore[assignment,misc]
+
+    if load().get("result_breaks"):
+        json_output.reply_result = lambda *_: {"result": object()}
 
     sys.exit(api.main(sys.argv[1:]))

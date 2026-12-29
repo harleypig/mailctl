@@ -90,6 +90,27 @@ DETAILS = {
     ),
 }
 
+# The codes that prove the server never took the message, where
+# :func:`execute_send` raised one. With any other it may have, so a new one is
+# unproven until listed. A password that could not be had is among them, since
+# the login comes before the message.
+NOT_TAKEN = frozenset(
+    {
+        "auth_failed",
+        "connection_failed",
+        "credentials_not_utf8",
+        "login_method_missing",
+        "message_unsafe",
+        "no_password",
+        "password_declined",
+        "prompt_input_full",
+        "recipients_refused",
+        "send_refused",
+        "sender_refused",
+        "tls_failed",
+    }
+)
+
 # Why no message is marked as answered, known before anything is sent.
 # After a send the reason can also be the code of the result's error.
 NOT_A_REPLY = "not_a_reply"

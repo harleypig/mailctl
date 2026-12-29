@@ -17,6 +17,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 from api_support import TIMEOUT, Client
@@ -3313,6 +3314,20 @@ def test_group_parameters_are_refused_as_parameters(start):
         ("mail.mark.plan", {"uids": [True], "read": True}),
         ("mail.mark.plan", {"uids": [1], "read": "yes"}),
         ("mail.mark.plan", {"uids": [1], "keywords": [1]}),
+        ("mail.reply.plan", {"uid": 4}),
+        ("mail.reply.plan", {"text": "Hi."}),
+        ("mail.reply.plan", {"uid": 4, "text": ["Hi."]}),
+        ("mail.reply.plan", {"uid": 4, "text": "Hi.", "to_all": 1}),
+        ("mail.reply.plan", {"uid": 4, "text": "Hi.", "text_file": "x"}),
+        (
+            "mail.reply.plan",
+            {
+                "uid": 4,
+                "text": "Hi.",
+                "from": "sales@example.com",
+                "as_recipient": True,
+            },
+        ),
         ("mail.move.plan", {"uid": 1}),
         ("mail.move.plan", {"destination": "INBOX.Lists"}),
         (
@@ -3363,6 +3378,7 @@ GROUP_EXECUTES = {
     "filterset.deactivate": {},
     "mail.mark": {"uids": [1], "read": True},
     "mail.move": {"uid": 1, "destination": "INBOX.Lists"},
+    "mail.reply": {"uid": 1, "text": "Thanks."},
     "mail.delete": {"uids": [1], "discard": True},
     "server.baseline.save": {},
 }
@@ -3799,7 +3815,6 @@ def test_a_server_alert_is_sent_always_and_once_per_session(start):
 NOT_IN_THE_API = {
     "help": "the CLI's help for its own command line; a client learns what "
     "it can call from initialize's capabilities and this method set",
-    "mail reply": "the CLI came first; its method is #539",
 }
 
 
@@ -5987,3 +6002,571 @@ def test_filter_apply_by_name_takes_neither_filter_nor_actions(start):
     assert both["error"]["code"] == -32602
     assert refusal(unknown)["code"] == "no_such_filter"
     assert "imap_writes" not in client.read_state()
+
+
+# ############################################################################
+# mail reply (#539)
+# ############################################################################
+
+
+ALIAS = "sales@example.com"
+
+QUOTE_MAIL = (
+    f"Envelope-to: {ALIAS}\r\n"
+    "From: Ann Buyer <ann@shop.example>\r\n"
+    f"To: {ALIAS}, Bob <bob@shop.example>\r\n"
+    "Subject: Quote\r\n"
+    "Message-ID: <q1@shop.example>\r\n"
+    "\r\n"
+    "How much for 40?\r\n"
+)
+
+REPLYING: dict[str, Any] = {
+    "messages": {"4": QUOTE_MAIL},
+    "marked": {"Sent": "\\Sent"},
+}
+
+TEXT = "12.00 each, für dich.\n"
+
+NOT_SENT = "Nothing was sent."
+MAYBE = "The message may have been sent"
+
+
+# ----------------------------------------------------------------------------
+def reply_plan(client: ChildClient, **extra) -> dict:
+    response = client.request(
+        "mail.reply.plan", {"uid": 4, "text": TEXT, **extra}
+    )
+
+    assert "result" in response, response
+
+    return response["result"]
+
+
+# ----------------------------------------------------------------------------
+def reply(client: ChildClient, **extra) -> dict:
+    """The answer to executing a plan made with ``extra``."""
+    return client.request(
+        "mail.reply.execute",
+        {"plan_id": reply_plan(client, **extra)["plan_id"]},
+    )
+
+
+# ----------------------------------------------------------------------------
+def change(client: ChildClient, **state) -> None:
+    client.write_state({**client.read_state(), **state})
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_plan_shows_the_whole_reply_and_sends_nothing(start):
+    client = initialized(start, **REPLYING)
+    plan = reply_plan(client)["document"]["plan"]
+
+    assert plan["command"] == "mail reply"
+    assert plan["changes"] is True
+    assert (plan["folder"], plan["uid"]) == ("INBOX", 4)
+    assert (plan["from"]["address"], plan["from"]["own"]) == (USER, True)
+    assert [choice["address"] for choice in plan["from_choices"]] == [
+        ALIAS,
+        USER,
+    ]
+    assert plan["to"] == [{"name": "Ann Buyer", "address": "ann@shop.example"}]
+    assert plan["cc"] == []
+    assert plan["subject"] == "Re: Quote"
+    assert plan["body"].startswith(TEXT)
+    assert "> How much for 40?" in plan["body"]
+    assert plan["copy"] == {"folder": "Sent", "reason": None}
+    assert plan["answered"] == {"reason": None}
+    assert plan["reply_to_unreadable"] is False
+    assert plan["only_to_self"] is False
+
+    state = client.read_state()
+
+    assert "smtp_sent" not in state
+    assert "imap_writes" not in state
+    assert "sieve_connects" not in state
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_plan_says_what_a_client_cannot_work_out(start):
+    """Red if either caution the CLI prints is missing from the plan."""
+    unreadable = QUOTE_MAIL.replace(
+        "Subject:", "Reply-To: not an address\r\nSubject:"
+    )
+    to_self = QUOTE_MAIL.replace("Ann Buyer <ann@shop.example>", USER)
+    client = initialized(
+        start, **{**REPLYING, "messages": {"4": unreadable, "5": to_self}}
+    )
+
+    first = reply_plan(client)["document"]["plan"]
+    second = reply_plan(client, uid=5)["document"]["plan"]
+
+    assert first["reply_to_unreadable"] is True
+    assert first["only_to_self"] is False
+    assert second["reply_to_unreadable"] is False
+    assert second["only_to_self"] is True
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("extra", "sender", "cc"),
+    [
+        ({}, USER, ["bob@shop.example"]),
+        ({"as_recipient": True}, ALIAS, ["bob@shop.example"]),
+        ({"from": "info@elsewhere.example"}, "info@elsewhere.example", None),
+    ],
+    ids=["own", "as-recipient", "from"],
+)
+def test_a_reply_is_sent_once_as_planned(start, extra, sender, cc):
+    """Red if the execute builds a message of its own, sends as another
+    address, sends twice, or takes the id twice."""
+    client = initialized(start, **REPLYING)
+    planned = reply_plan(client, to_all=cc is not None, **extra)
+    recipients = ["ann@shop.example", *(cc or [])]
+
+    done = client.request(
+        "mail.reply.execute", {"plan_id": planned["plan_id"]}
+    )
+    again = client.request(
+        "mail.reply.execute", {"plan_id": planned["plan_id"]}
+    )
+
+    assert done["result"]["result"] == {
+        "command": "mail reply",
+        "folder": "INBOX",
+        "uid": 4,
+        "from": sender,
+        "recipients": recipients,
+        "sent": True,
+        "copy": {
+            "kept": True,
+            "folder": "Sent",
+            "reason": None,
+            "error": None,
+        },
+        "answered": {"marked": True, "reason": None, "error": None},
+    }
+    assert events(done) == [{"kind": "message_sent", "recipients": recipients}]
+    assert refusal(again)["code"] == "plan_unknown"
+    # It would say that of the plan's first use.
+    assert "sent" not in again["error"]["data"]
+
+    state = client.read_state()
+    ((envelope, to, source),) = state["smtp_sent"]
+
+    assert (envelope, to) == (sender, recipients)
+    assert f"From: {sender}\r\n" in source
+    assert planned["document"]["plan"]["in_reply_to"] in source
+    assert [name for name, *_ in state["imap_writes"]] == [
+        "append",
+        "add_flags",
+    ]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("extra", "code"),
+    [
+        ({"text": " \n"}, "text_empty"),
+        ({"from": SENTINEL}, "address_invalid"),
+        ({"uid": 9}, "no_such_message"),
+        ({"uid": 0}, "uid_below_one"),
+        ({"uidvalidity": 9}, "uidvalidity_changed"),
+        ({"uid": 1, "as_recipient": True}, "no_sender"),
+    ],
+)
+def test_a_reply_plan_refuses_what_the_cli_refuses(start, extra, code):
+    client = initialized(
+        start,
+        **{**REPLYING, "messages": {"1": GITHUB_MAIL, "4": QUOTE_MAIL}},
+    )
+    response = client.request(
+        "mail.reply.plan", {"uid": 4, "text": TEXT, **extra}
+    )
+
+    assert refusal(response)["code"] == code
+    nowhere(client, b"", SENTINEL)
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_s_text_is_never_read_as_a_path(start, tmp_path):
+    """A client gives the text itself, so nothing is opened for it. Red if
+    the text names a file and the file's contents are sent."""
+    client = initialized(start, **REPLYING)
+    path = str(tmp_path / "password")
+    plan = reply_plan(client, text=path)["document"]["plan"]
+
+    assert plan["body"].startswith(path + "\n")
+    nowhere(client, b"", PASSWORD)
+
+
+# ----------------------------------------------------------------------------
+def test_a_provider_that_cannot_send_refuses_a_reply(start, monkeypatch):
+    monkeypatch.setenv("MAILCTL_TEST_DECLINE", "send")
+    client = start(**REPLYING)
+    offered = client.request("initialize")["result"]["capabilities"]
+    response = client.request("mail.reply.plan", {"uid": 4, "text": TEXT})
+
+    assert offered["send"] is False
+    assert refusal(response)["code"] == "unsupported"
+    assert "imap_connects" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("fails", ["sender_refused", "send_refused"])
+def test_a_refused_reply_says_nothing_was_sent(start, fails):
+    client = initialized(start, smtp_fails=fails, **REPLYING)
+    response = reply(client, as_recipient=True)
+    error = refusal(response)
+
+    assert error["code"] == fails
+    assert response["error"]["data"]["sent"] is False
+    assert error["message"] == response["error"]["message"]
+    assert NOT_SENT[:-1].lower() in error["message"].lower()
+    assert events(response) == []
+    assert "imap_writes" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_with_no_answer_may_have_been_sent(start):
+    client = initialized(start, smtp_fails="unconfirmed", **REPLYING)
+    response = reply(client)
+    error = refusal(response)
+
+    assert error["code"] == "send_unconfirmed"
+    assert response["error"]["data"]["sent"] is None
+    assert "may have been sent" in error["message"]
+    assert NOT_SENT not in error["message"]
+    assert len(client.read_state()["smtp_sent"]) == 1
+
+
+# ----------------------------------------------------------------------------
+def test_an_unforeseen_failure_of_the_send_is_not_a_plain_error(start):
+    """Red if a client is told only that something unexpected happened."""
+    client = initialized(start, smtp_fails="crash", **REPLYING)
+    error = reply(client)["error"]
+
+    assert error["code"] == -32603
+    assert error["data"] == {"sent": None}
+    assert error["message"].startswith("unexpected ValueError. " + MAYBE)
+
+
+# ----------------------------------------------------------------------------
+def test_a_result_that_cannot_be_written_says_the_message_was_sent(start):
+    """Red if a failure after the server has the message reads as one to
+    try again."""
+    client = initialized(start, result_breaks=True, **REPLYING)
+    error = reply(client)["error"]
+
+    assert error["code"] == -32603
+    assert error["data"] == {"sent": True}
+    assert "The message was sent: do not send it again." in error["message"]
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_whose_copy_and_mark_fail_is_still_a_result(start):
+    """The copy's connection is lost, and the login the mark then needs is
+    refused. Red if either makes the answer an error."""
+    client = initialized(start, write_drops="append", **REPLYING)
+    planned = reply_plan(client)
+    change(client, refuses=["mail"])
+
+    result = client.request(
+        "mail.reply.execute", {"plan_id": planned["plan_id"]}
+    )["result"]["result"]
+
+    assert result["sent"] is True
+    assert result["copy"]["kept"] is None
+    assert result["copy"]["reason"] == "append_unconfirmed"
+    assert result["copy"]["error"]["code"] == "append_unconfirmed"
+    assert result["answered"]["marked"] is False
+    assert result["answered"]["error"]["code"] == "answered_failed"
+    assert result["answered"]["error"]["fields"] == {"met": "auth_failed"}
+
+    for part in ("copy", "answered"):
+        assert result[part]["error"]["message"].startswith(
+            "the message was sent, but"
+        )
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_with_no_sent_folder_is_planned_and_done_without_a_copy(start):
+    client = initialized(start, **{**REPLYING, "marked": {}})
+    planned = reply_plan(client)
+    copy = planned["document"]["plan"]["copy"]
+    result = client.request(
+        "mail.reply.execute", {"plan_id": planned["plan_id"]}
+    )["result"]["result"]
+
+    assert copy == {"folder": None, "reason": "no_sent_folder"}
+    assert result["copy"] == {
+        "kept": False,
+        "folder": None,
+        "reason": "no_sent_folder",
+        "error": None,
+    }
+
+
+# ----------------------------------------------------------------------------
+def test_the_client_hears_of_the_send_before_the_copy_and_cannot_cancel_it(
+    start,
+):
+    """Red if a client whose API process dies during the copy could not
+    know the message went, or if a cancel then says nothing changed."""
+    client = initialized(start, hold={"append": 1}, **REPLYING)
+    planned = reply_plan(client)
+    sending = post(
+        client, "mail.reply.execute", {"plan_id": planned["plan_id"]}
+    )
+    first = client.receive()
+
+    assert first["params"]["request"] == sending
+    assert first["params"]["document"]["event"]["kind"] == "message_sent"
+
+    cancel(client, sending)
+    result = client.until(sending)["result"]["result"]
+
+    assert result["copy"]["kept"] is True
+    assert result["answered"]["marked"] is True
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_cancelled_before_the_send_sends_nothing(start):
+    """Red if the message goes, or the answer is not the one every
+    cancelled request gets."""
+    client = initialized(start, **REPLYING)
+    planned = reply_plan(client)
+    change(client, hold={"fetch": 2})
+    looking = post(client, "mail.search", {"filter": NOBODY_FILTER})
+
+    wait_held(client, 1)
+    sending = post(
+        client, "mail.reply.execute", {"plan_id": planned["plan_id"]}
+    )
+    cancel(client, sending)
+
+    client.until(looking)
+
+    assert client.until(sending)["error"] == CANCELLED
+    assert "smtp_sent" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+def cancel_at_prompt(client: ChildClient, method: str, plan_id: str) -> dict:
+    """The answer to an execute cancelled while its login waits for the
+    password, which the client then gives all the same."""
+    execute = post(client, method, {"plan_id": plan_id})
+    prompt = client.receive()
+
+    assert prompt["method"] == "credentials.prompt"
+    assert prompt["params"]["request"] == execute
+
+    cancel(client, execute)
+    client.send(
+        {
+            "jsonrpc": "2.0",
+            "id": prompt["id"],
+            "result": {"password": PASSWORD},
+        }
+    )
+
+    return client.until(execute)
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_cancelled_at_its_password_prompt_is_never_sent(start):
+    """The sending server refused the password, so the next execute's login
+    asks for it. Red if the send counts as begun before that login: the
+    cancel is then ignored and the late password sends the reply."""
+    client = start(configured=False, refuses=["send"], **REPLYING)
+    client.answer = {"result": {"password": PASSWORD}}
+    client.request("initialize")
+
+    assert refusal(reply(client))["code"] == "auth_failed"
+
+    change(client, refuses=[])
+    planned = reply_plan(client)
+
+    answer = cancel_at_prompt(client, "mail.reply.execute", planned["plan_id"])
+
+    assert answer["error"] == CANCELLED
+
+    # Answered after the late password, so that has been read by now.
+    assert "result" in client.request("mail.search")
+
+    state = client.read_state()
+
+    assert "smtp_sent" not in state
+    assert "imap_writes" not in state
+
+    # The session still sends: the cancelled login left nothing half open.
+    assert reply(client)["result"]["result"]["sent"] is True
+    assert len(client.read_state()["smtp_sent"]) == 1
+    nowhere(client, b"", PASSWORD)
+
+
+# ----------------------------------------------------------------------------
+def test_a_write_cancelled_at_its_password_prompt_is_never_sent(start):
+    """Any write whose login asks, not only a reply's. A drop closes the
+    connection between plan and execute, and the login after it is refused,
+    so the execute's own login asks. Red as the reply's test is."""
+    client = start(configured=False)
+    client.answer = {"result": {"password": PASSWORD}}
+    client.request("initialize")
+    first, second = (
+        client.request("folder.create.plan", {"folder": f"INBOX.{name}"})[
+            "result"
+        ]["plan_id"]
+        for name in ("First", "Second")
+    )
+
+    change(client, write_drops="create_folder", refuses=["mail"])
+    client.request("folder.create.execute", {"plan_id": first})
+
+    assert refusal(client.request("mail.search"))["code"] == "auth_failed"
+
+    change(client, refuses=[])
+    before = client.read_state()["imap_writes"]
+
+    answer = cancel_at_prompt(client, "folder.create.execute", second)
+
+    assert answer["error"] == CANCELLED
+    assert "result" in client.request("mail.search")
+    assert client.read_state()["imap_writes"] == before
+
+
+# ----------------------------------------------------------------------------
+def test_a_client_that_leaves_during_the_send_still_gets_its_copy(start):
+    """The event has nobody to read it. Red if that failure ends the
+    request before the copy is kept and the original marked."""
+    client = initialized(start, client_leaves=True, **REPLYING)
+    planned = reply_plan(client)
+
+    post(client, "mail.reply.execute", {"plan_id": planned["plan_id"]})
+    client.close()
+
+    state = client.read_state()
+
+    assert len(state["smtp_sent"]) == 1
+    assert [name for name, *_ in state["imap_writes"]] == [
+        "append",
+        "add_flags",
+    ]
+
+
+# ----------------------------------------------------------------------------
+def test_a_prompted_password_the_sending_server_refuses_is_asked_for_again(
+    start,
+):
+    """The server that sends refuses it, so nothing was sent; the next try
+    asks, and declining then is known to have sent nothing too. Red if the
+    refused password is sent again."""
+    client = start(configured=False, refuses=["send"], **REPLYING)
+    client.answer = {"result": {"password": PASSWORD}}
+    client.request("initialize")
+
+    refused = reply(client)
+
+    assert refusal(refused)["code"] == "auth_failed"
+    assert refused["error"]["data"]["sent"] is False
+    assert client.prompted == 1
+
+    client.answer = {"error": {"code": 1, "message": "no"}}
+    declined = reply(client)
+
+    assert client.prompted == 2
+    assert refusal(declined)["code"] == "password_declined"
+    assert declined["error"]["data"]["sent"] is False
+    assert declined["error"]["message"].endswith(NOT_SENT)
+
+    client.answer = {"result": {"password": PASSWORD}}
+    change(client, refuses=[])
+
+    assert reply(client)["result"]["result"]["sent"] is True
+    assert client.prompted == 3
+    nowhere(client, b"", PASSWORD)
+
+
+# ----------------------------------------------------------------------------
+def test_a_prompted_password_refused_after_the_send_is_asked_for_again(start):
+    """The refusal is inside a result, so no error carries it. Red if the
+    next request sends the refused password again."""
+    client = start(configured=False, write_drops="append", **REPLYING)
+    client.answer = {"result": {"password": PASSWORD}}
+    client.request("initialize")
+    planned = reply_plan(client)
+    change(client, refuses=["mail"])
+
+    done = client.request(
+        "mail.reply.execute", {"plan_id": planned["plan_id"]}
+    )["result"]["result"]
+
+    assert done["answered"]["error"]["fields"] == {"met": "auth_failed"}
+    assert client.prompted == 1
+
+    change(client, refuses=[])
+
+    assert "result" in client.request("mail.search")
+    assert client.prompted == 2
+
+
+# ----------------------------------------------------------------------------
+def test_a_prompt_after_the_send_is_ended_by_declining_not_by_a_cancel(start):
+    """The second reply's copy has to log in again, and asks. The reply has
+    gone, so the cancel is ignored; declining ends the wait. Red if the
+    answer is that of a cancelled request, or any error."""
+    client = start(configured=False, **REPLYING)
+    client.answer = {"result": {"password": PASSWORD}}
+    client.request("initialize")
+    first, second = (reply_plan(client)["plan_id"] for _ in range(2))
+
+    change(client, write_drops="append", refuses=["mail"])
+    client.request("mail.reply.execute", {"plan_id": first})
+    change(client, refuses=[])
+
+    sending = post(client, "mail.reply.execute", {"plan_id": second})
+
+    assert client.receive()["params"]["document"]["event"]["kind"] == (
+        "message_sent"
+    )
+
+    prompt = client.receive()
+
+    assert prompt["method"] == "credentials.prompt"
+
+    cancel(client, sending)
+    declined = {"error": {"code": 1, "message": "no"}}
+    client.answer = declined
+    client.send({"jsonrpc": "2.0", "id": prompt["id"], **declined})
+    result = client.until(sending)["result"]["result"]
+
+    assert result["sent"] is True
+    assert result["copy"]["kept"] is False
+    assert result["copy"]["error"]["code"] == "copy_not_kept"
+    assert result["answered"]["marked"] is False
+    assert result["answered"]["error"]["code"] == "answered_failed"
+
+    for part in ("copy", "answered"):
+        assert result[part]["error"]["fields"] == {"met": "password_declined"}
+
+    assert len(client.read_state()["smtp_sent"]) == 2
+
+
+# ----------------------------------------------------------------------------
+def test_mail_view_says_which_address_the_message_was_sent_to(start):
+    """Red if a client cannot tell an alias from the mailbox's own address,
+    or a header's word from a fallback."""
+    client = initialized(
+        start,
+        **{**REPLYING, "messages": {"1": GITHUB_MAIL, "4": QUOTE_MAIL}},
+    )
+
+    def sent_to(uid: int) -> list[dict]:
+        viewed = client.request("mail.view", {"uid": uid})["result"]
+
+        return viewed["message"]["sent_to"]
+
+    assert sent_to(4) == [
+        {"address": ALIAS, "own": False, "header": "Envelope-to"}
+    ]
+    assert sent_to(1) == [{"address": USER, "own": True, "header": None}]

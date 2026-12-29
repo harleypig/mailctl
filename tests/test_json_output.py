@@ -29,7 +29,7 @@ from mailctl.providers.base import FolderCreation, MailActionResult
 from mailctl.providers.model import FILEINTO, OTHER, STOP, ActionStep
 from mailctl.providers.mxroute.sieve import _ACTION_KINDS
 from mailctl.rules import Rule
-from mailctl.utilities import events
+from mailctl.utilities import events, send
 from mailctl.utilities.about import About, Library
 from mailctl.utilities.folder_rename import (
     FolderRenamePlan,
@@ -924,14 +924,13 @@ def test_a_secret_in_an_error_field_is_still_refused():
 # ----------------------------------------------------------------------------
 def test_the_capabilities_name_every_field_the_provider_declares():
     """Red if a capability is added to the record and not to the
-    document: a client would never be offered it. ``send`` waits for the
-    API's reply method (#539), and is red here if advertised before."""
+    document: a client would never be offered it."""
     offer = engine.capabilities_for(Config())
     document = json_output.capabilities(offer)
 
     declared = {item.name for item in fields(offer)}
 
-    assert set(document) == declared - {"send"}
+    assert set(document) == declared
     assert json.loads(json_output.dumps(document)) == document
 
 
@@ -976,6 +975,10 @@ def test_the_capabilities_name_every_field_the_provider_declares():
             },
         ),
         (
+            events.MessageSent(("ann@example.test",)),
+            {"kind": "message_sent", "recipients": ("ann@example.test",)},
+        ),
+        (
             events.FolderRenamed("INBOX.A", "INBOX.B", 2),
             {
                 "kind": "folder_renamed",
@@ -1013,7 +1016,7 @@ def test_every_event_type_is_mapped():
         and value is not events.ServerAlert
     ]
 
-    assert len(kinds) == 6
+    assert len(kinds) == 7
 
     for kind in kinds:
         record = kind(*(None for _ in fields(kind)))
@@ -1331,3 +1334,52 @@ def test_every_step_kind_a_provider_reports_has_a_document_word():
     assert len(set(json_output.STEP_KINDS.values())) == len(
         json_output.STEP_KINDS
     )
+
+
+# Written out, not read from ``send.NOT_TAKEN``, or a code dropped there would
+# take its own case with it.
+NOTHING_WAS_SENT = (
+    "auth_failed",
+    "connection_failed",
+    "credentials_not_utf8",
+    "login_method_missing",
+    "message_unsafe",
+    "no_password",
+    "password_declined",
+    "prompt_input_full",
+    "recipients_refused",
+    "send_refused",
+    "sender_refused",
+    "tls_failed",
+)
+
+
+# ----------------------------------------------------------------------------
+def test_the_codes_that_prove_nothing_was_sent_are_these():
+    """Red if one is added without a case below, where each is
+    known to come before the message goes."""
+    assert set(NOTHING_WAS_SENT) == send.NOT_TAKEN
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("code", NOTHING_WAS_SENT)
+def test_a_code_met_before_the_message_went_says_nothing_was_sent(code):
+    """The send had begun, so only the code tells. Red if one of them reads
+    as a reply that may have been sent."""
+    text, sent = json_output.send_failure(
+        "it failed", code, json_output.MAYBE_SENT
+    )
+
+    assert sent is False
+    assert text.endswith(json_output.NOTHING_SENT)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("code", [None, "unheard_of"])
+def test_a_code_nobody_knows_once_the_send_began_may_have_been_sent(code):
+    text, sent = json_output.send_failure(
+        "it failed", code, json_output.MAYBE_SENT
+    )
+
+    assert sent is None
+    assert text.endswith(json_output.MAYBE_SENT)

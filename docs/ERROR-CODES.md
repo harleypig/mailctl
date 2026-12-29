@@ -196,13 +196,16 @@ A bad `--imap-port`, `--sieve-port`, `--sieve-tls`, or `--smtp-port` is
 
 ## Sending a message
 
-`mail reply` can meet these. No API method sends a message yet.
+`mail reply` can meet these, and so can the API's `mail.reply.plan` and
+`mail.reply.execute`. Once sending has begun, an error from
+`mail.reply.execute` also says whether the reply was sent, in `data.sent`
+(see [docs/API.md][api-reply]).
 
 | Code | Means |
 |------|-------|
 | `text_empty` | the reply has no text of its own; nothing was sent |
 | `address_invalid` | the address to send from is not a plain e-mail address, such as `sales@example.com`; nothing was sent |
-| `no_sender` | nothing says which address to send from: the `user` setting is not a whole e-mail address or, for `mail reply --as-recipient`, no header says which address the message was sent to; nothing was sent. Name one with `--from` |
+| `no_sender` | nothing says which address to send from: the `user` setting is not a whole e-mail address or, for `mail reply --as-recipient`, no header says which address the message was sent to; nothing was sent. Name one with `--from`, or `from` in the API |
 | `no_recipients` | the message goes to nobody; `fields.unreadable` holds any recipient left out because its address could not be read; nothing was sent |
 | `message_unsafe` | an address, or the text, could be read by a mail server as more than it is, or holds a character that cannot be sent: a line break, a misplaced space or bracket, or a character that is not ASCII in an address; or, in the text, a line break that is not CRLF, a NUL, or a character that is not ASCII. Nothing was sent; `fields.parts` names which of `sender`, `recipients`, and `content` are at fault |
 | `sender_refused` | the login may not send as the message's From address; the error's own text says what would allow it. `fields.sender` and `fields.login` name the two |
@@ -219,7 +222,9 @@ A server's answer that repeats part of the login is not shown:
 `fields.reply` then says that it was withheld.
 
 `connection_failed`, `tls_failed`, `auth_failed`, and `login_method_missing`
-all come before the message is handed over, so it was not sent.
+all come before the message is handed over, so it was not sent. So do
+`password_declined`, `no_password`, and `prompt_input_full`, which mean that
+the API asked its client for a password and did not get one.
 
 ## Backups, baselines, and the migration
 
@@ -383,4 +388,5 @@ why TLS failed first.
 [promise]: ../RELEASING.md#what-v1-promises
 [out]: SCRIPTING.md
 [api-errors]: API.md#errors
+[api-reply]: API.md#sending-a-reply
 [imaplib-cve]: https://www.cve.org/CVERecord?id=CVE-2026-115559

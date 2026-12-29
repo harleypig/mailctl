@@ -24,7 +24,7 @@ from pathlib import Path
 from . import MailctlError
 from .config import CONNECTION_SETTINGS, Secret
 from .criteria import dump_filter
-from .utilities import events, migration, rules
+from .utilities import events, migration, rules, send
 from .utilities.about import About
 from .utilities.reports import TIME_FORMAT
 
@@ -73,10 +73,12 @@ __all__ = [
     "removal_plan",
     "rename_plan",
     "reply_plan",
+    "reply_result",
     "restore_plan",
     "rules_report",
     "script_change_result",
     "scripts",
+    "send_failure",
     "sender_report",
     "server_report",
     "server_test",
@@ -348,6 +350,55 @@ def error(
     return _document(error=body)
 
 
+# How far a send has got, as a front-end tells the user where it is cut
+# short. Before ``execute_send`` it is ``NOTHING_SENT``, from there on
+# ``MAYBE_SENT``, ``SENT_REST_UNKNOWN`` once the server has the message, and
+# ``SENT`` once ``execute_send`` has returned.
+NOTHING_SENT = "Nothing was sent."
+MAYBE_SENT = (
+    "The message may have been sent: check with the recipient before "
+    "sending it again."
+)
+SENT_REST_UNKNOWN = (
+    "The message was sent: do not send it again. Whether a copy was kept, "
+    "and the original marked as answered, is not known."
+)
+SENT = "The message was sent: do not send it again."
+
+# An error that already says so of the message. One that says it of a login
+# does not.
+_SAYS_NOTHING_SENT = re.compile(
+    r"nothing was sent|\b(?:it|the message) was not sent", re.IGNORECASE
+)
+
+
+# ----------------------------------------------------------------------------
+def send_failure(
+    message: str, code: str | None, sending: str
+) -> tuple[str, bool | None]:
+    """An error of a request that sends mail, saying whether the message
+    was sent, and the same as a value: None where it may have been.
+
+    ``sending`` is how far the send had got. Once it has begun, only a code
+    in ``send.NOT_TAKEN`` shows that nothing was sent.
+    """
+    if code == "send_unconfirmed":
+        return message, None
+
+    stop = "" if message.endswith((".", "?", "!")) else "."
+
+    if sending == MAYBE_SENT and code not in send.NOT_TAKEN:
+        return f"{message}{stop} {sending}", None
+
+    if sending not in (NOTHING_SENT, MAYBE_SENT):
+        return f"{message}{stop} {sending}", True
+
+    if _SAYS_NOTHING_SENT.search(message):
+        return message, False
+
+    return f"{message}{stop} {NOTHING_SENT}", False
+
+
 # ----------------------------------------------------------------------------
 def _plain(value):
     """A field's value as JSON holds it: a sequence as a list, a path as
@@ -378,10 +429,6 @@ def capabilities(offer) -> dict:
     ``usual_stop`` says, by what a filter does with the message (``move``,
     ``copy``, ``leave``, ``delete``), whether one usually stops later
     filters here, empty where the provider cannot stop.
-
-    ``send`` is left out while no method of the API sends (#539 - the
-    API's reply method): a client would offer what it cannot ask
-    for, and what is advertised in a release has to stay.
     """
     return {
         "ordering": offer.ordering,
@@ -393,6 +440,7 @@ def capabilities(offer) -> dict:
         "extensions": offer.extensions,
         "raw_query": offer.raw_query,
         "mark": offer.mark,
+        "send": offer.send,
         "folder_counts": offer.folder_counts,
         "uidvalidity": offer.uidvalidity,
         "folder_visibility": offer.folder_visibility,
@@ -817,8 +865,12 @@ def drift_check(check) -> dict:
 
 
 # ----------------------------------------------------------------------------
-def message(content) -> dict:
+def message(content, sent_to) -> dict:
     """``view``: one message's headers, text, and attachments.
+
+    ``sent_to`` is the addresses it may have been sent to
+    (``identities.sent_to``), the likeliest first, each with the
+    ``header`` that names it, null for the mailbox's own where none does.
 
     The source bytes are not carried; ``view --raw`` is the way to them.
     """
@@ -842,6 +894,14 @@ def message(content) -> dict:
                     "size": item.size,
                 }
                 for item in content.attachments
+            ],
+            "sent_to": [
+                {
+                    "address": item.address.address,
+                    "own": item.own,
+                    "header": item.header or None,
+                }
+                for item in sent_to
             ],
         }
     )
@@ -1260,6 +1320,7 @@ def reply_plan(record) -> dict:
     ``from_choices`` is every address the reply could be from. In ``copy``
     and ``answered``, ``reason`` is null where a copy will be kept and the
     original marked as answered, and otherwise says why not.
+    ``reply_to_unreadable`` and ``only_to_self`` are ``ReplyPlan``'s.
     """
     original, message = record.original, record.message
     copy, answered = record.send.copy, record.send.answered
@@ -1280,6 +1341,8 @@ def reply_plan(record) -> dict:
         to=people(message.to),
         cc=people(message.cc),
         unreadable=list(message.unreadable),
+        reply_to_unreadable=record.reply_to_unreadable,
+        only_to_self=record.only_to_self,
         subject=message.subject,
         in_reply_to=message.in_reply_to or None,
         references=list(message.references),
@@ -1649,6 +1712,40 @@ def message_delete_result(record, result) -> dict:
 
 
 # ----------------------------------------------------------------------------
+def reply_result(record, result) -> dict:
+    """What ``mail reply`` did. To have one is to know the reply was sent.
+
+    ``copy``'s ``kept`` and ``answered``'s ``marked`` are null where nobody
+    knows. ``reason`` is null where it was done, and otherwise the plan's
+    reason, or the code of ``error``, whose message says first that the
+    reply was sent.
+    """
+    copy, answered = result.copy, result.answered
+
+    return _document(
+        result={
+            "command": "mail reply",
+            "folder": record.original.folder,
+            "uid": record.original.uid,
+            "from": record.send.sender,
+            "recipients": list(result.recipients),
+            "sent": True,
+            "copy": {
+                "kept": copy.kept,
+                "folder": copy.folder or None,
+                "reason": copy.reason or None,
+                "error": _failure(copy.error),
+            },
+            "answered": {
+                "marked": answered.marked,
+                "reason": answered.reason or None,
+                "error": _failure(answered.error),
+            },
+        }
+    )
+
+
+# ----------------------------------------------------------------------------
 def baseline_save_result(record, path: Path) -> dict:
     """What ``server baseline save`` wrote: the host and the file."""
     return _document(
@@ -1826,6 +1923,12 @@ def event(record) -> dict:
             "kind": "subscription_changed",
             "folder": record.folder,
             "subscribed": record.subscribed,
+        }
+
+    elif isinstance(record, events.MessageSent):
+        body = {
+            "kind": "message_sent",
+            "recipients": record.recipients,
         }
 
     elif isinstance(record, migration.FileMoved):

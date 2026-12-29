@@ -31,6 +31,13 @@ exit: 0
         "content_type": "application/octet-stream",
         "size": 7
       }
+    ],
+    "sent_to": [
+      {
+        "address": "user@example.com",
+        "own": true,
+        "header": null
+      }
     ]
   }
 }

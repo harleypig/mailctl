@@ -45,6 +45,7 @@ from .criteria import (
     parse_age,
     parse_date,
 )
+from .json_output import MAYBE_SENT, NOTHING_SENT, SENT, SENT_REST_UNKNOWN
 from .rules import CERTAIN
 from .utilities.extend import ExtendRequest, LikeMessage
 from .utilities.folders import FolderCreation
@@ -4166,9 +4167,10 @@ def cmd_view(args) -> int:
         content = utilities.messages.read_message(
             sessions, config.source_folder, args.uid, args.uidvalidity
         )
+        sent_to = utilities.identities.sent_to(sessions, config, content)
 
     if args.json:
-        return emit_json(args, json_output.message(content))
+        return emit_json(args, json_output.message(content, sent_to))
 
     if args.raw and not sys.stdout.isatty():
         # Nothing draws a pipe or a file, so hand over the exact bytes:
@@ -4453,35 +4455,6 @@ def cmd_delete(args) -> int:
 
     return 0
 
-
-# How far a send has got, for ``main`` to say if the run is cut short:
-# ``args.sending``, which a command that sends has from the start.
-NOTHING_SENT = "Nothing was sent."
-MAYBE_SENT = (
-    "The message may have been sent: check with the recipient before "
-    "sending it again."
-)
-SENT_REST_UNKNOWN = (
-    "The message was sent: do not send it again. Whether a copy was kept, "
-    "and the original marked as answered, is not known."
-)
-SENT = "The message was sent: do not send it again."
-
-# The codes that prove the server never took the message, once sending has
-# begun. With any other it may have, so a new one is unproven until listed.
-NOT_TAKEN = frozenset(
-    {
-        "auth_failed",
-        "connection_failed",
-        "credentials_not_utf8",
-        "login_method_missing",
-        "message_unsafe",
-        "recipients_refused",
-        "send_refused",
-        "sender_refused",
-        "tls_failed",
-    }
-)
 
 # The exit status where a message has been, or may have been, sent and the
 # command could not finish. Not 1, which says that nothing was sent; 3 and 4
@@ -4802,32 +4775,10 @@ def report_sent(sent: str, result, uid: int) -> None:
 # ----------------------------------------------------------------------------
 def send_failure(args, message: str, code: str | None) -> tuple[str, int]:
     """An error of a command that sends, with whether anything was sent,
-    and the exit status that says the same.
+    and the exit status that says the same."""
+    text, sent = json_output.send_failure(message, code, args.sending)
 
-    Once sending has begun, only a code in ``NOT_TAKEN`` shows that nothing
-    was sent.
-    """
-    if code == "send_unconfirmed":
-        return message, SEND_UNKNOWN
-
-    stop = "" if message.endswith((".", "?", "!")) else "."
-
-    if args.sending not in (NOTHING_SENT, MAYBE_SENT) or (
-        args.sending == MAYBE_SENT and code not in NOT_TAKEN
-    ):
-        return f"{message}{stop} {args.sending}", SEND_UNKNOWN
-
-    if SAYS_NOTHING_SENT.search(message):
-        return message, 1
-
-    return f"{message}{stop} {NOTHING_SENT}", 1
-
-
-# An error that already says so of the message. One that says it of a login
-# does not.
-SAYS_NOTHING_SENT = re.compile(
-    r"nothing was sent|\b(?:it|the message) was not sent", re.IGNORECASE
-)
+    return text, 1 if sent is False else SEND_UNKNOWN
 
 
 # What a plan says where no copy will be kept, by the plan's reason. The
