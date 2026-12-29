@@ -1,0 +1,10 @@
+$ mailctl mail send --to Ann Buyer <ann@shop.example> --subject 40 units --text - --user mailbox --yes
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: nothing says which address to send from: the user setting is not a whole e-mail address. Name one with --from. Nothing was sent.
+
+--- sieve calls
+--- imap calls
+--- smtp calls

@@ -650,10 +650,17 @@ def test_a_send_stopped_by_a_cancel_is_answered_as_any_cancel_is():
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("command", "said"),
+    [
+        ("mail reply", "and the original marked as answered, is not known."),
+        ("mail send", "Whether a copy was kept is not known."),
+    ],
+)
 def test_a_failure_between_the_send_and_its_result_says_it_was_sent(
-    monkeypatch,
+    monkeypatch, command, said
 ):
-    """Red if the server taking the reply is not noted at once: the answer
+    """Red if the server taking the message is not noted at once: the answer
     then says that it only may have been sent."""
 
     def execute_send(_session, _plan, on_accepted):
@@ -667,14 +674,16 @@ def test_a_failure_between_the_send_and_its_result_says_it_was_sent(
     server, out = served()
     monkeypatch.setattr(server, "_open", lambda: (None, None))
     sending = argparse.Namespace(recipients=("ann@shop.example",))
-    plan_id = server._keep("mail reply", argparse.Namespace(send=sending))
+    method = f"{command.replace(' ', '.')}.execute"
+    plan_id = server._keep(command, argparse.Namespace(send=sending))
 
-    server.handle(request(7, "mail.reply.execute", {"plan_id": plan_id}))
+    server.handle(request(7, method, {"plan_id": plan_id}))
 
     error = json.loads(out.getvalue().splitlines()[-1])["error"]
 
     assert error["code"] == -32603
     assert error["data"] == {"sent": True}
+    assert error["message"].endswith(said)
 
 
 # ----------------------------------------------------------------------------

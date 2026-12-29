@@ -45,7 +45,13 @@ from .criteria import (
     parse_age,
     parse_date,
 )
-from .json_output import MAYBE_SENT, NOTHING_SENT, SENT, SENT_REST_UNKNOWN
+from .json_output import (
+    MAYBE_SENT,
+    NOTHING_SENT,
+    SENT,
+    SENT_COPY_UNKNOWN,
+    SENT_REST_UNKNOWN,
+)
 from .rules import CERTAIN
 from .utilities.extend import ExtendRequest, LikeMessage
 from .utilities.folders import FolderCreation
@@ -4463,26 +4469,36 @@ SEND_UNKNOWN = 5
 
 
 # ----------------------------------------------------------------------------
-def cmd_reply(args) -> int:
-    """Reply to one message, once, after showing the whole reply.
+def cmd_send(args) -> int:
+    """Send a new message, once, after showing the whole of it."""
 
-    Once the server has the message the exit is 0 whatever became of the
-    copy and the mark, or of what is printed about them: a script that
-    tried a failure again would send the reply twice.
-    """
-    # Python has no stream for one closed at startup, and printing to none
-    # says nothing: the reply would go unseen.
-    if args.stdout is None:
-        raise Refusal(
-            "standard output is closed, so the reply cannot be shown",
-            code="output_closed",
+    def plan(sessions, config: Config, text: str):
+        return utilities.new_message.plan_new_message(
+            sessions,
+            config,
+            text,
+            to=args.to,
+            cc=args.cc or (),
+            subject=args.subject,
+            sender=args.sender,
         )
 
-    config = configure(args)
-    text = read_text(args.text_file, config)
+    return send_once(
+        args,
+        "message",
+        plan,
+        json_output.new_message_plan,
+        print_new_message,
+        SENT_COPY_UNKNOWN,
+    )
 
-    with connect(config, args, rules=False, mail=True) as sessions:
-        plan = utilities.reply.plan_reply(
+
+# ----------------------------------------------------------------------------
+def cmd_reply(args) -> int:
+    """Reply to one message, once, after showing the whole reply."""
+
+    def plan(sessions, config: Config, text: str):
+        return utilities.reply.plan_reply(
             sessions,
             config,
             config.source_folder,
@@ -4494,10 +4510,48 @@ def cmd_reply(args) -> int:
             to_all=args.to_all,
         )
 
-        if args.json:
-            return emit_json(args, json_output.reply_plan(plan))
+    return send_once(
+        args,
+        "reply",
+        plan,
+        json_output.reply_plan,
+        print_reply,
+        SENT_REST_UNKNOWN,
+    )
 
-        print_reply(plan)
+
+# ----------------------------------------------------------------------------
+def send_once(
+    args, noun: str, make_plan, document, show, rest_unknown: str
+) -> int:
+    """Plan a message, a ``noun`` to its user, show it, ask, and send it
+    once. ``make_plan`` is given the session, the settings, and the text;
+    ``document`` and ``show`` are given its plan. ``rest_unknown`` is what an
+    interrupt says from when the server has the message until the rest is
+    done.
+
+    Once the server has the message the exit is 0 whatever became of the
+    copy and the mark, or of what is printed about them: a script that
+    tried a failure again would send the message twice.
+    """
+    # Python has no stream for one closed at startup, and printing to none
+    # says nothing: the message would go unseen.
+    if args.stdout is None:
+        raise Refusal(
+            f"standard output is closed, so the {noun} cannot be shown",
+            code="output_closed",
+        )
+
+    config = configure(args)
+    text = read_text(args.text_file, config)
+
+    with connect(config, args, rules=False, mail=True) as sessions:
+        plan = make_plan(sessions, config, text)
+
+        if args.json:
+            return emit_json(args, document(plan))
+
+        show(plan)
 
         sender = safe_line(plan.send.sender)
         recipients = plan.send.recipients
@@ -4509,13 +4563,15 @@ def cmd_reply(args) -> int:
 
         if args.dry_run:
             print(
-                f"[dry-run] would send this reply from {sender} to {whom}; "
+                f"[dry-run] would send this {noun} from {sender} to {whom}; "
                 f"nothing was sent."
             )
 
             return 0
 
-        if not confirm(f"Send this reply from {sender} to {whom}?", args.yes):
+        question = f"Send this {noun} from {sender} to {whom}?"
+
+        if not confirm(question, args.yes):
             print("Aborted; nothing was sent.")
 
             return 0
@@ -4527,12 +4583,14 @@ def cmd_reply(args) -> int:
         args.sending = MAYBE_SENT
 
         def accepted() -> None:
-            args.sending = SENT_REST_UNKNOWN
+            args.sending = rest_unknown
 
         result = utilities.send.execute_send(sessions, plan.send, accepted)
         args.sending = SENT
         report_sent(
-            f"Sent from {sender} to {whom}.", result, plan.original.uid
+            f"Sent from {sender} to {whom}.",
+            result,
+            plan.send.answered.original,
         )
 
     return 0
@@ -4628,23 +4686,12 @@ def read_text(path: str, config: Config) -> str:
 def print_reply(plan) -> None:
     """Print a reply in full, then what sending it will do."""
     original, message = plan.original, plan.message
-    to = ("To", ", ".join(map(str, message.to)))
-    cc = ("Cc", ", ".join(map(str, message.cc)))
-
-    def print_fields(*fields) -> None:
-        for name, value in fields:
-            if value:
-                print(f"  {name + ':':<9}{safe_line(value)}")
 
     print(
         f"Replying to message {original.uid} in "
         f"{safe_line(original.folder)!r}:"
     )
-    print_fields(
-        ("From", str(message.sender)), to, cc, ("Subject", message.subject)
-    )
-
-    print(f"\n{safe_text(message.body.rstrip())}\n")
+    print_outgoing(message)
 
     if message.unreadable:
         print(
@@ -4661,6 +4708,73 @@ def print_reply(plan) -> None:
             "cannot read, so this reply goes to its From address instead."
         )
 
+    print_from_and_copy(plan)
+
+    answered = plan.send.answered
+
+    print(
+        f"Message {original.uid} will not be marked as answered: "
+        f"{NO_MARK[answered.reason]}."
+        if answered.reason
+        else f"Message {original.uid} will be marked as answered."
+    )
+
+    print_caution(plan.sender.send_as)
+
+    if plan.only_to_self:
+        several = len(plan.send.recipients) > 1
+        print(f"This reply goes only to your own address{'es' * several}.")
+
+    print_recipients("reply", message)
+
+
+# ----------------------------------------------------------------------------
+def print_new_message(plan) -> None:
+    """Print a new message in full, then what sending it will do."""
+    print("New message:")
+    print_outgoing(plan.message)
+
+    if not plan.message.subject:
+        print("The message has no subject.")
+
+    print_from_and_copy(plan)
+    print_caution(plan.sender.send_as)
+    print_recipients("message", plan.message)
+
+
+# ----------------------------------------------------------------------------
+def print_fields(*fields: tuple[str, str]) -> None:
+    """Print headers, except any that is empty."""
+    for name, value in fields:
+        if value:
+            print(f"  {name + ':':<9}{safe_line(value)}")
+
+
+# ----------------------------------------------------------------------------
+def recipient_fields(message) -> tuple[tuple[str, str], tuple[str, str]]:
+    """The To and Cc of a message to be sent, each as one line."""
+    return (
+        ("To", ", ".join(map(str, message.to))),
+        ("Cc", ", ".join(map(str, message.cc))),
+    )
+
+
+# ----------------------------------------------------------------------------
+def print_outgoing(message) -> None:
+    """Print the headers and the whole text of a message to be sent."""
+    print_fields(
+        ("From", str(message.sender)),
+        *recipient_fields(message),
+        ("Subject", message.subject),
+    )
+
+    print(f"\n{safe_text(message.body.rstrip())}\n")
+
+
+# ----------------------------------------------------------------------------
+def print_from_and_copy(plan) -> None:
+    """Print what there is to know of the address a message is from, and
+    where its copy will go."""
     if len(plan.choices) > 1:
         print(
             "Addresses to choose from, with --from (your mail host may "
@@ -4677,43 +4791,41 @@ def print_reply(plan) -> None:
             "recipient can read."
         )
 
-    copy, answered = plan.send.copy, plan.send.answered
+    copy = plan.send.copy
 
     print(
         NO_COPY[copy.reason].format(folder=repr(safe_line(copy.folder)))
         if copy.reason
         else f"A copy will be kept in {safe_line(copy.folder)!r}."
     )
-    print(
-        f"Message {original.uid} will not be marked as answered: "
-        f"{NO_MARK[answered.reason]}."
-        if answered.reason
-        else f"Message {original.uid} will be marked as answered."
-    )
 
-    caution = SEND_AS_CAUTIONS.get(plan.sender.send_as.says)
+
+# ----------------------------------------------------------------------------
+def print_caution(sender) -> None:
+    """Warn where the host's documentation speaks against sending as
+    ``sender``. Never a refusal."""
+    caution = SEND_AS_CAUTIONS.get(sender.says)
 
     if caution is not None:
         warn(
-            f"your mail host may refuse {safe_line(str(message.sender))}: "
+            f"your mail host may refuse {safe_line(str(sender.address))}: "
             f"its documentation says {caution}. You can still try; if it is "
-            f"refused, nothing is sent. See {plan.sender.send_as.reference}"
+            f"refused, nothing is sent. See {sender.reference}"
         )
 
-    several = len(plan.send.recipients) > 1
 
-    if plan.only_to_self:
-        print(f"This reply goes only to your own address{'es' * several}.")
-
-    # A long text has scrolled these away by the time of the question.
-    if several:
-        print("The reply goes to:")
-        print_fields(to, cc)
+# ----------------------------------------------------------------------------
+def print_recipients(noun: str, message) -> None:
+    """Print who a message goes to again, where there are several: a long
+    text has scrolled them away by the time of the question."""
+    if len(message.recipients) > 1:
+        print(f"The {noun} goes to:")
+        print_fields(*recipient_fields(message))
 
 
 # ----------------------------------------------------------------------------
 def describe_from_choice(choice) -> str:
-    """An address, and why it is one to reply from."""
+    """An address, and why it is one to send from."""
     reasons = []
 
     if choice.header:
@@ -4731,11 +4843,11 @@ def describe_from_choice(choice) -> str:
 
 
 # ----------------------------------------------------------------------------
-def report_sent(sent: str, result, uid: int) -> None:
+def report_sent(sent: str, result, original) -> None:
     """Say ``sent``, that the message was, then what became of its copy and
-    of the mark on message ``uid``, which it answers. A failure of either is
-    a warning, not a failure of the command, and its text opens by saying
-    the message was sent.
+    of the mark on ``original``, the message it answers, if any. A failure
+    of either is a warning, not a failure of the command, and its text opens
+    by saying the message was sent.
 
     Neither stream's failing raises, or keeps the other from being written.
     """
@@ -4751,7 +4863,7 @@ def report_sent(sent: str, result, uid: int) -> None:
         done.append(f"Kept a copy in {safe_line(copy.folder)!r}.")
 
     if answered.marked:
-        done.append(f"Marked message {uid} as answered.")
+        done.append(f"Marked message {original.uid} as answered.")
 
     try:
         print("\n".join(done), flush=True)
@@ -5182,6 +5294,20 @@ def add_uidvalidity(
 
 
 # ----------------------------------------------------------------------------
+def add_text_file(parser) -> None:
+    """Attach --text, the text of a message to send."""
+    parser.add_argument(
+        "--text",
+        dest="text_file",
+        required=True,
+        metavar="FILE|-",
+        help="the file holding your text, or '-' to read it from standard "
+        "input; if that is a pipe or a file, you cannot be asked to confirm, "
+        "so add --yes or --dry-run",
+    )
+
+
+# ----------------------------------------------------------------------------
 def require_like_for_uidvalidity(args) -> None:
     """Refuse --uidvalidity where there is no --like UID for it to check."""
     if getattr(args, "uidvalidity", None) is not None and args.like is None:
@@ -5438,7 +5564,9 @@ def build_parser(
 
         return sub
 
-    branch("mail", "find, read, reply to, mark, move, and delete messages")
+    branch(
+        "mail", "find, read, send, reply to, mark, move, and delete messages"
+    )
 
     search = command(
         "mail search",
@@ -5540,6 +5668,57 @@ def build_parser(
     shape.add_argument("--json", action="store_true", help=JSON_HELP)
     view.set_defaults(handler=cmd_view)
 
+    send = command(
+        "mail send",
+        offer.send,
+        parents=[
+            common,
+            connection,
+            safety_parser(
+                "show the whole message and what sending it would do; send "
+                "nothing"
+            ),
+        ],
+        help="write a new message and send it",
+        description="Send a new plain-text message, one that is not a reply "
+        "('mail reply' sends those). The whole message is shown first, with "
+        "the folder a copy will be kept in. Then --dry-run stops, or "
+        "you are asked to confirm (--yes skips the question). The message is "
+        "sent once and never tried again. Exit status 0 means it was sent, "
+        "that you answered no, or that this was a dry run. After any other "
+        "status, read the error before running it again: the message may "
+        "have been sent.",
+    )
+    send.add_argument(
+        "--to",
+        action="append",
+        required=True,
+        metavar="ADDRESS",
+        help="who it goes to: an address, with or without a name ('Ann Buyer "
+        "<ann@example.com>'), or several separated by commas; repeatable",
+    )
+    send.add_argument(
+        "--cc",
+        action="append",
+        metavar="ADDRESS",
+        help="who gets a copy, given as for --to; everyone who gets the "
+        "message sees these addresses",
+    )
+    send.add_argument(
+        "--subject",
+        required=True,
+        help="the subject; '' sends the message without one",
+    )
+    add_text_file(send)
+    send.add_argument(
+        "--from",
+        dest="sender",
+        metavar="ADDRESS",
+        help="the address to send from, without a display name; default: "
+        "your mailbox's own",
+    )
+    send.set_defaults(handler=cmd_send, sending=NOTHING_SENT)
+
     reply = command(
         "mail reply",
         offer.send,
@@ -5568,15 +5747,7 @@ def build_parser(
         "--folder", help=f"folder holding it; {FOLDER_DEFAULT_HELP}"
     )
     add_uidvalidity(reply, offer, "the UID")
-    reply.add_argument(
-        "--text",
-        dest="text_file",
-        required=True,
-        metavar="FILE|-",
-        help="the file holding your text, or '-' to read it from standard "
-        "input; if that is a pipe or a file, you cannot be asked to confirm, "
-        "so add --yes or --dry-run",
-    )
+    add_text_file(reply)
     sender = reply.add_mutually_exclusive_group()
     sender.add_argument(
         "--from",
@@ -7400,6 +7571,10 @@ ERROR_TEXT = {
     "probe_invalid": lambda message, _: message,
     "raw_query_failed": lambda message, _: message,
     "rearrangement_repeats": lambda message, _: message,
+    "recipient_unreadable": lambda message, _: (
+        f"{message}. Give --to and --cc addresses such as ann@example.com or "
+        f"'Ann Buyer <ann@example.com>', with commas between them."
+    ),
     "rename_into_itself": lambda message, _: message,
     "rename_not_started": lambda message, _: message,
     "rename_same_name": lambda message, _: message,

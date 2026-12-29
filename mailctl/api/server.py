@@ -921,13 +921,65 @@ def mail_reply_execute(server: Server, params: Params, ident: object) -> dict:
     """Carry out a ``mail.reply.plan``: send the reply once, then keep its
     copy and mark the original as answered. A result means it was sent; a
     copy or a mark that failed is in it, never an error."""
+    record, result = _send_planned(
+        server, params, ident, "mail reply", json_output.SENT_REST_UNKNOWN
+    )
+
+    return json_output.reply_result(record, result)
+
+
+# ----------------------------------------------------------------------------
+def mail_send_plan(server: Server, params: Params, _ident: object) -> dict:
+    """Plan ``mail send``: a new message saying ``text``, with ``subject``,
+    and nothing sent.
+
+    ``to`` and ``cc`` are lists whose every item is one address or several
+    separated by commas. ``text`` and ``from`` are as for
+    ``mail.reply.plan``."""
+    session, config = server._open()
+    to = params.take("to", list)
+    subject = params.take("subject", str)
+    text = params.take("text", str)
+    cc = params.take("cc", list, [])
+    sender = params.take("from", str, None)
+    params.done()
+
+    plan = utilities.new_message.plan_new_message(
+        session, config, text, to=to, cc=cc, subject=subject, sender=sender
+    )
+
+    return {
+        "plan_id": server._keep("mail send", plan),
+        "document": json_output.new_message_plan(plan),
+    }
+
+
+# ----------------------------------------------------------------------------
+def mail_send_execute(server: Server, params: Params, ident: object) -> dict:
+    """Carry out a ``mail.send.plan``: send the message once, then keep its
+    copy. A result means it was sent; a copy that failed is in it, never an
+    error."""
+    record, result = _send_planned(
+        server, params, ident, "mail send", json_output.SENT_COPY_UNKNOWN
+    )
+
+    return json_output.message_result(record, result)
+
+
+# ----------------------------------------------------------------------------
+def _send_planned(
+    server: Server, params: Params, ident: object, command: str, taken: str
+) -> tuple[Any, utilities.send.SendResult]:
+    """Send the message ``command`` planned, once: its plan, and what became
+    of it. ``taken`` is what an error says from when the server has the
+    message until the rest is done."""
     session, config = server._open()
     plan_id = params.take("plan_id", str)
     params.done()
-    record = server._take_plan(plan_id, "mail reply").record
+    record = server._take_plan(plan_id, command).record
 
     def accepted() -> None:
-        server._sending = json_output.SENT_REST_UNKNOWN
+        server._sending = taken
 
         # A client that has gone must not cost the user the copy.
         with suppress(OSError):
@@ -947,7 +999,7 @@ def mail_reply_execute(server: Server, params: Params, ident: object) -> dict:
         if isinstance(met, MailctlError) and password_refused(met):
             config.forget_prompted_password()
 
-    return json_output.reply_result(record, result)
+    return record, result
 
 
 # ----------------------------------------------------------------------------
@@ -2284,6 +2336,8 @@ METHODS: dict[str, Callable[[Server, Params, object], Any]] = {
     "folder.unsubscribe.execute": subscription_execute(False),
     "mail.reply.plan": mail_reply_plan,
     "mail.reply.execute": mail_reply_execute,
+    "mail.send.plan": mail_send_plan,
+    "mail.send.execute": mail_send_execute,
     "mail.mark.plan": mail_mark_plan,
     "mail.mark.execute": mail_mark_execute,
     "mail.move.plan": mail_move_plan,

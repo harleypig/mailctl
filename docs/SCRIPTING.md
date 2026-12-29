@@ -100,6 +100,10 @@ exit status. `server probe --json` prints its own versioned document (see
   original marked; any other value says why not. `changes` is always `true`,
   since a reply always has something to send. The dry run itself sends
   nothing.
+* A `mail send` plan holds `from`, `from_choices`, `to`, `cc`, `subject`,
+  `body`, and `copy`, each as in a `mail reply` plan. `header` is always
+  `null`, `subject` is `""` where there is none, and `changes` is always
+  `true`.
 * A `mail move` plan holds `folder`, `uidvalidity`, `destination`, and
   `message`, the one message, as in `search`; with several UIDs, `count`
   and `messages` take the place of `message`. A `mail delete` plan holds
@@ -188,14 +192,15 @@ the error line.
 
 | Status | Means |
 |--------|-------|
-| 0 | done, including "nothing to change"; for `mail reply`, the message was sent, or it was a dry run, or you answered no; if the copy or the mark failed after sending, stderr says so |
+| 0 | done, including "nothing to change"; for `mail send` and `mail reply`, the message was sent, or it was a dry run, or you answered no; if the copy or the mark failed after sending, stderr says so |
 | 1 | a failure or a refusal, with the reason on stderr (one JSON line under `--json`) |
 | 2 | the command line was rejected before anything ran — an unknown command or option, a value that cannot be read, `--no-subscribe` without `--create-folder`; the usage and the reason are text, and under `--json` one coded JSON line follows them |
 | 3, 4 | `server baseline check` only: informational, or serious, drift |
-| 5 | `mail reply` only: the message may have been sent, and the command could not finish; stderr says what is known |
+| 5 | `mail send` and `mail reply` only: the message may have been sent, and the command could not finish; stderr says what is known |
 | 130 | interrupted |
 
-**Before you repeat a `mail reply` that exited non-zero, read its stderr.**
+**Before you repeat a `mail send` or `mail reply` that exited non-zero, read
+its stderr.**
 Status 1 or 2 means that nothing was sent; so does 120, which Python gives
 where the output cannot be written. Status 5 means that it may have been sent:
 the connection was lost before the server answered, or mailctl itself failed
@@ -206,7 +211,7 @@ that it was sent.
 
 Any other status, such as one from `timeout` or a signal, says nothing about
 the message: treat it as status 5. **A script may repeat the command by itself
-only after 1, 2, or 120.** Under `--json`, `mail reply` only ever makes a dry
+only after 1, 2, or 120.** Under `--json`, both commands only ever make a dry
 run.
 
 A folder that exists only as the parent of others cannot hold mail, so `mail

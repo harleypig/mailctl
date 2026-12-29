@@ -1,0 +1,10 @@
+$ mailctl mail send --to Ann Buyer <ann@shop.example> --subject 40 units --text - --yes
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: the message has no text. Nothing was sent.
+
+--- sieve calls
+--- imap calls
+--- smtp calls

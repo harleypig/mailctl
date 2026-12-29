@@ -1,6 +1,6 @@
-"""``mailctl mail reply`` where the snapshots cannot look: the exit status
-of a process whose output cannot be written, and values that may be a
-password (#538).
+"""``mailctl mail reply`` and ``mail send`` where the snapshots cannot look:
+the exit status of a process whose output cannot be written, and values that
+may be a password (#538, #541). Both keep the same promises.
 """
 
 import os
@@ -26,8 +26,22 @@ needs_dev_full = pytest.mark.skipif(
 )
 
 
+COMMANDS = {
+    "reply": ["mail", "reply", "7"],
+    "send": ["mail", "send", "--to", "ann@shop.example", "--subject", "Hi"],
+}
+
+
 # ----------------------------------------------------------------------------
-def reply(
+@pytest.fixture(params=COMMANDS)
+def command(request) -> list[str]:
+    """Each command that sends, less where its text is."""
+    return COMMANDS[request.param]
+
+
+# ----------------------------------------------------------------------------
+def run(
+    command: list[str],
     tmp_path,
     breaks: str = "none",
     happens: str = "nothing",
@@ -36,7 +50,7 @@ def reply(
     unbuffered: bool = False,
     closed: str = "",
 ) -> tuple[int, str, int]:
-    """Send one reply in a process of its own (see ``reply_child``): its
+    """Send one message in a process of its own (see ``reply_child``): its
     exit status, what it said on stderr, and how many messages went. It
     starts with the descriptor ``closed`` closed, so Python has no stream
     for it."""
@@ -54,7 +68,8 @@ def reply(
     done = subprocess.run(
         [
             *("sh", "-c", f'exec "$0" "$@" {close}'),
-            *(sys.executable, child, str(sends), breaks, happens, *options),
+            *(sys.executable, child, str(sends), breaks, happens),
+            *(*command, *options),
         ],
         env=environment,
         input="Yes.\n",
@@ -71,18 +86,18 @@ def reply(
 
 # ----------------------------------------------------------------------------
 @needs_dev_full
-def test_a_reply_that_can_be_shown_is_sent(tmp_path):
+def test_a_reply_that_can_be_shown_is_sent(command, tmp_path):
     """What the tests below differ from."""
-    assert reply(tmp_path) == (0, "", 1)
+    assert run(command, tmp_path) == (0, "", 1)
 
 
 # ----------------------------------------------------------------------------
 @needs_dev_full
-def test_a_reply_that_cannot_be_shown_is_not_sent(tmp_path):
+def test_a_reply_that_cannot_be_shown_is_not_sent(command, tmp_path):
     """Red without the flush after the confirmation: the review is lost as
     the interpreter exits, once the message has gone."""
     with open("/dev/full", "w") as full:
-        status, said, sent = reply(tmp_path, stdout=full)
+        status, said, sent = run(command, tmp_path, stdout=full)
 
     assert status != 0
     assert sent == 0
@@ -105,10 +120,12 @@ def test_a_reply_that_cannot_be_shown_is_not_sent(tmp_path):
     ],
 )
 def test_lost_output_leaves_the_exit_status_of_a_sent_reply(
-    tmp_path, happens, status, breaks, unbuffered
+    command, tmp_path, happens, status, breaks, unbuffered
 ):
     """Not the interpreter's 120, which says that nothing was sent."""
-    ended, said, sent = reply(tmp_path, breaks, happens, unbuffered=unbuffered)
+    ended, said, sent = run(
+        command, tmp_path, breaks, happens, unbuffered=unbuffered
+    )
 
     assert (ended, sent) == (status, 1)
     assert "Nothing was sent" not in said
@@ -129,11 +146,11 @@ def test_lost_output_leaves_the_exit_status_of_a_sent_reply(
     ],
 )
 def test_a_closed_stderr_leaves_the_exit_status_of_a_sent_reply(
-    tmp_path, happens, status, breaks
+    command, tmp_path, happens, status, breaks
 ):
     """``2>&-``, where ``sys.stderr`` is None. Red, each exiting 1, without
     the guard in ``settle_output``."""
-    ended, _, sent = reply(tmp_path, breaks, happens, closed="2")
+    ended, _, sent = run(command, tmp_path, breaks, happens, closed="2")
 
     assert (ended, sent) == (status, 1)
 
@@ -148,9 +165,11 @@ def test_a_stream_that_is_not_there_can_be_given_up_on():
 # ----------------------------------------------------------------------------
 @needs_dev_full
 @pytest.mark.parametrize("options", [[], ["--dry-run", "--json"]])
-def test_a_closed_stdout_is_refused_before_anything_is_sent(tmp_path, options):
-    status, said, sent = reply(
-        tmp_path, "none", "nothing", *options, closed="1"
+def test_a_closed_stdout_is_refused_before_anything_is_sent(
+    command, tmp_path, options
+):
+    status, said, sent = run(
+        command, tmp_path, "none", "nothing", *options, closed="1"
     )
 
     assert (status, sent) == (1, 0)
@@ -159,10 +178,12 @@ def test_a_closed_stdout_is_refused_before_anything_is_sent(tmp_path, options):
 
 
 # ----------------------------------------------------------------------------
-def test_a_closed_stdin_is_no_text_and_no_answer(account, capfd, monkeypatch):
+def test_a_closed_stdin_is_no_text_and_no_answer(
+    command, account, capfd, monkeypatch
+):
     monkeypatch.setattr(sys, "stdin", None)
 
-    assert cli.main(["mail", "reply", "7", "--text", "-", "--yes"]) == 1
+    assert cli.main([*command, "--text", "-", "--yes"]) == 1
     assert "standard input: it is closed. Nothing" in capfd.readouterr().err
 
     with pytest.raises(MailctlError) as refused:
@@ -178,10 +199,10 @@ def test_a_closed_stdin_is_no_text_and_no_answer(account, capfd, monkeypatch):
     [("nothing", 0), ("unconfirmed", 5), ("interrupt", 130)],
 )
 def test_progress_that_cannot_be_written_leaves_it_too(
-    tmp_path, happens, status
+    command, tmp_path, happens, status
 ):
     """It goes to stdout, after the flush that comes before the send."""
-    ended, _, sent = reply(tmp_path, "out", happens, "-v")
+    ended, _, sent = run(command, tmp_path, "out", happens, "-v")
 
     assert (ended, sent) == (status, 1)
 
@@ -196,9 +217,9 @@ def test_progress_that_cannot_be_written_leaves_it_too(
     ],
 )
 def test_an_error_that_does_not_prove_it_unsent_exits_5(
-    tmp_path, happens, said
+    command, tmp_path, happens, said
 ):
-    status, told, sent = reply(tmp_path, "none", happens)
+    status, told, sent = run(command, tmp_path, "none", happens)
 
     assert (status, sent) == (5, 1)
     assert told.startswith(said)
@@ -208,8 +229,12 @@ def test_an_error_that_does_not_prove_it_unsent_exits_5(
 # ----------------------------------------------------------------------------
 @needs_dev_full
 @pytest.mark.parametrize("unbuffered", [False, True])
-def test_a_lost_stdout_does_not_hide_a_copy_not_kept(tmp_path, unbuffered):
-    status, said, _ = reply(tmp_path, "out", "quota", unbuffered=unbuffered)
+def test_a_lost_stdout_does_not_hide_a_copy_not_kept(
+    command, tmp_path, unbuffered
+):
+    status, said, _ = run(
+        command, tmp_path, "out", "quota", unbuffered=unbuffered
+    )
 
     assert status == 0
     assert "no copy was kept in 'INBOX.Lists'" in said
@@ -287,14 +312,14 @@ def account(monkeypatch, tmp_path):
     "name", ["password", "account.env", "symlink", "hardlink"]
 )
 def test_a_file_the_password_is_read_from_is_never_the_text(
-    account, capfd, name, mode
+    command, account, capfd, name, mode
 ):
     """Red without the check: ``--dry-run`` prints it, and ``--yes`` mails
     it. ``connect`` is not reached, so nothing is sent."""
     status = cli.main(
         [
             *("--env-file", str(account / "account.env")),
-            *("mail", "reply", "7", "--text", str(account / name), *mode),
+            *(*command, "--text", str(account / name), *mode),
         ]
     )
 
@@ -306,7 +331,7 @@ def test_a_file_the_password_is_read_from_is_never_the_text(
 # ----------------------------------------------------------------------------
 @pytest.mark.parametrize("mode", MODES)
 def test_the_password_file_as_standard_input_is_never_the_text(
-    account, monkeypatch, mode
+    command, account, monkeypatch, mode
 ):
     """``--text - < password``. A process, so that the file is its standard
     input. The host is this machine, should the check ever be missing."""
@@ -316,7 +341,7 @@ def test_the_password_file_as_standard_input_is_never_the_text(
         done = subprocess.run(
             [
                 *(sys.executable, "-m", "mailctl"),
-                *("mail", "reply", "7", "--text", "-", *mode),
+                *(*command, "--text", "-", *mode),
             ],
             stdin=password,
             capture_output=True,
@@ -330,7 +355,7 @@ def test_the_password_file_as_standard_input_is_never_the_text(
 
 # ----------------------------------------------------------------------------
 def test_a_text_file_swapped_for_the_password_file_is_not_read(
-    account, monkeypatch, capfd
+    command, account, monkeypatch, capfd
 ):
     """The path is checked, then comes to name the password file. Red
     without the check of the file once it is open."""
@@ -348,7 +373,7 @@ def test_a_text_file_swapped_for_the_password_file_is_not_read(
         return found
 
     monkeypatch.setattr(utilities.backup, "is_credential_file", then_swapped)
-    status = cli.main(["mail", "reply", "7", "--text", str(path), "--dry-run"])
+    status = cli.main([*command, "--text", str(path), "--dry-run"])
     out, err = capfd.readouterr()
 
     assert_refused(status, out, err, [])
@@ -357,7 +382,7 @@ def test_a_text_file_swapped_for_the_password_file_is_not_read(
 # ----------------------------------------------------------------------------
 @pytest.mark.parametrize("extra", [[], ["--dry-run", "--json"], ["--debug"]])
 def test_a_misplaced_password_is_not_quoted_as_the_address(
-    account, monkeypatch, capfd, extra
+    command, account, monkeypatch, capfd, extra
 ):
     @contextmanager
     def connect(*_args, **_options):
@@ -365,7 +390,7 @@ def test_a_misplaced_password_is_not_quoted_as_the_address(
 
     monkeypatch.setattr(cli, "connect", connect)
     (account / "answer").write_text("Yes.\n")
-    given = ["mail", "reply", "7", "--text", str(account / "answer")]
+    given = [*command, "--text", str(account / "answer")]
 
     assert cli.main([*given, "--from", SENTINEL, *extra]) == 1
 
@@ -377,12 +402,36 @@ def test_a_misplaced_password_is_not_quoted_as_the_address(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("option", ["--to", "--cc"])
+@pytest.mark.parametrize("extra", [[], ["--dry-run", "--json"], ["--debug"]])
+def test_a_misplaced_password_is_not_quoted_as_a_recipient(
+    account, monkeypatch, capfd, option, extra
+):
+    @contextmanager
+    def connect(*_args, **_options):
+        yield Session(MXROUTE, FakeTransport())
+
+    monkeypatch.setattr(cli, "connect", connect)
+    (account / "answer").write_text("Yes.\n")
+    given = [*COMMANDS["send"], "--text", str(account / "answer")]
+
+    assert cli.main([*given, option, f"b@x.example,{SENTINEL}", *extra]) == 1
+
+    out, err = capfd.readouterr()
+
+    assert out == ""
+    assert "no e-mail address could be read at" in err
+    assert "Nothing was sent." in err
+    assert SENTINEL not in err
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize("extra", [[], ["--dry-run", "--json"], ["--debug"]])
 def test_a_misplaced_password_is_not_quoted_as_the_text_file(
-    account, capfd, extra
+    command, account, capfd, extra
 ):
     """``--debug`` too: the cause of the error names the path."""
-    given = ["mail", "reply", "7", "--text", SENTINEL, *extra]
+    given = [*command, "--text", SENTINEL, *extra]
 
     assert cli.main(given) == 1
 

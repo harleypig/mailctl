@@ -120,7 +120,7 @@ Marks: `[built]` built, `[partial]` partly built, `[—]` not built;
 
 ## Composing and sending
 
-* SHOULD — **Compose**: write and send a new message. Common practice; [RFC 1820 §3.5][1820] `[—]` `[planned]`
+* SHOULD — **Compose**: write and send a new message. Common practice; [RFC 1820 §3.5][1820] `[built]`
 * SHOULD — **Reply**: reply to the Reply-To address, else the From. [RFC 5322 §3.6.2][5322-3.6.2] `[built]`
 * SHOULD — **Reply in thread**: keep a reply in its conversation. [RFC 5322 §3.6.4][5322-3.6.4] `[built]`
 * MAY — **Reply as the recipient**: reply from the address the message was sent to, such as an alias, not the mailbox's own. `[built]`

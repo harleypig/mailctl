@@ -2081,6 +2081,15 @@ def test_rename_is_not_listed_without_rename(bare, capsys, monkeypatch):
 
 
 # ----------------------------------------------------------------------------
+def test_sending_is_not_listed_without_send(bare, capsys, monkeypatch):
+    assert {"send", "reply"} <= listed(capsys, "mail")
+
+    monkeypatch.setenv("MAILCTL_PROVIDER", "bare")
+
+    assert not {"send", "reply"} & listed(capsys, "mail")
+
+
+# ----------------------------------------------------------------------------
 def test_filterset_is_listed_only_where_rule_sets_are(capsys, monkeypatch):
     """#219: a group with none of its commands offered is hidden whole,
     and still parses -- hidden, not removed."""

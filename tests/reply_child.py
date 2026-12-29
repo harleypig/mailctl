@@ -1,11 +1,12 @@
-"""``mailctl mail reply`` in a process of its own, for the tests that need
+"""A command that sends, in a process of its own, for the tests that need
 the interpreter's exit status: a double takes the message, and the network
 is never used.
 
-Run as ``reply_child.py SENDS BREAKS HAPPENS [OPTION ...]``. ``SENDS`` is a
+Run as ``reply_child.py SENDS BREAKS HAPPENS COMMAND ...``. ``SENDS`` is a
 file that gets a line per message sent. ``BREAKS`` names the streams, "out",
 "err", or "out,err", that stop taking anything as the server takes the
-message. ``HAPPENS`` is a key of ``ERRORS``, or "nothing".
+message. ``HAPPENS`` is a key of ``ERRORS``, or "nothing". ``COMMAND`` is
+the command line, less where the text is and the consent to send it.
 """
 
 import os
@@ -33,7 +34,7 @@ ERRORS = {
 
 # ----------------------------------------------------------------------------
 def main() -> int:
-    sends, breaks, happens, *options = sys.argv[1:]
+    sends, breaks, happens, *command = sys.argv[1:]
     stops_at, error = ERRORS.get(happens, ("", None))
 
     def reach(step: str) -> None:
@@ -73,7 +74,7 @@ def main() -> int:
 
     cli.connect = connect
 
-    return cli.main(["mail", "reply", "7", "--text", "-", "--yes", *options])
+    return cli.main([*command, "--text", "-", "--yes"])
 
 
 if __name__ == "__main__":

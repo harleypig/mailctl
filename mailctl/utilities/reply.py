@@ -11,30 +11,23 @@ from .. import MailctlError
 from ..config import Config
 from ..engine import Session
 from .compose import (
-    ADDRESS,
-    Address,
     OutgoingMessage,
     body_text,
     build_reply,
     raw_headers,
     read_addresses,
 )
-from .identities import SendAs, send_as, send_as_addresses, sent_to
+from .identities import (
+    FromChoice,
+    own_sender,
+    read_sender,
+    send_as,
+    send_as_addresses,
+    sent_to,
+)
 from .messages import MessageContent, read_message
 from .rules import require_capability
 from .send import SendPlan, plan_copy, plan_send
-
-
-@dataclass(frozen=True)
-class FromChoice:
-    """An address the reply could be from.
-
-    ``header`` is the original's header that names it as the address the
-    message was sent to, "" where none does.
-    """
-
-    send_as: SendAs
-    header: str = ""
 
 
 @dataclass(frozen=True)
@@ -98,13 +91,7 @@ def plan_reply(
             code="text_empty",
         )
 
-    if sender is not None and not ADDRESS.fullmatch(sender):
-        raise MailctlError(
-            # Not quoted: it may be a password given to the wrong option.
-            "that is not a plain e-mail address, such as sales@example.com",
-            code="address_invalid",
-        )
-
+    given = None if sender is None else read_sender(sender)
     account = send_as_addresses(session, config)
     original = read_message(session, folder, uid, uidvalidity)
     recipients = sent_to(session, config, original)
@@ -119,8 +106,8 @@ def plan_reply(
     for known in account:
         choices.setdefault(known.address.key, FromChoice(known))
 
-    if sender is not None:
-        address = Address(sender)
+    if given is not None:
+        address = given
 
     elif as_recipient:
         if not (recipients and recipients[0].header):
@@ -132,16 +119,8 @@ def plan_reply(
 
         address = recipients[0].address
 
-    elif account and account[0].own:
-        address = account[0].address
-
     else:
-        raise MailctlError(
-            "nothing says which address to reply from: the user setting is "
-            "not a whole e-mail address",
-            code="no_sender",
-            fields={"as_recipient": False},
-        )
+        address = own_sender(account)
 
     message = build_reply(
         original,
