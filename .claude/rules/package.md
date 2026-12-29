@@ -34,8 +34,8 @@ layer may call.
 - `mailctl/json_output.py` — **interface**: the interface layer's shared
   module. The documents the CLI's `--json` prints and the API returns, one
   explicit mapping per neutral record, built by the same functions so the
-  two are one contract; and `send_failure`, which says for both, in words and
-  as a value, whether a send that failed had sent the message.
+  two are one contract. Also `send_failure`, which tells both, in words and as
+  a value, whether the message went when a command that sends fails.
 - `mailctl/api/` — **interface**: the API, mailctl's operations over
   JSON-RPC 2.0 for a client in any language ([ADR 0008][adr8]). A client
   starts `mailctl-api` with the settings it would give `mailctl`.

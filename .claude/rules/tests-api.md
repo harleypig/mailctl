@@ -174,9 +174,9 @@ Two entries of the unit tier's list ([tests-unit.md](tests-unit.md)).
   connection made before it, a late answer to it answers nothing, and
   the next request asks again on a fresh one ([#349][i349]); and a
   password command gets no input while the client's next request is
-  still answered. A write whose own login asks for the password, a folder's
-  or a reply's, is not sent where the cancel comes at that prompt, though the
-  password arrives late.
+  still answered. A write whose own login asks for the password, whether a
+  folder write or a reply, is not sent where the cancel comes at that prompt,
+  even if the password arrives late.
   Replying ([#539 - API reply][i539]): the plan shows the whole reply and
   sends nothing, refuses what the CLI's refuses, and never reads `text` as a
   path; the execute sends once, as planned, and `message_sent` comes before

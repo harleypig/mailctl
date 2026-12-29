@@ -357,10 +357,11 @@ and it is enforced by construction rather than by care:
   drop a prompted password so the next request asks again; one from a
   file, a command, or a setting is kept. On either interface, a password
   IMAP cannot send, since imaplib sends `LOGIN` as ASCII, is refused as
-  `credentials_not_ascii`, quoting nothing. A cancel of the request, before
-  its first write, ends the prompt's wait; a late answer to it answers
-  nothing, and the next request asks again ([#280][i280]). The half connects
-  before it asks, so the cancel also closes that connection ([#349][i349]).
+  `credentials_not_ascii`, quoting nothing. A cancel before the
+  request's first write ends the prompt's wait; a late answer to that prompt
+  answers nothing, and the next request asks again ([#280][i280]). The half
+  connects before it asks, so the cancel also closes that connection
+  ([#349][i349]).
 - **A refused command line quotes no word argparse could not use.** That
   word may be a password that lost its option, so `json_output.rejection`
   words every argparse refusal before it is shown — on the CLI's error

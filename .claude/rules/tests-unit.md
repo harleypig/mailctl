@@ -95,10 +95,10 @@ docstring. Read the file before adding to it.
 - **The session** (`test_engine.py`) — only what is about the connection:
   lazy open per half, a read sent once more and a write never, the lock,
   sessions sharing nothing, the idle probe, and every transport operation's
-  kind pinned so a change of kind is a deliberate diff. The checkpoint's
-  order is pinned too: asked before anything connects, and told of a write
-  only after the login and the idle probe, with nothing between that and the
-  write.
+  kind pinned so a change of kind is a deliberate diff. When the
+  checkpoint is called is pinned too: before anything connects, and again for
+  a write only after the login and the idle probe, with nothing between that
+  call and the write.
 - **Sending** (`test_smtp.py`, `test_utilities_send.py`) — the SMTP session
   and its MXroute side against a server on the loopback address that records
   what it was sent: a login sent once and its answer never quoted; a later
@@ -163,10 +163,10 @@ docstring. Read the file before adding to it.
 - **`--json`** (`test_json_output.py`) — the documents the CLI prints and
   the API shares, one mapping per neutral record; a `Secret` refused
   rather than serialised; failures as one coded JSON line; and no refused
-  command line quoting a word argparse could not use. The codes in
-  `send.NOT_TAKEN` are written out here as well, so that adding or dropping
-  one is a deliberate change, and any other code reads as a message that may
-  have been sent.
+  command line quoting a word argparse could not use. The test
+  writes out the codes in `send.NOT_TAKEN` as well, so that adding or dropping
+  one is a deliberate change, and checks that an unknown code, or none, reads
+  as a message that may have been sent.
 - **Packaging** (`test_packaging.py`) — a wheel built from a copy of the
   source and run with nothing from the checkout on the path, so a
   subpackage left out fails here rather than in a user's install. What

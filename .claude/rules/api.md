@@ -85,15 +85,15 @@ to, so that a client can offer `as_recipient` where it would work.
   - `true`: it was sent, and what followed is not reported.
   - absent: this request stopped before the send began. For `plan_unknown`,
     an earlier execute of the plan may still have sent it.
-- **A method that sends sets `server._sending`**, and `Server._say_sent` adds
-  `data.sent` from it, and the words, through `json_output.send_failure`. Set
-  it to `MAYBE_SENT` just before `execute_send`, to `SENT_REST_UNKNOWN` in
-  `on_accepted`, and to `SENT` once `execute_send` returns. A method that
-  leaves it unset answers a lost send as a plain error, which a client may
-  take for *not sent* and send again.
-- **What fails after the send is in the result, never an error answer**:
-  `copy.error` and `answered.error`. To have a result is to know that the
-  message was sent.
+- **A method that sends sets `server._sending`**, and from it
+  `Server._say_sent` adds `data.sent` and the matching words to the error,
+  through `json_output.send_failure`. Set it to `MAYBE_SENT` just before
+  `execute_send`, to `SENT_REST_UNKNOWN` in `on_accepted`, and to `SENT` once
+  `execute_send` returns. A method that leaves it unset answers a lost send as
+  a plain error, which a client may take for *not sent* and send again.
+- **A copy or a mark that fails after the send is in the result, never an
+  error answer**: `copy.error` and `answered.error`. To have a result is to
+  know that the message was sent.
 - **The `message_sent` event goes out as soon as the server takes the
   message**, before the copy and the mark, so a client whose API process then
   dies knows that it went. A client that has gone does not stop the copy: a
