@@ -64,8 +64,8 @@ class ReplyPlan:
     ``only_to_self`` says every recipient is the mailbox's own address or in
     the ``send_as`` setting. An address only a header of the original names
     does not count, since its sender may have written that header.
-    ``left_out`` is ``ReplyStart``'s, less anyone this reply is from or goes
-    to; empty unless it is to all.
+    ``left_out`` is as in ``ReplyStart``, for whom this reply goes to and is
+    from; empty unless it is to all.
     """
 
     original: MessageContent
@@ -110,15 +110,13 @@ def start_reply(
         [choice.send_as.address.address for choice in choices.values()],
     )
 
+    known_choices = tuple(choices.values())
+
     return ReplyStart(
         parts,
         account,
-        tuple(choices.values()),
-        tuple(
-            address
-            for address in parts.left_out
-            if not choices[address.key].send_as.configured
-        ),
+        known_choices,
+        _left_out(parts, known_choices, parts.to),
     )
 
 
@@ -180,7 +178,7 @@ def plan_reply(
     start = start_reply(session, config, folder, uid, uidvalidity=uidvalidity)
     parts, choices = start.parts, start.choices
 
-    if not quote and text.strip() == parts.quote.strip():
+    if not quote and _same_lines(text, parts.quote):
         raise _text_empty()
 
     if given is not None:
@@ -231,11 +229,37 @@ def plan_reply(
         only_to_self=goes_to <= {known.address.key for known in start.account},
         left_out=tuple(
             person
-            for person in start.left_out
-            if to_all
-            and cc is None
-            and person.key not in {address.key, *goes_to}
+            for person in _left_out(parts, choices, message.to)
+            if to_all and cc is None and person.key != address.key
         ),
+    )
+
+
+# ----------------------------------------------------------------------------
+def _left_out(
+    parts: ReplyParts,
+    choices: tuple[FromChoice, ...],
+    to: tuple[Address, ...],
+) -> tuple[Address, ...]:
+    """Whom a reply to all that goes to ``to`` leaves out only because a
+    header of the original names them."""
+    configured = {
+        choice.send_as.address.key
+        for choice in choices
+        if choice.send_as.configured
+    }
+    _, ours = parts.others_beside(to)
+
+    return tuple(item for item in ours if item.key not in configured)
+
+
+# ----------------------------------------------------------------------------
+def _same_lines(text: str, quote: str) -> bool:
+    """Whether they differ only in how lines end and what is blank around
+    them. A form's text box may also break a line at U+0085 or U+2028."""
+    return (
+        "\n".join(text.splitlines()).strip()
+        == "\n".join(quote.splitlines()).strip()
     )
 
 

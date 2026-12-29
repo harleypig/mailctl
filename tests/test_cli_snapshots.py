@@ -381,6 +381,13 @@ REPLIES = {
             "Envelope-to: bob@shop.example",
             "To: user@example.com, Bob <bob@shop.example>, eve@shop.example",
         ),
+        # Replies are asked for at Bob's address too.
+        15: asked(
+            "Envelope-to: user@example.com",
+            "Reply-To: Ann <ann@shop.example>, bob@shop.example",
+            "To: user@example.com, Bob <bob@shop.example>",
+            "Cc: eve@shop.example",
+        ),
     },
 }
 REPLY = ["mail", "reply", "5", "--text", "-"]
@@ -1893,6 +1900,14 @@ SCENARIOS = {
     # Its sender names Bob as whom it was sent to, so he is not in Cc.
     "mail-reply-all-forged": (
         ["mail", "reply", "14", "--text", "-", "--all", "--dry-run"],
+        REPLIES,
+    ),
+    # Bob, no longer in To, is in Cc.
+    "mail-reply-to-all-dry": (
+        [
+            *("mail", "reply", "15", "--text", "-", "--all"),
+            *("--to", "ann@shop.example", "--dry-run"),
+        ],
         REPLIES,
     ),
     "mail-reply-from-invalid": (

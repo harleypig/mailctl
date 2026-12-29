@@ -4706,14 +4706,27 @@ def print_reply(plan) -> None:
             print(f"  {safe_line(entry)}")
 
     if plan.left_out:
+        headers = {
+            choice.send_as.address.key: choice.header
+            for choice in plan.choices
+        }
         print(
-            "Not in Cc, because a header says the message was sent to them, "
-            "as it would to an address of yours. To include them, name "
-            "everyone in Cc with --cc instead of --all:"
+            "The reply will not go to these, because a header says the "
+            "message was sent to them, so they look like addresses of yours:"
         )
 
         for person in plan.left_out:
-            print(f"  {safe_line(str(person))}")
+            print(
+                f"  {safe_line(str(person))} (by its {headers[person.key]} "
+                f"header)"
+            )
+
+        print(
+            "That header can be forged. To include them, use --cc instead of "
+            "--all, and give it every Cc address, these too. If an address "
+            "is yours, add it to your send_as setting, and mailctl will not "
+            "list it here again."
+        )
 
     if plan.reply_to_unreadable:
         print(
@@ -5781,9 +5794,9 @@ def build_parser(
         "--to",
         action="append",
         metavar="ADDRESS",
-        help="who it goes to, instead of whom the original asks for: an "
-        "address, with or without a name ('Ann Buyer <ann@example.com>'), or "
-        "several separated by commas; repeatable",
+        help="who it goes to, instead of the original's Reply-To or From "
+        "address: an address, with or without a name ('Ann Buyer "
+        "<ann@example.com>'), or several separated by commas; repeatable",
     )
     copied = reply.add_mutually_exclusive_group()
     copied.add_argument(
@@ -5797,9 +5810,10 @@ def build_parser(
         "--all",
         dest="to_all",
         action="store_true",
-        help="send it to the original's other recipients too, in Cc, "
-        "leaving out the addresses of yours mailctl knows of: your "
-        "mailbox's own, those in send_as, and the one the message was sent to",
+        help="send it to everyone else in the original's To and Cc too, in "
+        "Cc, with or without --to, leaving out the addresses of yours "
+        "mailctl knows of: your mailbox's own, those in send_as, and the one "
+        "the message was sent to",
     )
     reply.add_argument(
         "--no-quote",

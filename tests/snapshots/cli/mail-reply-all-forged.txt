@@ -14,8 +14,9 @@ Hi Ann,
 On Tue 03 Feb 2026 04:05, Ann Buyer wrote:
 > Could you quote 40 units?
 
-Not in Cc, because a header says the message was sent to them, as it would to an address of yours. To include them, name everyone in Cc with --cc instead of --all:
-  Bob <bob@shop.example>
+The reply will not go to these, because a header says the message was sent to them, so they look like addresses of yours:
+  Bob <bob@shop.example> (by its Envelope-to header)
+That header can be forged. To include them, use --cc instead of --all, and give it every Cc address, these too. If an address is yours, add it to your send_as setting, and mailctl will not list it here again.
 Addresses to choose from, with --from (your mail host may refuse some):
   bob@shop.example (the message was sent to it, by its Envelope-to header)
   user@example.com (your mailbox's own)

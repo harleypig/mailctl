@@ -212,13 +212,50 @@ def test_whom_the_user_names_takes_the_place_of_whom_the_original_does():
 
 
 # ----------------------------------------------------------------------------
-def test_changing_to_adds_nobody_else_to_a_reply_to_all():
-    """Whoever the original asks for replies is not one of its others. Red
-    if taking them out of To puts them in Cc."""
-    asked = ann("To: ann@shop.example, bob@example.net")
-    made = reply(asked, to=[Address("eve@example.net")], to_all=True)
+@pytest.mark.parametrize(
+    ("headers", "to", "cc"),
+    [
+        pytest.param(
+            [
+                "Reply-To: Ann <ann@shop.example>, bob@shop.example",
+                "To: me@example.com, Bob <bob@shop.example>",
+                "Cc: eve@shop.example",
+            ],
+            "ann@shop.example",
+            ["bob@shop.example", "eve@shop.example"],
+            id="one-of-two-asked-for-is-kept",
+        ),
+        pytest.param(
+            [
+                "Reply-To: Team <team@example.org>",
+                "To: me@example.com, Team <team@example.org>, bob@example.org",
+            ],
+            "Ann@example.org",
+            ["team@example.org", "bob@example.org"],
+            id="the-list-it-was-sent-to",
+        ),
+        pytest.param(
+            ["Reply-To: desk@shop.example", "To: bob@example.org"],
+            "eve@example.org",
+            ["bob@example.org"],
+            id="only-asked-for-is-no-recipient",
+        ),
+        pytest.param(
+            ["To: ann@shop.example, bob@example.org"],
+            "bob@example.org",
+            ["ann@shop.example"],
+            id="its-author-where-it-was-sent-to-them-too",
+        ),
+    ],
+)
+def test_changing_to_loses_no_recipient_from_a_reply_to_all(headers, to, cc):
+    """Red if anyone in the original's To or Cc is in neither, or someone
+    who is in neither there is added."""
+    made = reply(
+        ann(*headers), own=["me@example.com"], to=[Address(to)], to_all=True
+    )
 
-    assert made.recipients == ("eve@example.net", "bob@example.net")
+    assert made.recipients == (to, *cc)
 
 
 # ----------------------------------------------------------------------------

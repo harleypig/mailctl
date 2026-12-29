@@ -372,6 +372,24 @@ def test_whom_a_forged_header_leaves_out_of_cc_is_told(session):
 
 
 # ----------------------------------------------------------------------------
+def test_changing_to_still_tells_whom_a_header_leaves_out(session):
+    """The original asks for replies at Bob's address and says it was sent
+    there. Red if taking him out of To drops him in silence."""
+    source = session.connection.messages[9]
+    session.connection.messages[9] = source.replace(
+        f"Envelope-to: {ME}",
+        "Envelope-to: bob@shop.example\r\nReply-To: bob@shop.example",
+    )
+    asked = plan(session, 9, to_all=True)
+    made = plan(session, 9, to_all=True, to=["ann@shop.example"])
+
+    assert asked.send.recipients == ("bob@shop.example", ALIAS)
+    assert asked.left_out == ()
+    assert made.send.recipients == ("ann@shop.example", ALIAS)
+    assert [item.address for item in made.left_out] == ["bob@shop.example"]
+
+
+# ----------------------------------------------------------------------------
 def test_the_addresses_the_settings_name_are_left_out_without_a_word(session):
     settings = Config(user=ME, send_as=(OTHER, ALIAS))
 
@@ -406,6 +424,28 @@ def test_an_untouched_quote_is_no_text_of_ones_own(session, around):
         plan(session, text=f"Yes.\n{quote}", quote=False).message.body
         == f"Yes.\n{quote}"
     )
+
+
+# ----------------------------------------------------------------------------
+def test_a_quote_a_text_box_broke_into_more_lines_is_still_untouched(session):
+    """Some boxes break a line at U+0085 and U+2028 too, and give back a
+    line feed. Red if that passes for something the user wrote."""
+    source = session.connection.messages[7]
+    session.connection.messages[7] = source.replace(
+        "Well?", "Well\u2028then\x85now?"
+    ).replace(
+        "Subject:", "Content-Type: text/plain; charset=utf-8\r\nSubject:"
+    )
+    quote = reply.start_reply(session, config(), "INBOX", 7).parts.quote
+    given = "\n".join(quote.splitlines())
+
+    assert given + "\n" != quote
+
+    with pytest.raises(MailctlError) as refused:
+        plan(session, text=given, quote=False)
+
+    assert refused.value.code == "text_empty"
+    assert plan(session, text=f"{given}!", quote=False)
 
 
 # ----------------------------------------------------------------------------

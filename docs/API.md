@@ -569,11 +569,12 @@ was shown is what runs.
 
 `mail.reply.start` says how a reply to a message would begin, so a client can
 fill in a form before the user has written anything. It is a read: it makes no
-plan, sends nothing, and does not mark the message read. It is refused as
-`mail.view` is, with `unsupported` where `capabilities` has `send` false, and
-with `setting_invalid` where the `send_as` setting holds something that is not
-an address. Having no address to send from, or nobody to send to, does not
-refuse it: the lists are then empty, for the user to fill in.
+plan, sends nothing, and does not mark the message read. It is refused
+wherever `mail.view` would be. It is also refused with `unsupported` where
+`capabilities` has `send` false, and with `setting_invalid` where the
+`send_as` setting holds something that is not an address. Having no address to
+send from, or nobody to send to, does not refuse it: `from_choices` or `to` is
+then empty, and the user has to supply the address.
 
 Its `reply` holds:
 
@@ -583,9 +584,9 @@ Its `reply` holds:
 | `author` | who the message says it is from |
 | `from_choices` | the addresses the reply could be from, as in a plan |
 | `to` | whom the reply goes to unless told otherwise |
-| `others` | whom `to_all` would add in Cc, less the address the reply is from |
-| `others_left_out` | whom `to_all` would leave out only because a header says the message was sent to them (see `left_out`, below) |
-| `unreadable`, `others_unreadable` | what could not be read as an address among those `to`, and `others`, came from |
+| `others` | whom `to_all` would add in Cc; the plan leaves out the address the reply is from, if it is among them |
+| `others_left_out` | whom `to_all` would leave out only because a delivery header, such as `Envelope-to`, says the message was sent to them (see `left_out`, below); the plan leaves out the address the reply is from here too |
+| `unreadable`, `others_unreadable` | the entries that could not be read as addresses: in the headers `to` came from, and in those `others` came from |
 | `reply_to_unreadable` | as in a plan |
 | `subject` | the subject the reply will have |
 | `quote` | the line saying who wrote the message and when, and the message quoted under it, ending in a line break; `null` where it has no text |
@@ -593,9 +594,23 @@ Its `reply` holds:
 `author`, `to`, `others`, and `others_left_out` are lists of `{"name",
 "address"}`.
 
+Once the user has chosen an address to reply from, take it out of both
+`others` and `others_left_out`. Both lists also assume that the reply goes to
+`to`. Where the user changes that, plan with `to_all: true`, not with `others`
+as `cc`, which could lose somebody the message asked for replies to.
+
+**`quote`, `subject`, `author`, `unreadable`, and the rest of what the message
+says come from whoever wrote it.** They can hold characters that change the
+direction of text, characters of no width, control characters from U+0080 to
+U+009F, and U+2028, which some programs take for a line break. Remove or
+escape them before showing any of it, as for the names under [*Sending a
+reply*](#sending-a-reply).
+
 To let the user write in and around the quoted text, put `quote` in the text
 box under an empty line, and plan the reply with the whole text and `quote`
-`false`.
+`false`. If you changed `quote` before showing it, compare the box with what
+you put in it to tell whether the user wrote anything: mailctl recognizes only
+the `quote` it gave.
 
 ### Sending a reply
 
@@ -615,15 +630,18 @@ box under an empty line, and plan the reply with the whole text and `quote`
 * **`to` and `cc` take the place of whom the reply would go to.** They are
   lists of strings, read as [*Sending a new message*](#sending-a-new-message)
   says, and refused the same way, with `recipient_unreadable`, before anything
-  is read from the server. Nobody given is left out, not even the user's own
+  is read from the server. Everyone given is kept, even the user's own
   address. An empty `cc` means nobody. An empty `to` is refused with
   `no_recipients`. So for a field the user left blank send `[]`, never `[""]`,
   which is an address that cannot be read. `cc` with `to_all: true` is refused
-  with `-32602`. `to` with `to_all: true` changes only To: whoever the message
-  asked for replies to is not moved to Cc.
+  with `-32602`. With `to` and `to_all: true`, Cc is everyone in the original's
+  To and Cc, less the user's own addresses and whoever is in the new To. That
+  includes someone the message asked for replies to, but not somebody who is
+  only in its Reply-To or From.
 * **`quote: false` makes `text` the whole reply**: the original is not added
   under it. A `text` that is only the quoted original, as `mail.reply.start`
-  gives it, is then refused with `text_empty`, blank lines around it or not.
+  gives it, is then refused with `text_empty`, whatever blank lines are around
+  it and however a text box ended its lines.
 * **The plan's `document`** is described in [*Output for
   scripts*][scripting]. Show all of it before sending: who the reply is from
   and to, the whole `body`, and what else will happen.
@@ -632,9 +650,9 @@ box under an empty line, and plan the reply with the whole text and `quote`
   one, remove or escape its control characters, and the Unicode characters
   that change the direction of text, which can make an address read as
   another.
-* **`to` may have nothing to do with who wrote the message**: it is the
-  original's Reply-To where there is one. Point out an address there that is
-  not in `author`, the original's From.
+* **`to` may have nothing to do with who wrote the message**: unless you gave
+  `to`, it is the original's Reply-To where there is one. Point out an address
+  there that is not in `author`, the original's From.
 * These things in the plan are for the user to be told, and none of them
   stops the reply:
   * `from.header` is not `null` and `from.configured` is `false`: only that
@@ -642,18 +660,21 @@ box under an empty line, and plan the reply with the whole text and `quote`
     forged. `configured` is `true` where the address is the mailbox's own or
     in the `send_as` setting, whatever the message says.
   * `left_out` is not empty: `to_all` left these people out of Cc because a
-    header says that the message was sent to them, which makes each look like
-    an address of the user's. It usually is one, an alias that `send_as` does
-    not list, but whoever wrote the message could have forged the header to
-    drop somebody from the reply. To include them, plan again with `cc`.
+    delivery header, such as `Envelope-to`, says that the message was sent to
+    them, which makes each look like an address of the user's. For which
+    header, see the same address in `from_choices`. It usually is the user's,
+    an alias that `send_as` does not list, and listing it there keeps it out
+    of `left_out`. But whoever wrote the message could have forged the header
+    to drop somebody from the reply. To include them, plan again with `cc`
+    naming everyone who should be in Cc.
   * `from.documented` is `needs_host_setting` or `not_allowed`: the mail host
     may refuse that address, and `from.reference` is the page saying so.
   * `from.own` is `false`: the mail host may still put the mailbox's own
     address in a header the recipient can read, as MXroute does.
-  * `unreadable` lists recipients the reply will not go to, with `to` or `cc`
-    for each, in the same order, in `unreadable_in`; and
-    `reply_to_unreadable` is `true` where it goes to the original's From
-    because its Reply-To cannot be read.
+  * `unreadable` lists recipients the reply will not go to, and
+    `unreadable_in` says, in the same order, whether each would have been in
+    `to` or `cc`; and `reply_to_unreadable` is `true` where it goes to the
+    original's From because its Reply-To cannot be read.
   * `only_to_self` is `true`: every recipient is one of the user's own
     addresses.
 

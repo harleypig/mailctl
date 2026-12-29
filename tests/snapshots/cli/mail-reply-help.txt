@@ -37,16 +37,16 @@ options:
                    your mailbox's own
   --as-recipient   reply from the address the message was sent to; refused
                    where no header says which that was
-  --to ADDRESS     who it goes to, instead of whom the original asks for: an
-                   address, with or without a name ('Ann Buyer
+  --to ADDRESS     who it goes to, instead of the original's Reply-To or From
+                   address: an address, with or without a name ('Ann Buyer
                    <ann@example.com>'), or several separated by commas;
                    repeatable
   --cc ADDRESS     who gets a copy, given as for --to; everyone who gets the
                    reply sees these addresses
-  --all            send it to the original's other recipients too, in Cc,
-                   leaving out the addresses of yours mailctl knows of: your
-                   mailbox's own, those in send_as, and the one the message
-                   was sent to
+  --all            send it to everyone else in the original's To and Cc too,
+                   in Cc, with or without --to, leaving out the addresses of
+                   yours mailctl knows of: your mailbox's own, those in
+                   send_as, and the one the message was sent to
   --no-quote       do not add the quoted original: your text is the whole
                    reply
 

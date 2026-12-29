@@ -82,29 +82,34 @@ exit status. `server probe --json` prints its own versioned document (see
   as the parent of others, so it cannot hold mail; its `status` is then the
   one a folder that does not exist would have. `diff.label` names the
   language the diff's text is in (`sieve` on MXroute).
-* A `mail reply` plan holds `folder`, `uid`, and `uidvalidity`, the message it
-  answers; `author`, the addresses in its From; `from`, `from_choices`, `to`,
-  `cc`, `subject`, `in_reply_to`, `references`, and `body`, the whole text
-  with the quoted original; and `unreadable`, the recipients left out because
-  their address cannot be read, with `unreadable_in`, a list in the same order
-  saying whether each would have been in `to` or `cc`. `left_out` is whom
-  `--all` left out of `cc` only because a header says that the original was
-  sent to them; one in `send_as`, or that the reply is from, is not listed.
-  `reply_to_unreadable` is `true` where the original asks for replies at an
-  address mailctl cannot read, so that the reply goes to its From instead, and
-  `only_to_self` where every recipient is one of your own addresses. `from`
-  and each of `from_choices` is `{"address", "own", "configured", "header",
-  "documented", "reference"}`: `own` is whether it is the mailbox's own;
-  `configured` is whether it is that or in the `send_as` setting, so not known
-  only from the message; `header` is the header of the original that says the
-  original was sent to this address, or `null`; `documented` what the mail
-  host's documentation says of sending as it, `allowed`, `needs_host_setting`,
-  `not_allowed`, or `undocumented`; and `reference` the page saying so.
-  `author`, `to`, `cc`, and `left_out` are lists of `{"name", "address"}`.
-  `copy` is `{"folder", "reason"}` and `answered` `{"reason"}`: a `reason` of
-  `null` means the copy will be kept, or the original marked; any other value
-  says why not. `changes` is always `true`, since a reply always has something
-  to send. The dry run itself sends nothing.
+* A `mail reply` plan holds these:
+  * `folder`, `uid`, and `uidvalidity` are the message it answers, and
+    `author` the addresses in its From. `subject`, `in_reply_to`, and
+    `references` are the reply's, and `body` is the whole text, with the
+    quoted original unless `--no-quote` was given.
+  * `from`, and each of `from_choices`, is `{"address", "own", "configured",
+    "header", "documented", "reference"}`: `own` is whether it is the
+    mailbox's own; `configured` is whether it is that or in the `send_as`
+    setting, rather than known only from the message; `header` is the header
+    of the original that says the original was sent to this address, or
+    `null`; `documented` what the mail host's documentation says of sending as
+    it, `allowed`, `needs_host_setting`, `not_allowed`, or `undocumented`; and
+    `reference` the page saying so.
+  * `to` and `cc` are whom it goes to. `unreadable` is the recipients left out
+    because their address cannot be read, with `unreadable_in`, a list in the
+    same order saying whether each would have been in `to` or `cc`. `left_out`
+    is whom `--all` left out of `cc` only because a delivery header, such as
+    `Envelope-to`, says that the original was sent to them; an address in
+    `send_as`, or the one the reply is from, is not listed.
+    `reply_to_unreadable` is `true` where the original asks for replies at an
+    address mailctl cannot read, so that the reply goes to its From instead,
+    and `only_to_self` where every recipient is one of your own addresses.
+    `author`, `to`, `cc`, and `left_out` are lists of `{"name", "address"}`.
+  * `copy` is `{"folder", "reason"}` and `answered` `{"reason"}`: a `reason`
+    of `null` means the copy will be kept, or the original marked; any other
+    value says why not.
+  * `changes` is always `true`, since a reply always has something to send.
+    The dry run itself sends nothing.
 * A `mail send` plan holds `from`, `from_choices`, `to`, `cc`, `subject`,
   `body`, and `copy`, each as in a `mail reply` plan. `header` is always
   `null`, `subject` is `""` where there is none, and `changes` is always

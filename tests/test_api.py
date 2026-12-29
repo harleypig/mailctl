@@ -6744,6 +6744,47 @@ def test_a_reply_written_over_its_quote_is_sent_as_the_client_gave_it(start):
 
 
 # ----------------------------------------------------------------------------
+def test_a_reply_start_reads_the_folder_it_is_given(start):
+    """Red if it reads the default folder, which has no message 6."""
+    client = initialized(
+        start, **REPLYING, mail={"INBOX.Lists": {"6": QUOTE_MAIL}}
+    )
+    response = client.request(
+        "mail.reply.start", {"uid": 6, "folder": "INBOX.Lists"}
+    )
+
+    assert response["result"]["reply"]["folder"] == "INBOX.Lists"
+    assert response["result"]["reply"]["subject"] == "Re: Quote"
+    assert refusal(client.request("mail.reply.start", {"uid": 6}))["code"] == (
+        "no_such_message"
+    )
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_to_all_that_changes_to_loses_nobody(start):
+    """Red if someone in the original's To or Cc is in none of the plan's
+    ``to``, ``cc`` and ``left_out``."""
+    source = QUOTE_MAIL.replace(
+        "Subject:",
+        f"Reply-To: bob@shop.example, {ALIAS}\r\n"
+        "Cc: eve@shop.example\r\nSubject:",
+    )
+    client = initialized(start, **{**REPLYING, "messages": {"4": source}})
+    plan = reply_plan(client, to=["ann@shop.example"], to_all=True)[
+        "document"
+    ]["plan"]
+
+    assert {
+        key: [person["address"] for person in plan[key]]
+        for key in ("to", "cc", "left_out")
+    } == {
+        "to": ["ann@shop.example"],
+        "cc": ["bob@shop.example", "eve@shop.example"],
+        "left_out": [ALIAS],
+    }
+
+
+# ----------------------------------------------------------------------------
 def test_a_reply_plan_says_where_each_address_came_from(start):
     client = initialized(
         start,

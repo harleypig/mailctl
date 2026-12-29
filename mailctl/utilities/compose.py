@@ -517,8 +517,8 @@ class ReplyParts:
     """What a message read gives a reply to it, whatever the reply says.
 
     ``author`` is who its From names. ``to`` is its Reply-To, or its From
-    where there is no Reply-To. ``others`` is its other recipients, less the
-    account's own addresses, which are in ``left_out`` instead.
+    where there is no Reply-To. ``recipients`` is everyone in its To and Cc,
+    and ``own`` the account's addresses, in lower case.
 
     ``unreadable`` is each entry of the headers ``to`` came from that could
     not be read, and ``others_unreadable`` the same for ``others``; both are
@@ -531,13 +531,33 @@ class ReplyParts:
     original: MessageContent
     author: tuple[Address, ...]
     to: tuple[Address, ...]
-    others: tuple[Address, ...]
-    left_out: tuple[Address, ...]
+    recipients: tuple[Address, ...]
+    own: frozenset[str]
     unreadable: tuple[str, ...]
     others_unreadable: tuple[str, ...]
     reply_to_unreadable: bool
     subject: str
     quote: str
+
+    # ------------------------------------------------------------------------
+    @property
+    def others(self) -> tuple[Address, ...]:
+        """Whom a reply to all that goes to ``to`` adds in Cc."""
+        return self.others_beside(self.to)[0]
+
+    # ------------------------------------------------------------------------
+    def others_beside(
+        self, to: Iterable[Address]
+    ) -> tuple[tuple[Address, ...], tuple[Address, ...]]:
+        """The recipients a reply to all that goes to ``to`` adds in Cc, and
+        those it leaves out as the account's own."""
+        in_to = {address.key for address in to}
+        rest = [item for item in self.recipients if item.key not in in_to]
+
+        return (
+            tuple(item for item in rest if item.key not in self.own),
+            tuple(item for item in rest if item.key in self.own),
+        )
 
 
 # ----------------------------------------------------------------------------
@@ -566,22 +586,18 @@ def read_reply_parts(
     author, author_unreadable = addresses("from")
     asked, unreadable = addresses("reply-to")
     reply_to_unreadable = bool(unreadable) and not asked
-    named, others_unreadable = addresses("to", "cc")
+    recipients, others_unreadable = addresses("to", "cc")
     to = asked or author
 
     if not asked:
         unreadable = tuple(dict.fromkeys((*unreadable, *author_unreadable)))
 
-    in_to = {address.key for address in to}
-    ours = {address.lower() for address in own}
-    others = [address for address in named if address.key not in in_to]
-
     return ReplyParts(
         original,
         author,
         to,
-        tuple(address for address in others if address.key not in ours),
-        tuple(address for address in others if address.key in ours),
+        recipients,
+        frozenset(address.lower() for address in own),
         unreadable,
         others_unreadable,
         reply_to_unreadable,
@@ -605,10 +621,11 @@ def build_reply(
     """A reply from ``sender`` to the message ``parts`` was read from, ready
     to edit or send.
 
-    It goes to ``parts.to``; with ``to_all``, ``parts.others`` are in Cc,
-    less ``sender``. ``to`` and ``cc``, where given, each take the place of
-    what would be filled in, and are never left out, even an address of the
-    account's own; someone in both is in To.
+    It goes to ``parts.to``; with ``to_all``, everyone else the original was
+    sent to is in Cc, less ``sender`` and the account's own addresses.
+    ``to`` and ``cc``, where given, each take the place of what would be
+    filled in, and are never left out, even an address of the account's own;
+    someone in both is in To.
 
     ``text`` is placed above the quoted original, or is the whole body where
     ``quote`` is false. ``now`` is the reply's date, the current time unless
@@ -621,16 +638,18 @@ def build_reply(
         to = parts.to
         unreadable |= dict.fromkeys(parts.unreadable, "to")
 
+    to = _distinct(to)
+
     if cc is None:
         cc = ()
 
         if to_all:
-            cc = [item for item in parts.others if item.key != sender.key]
+            others, _ = parts.others_beside(to)
+            cc = [item for item in others if item.key != sender.key]
 
             for entry in parts.others_unreadable:
                 unreadable.setdefault(entry, "cc")
 
-    to = _distinct(to)
     in_to = {address.key for address in to}
     in_reply_to, references = _thread(original)
 
