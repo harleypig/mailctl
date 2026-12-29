@@ -48,10 +48,11 @@ COMMENTED = re.compile(r"([^()]*)\((.*)\)\s*", re.DOTALL)
 
 # A quote never closed runs to the end. Were it no match, the search would
 # start again at each quote after it, and a long header would stall a reply.
-QUOTED_STRING = re.compile(r'"((?:[^"\\]|\\.?)*)"?', re.DOTALL)
+# The second group is empty where it was never closed.
+QUOTED_STRING = re.compile(r'"((?:[^"\\]|\\.?)*)("?)', re.DOTALL)
 
-# One that is closed.
-CLOSED_QUOTE = re.compile(r'"(?:[^"\\]|\\.)*+"', re.DOTALL)
+# A comment that holds no other.
+COMMENT = re.compile(r"\([^()]*\)")
 
 # Bounded so that no ID makes a header line longer than a server takes.
 MESSAGE_ID = re.compile(r"<[!-;=?-~]{1,900}>")
@@ -154,19 +155,20 @@ def read_recipients(
 
     Each value is one address or a list, as for :func:`read_addresses`, but
     nobody named in one is passed over in silence, since the user means every
-    word: a value that names nobody is unreadable, and so are a group and an
-    entry that holds a second address, as where a comma was left out.
+    word. So these are unreadable too: an entry with nothing in it, as where
+    a script's variable is unset; a group; and an entry that holds a second
+    address, as where a comma was left out.
     """
     readable = []
     unreadable = []
     place = 0
 
     for value in values:
-        for entry in tuple(_entries(value, groups=False)) or ("",):
+        for entry in _entries(value, typed=True):
             place += 1
             address = _read_entry(entry)
 
-            if address is None or _names_another(entry, address):
+            if address is None or _holds_more(entry, address):
                 unreadable.append(place)
 
             else:
@@ -176,20 +178,27 @@ def read_recipients(
 
 
 # ----------------------------------------------------------------------------
-def _names_another(entry: str, address: Address) -> bool:
-    """Whether ``entry`` holds an address outside quotes besides
-    ``address``. One given as its own name is no other."""
-    return (
-        CLOSED_QUOTE.sub("", entry).count("@") > 1
-        and address.name.lower() != address.key
+def _holds_more(entry: str, address: Address) -> bool:
+    """Whether ``entry`` holds, outside quotes, an address besides
+    ``address`` or a group's name. An address given as its own name is
+    neither."""
+    if address.name.lower() == address.key:
+        return False
+
+    outside = QUOTED_STRING.sub(
+        lambda found: "" if found[2] else found[0], entry
     )
+    name = COMMENT.sub("", outside).rpartition("<")[0]
+
+    return outside.count("@") > 1 or ":" in name
 
 
 # ----------------------------------------------------------------------------
-def _entries(text: str, groups: bool = True) -> Iterator[str]:
+def _entries(text: str, typed: bool = False) -> Iterator[str]:
     """Split an address list where a separator stands outside quotes,
-    comments, and angle brackets. Without ``groups``, a group's name is left
-    on its first member.
+    comments, and angle brackets. An entry with nothing in it, and a group's
+    name, are left out, but not of a list a user ``typed``: there the first
+    is an entry, and the second is left on the group's first member.
 
     The stdlib's parsers are not used: one bad entry costs them the whole
     list, what follows a semicolon is silently dropped, and both differ
@@ -229,7 +238,7 @@ def _entries(text: str, groups: bool = True) -> Iterator[str]:
             pass
 
         elif char in ",;":
-            if entry.strip():
+            if typed or entry.strip():
                 yield entry.strip()
 
             entry = ""
@@ -237,7 +246,7 @@ def _entries(text: str, groups: bool = True) -> Iterator[str]:
             continue
 
         # The end of a group's name, which names nobody.
-        elif char == ":" and groups:
+        elif char == ":" and not typed:
             entry = ""
 
             continue

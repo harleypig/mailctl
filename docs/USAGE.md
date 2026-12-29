@@ -389,18 +389,21 @@ echo 'See you then.' | mailctl mail send --to ann@example.com \
 The message is plain text, and is sent from your mailbox's own address unless
 `--from` names another. `--subject ''` sends it without a subject, and mailctl
 says so first. Everyone who gets the message can see the addresses in To and
-Cc. Someone you give twice gets it once.
+Cc. Someone you name twice gets it once; addresses that differ only in
+capital letters count as one.
 
 **An address mailctl cannot read stops the message, and nothing is sent.** The
 error says which one by its place, such as `To address 2`, counted across
 every `--to`. It does not repeat what you typed, in case that was a password
 meant for another option. Two addresses with no comma between them are
-refused too, and so is an empty one, such as an unset variable in a script. An
-address with characters outside ASCII cannot be used.
+refused too, and so is an empty address, such as an unset variable in a script
+gives. That includes a comma with nothing before or after it. An address with
+characters outside ASCII cannot be used.
 
 What mailctl shows before you confirm, and what it says when something goes
-wrong, is the same as for a reply, below, except that no message is marked as
-answered.
+wrong, is the same as for a reply, below, with two exceptions: no message is
+marked as answered, and mailctl does not point out a message that goes only to
+your own address. The notes there on sending from an alias apply too.
 
 ## Reply to a message
 

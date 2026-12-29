@@ -636,21 +636,24 @@ an error. An error without it stopped before the send began.
 ### Sending a new message
 
 `mail.send.plan` builds a message that answers no other and sends nothing;
-`mail.send.execute` sends it, once. **All that *Sending a reply* says of
-`text`, `from` and the cautions about it, reading `sent`, a copy that fails,
-the `message_sent` event, and cancelling holds here too.** What differs:
+`mail.send.execute` sends it, once. Offer it only where `capabilities` has
+`send` true, and show all of the plan's `document` before sending. **All that
+*Sending a reply* says of `text`, `from` and the cautions about it, reading
+`sent`, a copy that fails, the `message_sent` event, and cancelling holds here
+too.** What differs:
 
 * `to` and `cc` are lists of strings. Each string is one address, with or
   without a name (`Ann Buyer <ann@example.com>`), or several separated by
   commas. So what a user typed into one field can be sent as it is, as a list
   of one string. `to` must name someone, or the plan is refused with
-  `no_recipients`. Someone given twice is in the plan once, and in `to` if
-  given for both.
+  `no_recipients`. Someone named twice is in the plan once, and in `to` if
+  named in both; addresses that differ only in capital letters count as one.
 * **An address that cannot be read refuses the plan**, with
   `recipient_unreadable`. Its `fields` are `{"to", "cc"}`, each a list of
   places counted from 1 across all of that parameter's addresses, so
   `{"to": [2], "cc": []}` is the second To address. An empty string counts as
-  one that cannot be read; for no Cc, give an empty list or leave it out.
+  one that cannot be read, and so does nothing before or after a comma; for no
+  Cc, give an empty list or leave it out.
 * `subject` is required, and may be `""`. A line break or another control
   character in it becomes a space.
 * The plan has no `answered`, no `unreadable`, and nothing else about an
@@ -694,8 +697,8 @@ the client, with a request of its own, the first time a server needs it:
   An answer sent after the wait has ended answers nothing, and the next
   request that needs the password asks again.
 * A prompt can come after a message was sent, to keep its copy or to mark the
-  original of a reply. Declining it leaves the execute with a result, never
-  an error: that step's `error` has `password_declined` as its
+  original of a reply. Declining it still gives the `.execute` request a
+  result, never an error: that step's `error` has `password_declined` as its
   `fields.met`. Declining the copy's prompt can bring another, for the mark.
 * The client is holding the user's password. Never log it.
 

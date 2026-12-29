@@ -6683,6 +6683,7 @@ def test_a_new_message_is_sent_once_as_planned(start, sender):
         ({"to": []}, "no_recipients"),
         ({"to": [SENTINEL]}, "recipient_unreadable"),
         ({"cc": [f"bob@shop.example, {SENTINEL}"]}, "recipient_unreadable"),
+        ({"to": ["ann@shop.example, "]}, "recipient_unreadable"),
     ],
 )
 def test_a_new_message_s_plan_refuses_what_the_cli_refuses(start, extra, code):
@@ -6789,11 +6790,18 @@ def test_a_new_message_cannot_be_cancelled_once_the_server_has_it(start):
 # ----------------------------------------------------------------------------
 def test_a_plan_to_send_is_carried_out_only_by_its_own_execute(start):
     """Red if a reply's plan can go out as a new message, its original
-    never marked."""
+    never marked, or a new message's as a reply."""
     client = initialized(start, **REPLYING)
-    crossed = client.request(
-        "mail.send.execute", {"plan_id": reply_plan(client)["plan_id"]}
-    )
+    crossed = [
+        client.request(method, {"plan_id": made["plan_id"]})
+        for method, made in (
+            ("mail.send.execute", reply_plan(client)),
+            ("mail.reply.execute", message_plan(client)),
+        )
+    ]
 
-    assert refusal(crossed)["code"] == "plan_unknown"
+    assert [refusal(answer)["code"] for answer in crossed] == [
+        "plan_unknown",
+        "plan_unknown",
+    ]
     assert "smtp_sent" not in client.read_state()

@@ -6,8 +6,8 @@ usage: mailctl mail send [-h] [--verbose] [--debug] [--dry-run] [--yes]
                          --subject SUBJECT --text FILE|- [--from ADDRESS]
 
 Send a new plain-text message, one that is not a reply ('mail reply' sends
-those). The whole message is shown first, with the sent folder a copy of it is
-kept in. Then --dry-run stops, or you are asked to confirm (--yes skips the
+those). The whole message is shown first, with the folder a copy will be kept
+in. Then --dry-run stops, or you are asked to confirm (--yes skips the
 question). The message is sent once and never tried again. Exit status 0 means
 it was sent, that you answered no, or that this was a dry run. After any other
 status, read the error before running it again: the message may have been

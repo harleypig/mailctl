@@ -2073,6 +2073,11 @@ SCENARIOS = {
         [*SEND, "--to", "nobody", "--cc", "", "--dry-run", "--json"],
         REPLIES,
     ),
+    # What "$A, $B" becomes where the second is unset.
+    "mail-send-empty-entry": (
+        [*SEND, "--cc", "bob@shop.example, ", "--yes"],
+        REPLIES,
+    ),
     "mail-send-no-options": (["mail", "send"], REPLIES),
     "mail-send-text-empty": ([*SEND, "--yes"], {**REPLIES, "stdin": "\n"}),
     "mail-send-no-sender": ([*SEND, "--user", "mailbox", "--yes"], REPLIES),

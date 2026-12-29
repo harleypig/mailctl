@@ -3,6 +3,7 @@ what a user gives (#541).
 """
 
 import email.policy
+import time
 from email import message_from_bytes
 
 import pytest
@@ -115,11 +116,16 @@ def test_an_empty_subject_is_left_out(session):
     ("values", "found"),
     [
         ([ANN, BOB], [ANN, BOB]),
-        ([f"{ANN}, Bob <{BOB}>;"], [ANN, f"Bob <{BOB}>"]),
+        ([f"{ANN}; Bob <{BOB}>"], [ANN, f"Bob <{BOB}>"]),
         ([f'"Buyer, Ann" <{ANN}>'], [f'"Buyer, Ann" <{ANN}>']),
         ([f'"for bob@shop.example" <{ANN}>'], None),
         # An address as its own name, as some clients copy it.
         ([f"{ANN} <{ANN}>"], None),
+        ([f"Ann@Shop.example <{ANN}>"], None),
+        ([rf'"Ann \"at\" \\ {BOB}" <{ANN}>'], None),
+        ([f'"Team: Ann" <{ANN}>'], None),
+        ([f"Ann (tel: 5) <{ANN}>"], None),
+        (["ann@[IPv6:2001:db8::1]"], ["ann@[IPv6:2001:db8::1]"]),
         ([f"{ANN} (Ann)"], [f"Ann <{ANN}>"]),
         ([], []),
     ],
@@ -144,7 +150,13 @@ def test_recipients_are_read_as_a_user_writes_them(values, found):
         (["ann@"], (1,)),
         (["zoë@shop.example"], (1,)),
         ([ANN, "", BOB], (2,)),
-        ([" , "], (1,)),
+        ([" , "], (1, 2)),
+        # What '$A, $B' becomes where one of them is unset.
+        ([f"{ANN}, "], (2,)),
+        ([f", {ANN}"], (1,)),
+        ([f"{ANN},, {BOB}"], (2,)),
+        ([f"{ANN}; "], (2,)),
+        ([f"{ANN},", BOB], (2,)),
         ([f"{ANN}, nobody", "none"], (2, 3)),
         # Each would otherwise send to one of the two, saying nothing.
         ([f"{ANN} {BOB}"], (1,)),
@@ -153,12 +165,25 @@ def test_recipients_are_read_as_a_user_writes_them(values, found):
         ([f"{ANN}: {BOB}"], (1,)),
         ([f"{ANN} (Ann) {BOB} (Bob)"], (1,)),
         ([f'"Ann <{ANN}>, Bob <{BOB}>'], (1,)),
-        (["undisclosed-recipients:;"], (1,)),
+        (["undisclosed-recipients:;"], (1, 2)),
+        ([f"Team: Ann <{ANN}>, {BOB}"], (1,)),
+        ([f'"Our" Team: "Ann" <{ANN}>'], (1,)),
         ([f"{ANN}\r\nBcc: {BOB}"], (1,)),
     ],
 )
 def test_nobody_a_user_names_is_passed_over(values, places):
     assert read_recipients(values)[1] == places
+
+
+# ----------------------------------------------------------------------------
+def test_a_quote_never_closed_does_not_stall_the_reading():
+    """Red if the search starts again at each quote inside it: that takes
+    minutes at this length, and reading it once takes milliseconds."""
+    value = '"' + '\\"' * 30_000 + f" <{ANN}>"
+    before = time.process_time()
+    read_recipients([value, value + "\\"])
+
+    assert time.process_time() - before < 2
 
 
 # ----------------------------------------------------------------------------
@@ -191,8 +216,9 @@ def test_a_refusal_says_which_addresses_cannot_be_read(session):
         plan(session, to=[f"{ANN}, no", "none"], cc=["nobody"])
 
     assert refused.value.fields == {"to": (2, 3), "cc": (1,)}
-    assert "To address 2 and To address 3 and Cc address 1" in str(
-        refused.value
+    assert str(refused.value) == (
+        "cannot be read as an e-mail address: To address 2, To address 3, "
+        "Cc address 1"
     )
 
 

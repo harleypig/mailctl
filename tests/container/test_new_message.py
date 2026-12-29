@@ -98,7 +98,11 @@ def test_a_new_message_from_an_alias(account, monkeypatch, text):
     ("options", "code", "said"),
     [
         (["--from", f"sales@{DOMAIN}"], 1, "turn on Alias Sending"),
-        (["--cc", "ann at shop"], 1, "cannot read Cc address 1"),
+        (
+            ["--cc", "ann at shop"],
+            1,
+            "cannot be read as an e-mail address: Cc address 1",
+        ),
         (["--dry-run"], 0, ""),
     ],
     ids=["sender-refused", "unreadable", "dry-run"],

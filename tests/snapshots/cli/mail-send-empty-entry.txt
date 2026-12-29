@@ -1,0 +1,10 @@
+$ mailctl mail send --to Ann Buyer <ann@shop.example> --subject 40 units --text - --cc bob@shop.example,  --yes
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: cannot be read as an e-mail address: Cc address 2. Give --to and --cc addresses such as ann@example.com or 'Ann Buyer <ann@example.com>', with commas between them. Nothing was sent.
+
+--- sieve calls
+--- imap calls
+--- smtp calls
