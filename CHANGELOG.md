@@ -46,6 +46,16 @@ FEATURES:
   sending has begun, the answer says whether the reply was sent, so a program
   need not guess before trying again: see *Sending a reply* in
   [docs/API.md][api].
+* **Send a new message: `mailctl mail send`** ([#541]). Give it the
+  addresses (`--to`, `--cc`), the subject, and your text from a file or
+  standard input. It shows the whole message before you confirm, sends it
+  once, and keeps a copy, on the same terms as `mail reply`: the same exit
+  statuses, the same `--from`, and the same refusals. An address mailctl
+  cannot read stops the message, with the new error code
+  `recipient_unreadable`, rather than being left out of it.
+* **The API can send a new message too: `mail.send.plan` and
+  `mail.send.execute`** ([#541]). See *Sending a new message* in
+  [docs/API.md][api].
 * **`mail view --json`, and the API's `mail.view`, say which address a
   message was sent to** ([#539]), in `sent_to`, so a program can offer to
   reply from it.
@@ -3114,6 +3124,7 @@ NOTES:
 [#537]: https://github.com/harleypig/mailctl/issues/537
 [#538]: https://github.com/harleypig/mailctl/issues/538
 [#539]: https://github.com/harleypig/mailctl/issues/539
+[#541]: https://github.com/harleypig/mailctl/issues/541
 [#747]: https://github.com/harleypig/mailctl/issues/747
 [#503]: https://github.com/harleypig/mailctl/issues/503
 [#502]: https://github.com/harleypig/mailctl/issues/502

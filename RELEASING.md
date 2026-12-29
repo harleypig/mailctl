@@ -55,8 +55,8 @@ with no deprecation period.
 2. **Exit status.** `0` done, including "nothing to change". `1` a
    failure or refusal. `2` the command line was rejected. `3` and `4`
    `server baseline check` drift, informational and serious. `5`
-   `mail reply` sent its message, or may have, and could not finish. `130`
-   interrupted.
+   `mail send` or `mail reply` sent its message, or may have, and could not
+   finish. `130` interrupted.
 3. **`--json` documents.** Every document listed in
    [docs/SCRIPTING.md][scripting], at `"version": 2`. stdout holds
    the document alone. A failure or refusal, exit status 1, is one JSON

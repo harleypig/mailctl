@@ -3291,6 +3291,13 @@ def test_a_group_method_the_provider_does_not_declare_is_refused_unread(
     assert client.read_state().get("logins", 0) == 0
 
 
+NEW_MESSAGE = {
+    "to": ["Ann Buyer <ann@shop.example>"],
+    "subject": "40 units",
+    "text": "12.00 each, für dich.\n",
+}
+
+
 # ----------------------------------------------------------------------------
 def test_group_parameters_are_refused_as_parameters(start):
     """Red if a missing name, a wrong type, or a parameter the command
@@ -3328,6 +3335,13 @@ def test_group_parameters_are_refused_as_parameters(start):
                 "as_recipient": True,
             },
         ),
+        ("mail.send.plan", {"subject": "Hi", "text": "Hi."}),
+        ("mail.send.plan", {"to": ["ann@shop.example"], "text": "Hi."}),
+        ("mail.send.plan", {"to": ["ann@shop.example"], "subject": "Hi"}),
+        ("mail.send.plan", {**NEW_MESSAGE, "to": "ann@shop.example"}),
+        ("mail.send.plan", {**NEW_MESSAGE, "cc": [1]}),
+        ("mail.send.plan", {**NEW_MESSAGE, "bcc": ["bob@shop.example"]}),
+        ("mail.send.plan", {**NEW_MESSAGE, "uid": 4}),
         ("mail.move.plan", {"uid": 1}),
         ("mail.move.plan", {"destination": "INBOX.Lists"}),
         (
@@ -3379,6 +3393,7 @@ GROUP_EXECUTES = {
     "mail.mark": {"uids": [1], "read": True},
     "mail.move": {"uid": 1, "destination": "INBOX.Lists"},
     "mail.reply": {"uid": 1, "text": "Thanks."},
+    "mail.send": NEW_MESSAGE,
     "mail.delete": {"uids": [1], "discard": True},
     "server.baseline.save": {},
 }
@@ -6570,3 +6585,215 @@ def test_mail_view_says_which_address_the_message_was_sent_to(start):
         {"address": ALIAS, "own": False, "header": "Envelope-to"}
     ]
     assert sent_to(1) == [{"address": USER, "own": True, "header": None}]
+
+
+# ############################################################################
+# mail send (#541)
+# ############################################################################
+
+
+# ----------------------------------------------------------------------------
+def message_plan(client: ChildClient, **extra) -> dict:
+    response = client.request("mail.send.plan", {**NEW_MESSAGE, **extra})
+
+    assert "result" in response, response
+
+    return response["result"]
+
+
+# ----------------------------------------------------------------------------
+def send_message(client: ChildClient, **extra) -> dict:
+    """The answer to executing a plan made with ``extra``."""
+    return client.request(
+        "mail.send.execute",
+        {"plan_id": message_plan(client, **extra)["plan_id"]},
+    )
+
+
+# ----------------------------------------------------------------------------
+def test_a_new_message_s_plan_shows_all_of_it_and_sends_nothing(start):
+    client = initialized(start, **REPLYING)
+    plan = message_plan(client, cc=["bob@shop.example, eve@shop.example"])[
+        "document"
+    ]["plan"]
+
+    assert plan["command"] == "mail send"
+    assert plan["changes"] is True
+    assert (plan["from"]["address"], plan["from"]["own"]) == (USER, True)
+    assert [choice["address"] for choice in plan["from_choices"]] == [USER]
+    assert plan["to"] == [{"name": "Ann Buyer", "address": "ann@shop.example"}]
+    assert [item["address"] for item in plan["cc"]] == [
+        "bob@shop.example",
+        "eve@shop.example",
+    ]
+    assert plan["subject"] == "40 units"
+    assert plan["body"] == TEXT
+    assert plan["copy"] == {"folder": "Sent", "reason": None}
+
+    state = client.read_state()
+
+    assert "smtp_sent" not in state
+    assert "imap_writes" not in state
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("sender", [USER, "info@elsewhere.example"])
+def test_a_new_message_is_sent_once_as_planned(start, sender):
+    """Red if the execute sends as another address, sends twice, or marks
+    a message."""
+    client = initialized(start, **REPLYING)
+    extra = {} if sender == USER else {"from": sender}
+    planned = message_plan(client, cc=["bob@shop.example"], **extra)
+    recipients = ["ann@shop.example", "bob@shop.example"]
+    plan_id = {"plan_id": planned["plan_id"]}
+
+    done = client.request("mail.send.execute", plan_id)
+    again = client.request("mail.send.execute", plan_id)
+
+    assert done["result"]["result"] == {
+        "command": "mail send",
+        "from": sender,
+        "recipients": recipients,
+        "sent": True,
+        "copy": {
+            "kept": True,
+            "folder": "Sent",
+            "reason": None,
+            "error": None,
+        },
+    }
+    assert events(done) == [{"kind": "message_sent", "recipients": recipients}]
+    assert refusal(again)["code"] == "plan_unknown"
+
+    state = client.read_state()
+    ((envelope, to, source),) = state["smtp_sent"]
+
+    assert (envelope, to) == (sender, recipients)
+    assert f"From: {sender}\r\n" in source
+    assert "In-Reply-To" not in source
+    assert [name for name, *_ in state["imap_writes"]] == ["append"]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("extra", "code"),
+    [
+        ({"text": " \n"}, "text_empty"),
+        ({"from": SENTINEL}, "address_invalid"),
+        ({"to": []}, "no_recipients"),
+        ({"to": [SENTINEL]}, "recipient_unreadable"),
+        ({"cc": [f"bob@shop.example, {SENTINEL}"]}, "recipient_unreadable"),
+    ],
+)
+def test_a_new_message_s_plan_refuses_what_the_cli_refuses(start, extra, code):
+    client = initialized(start, **REPLYING)
+    response = client.request("mail.send.plan", {**NEW_MESSAGE, **extra})
+
+    assert refusal(response)["code"] == code
+    nowhere(client, b"", SENTINEL)
+
+
+# ----------------------------------------------------------------------------
+def test_a_recipient_that_cannot_be_read_is_named_by_its_place(start):
+    client = initialized(start, **REPLYING)
+    response = client.request(
+        "mail.send.plan",
+        {
+            **NEW_MESSAGE,
+            "to": ["ann@shop.example, no", "bob@shop.example"],
+            "cc": [""],
+        },
+    )
+
+    assert refusal(response)["fields"] == {"to": [2], "cc": [1]}
+
+
+# ----------------------------------------------------------------------------
+def test_a_new_message_s_text_is_never_read_as_a_path(start, tmp_path):
+    client = initialized(start, **REPLYING)
+    path = str(tmp_path / "password")
+
+    assert message_plan(client, text=path)["document"]["plan"]["body"] == (
+        path + "\n"
+    )
+    nowhere(client, b"", PASSWORD)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("fails", "sent"),
+    [("sender_refused", False), ("unconfirmed", None), ("crash", None)],
+)
+def test_a_new_message_not_known_to_be_sent_is_an_error_that_says_so(
+    start, fails, sent
+):
+    client = initialized(start, smtp_fails=fails, **REPLYING)
+    error = send_message(client)["error"]
+
+    assert error["data"]["sent"] is sent
+    assert ("may have been sent" in error["message"]) is (sent is None)
+    assert "imap_writes" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+def test_a_new_message_whose_copy_fails_is_still_a_result(start):
+    client = initialized(start, write_drops="append", **REPLYING)
+    result = send_message(client)["result"]["result"]
+
+    assert result["sent"] is True
+    assert result["copy"]["kept"] is None
+    assert result["copy"]["error"]["message"].startswith(
+        "the message was sent, but"
+    )
+
+
+# ----------------------------------------------------------------------------
+def test_a_new_message_cancelled_at_its_password_prompt_is_never_sent(start):
+    """As a reply is not. Red if the send counts as begun before its login:
+    the cancel is then ignored and the late password sends the message."""
+    client = start(configured=False, refuses=["send"], **REPLYING)
+    client.answer = {"result": {"password": PASSWORD}}
+    client.request("initialize")
+
+    assert refusal(send_message(client))["code"] == "auth_failed"
+
+    change(client, refuses=[])
+    plan_id = message_plan(client)["plan_id"]
+    answer = cancel_at_prompt(client, "mail.send.execute", plan_id)
+
+    assert answer["error"] == CANCELLED
+    assert "result" in client.request("mail.search")
+    assert "smtp_sent" not in client.read_state()
+
+    assert send_message(client)["result"]["result"]["sent"] is True
+    assert len(client.read_state()["smtp_sent"]) == 1
+
+
+# ----------------------------------------------------------------------------
+def test_a_new_message_cannot_be_cancelled_once_the_server_has_it(start):
+    client = initialized(start, hold={"append": 1}, **REPLYING)
+    plan_id = message_plan(client)["plan_id"]
+    sending = post(client, "mail.send.execute", {"plan_id": plan_id})
+
+    assert client.receive()["params"]["document"]["event"]["kind"] == (
+        "message_sent"
+    )
+
+    cancel(client, sending)
+
+    result = client.until(sending)["result"]["result"]
+
+    assert result["copy"]["kept"] is True
+
+
+# ----------------------------------------------------------------------------
+def test_a_plan_to_send_is_carried_out_only_by_its_own_execute(start):
+    """Red if a reply's plan can go out as a new message, its original
+    never marked."""
+    client = initialized(start, **REPLYING)
+    crossed = client.request(
+        "mail.send.execute", {"plan_id": reply_plan(client)["plan_id"]}
+    )
+
+    assert refusal(crossed)["code"] == "plan_unknown"
+    assert "smtp_sent" not in client.read_state()

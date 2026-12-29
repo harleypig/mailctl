@@ -1,0 +1,22 @@
+$ mailctl mail send --to Ann Buyer <ann@shop.example> --subject 40 units --text - --dry-run
+exit: 0
+--- stdout
+New message:
+  From:    user@example.com
+  To:      Ann Buyer <ann@shop.example>
+  Subject: 40 units
+
+Hi Ann,
+
+40 units are 12.00 each.
+
+A copy will be kept in 'Sent'.
+[dry-run] would send this message from user@example.com to ann@shop.example; nothing was sent.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('logout',)
+--- smtp calls

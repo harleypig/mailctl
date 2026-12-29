@@ -26,8 +26,11 @@ from .messages import MessageContent
 __all__ = [
     "NEEDS_HOST_SETTING",
     "NOT_ALLOWED",
+    "FromChoice",
     "SendAs",
     "SentTo",
+    "own_sender",
+    "read_sender",
     "send_as",
     "send_as_addresses",
     "sent_to",
@@ -48,6 +51,18 @@ class SendAs:
     own: bool
     says: str
     reference: str
+
+
+@dataclass(frozen=True)
+class FromChoice:
+    """An address a message being written could be from.
+
+    ``header`` is the header of the message it answers that names it as the
+    address that one was sent to, "" where none does.
+    """
+
+    send_as: SendAs
+    header: str = ""
 
 
 @dataclass(frozen=True)
@@ -120,6 +135,35 @@ def send_as(session: Session, config: Config, address: Address) -> SendAs:
         terms = session.provider.send_as.get(_kind(own, address), terms)
 
     return SendAs(address, _same(own, address), terms.says, terms.reference)
+
+
+# ----------------------------------------------------------------------------
+def read_sender(text: str) -> Address:
+    """The bare address a user gave to send from, refused where it is not
+    one."""
+    if not ADDRESS.fullmatch(text):
+        raise MailctlError(
+            # Not quoted: it may be a password given to the wrong option.
+            "that is not a plain e-mail address, such as sales@example.com",
+            code="address_invalid",
+        )
+
+    return Address(text)
+
+
+# ----------------------------------------------------------------------------
+def own_sender(account: tuple[SendAs, ...]) -> Address:
+    """The mailbox's own address, from :func:`send_as_addresses`' answer, to
+    send from; refused where it has none."""
+    if not (account and account[0].own):
+        raise MailctlError(
+            "nothing says which address to send from: the user setting is "
+            "not a whole e-mail address",
+            code="no_sender",
+            fields={"as_recipient": False},
+        )
+
+    return account[0].address
 
 
 # ----------------------------------------------------------------------------

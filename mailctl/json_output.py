@@ -63,9 +63,11 @@ __all__ = [
     "mark_result",
     "message",
     "message_listing",
+    "message_result",
     "migration_plan",
     "migration_result",
     "move_plan",
+    "new_message_plan",
     "old_name",
     "optimize_plan",
     "placement",
@@ -352,8 +354,9 @@ def error(
 
 # How far a send has got, as a front-end tells the user where it is cut
 # short. Before ``execute_send`` it is ``NOTHING_SENT``, from there on
-# ``MAYBE_SENT``, ``SENT_REST_UNKNOWN`` once the server has the message, and
-# ``SENT`` once ``execute_send`` has returned.
+# ``MAYBE_SENT``, once the server has the message ``SENT_REST_UNKNOWN`` for a
+# reply and ``SENT_COPY_UNKNOWN`` for any other, and ``SENT`` once
+# ``execute_send`` has returned.
 NOTHING_SENT = "Nothing was sent."
 MAYBE_SENT = (
     "The message may have been sent: check with the recipient before "
@@ -362,6 +365,10 @@ MAYBE_SENT = (
 SENT_REST_UNKNOWN = (
     "The message was sent: do not send it again. Whether a copy was kept, "
     "and the original marked as answered, is not known."
+)
+SENT_COPY_UNKNOWN = (
+    "The message was sent: do not send it again. Whether a copy was kept is "
+    "not known."
 )
 SENT = "The message was sent: do not send it again."
 
@@ -1323,12 +1330,6 @@ def reply_plan(record) -> dict:
     ``reply_to_unreadable`` and ``only_to_self`` are ``ReplyPlan``'s.
     """
     original, message = record.original, record.message
-    copy, answered = record.send.copy, record.send.answered
-
-    def people(addresses):
-        return [
-            {"name": item.name, "address": item.address} for item in addresses
-        ]
 
     return plan(
         "mail reply",
@@ -1338,8 +1339,8 @@ def reply_plan(record) -> dict:
         uidvalidity=original.uidvalidity,
         **{"from": _from_choice(record.sender)},
         from_choices=[_from_choice(choice) for choice in record.choices],
-        to=people(message.to),
-        cc=people(message.cc),
+        to=_people(message.to),
+        cc=_people(message.cc),
         unreadable=list(message.unreadable),
         reply_to_unreadable=record.reply_to_unreadable,
         only_to_self=record.only_to_self,
@@ -1347,14 +1348,43 @@ def reply_plan(record) -> dict:
         in_reply_to=message.in_reply_to or None,
         references=list(message.references),
         body=message.body,
-        copy={"folder": copy.folder or None, "reason": copy.reason or None},
-        answered={"reason": answered.reason or None},
+        copy=_copy_plan(record.send.copy),
+        answered={"reason": record.send.answered.reason or None},
     )
 
 
 # ----------------------------------------------------------------------------
+def new_message_plan(record) -> dict:
+    """``mail send``: the whole message, and what sending it will do. Each
+    key is as in ``mail reply``'s plan."""
+    message = record.message
+
+    return plan(
+        "mail send",
+        changes=True,
+        **{"from": _from_choice(record.sender)},
+        from_choices=[_from_choice(choice) for choice in record.choices],
+        to=_people(message.to),
+        cc=_people(message.cc),
+        subject=message.subject,
+        body=message.body,
+        copy=_copy_plan(record.send.copy),
+    )
+
+
+# ----------------------------------------------------------------------------
+def _people(addresses) -> list[dict]:
+    return [{"name": item.name, "address": item.address} for item in addresses]
+
+
+# ----------------------------------------------------------------------------
+def _copy_plan(copy) -> dict:
+    return {"folder": copy.folder or None, "reason": copy.reason or None}
+
+
+# ----------------------------------------------------------------------------
 def _from_choice(choice) -> dict:
-    """An address a reply could be from: the ``header`` that says the
+    """An address a message could be from: the ``header`` that says a reply's
     original was sent to it, and what the host's documentation, at
     ``reference``, says of sending as it."""
     return {
@@ -1720,7 +1750,7 @@ def reply_result(record, result) -> dict:
     reason, or the code of ``error``, whose message says first that the
     reply was sent.
     """
-    copy, answered = result.copy, result.answered
+    answered = result.answered
 
     return _document(
         result={
@@ -1730,12 +1760,7 @@ def reply_result(record, result) -> dict:
             "from": record.send.sender,
             "recipients": list(result.recipients),
             "sent": True,
-            "copy": {
-                "kept": copy.kept,
-                "folder": copy.folder or None,
-                "reason": copy.reason or None,
-                "error": _failure(copy.error),
-            },
+            "copy": _copy_result(result.copy),
             "answered": {
                 "marked": answered.marked,
                 "reason": answered.reason or None,
@@ -1743,6 +1768,31 @@ def reply_result(record, result) -> dict:
             },
         }
     )
+
+
+# ----------------------------------------------------------------------------
+def message_result(record, result) -> dict:
+    """What ``mail send`` did. To have one is to know the message was sent.
+    ``copy`` is as in :func:`reply_result`."""
+    return _document(
+        result={
+            "command": "mail send",
+            "from": record.send.sender,
+            "recipients": list(result.recipients),
+            "sent": True,
+            "copy": _copy_result(result.copy),
+        }
+    )
+
+
+# ----------------------------------------------------------------------------
+def _copy_result(copy) -> dict:
+    return {
+        "kept": copy.kept,
+        "folder": copy.folder or None,
+        "reason": copy.reason or None,
+        "error": _failure(copy.error),
+    }
 
 
 # ----------------------------------------------------------------------------

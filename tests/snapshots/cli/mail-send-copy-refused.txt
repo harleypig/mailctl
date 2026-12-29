@@ -1,0 +1,27 @@
+$ mailctl mail send --to Ann Buyer <ann@shop.example> --subject 40 units --text - --yes
+exit: 0
+--- stdout
+New message:
+  From:    user@example.com
+  To:      Ann Buyer <ann@shop.example>
+  Subject: 40 units
+
+Hi Ann,
+
+40 units are 12.00 each.
+
+A copy will be kept in 'Sent'.
+Sent from user@example.com to ann@shop.example.
+
+--- stderr
+warning: the message was sent, but no copy was kept in 'Sent' -- the mail server or the connection reported: [OVERQUOTA] full
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('logout',)
+--- smtp calls
+('connect', 'mail.example.com', 465)
+('login',)
+('send', 'user@example.com', ('ann@shop.example',), b'From: user@example.com\r\nTo: Ann Buyer <ann@shop.example>\r\nSubject: 40 units\r\nDate: <DATE>\r\nMessage-ID: <<ID>@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset="utf-8"\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHi Ann,\r\n\r\n40 units are 12.00 each.\r\n')
+('close',)

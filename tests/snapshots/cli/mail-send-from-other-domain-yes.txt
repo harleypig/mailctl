@@ -1,0 +1,33 @@
+$ mailctl mail send --to Ann Buyer <ann@shop.example> --subject 40 units --text - --from me@example.org --yes
+exit: 0
+--- stdout
+New message:
+  From:    me@example.org
+  To:      Ann Buyer <ann@shop.example>
+  Subject: 40 units
+
+Hi Ann,
+
+40 units are 12.00 each.
+
+Addresses to choose from, with --from (your mail host may refuse some):
+  user@example.com (your mailbox's own)
+  sales@example.com (in your send_as setting)
+Your mailbox's own address is still in the message: the mail host adds it to every message you send, in a header the recipient can read.
+A copy will be kept in 'Sent'.
+Sent from me@example.org to ann@shop.example.
+Kept a copy in 'Sent'.
+
+--- stderr
+warning: your mail host may refuse me@example.org: its documentation says a login may not send as an address on another domain. You can still try; if it is refused, nothing is sent. See https://docs.mxroute.com/docs/send-as-alias.html
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('append', 'Sent', b'From: me@example.org\r\nTo: Ann Buyer <ann@shop.example>\r\nSubject: 40 units\r\nDate: <DATE>\r\nMessage-ID: <<ID>@example.org>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset="utf-8"\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHi Ann,\r\n\r\n40 units are 12.00 each.\r\n', (b'\\Seen',))
+('logout',)
+--- smtp calls
+('connect', 'mail.example.com', 465)
+('login',)
+('send', 'me@example.org', ('ann@shop.example',), b'From: me@example.org\r\nTo: Ann Buyer <ann@shop.example>\r\nSubject: 40 units\r\nDate: <DATE>\r\nMessage-ID: <<ID>@example.org>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset="utf-8"\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHi Ann,\r\n\r\n40 units are 12.00 each.\r\n')
+('close',)

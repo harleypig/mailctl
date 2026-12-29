@@ -1,0 +1,13 @@
+$ mailctl mail send
+exit: SystemExit(2)
+--- stdout
+
+--- stderr
+usage: mailctl mail send [-h] [--verbose] [--debug] [--dry-run] [--yes]
+                         [--json] --to ADDRESS [--cc ADDRESS]
+                         --subject SUBJECT --text FILE|- [--from ADDRESS]
+mailctl mail send: error: the following arguments are required: --to, --subject, --text
+
+--- sieve calls
+--- imap calls
+--- smtp calls

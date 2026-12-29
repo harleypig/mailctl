@@ -1,0 +1,32 @@
+$ mailctl mail send --to Ann Buyer <ann@shop.example> --subject 40 units --text - --to bob@shop.example, eve@shop.example --cc Bob@shop.example --cc carl@shop.example --yes
+exit: 0
+--- stdout
+New message:
+  From:    user@example.com
+  To:      Ann Buyer <ann@shop.example>, bob@shop.example, eve@shop.example
+  Cc:      carl@shop.example
+  Subject: 40 units
+
+Hi Ann,
+
+40 units are 12.00 each.
+
+A copy will be kept in 'Sent'.
+The message goes to:
+  To:      Ann Buyer <ann@shop.example>, bob@shop.example, eve@shop.example
+  Cc:      carl@shop.example
+Sent from user@example.com to 4 recipients.
+Kept a copy in 'Sent'.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('append', 'Sent', b'From: user@example.com\r\nTo: Ann Buyer <ann@shop.example>, bob@shop.example, eve@shop.example\r\nCc: carl@shop.example\r\nSubject: 40 units\r\nDate: <DATE>\r\nMessage-ID: <<ID>@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset="utf-8"\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHi Ann,\r\n\r\n40 units are 12.00 each.\r\n', (b'\\Seen',))
+('logout',)
+--- smtp calls
+('connect', 'mail.example.com', 465)
+('login',)
+('send', 'user@example.com', ('ann@shop.example', 'bob@shop.example', 'eve@shop.example', 'carl@shop.example'), b'From: user@example.com\r\nTo: Ann Buyer <ann@shop.example>, bob@shop.example, eve@shop.example\r\nCc: carl@shop.example\r\nSubject: 40 units\r\nDate: <DATE>\r\nMessage-ID: <<ID>@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset="utf-8"\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHi Ann,\r\n\r\n40 units are 12.00 each.\r\n')
+('close',)

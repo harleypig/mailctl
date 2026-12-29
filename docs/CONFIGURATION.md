@@ -67,8 +67,8 @@ not a file. `config migrate` reads no settings and takes neither option;
 
 ## Sending mail
 
-`mail reply` sends mail (see [*Reply to a message*][reply]). Four settings
-are about sending:
+`mail send` and `mail reply` send mail (see [*Send a new message*][send] and
+[*Reply to a message*][reply]). Four settings are about sending:
 
 * `smtp_host` is the server that sends mail. Left unset, it is `host`,
   which is right for MXroute.
@@ -80,7 +80,7 @@ are about sending:
   (`send_as = ["sales@example.com"]`), or comma-separated in
   `MAILCTL_SEND_AS`, which replaces the config file's list. Each entry is the
   address alone, without a display name: `sales@example.com`, not
-  `Sales <sales@example.com>`. `mail reply` lists them as choices for its
+  `Sales <sales@example.com>`. Both commands list them as choices for
   `--from`, which takes any other address too.
 
 The first two resolve like every other setting: `--smtp-host` and
@@ -285,3 +285,4 @@ mailctl config migrate
 [codes]: ERROR-CODES.md
 [mxroute]: MXROUTE.md#documented
 [reply]: USAGE.md#reply-to-a-message
+[send]: USAGE.md#send-a-new-message

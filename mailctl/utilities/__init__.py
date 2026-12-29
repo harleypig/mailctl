@@ -28,7 +28,7 @@ stores (ADR 0007). One module per subject:
 ``backup``     backing up the active script, and restoring one
 ``baseline``   a saved probe per host, and drift from it
 ``backup_files`` writing a backup's exact bytes to disk
-``compose``    building a reply, as the message to be sent
+``compose``    building a new message or a reply, as it will be sent
 ``extend``     adding matches to a filter already saved
 ``flags``      marking messages read, flagged, or with keywords
 ``folders``    listing, subscribing, and planning a rule's target folder
@@ -37,6 +37,7 @@ stores (ADR 0007). One module per subject:
 ``mail``       the existing-mail pass, and criteria from a message
 ``move_delete`` moving one message to another folder, or deleting some
 ``messages``   finding and reading messages
+``new_message`` planning a message that answers no other
 ``optimize``   proposing a better arrangement of the rules, and applying it
 ``migration``  what the rename from ``mxfilter`` left behind
 ``reports``    probes, provider wording, and extension state
@@ -62,6 +63,7 @@ from . import (
     messages,
     migration,
     move_delete,
+    new_message,
     optimize,
     reply,
     reports,
@@ -90,6 +92,7 @@ __all__ = [
     "messages",
     "migration",
     "move_delete",
+    "new_message",
     "optimize",
     "reply",
     "reports",

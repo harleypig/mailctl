@@ -4,7 +4,7 @@ Commands are grouped by what they act on, noun first — `mailctl filter add`,
 `mailctl mail search`:
 
 ```text
-mailctl mail      search · view · reply · mark · move · delete · senders
+mailctl mail      search · view · send · reply · mark · move · delete · senders
 mailctl folder    list · create · rename · subscribe · unsubscribe
 mailctl filter    list · add · apply · remove · move · rename · enable · disable · optimize
 mailctl filterset list · show · backup · backups · restore · activate · deactivate
@@ -364,6 +364,44 @@ can be saved as the filter and applied to the mail already there. It takes
 the place of the criteria flags, so giving both is refused, and so is
 `--filter` with `--like`; the actions still come from the command line.
 
+## Send a new message
+
+```bash
+# Send the text in a file. The whole message is shown, then you confirm.
+mailctl mail send --to ann@example.com --subject 'Tuesday' --text note.txt
+mailctl mail send --to ann@example.com --subject 'Tuesday' --text note.txt \
+  --dry-run
+
+# Several people, with or without names: separate them with commas, or give
+# the option again. --cc works the same way.
+mailctl mail send --to 'Ann Buyer <ann@example.com>, bob@example.com' \
+  --cc carl@example.com --subject 'Tuesday' --text note.txt
+
+# From another address of yours, such as an alias.
+mailctl mail send --to ann@example.com --from sales@example.com \
+  --subject 'Tuesday' --text note.txt
+
+# '-' reads the text from standard input, as for a reply.
+echo 'See you then.' | mailctl mail send --to ann@example.com \
+  --subject 'Tuesday' --text - --yes
+```
+
+The message is plain text, and is sent from your mailbox's own address unless
+`--from` names another. `--subject ''` sends it without a subject, and mailctl
+says so first. Everyone who gets the message can see the addresses in To and
+Cc. Someone you give twice gets it once.
+
+**An address mailctl cannot read stops the message, and nothing is sent.** The
+error says which one by its place, such as `To address 2`, counted across
+every `--to`. It does not repeat what you typed, in case that was a password
+meant for another option. Two addresses with no comma between them are
+refused too, and so is an empty one, such as an unset variable in a script. An
+address with characters outside ASCII cannot be used.
+
+What mailctl shows before you confirm, and what it says when something goes
+wrong, is the same as for a reply, below, except that no message is marked as
+answered.
+
 ## Reply to a message
 
 ```bash
@@ -423,11 +461,11 @@ sent, mailctl says that it may have been sent. Check with the recipient before
 sending it again. If you press Ctrl-C after the server has taken it, mailctl
 says that it was sent: do not send it again.
 
-When you reply from an alias:
+When you send or reply from an alias:
 
 * **Your mailbox's own address is still in the message.** The mail host adds
   it to every message you send, in a header the recipient can read.
-* **From an alias on another of your domains, the reply passes DMARC only if
+* **From an alias on another of your domains, the mail passes DMARC only if
   that domain's SPF record covers the mail host.** The mail host signs for
   your mailbox's domain, not for the other one.
 

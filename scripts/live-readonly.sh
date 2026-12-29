@@ -92,6 +92,7 @@ readonly MUTATING=(
   'mail mark'
   'mail move'
   'mail reply'
+  'mail send'
   'server baseline save'
 )
 

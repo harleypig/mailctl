@@ -6,10 +6,10 @@
   `filter rename`; the list of matching messages for `filter apply`; each
   message's flags and what would change for `mail mark`; the messages and
   where they would go for `mail move` and `mail delete`; the whole message,
-  and what else sending it would do, for `mail reply`; the file that would
-  have been written for `filterset backup`; the folders that would move, and
-  the diff, for `folder rename`; each proposed change, and the diff, for
-  `filter optimize`.
+  and what else sending it would do, for `mail send` and `mail reply`; the
+  file that would have been written for `filterset backup`; the folders that
+  would move, and the diff, for `folder rename`; each proposed change, and the
+  diff, for `filter optimize`.
 * `filter add` **never touches mail already delivered**; `filter apply` is the
   only command that does. After saving a filter, `filter add` says so and
   points at `filter apply`.
@@ -69,6 +69,10 @@
   cannot be written out, where `--text` names a file this run reads the
   password from, and where `--as-recipient` finds no header saying which
   address the message was sent to.
+* `mail send` **keeps every one of those promises for a new message**, which
+  has no original to mark. It is also refused, with nothing sent to anyone,
+  where any `--to` or `--cc` address cannot be read, rather than sent to the
+  others.
 * `mail move` and `mail delete` act on **only the messages you name by
   UID**. Each shows them first — date, sender, and subject, the first 20 of
   a long list — then `--dry-run` stops, or you confirm. A UID the folder

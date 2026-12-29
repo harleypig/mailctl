@@ -112,6 +112,7 @@ The pairs. Every `.plan` returns `{"plan_id", "document"}`, and every
 | `folder.rename` | `old`, `new` | `{"command", "old", "new", "filterset", "backup", "subscribed", "unsubscribed", "subscription_errors", "subscriptions_not_attempted", "ok", "checks"}` |
 | `folder.subscribe`, `folder.unsubscribe` | `folder` | `{"command", "folder", "subscribed"}` |
 | `mail.reply` | `uid`, `text`, `folder?`, `uidvalidity?`, `from?`, `as_recipient?`, `to_all?` | `{"command", "folder", "uid", "from", "recipients", "sent", "copy", "answered"}` (see *Sending a reply*) |
+| `mail.send` | `to`, `subject`, `text`, `cc?`, `from?` | `{"command", "from", "recipients", "sent", "copy"}` (see *Sending a new message*) |
 | `mail.mark` | `uids`, `folder?`, `uidvalidity?`, `read?`, `flagged?`, `keywords?`, `no_keywords?` | `{"command", "folder", "added", "removed"}` |
 | `mail.move` | `uid` or `uids`, `destination`, `folder?`, `uidvalidity?`, `max_messages?` | `{"command", "folder", "destination", "uid", "moved"}`; for `uids`, `uid` gives way to `uids` |
 | `mail.delete` | `uids`, `folder?`, `uidvalidity?`, `discard?`, `max_messages?` | `{"command", "folder", "destination", "uids", "moved", "deleted"}` |
@@ -632,6 +633,30 @@ an error. An error without it stopped before the send began.
   also while the login before it waits for a password. Later it is ignored,
   and the answer comes as usual.
 
+### Sending a new message
+
+`mail.send.plan` builds a message that answers no other and sends nothing;
+`mail.send.execute` sends it, once. **All that *Sending a reply* says of
+`text`, `from` and the cautions about it, reading `sent`, a copy that fails,
+the `message_sent` event, and cancelling holds here too.** What differs:
+
+* `to` and `cc` are lists of strings. Each string is one address, with or
+  without a name (`Ann Buyer <ann@example.com>`), or several separated by
+  commas. So what a user typed into one field can be sent as it is, as a list
+  of one string. `to` must name someone, or the plan is refused with
+  `no_recipients`. Someone given twice is in the plan once, and in `to` if
+  given for both.
+* **An address that cannot be read refuses the plan**, with
+  `recipient_unreadable`. Its `fields` are `{"to", "cc"}`, each a list of
+  places counted from 1 across all of that parameter's addresses, so
+  `{"to": [2], "cc": []}` is the second To address. An empty string counts as
+  one that cannot be read; for no Cc, give an empty list or leave it out.
+* `subject` is required, and may be `""`. A line break or another control
+  character in it becomes a space.
+* The plan has no `answered`, no `unreadable`, and nothing else about an
+  original, and the result has no `answered`: nothing is marked. `header` in
+  `from` and `from_choices` is always `null`.
+
 ## The password
 
 No method takes a password, and a request with a `password` parameter is
@@ -659,7 +684,8 @@ the client, with a request of its own, the first time a server needs it:
   could not send the password because of a character the login cannot carry
   (`credentials_not_ascii`, `credentials_not_utf8`). Both hold too where
   `config.test` with `partial` reports the failure in its document, and
-  where a `mail.reply.execute` result does, in its `copy` or `answered`.
+  where the result of `mail.send.execute` or `mail.reply.execute` does, in
+  its `copy` or `answered`.
 * An empty password in the answer is refused as `no_password`, and the next
   request asks again.
 * Cancelling the request that needed the password ends the wait (see
@@ -667,8 +693,8 @@ the client, with a request of its own, the first time a server needs it:
   cancel is ignored, and the client ends the wait by declining the prompt.
   An answer sent after the wait has ended answers nothing, and the next
   request that needs the password asks again.
-* A prompt can come after a reply was sent, to keep its copy or to mark the
-  original. Declining it leaves `mail.reply.execute` with a result, never
+* A prompt can come after a message was sent, to keep its copy or to mark the
+  original of a reply. Declining it leaves the execute with a result, never
   an error: that step's `error` has `password_declined` as its
   `fields.met`. Declining the copy's prompt can bring another, for the mark.
 * The client is holding the user's password. Never log it.
@@ -721,7 +747,7 @@ it came from: `filter` or `mail`.
 | `filterset_uploaded` | `filterset`, `activated` | the same, once it has uploaded |
 | `filterset_activated` | `filterset` | `filterset.activate` and `filterset.deactivate`, once the switch is made; `filterset` is `null` where none runs |
 | `folder_created` | `folder`, `subscribed`, `subscribe_error`, `by_subscription` | `filter.add`, and `filter.apply` before it touches a message |
-| `message_sent` | `recipients` | `mail.reply`, once the server has taken the reply |
+| `message_sent` | `recipients` | `mail.send` and `mail.reply`, once the server has taken the message |
 | `folder_renamed` | `old`, `new`, `children` | `folder.rename` |
 | `subscription_changed` | `folder`, `subscribed` | `folder.rename` |
 | `file_moved` | `source`, `destination` | `config.migrate` |
@@ -746,8 +772,9 @@ was sent, though a read, such as the server's check of a filter set, may
 already have sent it text. Where the request wrote a backup before it
 stopped, `data` also carries `backup`, the backup's path.
 
-An error from `mail.reply.execute` can carry `sent` in its `data`, beside
-`error`: whether the reply was sent (see *Sending a reply*).
+An error from `mail.send.execute` or `mail.reply.execute` can carry `sent` in
+its `data`, beside `error`: whether the message was sent (see *Sending a
+reply*).
 
 A refusal's `data` is the error document from [*Output for
 scripts*][scripting], `{"version", "error": {"message", "code", "fields"}}`,

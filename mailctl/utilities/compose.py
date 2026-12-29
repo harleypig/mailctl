@@ -1,7 +1,7 @@
-"""Building a message to send: a reply to one read, for any front-end.
+"""Building a message to send, new or a reply to one read, for any front-end.
 
 Offline. Nothing here sends a message or reads one from a server: a reply
-is built from a ``MessageContent`` already read, as an
+is built from a ``MessageContent`` already read. Either is an
 :class:`OutgoingMessage` whose fields a front-end lets its user edit
 (``dataclasses.replace``) before the message is sent.
 
@@ -49,6 +49,9 @@ COMMENTED = re.compile(r"([^()]*)\((.*)\)\s*", re.DOTALL)
 # A quote never closed runs to the end. Were it no match, the search would
 # start again at each quote after it, and a long header would stall a reply.
 QUOTED_STRING = re.compile(r'"((?:[^"\\]|\\.?)*)"?', re.DOTALL)
+
+# One that is closed.
+CLOSED_QUOTE = re.compile(r'"(?:[^"\\]|\\.)*+"', re.DOTALL)
 
 # Bounded so that no ID makes a header line longer than a server takes.
 MESSAGE_ID = re.compile(r"<[!-;=?-~]{1,900}>")
@@ -143,9 +146,50 @@ def read_addresses(
 
 
 # ----------------------------------------------------------------------------
-def _entries(text: str) -> Iterator[str]:
+def read_recipients(
+    values: Iterable[str],
+) -> tuple[tuple[Address, ...], tuple[int, ...]]:
+    """The addresses a user gave, and the place, counted from 1 across all
+    of ``values``, of each that cannot be read. Never raises.
+
+    Each value is one address or a list, as for :func:`read_addresses`, but
+    nobody named in one is passed over in silence, since the user means every
+    word: a value that names nobody is unreadable, and so are a group and an
+    entry that holds a second address, as where a comma was left out.
+    """
+    readable = []
+    unreadable = []
+    place = 0
+
+    for value in values:
+        for entry in tuple(_entries(value, groups=False)) or ("",):
+            place += 1
+            address = _read_entry(entry)
+
+            if address is None or _names_another(entry, address):
+                unreadable.append(place)
+
+            else:
+                readable.append(address)
+
+    return tuple(readable), tuple(unreadable)
+
+
+# ----------------------------------------------------------------------------
+def _names_another(entry: str, address: Address) -> bool:
+    """Whether ``entry`` holds an address outside quotes besides
+    ``address``. One given as its own name is no other."""
+    return (
+        CLOSED_QUOTE.sub("", entry).count("@") > 1
+        and address.name.lower() != address.key
+    )
+
+
+# ----------------------------------------------------------------------------
+def _entries(text: str, groups: bool = True) -> Iterator[str]:
     """Split an address list where a separator stands outside quotes,
-    comments, and angle brackets.
+    comments, and angle brackets. Without ``groups``, a group's name is left
+    on its first member.
 
     The stdlib's parsers are not used: one bad entry costs them the whole
     list, what follows a semicolon is silently dropped, and both differ
@@ -193,7 +237,7 @@ def _entries(text: str) -> Iterator[str]:
             continue
 
         # The end of a group's name, which names nobody.
-        elif char == ":":
+        elif char == ":" and groups:
             entry = ""
 
             continue
@@ -388,6 +432,42 @@ def body_text(text: str) -> str:
     return text if text.endswith("\n") else text + "\n"
 
 
+# ----------------------------------------------------------------------------
+def build_message(
+    sender: Address,
+    to: Iterable[Address],
+    *,
+    cc: Iterable[Address] = (),
+    subject: str = "",
+    text: str = "",
+    now: datetime | None = None,
+) -> OutgoingMessage:
+    """A new message, ready to edit or send. Each recipient is in it once,
+    and in To where it was given for both. ``now`` is its date, the current
+    time unless given."""
+    to = _distinct(to)
+    in_to = {address.key for address in to}
+
+    return OutgoingMessage(
+        sender=sender,
+        to=to,
+        cc=tuple(
+            address for address in _distinct(cc) if address.key not in in_to
+        ),
+        subject=one_line(subject),
+        body=text,
+        message_id=_new_message_id(sender),
+        date=now or datetime.now().astimezone(),
+    )
+
+
+# ----------------------------------------------------------------------------
+def _new_message_id(sender: Address) -> str:
+    """An ID in the sender's domain, since the default is this machine's
+    name."""
+    return make_msgid(domain=sender.address.rpartition("@")[2])
+
+
 # ############################################################################
 # Replying
 # ############################################################################
@@ -451,8 +531,7 @@ def build_reply(
         cc=cc,
         subject=_reply_subject(original.header("Subject")),
         body=_reply_body(original, text, headers.get("from", ())),
-        # The sender's domain, since the default is this machine's name.
-        message_id=make_msgid(domain=sender.address.rpartition("@")[2]),
+        message_id=_new_message_id(sender),
         date=now or datetime.now().astimezone(),
         in_reply_to=in_reply_to,
         references=references,

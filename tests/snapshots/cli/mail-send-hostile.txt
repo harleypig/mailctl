@@ -1,0 +1,21 @@
+$ mailctl mail send --to [31mAnn‮ <ann@shop.example> --subject ]0;owned h‮i
+Bcc: eve@shop.example --text - --dry-run
+exit: 0
+--- stdout
+New message:
+  From:    user@example.com
+  To:      "[31mAnn\u202e" <ann@shop.example>
+  Subject: ]0;owned h\u202ei Bcc: eve@shop.example
+
+[2Jgo\u202ene
+
+A copy will be kept in 'Sent'.
+[dry-run] would send this message from user@example.com to ann@shop.example; nothing was sent.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('logout',)
+--- smtp calls

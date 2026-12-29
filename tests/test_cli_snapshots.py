@@ -380,6 +380,10 @@ REPLIES = {
     },
 }
 REPLY = ["mail", "reply", "5", "--text", "-"]
+SEND = [
+    *("mail", "send", "--to", "Ann Buyer <ann@shop.example>"),
+    *("--subject", "40 units", "--text", "-"),
+]
 
 
 # Thirty matching messages in each of two folders.
@@ -2020,6 +2024,69 @@ SCENARIOS = {
     "mail-reply-interrupted-marking": (
         [*REPLY, "--yes"],
         {**REPLIES, "stop": ("mark", KeyboardInterrupt())},
+    ),
+    # #541: a new message is shown, sent, and copied as a reply is, and no
+    # message is marked. What the two share is held by the cases above.
+    "mail-send-help": (["mail", "send", "--help"], {}),
+    "mail-send-dry": ([*SEND, "--dry-run"], REPLIES),
+    "mail-send-dry-json": (
+        [*SEND, "--cc", "bob@shop.example", "--dry-run", "--json"],
+        REPLIES,
+    ),
+    "mail-send-json-nodry": ([*SEND, "--yes", "--json"], REPLIES),
+    "mail-send-yes": ([*SEND, "--yes"], REPLIES),
+    "mail-send-answered-yes": (SEND, {**REPLIES, "answer": "y"}),
+    "mail-send-declined": (SEND, {**REPLIES, "answer": ""}),
+    # Bob is in To as well as Cc, so he is in To alone.
+    "mail-send-several-yes": (
+        [
+            *(*SEND, "--to", "bob@shop.example, eve@shop.example"),
+            *("--cc", "Bob@shop.example", "--cc", "carl@shop.example"),
+            "--yes",
+        ],
+        REPLIES,
+    ),
+    "mail-send-from-other-domain-yes": (
+        [*SEND, "--from", "me@example.org", "--yes"],
+        {**REPLIES, "config": 'send_as = ["sales@example.com"]\n'},
+    ),
+    "mail-send-no-subject": (
+        [
+            *("mail", "send", "--to", "ann@shop.example", "--subject", ""),
+            *("--text", "-", "--dry-run"),
+        ],
+        REPLIES,
+    ),
+    "mail-send-hostile": (
+        [
+            *("mail", "send", "--to", "\x1b[31mAnn\u202e <ann@shop.example>"),
+            *("--subject", "\x1b]0;owned\x07 h\u202ei\nBcc: eve@shop.example"),
+            *("--text", "-", "--dry-run"),
+        ],
+        {**REPLIES, "stdin": "\x1b[2Jgo\u202ene\r\n"},
+    ),
+    "mail-send-unreadable": (
+        [*SEND, "--to", "ann at shop, bob@shop.example", "--yes"],
+        REPLIES,
+    ),
+    "mail-send-unreadable-json": (
+        [*SEND, "--to", "nobody", "--cc", "", "--dry-run", "--json"],
+        REPLIES,
+    ),
+    "mail-send-no-options": (["mail", "send"], REPLIES),
+    "mail-send-text-empty": ([*SEND, "--yes"], {**REPLIES, "stdin": "\n"}),
+    "mail-send-no-sender": ([*SEND, "--user", "mailbox", "--yes"], REPLIES),
+    "mail-send-copy-refused": (
+        [*SEND, "--yes"],
+        {**REPLIES, "imap_failures": {"append": "[OVERQUOTA] full"}},
+    ),
+    "mail-send-interrupted-copying": (
+        [*SEND, "--yes"],
+        {**REPLIES, "stop": ("copy", KeyboardInterrupt())},
+    ),
+    "mail-send-unexpected-closing": (
+        [*SEND, "--yes"],
+        {**REPLIES, "stop": ("logout", RuntimeError("surprise"))},
     ),
     "view-stale-uidvalidity": (
         ["mail", "view", "4", "--uidvalidity", STALE],
@@ -4381,8 +4448,8 @@ def run_scenario(argv, options, imap, script, monkeypatch, tmp_path) -> str:
 
     stdin = io.StringIO(options.get("stdin", ""))
     monkeypatch.setattr(sys, "stdin", stdin)
-    replying = argv[:2] == ["mail", "reply"]
-    smtp_calls = fake_smtp(options, imap, monkeypatch) if replying else []
+    sending = argv[:2] in (["mail", "reply"], ["mail", "send"])
+    smtp_calls = fake_smtp(options, imap, monkeypatch) if sending else []
 
     # What a person at a terminal types at the question; None is Ctrl-C.
     if "answer" in options:
@@ -4435,7 +4502,7 @@ def run_scenario(argv, options, imap, script, monkeypatch, tmp_path) -> str:
         text = re.sub(r"(Probed: )\d{4}-\d\d-\d\d", r"\1<DATE>", text)
         text = text.replace(f"mailctl `{__version__}`", "mailctl `<VERSION>`")
 
-        if replying:
+        if sending:
             text = re.sub(
                 r"(\\r\\nDate: ).*?(\\r\\nMessage-ID: <).*?@",
                 r"\1<DATE>\2<ID>@",
@@ -4455,14 +4522,11 @@ def run_scenario(argv, options, imap, script, monkeypatch, tmp_path) -> str:
         "--- sieve calls",
         *(repr(call) for call in sieve.calls),
         "--- imap calls",
-        *(
-            scrub(repr(call)) if replying else repr(call)
-            for call in imap.calls
-        ),
+        *(scrub(repr(call)) if sending else repr(call) for call in imap.calls),
     ]
 
     # Present even where it is empty, which shows that nothing was sent.
-    if replying:
+    if sending:
         sections += ["--- smtp calls", *(scrub(repr(c)) for c in smtp_calls)]
 
     return "\n".join(sections).rstrip("\n") + "\n"

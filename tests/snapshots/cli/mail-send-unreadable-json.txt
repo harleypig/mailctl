@@ -1,0 +1,10 @@
+$ mailctl mail send --to Ann Buyer <ann@shop.example> --subject 40 units --text - --to nobody --cc  --dry-run --json
+exit: 1
+--- stdout
+
+--- stderr
+{"version": 2, "error": {"message": "cannot read To address 2 and Cc address 1 as an e-mail address. Give --to and --cc addresses such as ann@example.com or 'Ann Buyer <ann@example.com>', with commas between them. Nothing was sent.", "code": "recipient_unreadable", "fields": {"to": [2], "cc": [1]}}}
+
+--- sieve calls
+--- imap calls
+--- smtp calls
