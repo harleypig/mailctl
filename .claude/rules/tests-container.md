@@ -140,6 +140,14 @@ tests/container/test_image.py` ([#387][i387]).
   Nothing is marked, and the result says so, where, after the plan was made,
   the original's folder was deleted and made again, the original itself was
   deleted, or the folder became read-only.
+- **Replying** (`test_reply.py`, [#538 - the reply command][i538]). `mail
+  reply` run whole: the reply is delivered once, its copy kept, and the
+  original marked. A reply from the alias the message came to is sent, with
+  the host's caution shown, where the domain allows that sender; where it does
+  not, the reply is refused, with nothing sent, copied, or marked. A dry run
+  changes nothing. Where another client deletes the sent folder, or remakes
+  the original's folder, while the command waits at its question, the reply is
+  still sent and the lost copy or mark is reported.
 - **A plan whose folder is remade** (`test_stale_plan.py`, [#773 - a stale
   plan's wrong message][i773]). Another client deletes the folder and makes it
   again between plan and execute, while mailctl's connection still has the old
@@ -263,6 +271,7 @@ tests/container/test_image.py` ([#387][i387]).
 [i533]: https://github.com/harleypig/mailctl/issues/533
 [i536]: https://github.com/harleypig/mailctl/issues/536
 [i537]: https://github.com/harleypig/mailctl/issues/537
+[i538]: https://github.com/harleypig/mailctl/issues/538
 [i530]: https://github.com/harleypig/mailctl/issues/530
 [i548]: https://github.com/harleypig/mailctl/issues/548
 [i551]: https://github.com/harleypig/mailctl/issues/551
