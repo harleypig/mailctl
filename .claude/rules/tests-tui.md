@@ -160,6 +160,32 @@ checking nothing.
   it, and editing and renaming one. The stub's plan is the scene's, not
   worked out from the form, so a path that saves checks what the form sent
   as well as what the screen says.
+- **Replying** ([#540 - TUI reply][i540]) — six files. A check number in
+  one is an acceptance check of the design spec,
+  `clients/tui/design/reply.md`, and a number such as 5.8 is a section of it.
+  - `test_reply_form.py` — the form: replying named only where it is offered,
+    From and its hints, who moves between To and Cc, what the plan is asked,
+    a refused plan leaving the text, and backing out.
+  - `test_reply_opening.py` — the moment while the form's rows are being put
+    in: Escape, quitting, `Ctrl+S`, mailctl ending, and a field that speaks
+    early.
+  - `test_reply_editor.py` — the user's own editor, a small script standing
+    in for it: the text coming back, an emptied file asked about, a file the
+    form did not take kept and named, and which command is run.
+  - `test_reply_send.py` — the review and its cautions, the send, and
+    quitting: the reply sent once, each outcome told as sent, not sent, or
+    maybe sent, only `Y` sending after a maybe, and the password asked for
+    before and after it has gone.
+  - `test_reply_edges.py` — what is out of the ordinary or made to mislead:
+    a part that failed after the send, an address or a quote written to be
+    read as something else, a message gone, and a small screen.
+  - `test_reply_parts.py` — what replying rests on: `reply.py`'s functions
+    with no screen, no execute sent again after a refused password, a reply
+    through the real API, and the README listing every key of a reply.
+
+  `reply_support.py` holds the messages answered and the steps to the form,
+  the review, and the outcome. `stub_reply.py` is the stub API's part for
+  replies; `stub_api.py`'s docstring says what a scene holds for it.
 
 **Every other file is one subject, most against the stub.** Its docstring says
 what it holds and which design's checks its tests number; read it before
@@ -179,6 +205,7 @@ Add a new file to its row.
 | Finding, listing, and reading mail | `find`, `find_message`, `leave_search`, `load_more`, `reload`, `follow`, `every_header`, `double_click` |
 | A read whose connection failed tried again by itself, and every retry stopped once a login is not accepted | `retry` |
 | Changing mail | `mark_read`, `flag`, `delete`, `delete_all`, `move_all` |
+| Replying | `reply_form`, `reply_opening`, `reply_editor`, `reply_send`, `reply_edges`, `reply_parts` |
 | Filters | `filter_view`, `filter_change`, `form`, `radio`, `save_apply` |
 | Account and the connection checks | `account`, `checks`, `config_test`; the first two take their documents from `check_documents.py` |
 | A real terminal | `bad_input` |
@@ -202,6 +229,12 @@ Add a new file to its row.
   each key, so it never shows a press lost between two redraws
   ([#652 - quick key presses][i652]). `conftest.grab_twice` does the same
   for the mouse: press, let go, and press again.
+- **To test a screen while its rows are still mounting, post the key and wait
+  by the clock.** Use `app.post_message(events.Key(…))` and `asyncio.sleep`,
+  as `test_reply_opening.py` does, with its `Held` keeping the rows back and
+  its `until` in place of `settle`. `pilot.press` and `pilot.pause` wait for
+  the mount to finish, so a test using them there runs too late and passes
+  whatever the code does ([#540 - TUI reply][i540]).
 - **Wait with `conftest.settle`.** It draws the screen once before it
   returns, so a widget put up as the wait ends has its place and can be
   clicked or reached by Tab ([#705 - a wait draws the screen][i705]).
@@ -219,7 +252,9 @@ Add a new file to its row.
 - **What a crash or bad input prints needs a real terminal**, which Pilot
   is not: `test_bad_input.py` runs the TUI on a pseudo-terminal, and a
   failure there gives the output's length, never its text, since it may hold
-  a password ([#666 - input not UTF-8][i666]).
+  a password ([#666 - input not UTF-8][i666]). Its `Terminal` also runs the
+  editor's `Ctrl+C` and resize (`test_reply_editor.py`) and a password command
+  that asks on the terminal (`test_reply_edges.py`).
 
 [adr9]: ../../adr/0009-python-textual-tui-as-a-separate-package.md
 [i351]: https://github.com/harleypig/mailctl/issues/351
@@ -231,6 +266,7 @@ Add a new file to its row.
 [i630]: https://github.com/harleypig/mailctl/issues/630
 [i641]: https://github.com/harleypig/mailctl/issues/641
 [i674]: https://github.com/harleypig/mailctl/issues/674
+[i540]: https://github.com/harleypig/mailctl/issues/540
 [i597]: https://github.com/harleypig/mailctl/issues/597
 [i599]: https://github.com/harleypig/mailctl/issues/599
 [i600]: https://github.com/harleypig/mailctl/issues/600
