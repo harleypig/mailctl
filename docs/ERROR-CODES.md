@@ -196,7 +196,9 @@ A bad `--imap-port`, `--sieve-port`, `--sieve-tls`, or `--smtp-port` is
 
 ## Sending a message
 
-`mail reply` can meet these. No API method sends a message yet.
+`mail reply` can meet these, and so can the API's `mail.reply.plan` and
+`mail.reply.execute`. An error from the API's execute also says, in its
+data's `sent`, whether the reply was sent (see [docs/API.md][api-reply]).
 
 | Code | Means |
 |------|-------|
@@ -219,7 +221,9 @@ A server's answer that repeats part of the login is not shown:
 `fields.reply` then says that it was withheld.
 
 `connection_failed`, `tls_failed`, `auth_failed`, and `login_method_missing`
-all come before the message is handed over, so it was not sent.
+all come before the message is handed over, so it was not sent. So does a
+password the API asked its client for and did not get: `password_declined`,
+`no_password`, or `prompt_input_full`.
 
 ## Backups, baselines, and the migration
 
@@ -383,4 +387,5 @@ why TLS failed first.
 [promise]: ../RELEASING.md#what-v1-promises
 [out]: SCRIPTING.md
 [api-errors]: API.md#errors
+[api-reply]: API.md#sending-a-reply
 [imaplib-cve]: https://www.cve.org/CVERecord?id=CVE-2026-115559

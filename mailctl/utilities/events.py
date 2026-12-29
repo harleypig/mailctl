@@ -27,6 +27,7 @@ __all__ = [
     "EventSink",
     "FolderCreated",
     "FolderRenamed",
+    "MessageSent",
     "ScriptActivated",
     "ScriptBackedUp",
     "ScriptUploaded",
@@ -88,6 +89,14 @@ class SubscriptionChanged:
 
     folder: str
     subscribed: bool
+
+
+@dataclass(frozen=True)
+class MessageSent:
+    """The server took a message for ``recipients``; keeping its copy and
+    marking the message it answers come next."""
+
+    recipients: tuple[str, ...]
 
 
 EventSink = Callable[[object], None]

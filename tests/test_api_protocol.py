@@ -18,12 +18,13 @@ from typing import TypeGuard
 
 import pytest
 
-from mailctl import MailctlError
+from mailctl import MailctlError, json_output
 from mailctl.api import protocol
 from mailctl.api import server as server_module
 from mailctl.api.protocol import (
     INVALID_PARAMS,
     PARSE_ERROR,
+    REQUEST_CANCELLED,
     Channel,
     ClientGone,
     InputFull,
@@ -635,6 +636,17 @@ def served(*lines: bytes) -> tuple[Server, io.BytesIO]:
     link, out = channel(*lines)
 
     return Server(argparse.Namespace(debug=False), link), out
+
+
+# ----------------------------------------------------------------------------
+def test_a_send_stopped_by_a_cancel_is_answered_as_any_cancel_is():
+    """The checkpoint raises only before the message goes. Red if the
+    answer says the message may have been sent."""
+    server, _out = served()
+    server._sending = json_output.MAYBE_SENT
+    cancelled = RpcError(REQUEST_CANCELLED, "cancelled", {"written": False})
+
+    assert server._say_sent(cancelled) is cancelled
 
 
 # ----------------------------------------------------------------------------

@@ -40,6 +40,8 @@ exit: 0
     ],
     "cc": [],
     "unreadable": [],
+    "reply_to_unreadable": false,
+    "only_to_self": false,
     "subject": "Re: Quote for 40 units",
     "in_reply_to": "<q1@shop.example>",
     "references": [

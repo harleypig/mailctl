@@ -43,6 +43,13 @@ exit: 0
         "content_type": "application/pdf",
         "size": 9
       }
+    ],
+    "sent_to": [
+      {
+        "address": "user@example.com",
+        "own": true,
+        "header": null
+      }
     ]
   }
 }

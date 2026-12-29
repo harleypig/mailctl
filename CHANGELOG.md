@@ -20,7 +20,7 @@ FEATURES:
   whole reply before you confirm. It can reply from your mailbox's own
   address, from the address the message was sent to (`--as-recipient`), or
   from one you name (`--from`), and to everyone on the message (`--all`). The
-  terminal UI and the API cannot send yet. If keeping the copy or marking the
+  terminal UI cannot send yet. If keeping the copy or marking the
   original fails, the reply has still been sent: mailctl says so, says what
   went wrong, and exits 0. With it come:
   * **a copy of what you send**, in your sent folder and marked as read
@@ -41,6 +41,14 @@ FEATURES:
     your mailbox's own ([#535]).
   * new error codes for all of these, listed in
     [docs/ERROR-CODES.md][codes].
+* **The API can reply too: `mail.reply.plan` and `mail.reply.execute`**
+  ([#539]), offered where `initialize`'s `capabilities` has `send` true. Every
+  answer to the execute says whether the reply was sent, so a program using
+  the API need not guess before trying again: see *Sending a reply* in
+  [docs/API.md][api].
+* **`mail view --json`, and the API's `mail.view`, say which address a
+  message was sent to** ([#539]), in `sent_to`, so a program can offer to
+  reply from it.
 
 BUG FIXES:
 
@@ -3084,6 +3092,7 @@ NOTES:
 [#453]: https://github.com/harleypig/mailctl/issues/453
 [adr10]: adr/0010-one-published-image-for-every-interface.md
 [#388]: https://github.com/harleypig/mailctl/issues/388
+[api]: docs/API.md
 [codes]: docs/ERROR-CODES.md
 [docs-index]: docs/README.md
 [#499]: https://github.com/harleypig/mailctl/issues/499
@@ -3095,6 +3104,7 @@ NOTES:
 [#536]: https://github.com/harleypig/mailctl/issues/536
 [#537]: https://github.com/harleypig/mailctl/issues/537
 [#538]: https://github.com/harleypig/mailctl/issues/538
+[#539]: https://github.com/harleypig/mailctl/issues/539
 [#747]: https://github.com/harleypig/mailctl/issues/747
 [#503]: https://github.com/harleypig/mailctl/issues/503
 [#502]: https://github.com/harleypig/mailctl/issues/502

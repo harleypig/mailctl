@@ -21,7 +21,14 @@ exit: 0
     ],
     "body": "b\n",
     "body_from_html": false,
-    "attachments": []
+    "attachments": [],
+    "sent_to": [
+      {
+        "address": "user@example.com",
+        "own": true,
+        "header": null
+      }
+    ]
   }
 }
 

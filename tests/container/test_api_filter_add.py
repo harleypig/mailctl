@@ -10,12 +10,9 @@ disk, the folders through IMAPClient, and the rule's effect by handing new
 mail to ``dovecot-lda``.
 """
 
-import os
-import sys
 from pathlib import Path
 
 import pytest
-from api_support import Client
 
 pytestmark = pytest.mark.container
 
@@ -44,23 +41,6 @@ GITHUB_FILTER = {
         "terms": [{"header": "From", "value": "noreply@github.com"}],
     },
 }
-
-
-# ----------------------------------------------------------------------------
-@pytest.fixture
-def api(account, tmp_path):
-    """The API process on this account, asking for its password."""
-    env = {**os.environ}
-    del env["MAILCTL_PASSWORD_FILE"]
-
-    client = Client([sys.executable, "-m", "mailctl.api"], env, tmp_path)
-    client.answer = {"result": {"password": account._password()}}
-
-    yield client
-
-    if client.process.poll() is None:
-        client.process.kill()
-        client.process.wait()
 
 
 # ----------------------------------------------------------------------------

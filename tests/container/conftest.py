@@ -34,6 +34,7 @@ passed on a command line.
 import os
 import ssl
 import subprocess
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -41,6 +42,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from api_support import Client
 from dovecot_support import (
     HOST,
     Server,
@@ -353,3 +355,20 @@ def write_mailbox(account) -> Mailbox:
     here are the code the live tier runs (#9).
     """
     return account.mailbox()
+
+
+# ----------------------------------------------------------------------------
+@pytest.fixture
+def api(account, tmp_path):
+    """The API process on this account, asking for its password."""
+    env = {**os.environ}
+    del env["MAILCTL_PASSWORD_FILE"]
+
+    client = Client([sys.executable, "-m", "mailctl.api"], env, tmp_path)
+    client.answer = {"result": {"password": account._password()}}
+
+    yield client
+
+    if client.process.poll() is None:
+        client.process.kill()
+        client.process.wait()

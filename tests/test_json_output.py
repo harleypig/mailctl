@@ -924,14 +924,13 @@ def test_a_secret_in_an_error_field_is_still_refused():
 # ----------------------------------------------------------------------------
 def test_the_capabilities_name_every_field_the_provider_declares():
     """Red if a capability is added to the record and not to the
-    document: a client would never be offered it. ``send`` waits for the
-    API's reply method (#539), and is red here if advertised before."""
+    document: a client would never be offered it."""
     offer = engine.capabilities_for(Config())
     document = json_output.capabilities(offer)
 
     declared = {item.name for item in fields(offer)}
 
-    assert set(document) == declared - {"send"}
+    assert set(document) == declared
     assert json.loads(json_output.dumps(document)) == document
 
 
@@ -976,6 +975,10 @@ def test_the_capabilities_name_every_field_the_provider_declares():
             },
         ),
         (
+            events.MessageSent(("ann@example.test",)),
+            {"kind": "message_sent", "recipients": ("ann@example.test",)},
+        ),
+        (
             events.FolderRenamed("INBOX.A", "INBOX.B", 2),
             {
                 "kind": "folder_renamed",
@@ -1013,7 +1016,7 @@ def test_every_event_type_is_mapped():
         and value is not events.ServerAlert
     ]
 
-    assert len(kinds) == 6
+    assert len(kinds) == 7
 
     for kind in kinds:
         record = kind(*(None for _ in fields(kind)))
