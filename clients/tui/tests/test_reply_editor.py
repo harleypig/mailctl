@@ -5,6 +5,7 @@ terminal; the others run theirs without, since Pilot has none to give."""
 
 import contextlib
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -203,13 +204,25 @@ WITH_TERMINAL = (
 
 
 # ----------------------------------------------------------------------------
+def drawn_rows(shown: bytes) -> str:
+    """The furthest row and column the cursor was sent to, for a failure."""
+    places = re.findall(rb"\x1b\[(\d+);(\d+)H", shown)
+    rows = max((int(row) for row, _ in places), default=0)
+    columns = max((int(column) for _, column in places), default=0)
+
+    return f"row {rows}, column {columns}, in {len(shown)} bytes"
+
+
+# ----------------------------------------------------------------------------
 def test_ctrl_c_and_a_resize_while_it_is_open(scene, monkeypatch, tmp_path):
     """Check 25: the editor has the terminal, and Ctrl+C is its own."""
     import fcntl
     import struct
     import termios
 
-    monkeypatch.delenv("TEXTUAL_DRIVER", raising=False)
+    for name in ("TEXTUAL_DRIVER", "COLUMNS", "LINES"):
+        monkeypatch.delenv(name, raising=False)
+
     script = tmp_path / "editor.sh"
     script.write_text(
         "#!/bin/sh\ntrap 'echo interrupted' INT\necho EDITING\n"
@@ -253,8 +266,14 @@ def test_ctrl_c_and_a_resize_while_it_is_open(scene, monkeypatch, tmp_path):
         run.shown = b""
         (tmp_path / "go").touch()
         run.until("from outside")
-        # The bar's rule is as wide as the terminal now is.
-        run.until("─" * 100)
+        # A row that the terminal did not have before. Not a line as wide as
+        # it now is: one can be drawn in two parts.
+        end = time.monotonic() + 20
+
+        while b"\x1b[30;" not in run.shown:
+            assert time.monotonic() < end, drawn_rows(run.shown)
+            run.read(0.1)
+
         assert "stopped" not in run.text()
 
     finally:
