@@ -14,13 +14,16 @@ Hi Ann,
 On Tue 03 Feb 2026 04:05, Ann Buyer wrote:
 > Could you quote 40 units?
 
-Left out, as mailctl cannot read these as addresses:
+The reply will not go to these, which mailctl cannot read as addresses:
   x at y
-Addresses you can reply from, with --from:
-  user@example.com (the message was sent to it: Envelope-to; your mailbox's own)
-  sales@example.com (from send_as)
+Addresses to choose from, with --from (your mail host may refuse some):
+  user@example.com (the message was sent to it, by its Envelope-to header; your mailbox's own)
+  sales@example.com (in your send_as setting)
 A copy will be kept in 'Sent'.
 Message 6 will be marked as answered.
+It goes to:
+  To:      Ann Buyer <ann@shop.example>
+  Cc:      Bob <bob@shop.example>, eve@shop.example
 [dry-run] would send this reply from user@example.com to 3 recipients; nothing was sent.
 
 --- stderr

@@ -1,0 +1,31 @@
+$ mailctl mail reply 11 --text - --dry-run
+exit: 0
+--- stdout
+Replying to message 11 in 'INBOX':
+  From:    user@example.com
+  To:      Ann Buyer <ann@shop.example>
+  Subject: Re: Quote for 40 units
+
+Hi Ann,
+
+40 units are 12.00 each.
+
+On Tue 03 Feb 2026 04:05, Ann Buyer wrote:
+> Could you quote 40 units?
+
+The reply will not go to these, which mailctl cannot read as addresses:
+  ann at shop
+The original asks for replies at a Reply-To address mailctl cannot read, so this reply goes to its From address instead.
+A copy will be kept in 'Sent'.
+Message 11 will be marked as answered.
+[dry-run] would send this reply from user@example.com to ann@shop.example; nothing was sent.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (11,))
+('logout',)
+--- smtp calls

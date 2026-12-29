@@ -3,7 +3,7 @@ exit: 1
 --- stdout
 
 --- stderr
-mailctl: no message with uid 99 in 'INBOX'
+mailctl: no message with uid 99 in 'INBOX'. Nothing was sent.
 
 --- sieve calls
 --- imap calls

@@ -3,7 +3,7 @@ exit: 1
 --- stdout
 
 --- stderr
-mailctl: standard input is not UTF-8 text
+mailctl: --text: standard input is not UTF-8 text. Nothing was sent.
 
 --- sieve calls
 --- imap calls

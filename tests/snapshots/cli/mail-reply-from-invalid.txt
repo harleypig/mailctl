@@ -3,7 +3,7 @@ exit: 1
 --- stdout
 
 --- stderr
-mailctl: --from: 'Sales <sales@example.com>' is not a plain e-mail address, such as sales@example.com
+mailctl: --from: that is not a plain e-mail address, such as sales@example.com. Nothing was sent.
 
 --- sieve calls
 --- imap calls

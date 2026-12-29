@@ -88,13 +88,14 @@ exit status. `server probe --json` prints its own versioned document (see
   `unreadable`, the recipients left out because their address cannot be read.
   `from` and each of `from_choices` is `{"address", "own", "header",
   "documented", "reference"}`: `own` is whether it is the mailbox's own;
-  `header` the original's header naming it as the address it was sent to, or
-  `null`; `documented` what the mail host's documentation says of sending as
+  `header` is the header of the original that says the original was sent to
+  this address, or `null`; `documented` what the mail host's documentation says of sending as
   it, `allowed`, `needs_host_setting`, `not_allowed`, or `undocumented`; and
   `reference` the page saying so. `to` and `cc` are lists of `{"name",
   "address"}`. `copy` is `{"folder", "reason"}` and `answered` `{"reason"}`:
   a `reason` of `null` means the copy will be kept, or the original marked;
-  any other names why not. The plan always sends a message.
+  any other value says why not. `changes` is always `true`, since a reply
+  always has something to send. The dry run itself sends nothing.
 * A `mail move` plan holds `folder`, `uidvalidity`, `destination`, and
   `message`, the one message, as in `search`; with several UIDs, `count`
   and `messages` take the place of `message`. A `mail delete` plan holds
@@ -183,11 +184,20 @@ the error line.
 
 | Status | Means |
 |--------|-------|
-| 0 | done, including "nothing to change"; for `mail reply`, the message was sent, even if its copy was not kept or the original was not marked, which stderr then says |
+| 0 | done, including "nothing to change"; for `mail reply`, the message was sent, or it was a dry run, or you answered no; if the copy or the mark failed after sending, stderr says so |
 | 1 | a failure or a refusal, with the reason on stderr (one JSON line under `--json`) |
 | 2 | the command line was rejected before anything ran — an unknown command or option, a value that cannot be read, `--no-subscribe` without `--create-folder`; the usage and the reason are text, and under `--json` one coded JSON line follows them |
 | 3, 4 | `server baseline check` only: informational, or serious, drift |
+| 5 | `mail reply` only: the message was sent or may have been, and the command could not finish; stderr says which |
 | 130 | interrupted |
+
+**Do not repeat a `mail reply` because it exited non-zero without reading
+stderr.** Status 1 or 2 means that nothing was sent. Status 5 means that it
+was sent or may have been: the connection was lost before the server answered,
+or something failed after the server took the message. Status 130 can mean
+either, and stderr says `Nothing was sent.`, that the message may have been
+sent, or that it was sent. Under `--json`, `mail reply` only ever makes a dry
+run.
 
 A folder that exists only as the parent of others cannot hold mail, so `mail
 move` and `filter apply` into it, and `folder subscribe` on it, exit 1 with

@@ -18,7 +18,7 @@ Message 5 will be marked as answered.
 
 --- stderr
 
-Interrupted. The message may have been sent: check with whoever it was for before sending it again.
+Interrupted. The message may have been sent: check with the recipient before sending it again.
 
 --- sieve calls
 --- imap calls

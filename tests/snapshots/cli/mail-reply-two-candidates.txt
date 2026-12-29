@@ -13,10 +13,10 @@ Hi Ann,
 On Tue 03 Feb 2026 04:05, Ann Buyer wrote:
 > Could you quote 40 units?
 
-Addresses you can reply from, with --from:
-  sales@example.com (the message was sent to it: Envelope-to)
-  user@example.com (the message was sent to it: Received; your mailbox's own)
-  help@example.com (from send_as)
+Addresses to choose from, with --from (your mail host may refuse some):
+  sales@example.com (the message was sent to it, by its Envelope-to header)
+  user@example.com (the message was sent to it, by its Received header; your mailbox's own)
+  help@example.com (in your send_as setting)
 A copy will be kept in 'Sent'.
 Message 9 will be marked as answered.
 [dry-run] would send this reply from user@example.com to ann@shop.example; nothing was sent.

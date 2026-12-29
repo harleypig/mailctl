@@ -17,7 +17,7 @@ A copy will be kept in 'Sent'.
 Message 5 will be marked as answered.
 
 --- stderr
-mailctl: Send this reply from user@example.com to ann@shop.example? -- refusing to continue without a terminal to ask. Re-run with --yes to confirm, or --dry-run to preview.
+mailctl: Send this reply from user@example.com to ann@shop.example? -- refusing to continue without a terminal to ask. Re-run with --yes to confirm, or --dry-run to preview. Nothing was sent.
 
 --- sieve calls
 --- imap calls

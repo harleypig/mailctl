@@ -380,19 +380,25 @@ mailctl mail reply 4127 --text answer.txt --from sales@example.com
 # Send it to the original's other recipients too.
 mailctl mail reply 4127 --text answer.txt --all
 
-# '-' reads the text from standard input. That leaves nothing to answer the
-# question with, so it needs --yes, or --dry-run.
+# '-' reads the text from standard input. If that is a pipe or a file, you
+# cannot be asked to confirm, so add --yes or --dry-run.
 echo 'Yes, Tuesday suits me.' | mailctl mail reply 4127 --text - --yes
 ```
 
 The reply goes to the original's Reply-To address, or else its From, with the
 original's text quoted under yours. `--all` adds the original's other
-recipients in Cc and leaves out your own addresses. A recipient whose address
-mailctl cannot read is left out too, and shown.
+recipients in Cc and leaves out the addresses of yours it knows of: your
+mailbox's own, those in `send_as`, and the one the message was sent to. A
+recipient whose address mailctl cannot read is left out too, and shown.
+
+`--as-recipient` is refused where no header says which address the message was
+sent to. Leave it out to reply from your mailbox's own address, or name one
+with `--from`. A `--text` file that mailctl reads your password from is
+refused without being opened.
 
 Before you confirm, mailctl also shows:
 
-* **The addresses you can reply from**, where it knows of more than one: those
+* **The addresses to choose from**, where it knows of more than one: those
   the message was sent to, with the header that says so, then your mailbox's
   own, then those in `send_as` (see [*Sending mail*][sending]). Your mail host
   does not tell mailctl which aliases you have, so one may be missing;
@@ -405,18 +411,25 @@ Before you confirm, mailctl also shows:
   neither, a folder your mail host documents for sent mail is used. Where
   there is none, the reply goes without a copy, and mailctl says so first.
 * **Whether the original will be marked as answered.**
+* **That the reply goes only to your own address**, where it does, such as a
+  reply to a message you sent.
 
 If the copy or the mark fails after the reply has gone, mailctl warns you
 that the message was sent and what went wrong, and exits 0. Do not send it
 again.
 
+If the connection is lost, or you press Ctrl-C, while the message is being
+sent, mailctl says that it may have been sent. Check with the recipient before
+sending it again. If you press Ctrl-C after the server has taken it, mailctl
+says that it was sent: do not send it again.
+
 When you reply from an alias:
 
 * **Your mailbox's own address is still in the message.** The mail host adds
   it to every message you send, in a header the recipient can read.
-* **An alias on another of your domains rests on that domain's SPF record
-  alone.** The mail host signs for your mailbox's domain, so DMARC passes for
-  the other domain only while its SPF record covers the mail host.
+* **From an alias on another of your domains, the reply passes DMARC only if
+  that domain's SPF record covers the mail host.** The mail host signs for
+  your mailbox's domain, not for the other one.
 
 ## Mark messages
 
@@ -430,7 +443,7 @@ mailctl mail mark 4127 --unflag --no-keyword '$Todo' --yes
 
 # UIDs kept for a later run can carry the folder's UIDVALIDITY, which
 # 'search' shows: if the server has renumbered the folder since, the
-# command is refused and nothing is used or changed. Also on view, reply,
+# command is refused and nothing is used or changed. Also on view and reply,
 # and on search, add, and apply with --like.
 mailctl mail mark 4127 4128 --read --uidvalidity 1727000000
 ```

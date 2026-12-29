@@ -13,7 +13,7 @@ Hi Ann,
 [31mEve\u202e wrote:
 > [2Jgo\u202ene
 
-Left out, as mailctl cannot read these as addresses:
+The reply will not go to these, which mailctl cannot read as addresses:
   [2J\u202e at nowhere
 A copy will be kept in 'Sent'.
 Message 7 will be marked as answered.

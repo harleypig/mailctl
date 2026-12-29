@@ -849,8 +849,8 @@ class SmtpSession:
     def _unconfirmed(self, why: str) -> SmtpConnectionError:
         return SmtpConnectionError(
             f"the message was handed to {self._where}, but no usable answer "
-            f"came back -- {why}. It may have been sent: check before "
-            f"sending it again.",
+            f"came back -- {why}. It may have been sent: check with the "
+            f"recipient before sending it again.",
             code="send_unconfirmed",
         )
 

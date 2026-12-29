@@ -13,6 +13,7 @@ Hi Ann,
 On Tue 03 Feb 2026 04:05, Ann Buyer wrote:
 > Could you quote 40 units?
 
+Your mailbox's own address is still in the message: the mail host adds it to every message you send, in a header the recipient can read.
 A copy will be kept in 'Sent'.
 Message 5 will be marked as answered.
 Sent from me@example.org to ann@shop.example.
@@ -20,7 +21,7 @@ Kept a copy in 'Sent'.
 Marked message 5 as answered.
 
 --- stderr
-warning: your mail host's documentation says a login may not send as an address on another domain, so it may refuse me@example.org. See https://docs.mxroute.com/docs/send-as-alias.html
+warning: your mail host may refuse me@example.org: its documentation says a login may not send as an address on another domain. You can still try; if it is refused, nothing is sent. See https://docs.mxroute.com/docs/send-as-alias.html
 
 --- sieve calls
 --- imap calls

@@ -20,7 +20,9 @@ FEATURES:
   whole reply before you confirm. It can reply from your mailbox's own
   address, from the address the message was sent to (`--as-recipient`), or
   from one you name (`--from`), and to everyone on the message (`--all`). The
-  terminal UI and the API cannot send yet. With it come:
+  terminal UI and the API cannot send yet. If keeping the copy or marking the
+  original fails, the reply has still been sent: mailctl says so, says what
+  went wrong, and exits 0. With it come:
   * **a copy of what you send**, in your sent folder and marked as read
     ([#536]). The `sent_folder` setting (`MAILCTL_SENT_FOLDER` in the
     environment) names that folder where your mail server marks none, and
@@ -28,8 +30,11 @@ FEATURES:
     role.
   * **the message you replied to, marked as answered**, so your other mail
     programs show that it was ([#537]).
-  * if the copy or the mark fails, the reply has still been sent. mailctl says
-    so, says what went wrong, and exits 0.
+  * a new exit status, 5: the reply was sent, or may have been, and the
+    command could not finish. Statuses 1 and 2 mean that nothing was sent.
+  * two refusals, with nothing sent: `--as-recipient` where no header says
+    which address the message was sent to, and `--text` naming a file mailctl
+    reads your password from.
   * two settings, `smtp_host` and `smtp_port`, with the flags `--smtp-host`
     and `--smtp-port` ([#533]). The defaults suit MXroute.
   * a setting, `send_as`, for other addresses you want to send from besides

@@ -13,14 +13,15 @@ Hi Ann,
 On Tue 03 Feb 2026 04:05, Ann Buyer wrote:
 > Could you quote 40 units?
 
-Addresses you can reply from, with --from:
-  sales@example.com (the message was sent to it: Envelope-to)
+Addresses to choose from, with --from (your mail host may refuse some):
+  sales@example.com (the message was sent to it, by its Envelope-to header)
   user@example.com (your mailbox's own)
+Your mailbox's own address is still in the message: the mail host adds it to every message you send, in a header the recipient can read.
 A copy will be kept in 'Sent'.
 Message 4 will be marked as answered.
 
 --- stderr
-warning: your mail host's documentation says sending as another address on your domain needs a setting turned on there, so it may refuse sales@example.com. See https://docs.mxroute.com/docs/send-as-alias.html
+warning: your mail host may refuse sales@example.com: its documentation says sending as another address on your domain needs a setting turned on at the host. You can still try; if it is refused, nothing is sent. See https://docs.mxroute.com/docs/send-as-alias.html
 mailctl: the login 'user@example.com' may not send as 'sales@example.com' (550 From header is not permitted for your login). Nothing was sent. Send from user@example.com, or turn on Alias Sending for example.com in the MXroute control panel, under the domain's settings.
 
 --- sieve calls

@@ -281,7 +281,7 @@ def plan_send(
 
     if not message.recipients:
         raise MailctlError(
-            "the message has no recipient",
+            "the message has nobody to go to",
             code="no_recipients",
             fields={"unreadable": message.unreadable},
         )

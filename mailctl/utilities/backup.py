@@ -5,6 +5,7 @@ replaces rather than merges (ADR 0005), and it still backs up what it
 replaces first.
 """
 
+import os
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -265,7 +266,7 @@ def read_backup_file(
             fields={"path": given},
         ) from None
 
-    if any(_same_file(source, held) for held in config.credential_files()):
+    if is_credential_file(source, config):
         raise MailctlError(
             f"{given} is a file this run reads the password from, so it is "
             f"not read as a backup.",
@@ -306,11 +307,21 @@ def read_backup_file(
 
 
 # ----------------------------------------------------------------------------
-def _same_file(path: Path, other: Path) -> bool:
-    """Whether two paths name one file, links followed; stats, never
-    opens."""
+def is_credential_file(source: Path | int, config: Config) -> bool:
+    """Whether ``source``, a path or an open file's descriptor, is a file
+    this run could read a password from. Links are followed, and nothing is
+    opened or read."""
+    return any(_same_file(source, held) for held in config.credential_files())
+
+
+# ----------------------------------------------------------------------------
+def _same_file(source: Path | int, other: Path) -> bool:
+    """Whether the two name one file, links followed; stats, never opens."""
     try:
-        return path.resolve() == other.resolve() or path.samefile(other)
+        if isinstance(source, int):
+            return os.path.samestat(os.fstat(source), other.stat())
+
+        return source.resolve() == other.resolve() or source.samefile(other)
 
     except (OSError, RuntimeError):
         return False

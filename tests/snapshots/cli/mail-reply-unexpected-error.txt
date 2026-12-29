@@ -1,5 +1,5 @@
 $ mailctl mail reply 5 --text - --yes
-exit: 1
+exit: 5
 --- stdout
 Replying to message 5 in 'INBOX':
   From:    user@example.com
@@ -17,7 +17,7 @@ A copy will be kept in 'Sent'.
 Message 5 will be marked as answered.
 
 --- stderr
-mailctl: unexpected RuntimeError. The message may have been sent: check with whoever it was for before sending it again.
+mailctl: unexpected RuntimeError. The message may have been sent: check with the recipient before sending it again.
 
 --- sieve calls
 --- imap calls

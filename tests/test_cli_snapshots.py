@@ -31,7 +31,10 @@ from utilities_support import DEFAULT_UIDVALIDITY
 from mailctl import __version__, cli, criteria, json_output, utilities
 from mailctl.components.managesieve import client as sieve_client
 from mailctl.components.managesieve.responses import ServerWarning
-from mailctl.components.smtp.client import SmtpRefusedError
+from mailctl.components.smtp.client import (
+    SmtpConnectionError,
+    SmtpRefusedError,
+)
 from mailctl.utilities import baseline, reports
 from mailctl.utilities.about import About, Library
 
@@ -224,8 +227,8 @@ def message(
 # sieve_warnings (checkscript or putscript, and the WARNINGS text its OK
 # carries), sieve_login (False for a ManageSieve login the server
 # refuses), and answer (what a person at a terminal types at the question,
-# None for Ctrl-C). ``fake_smtp`` reads smtp_refusal, stop,
-# and drops_flags.
+# None for Ctrl-C). ``fake_smtp`` reads smtp_refusal,
+# smtp_down, stop, and drops_flags.
 
 # Host from the env file over the exported MAILCTL_HOST, port from a flag
 # over the env file, TLS from the config file, and the password named
@@ -319,8 +322,8 @@ PARENT_ONLY = {
 
 # #538: a folder the server marks for sent mail, and mail to answer: 4 came
 # in to an alias, 5 to the mailbox, 6 to a list of people one of whom has no
-# readable address, 7 is hostile, 8 and 10 leave nobody to answer, and 9 has
-# two headers that disagree.
+# readable address, 7 is hostile, 8 and 10 leave nobody to answer, 9 has two
+# headers that disagree, and 11 and 12 have a Reply-To of note.
 
 
 # ----------------------------------------------------------------------------
@@ -368,6 +371,10 @@ REPLIES = {
             "Received: from a.example by mx.example.net with esmtps"
             " for user@example.com; Tue, 3 Feb 2026 04:05:06 +0000",
         ),
+        # Replies are asked for at an address that cannot be read; then at
+        # the mailbox's own, as in a message its user sent.
+        11: asked("Envelope-to: user@example.com", "Reply-To: ann at shop"),
+        12: asked("Reply-To: User@example.com, help@example.com"),
     },
 }
 REPLY = ["mail", "reply", "5", "--text", "-"]
@@ -1817,6 +1824,31 @@ SCENARIOS = {
         [*REPLY, "--from", "me@example.org", "--yes"],
         REPLIES,
     ),
+    "mail-reply-all-dry-json": (
+        [
+            *("mail", "reply", "6", "--text", "-", "--all"),
+            *("--dry-run", "--json"),
+        ],
+        REPLIES,
+    ),
+    "mail-reply-reply-to-unreadable": (
+        ["mail", "reply", "11", "--text", "-", "--dry-run"],
+        REPLIES,
+    ),
+    "mail-reply-to-self": (
+        ["mail", "reply", "12", "--text", "-", "--dry-run"],
+        {**REPLIES, "config": 'send_as = ["help@example.com"]\n'},
+    ),
+    # Shown as it is sent: the mark and the control character are gone from
+    # both, and the direction override is in both, escaped where it is shown.
+    "mail-reply-text-cleaned-yes": (
+        [*REPLY, "--yes"],
+        {**REPLIES, "stdin": "\ufeffYes\x1b[2J \u202eno.\r\n"},
+    ),
+    "mail-reply-text-cleaned-json": (
+        [*REPLY, "--dry-run", "--json"],
+        {**REPLIES, "stdin": "\ufeffYes\x1b[2J.\r\n"},
+    ),
     "mail-reply-all-dry": (
         ["mail", "reply", "6", "--text", "-", "--all", "--dry-run"],
         {**REPLIES, "config": 'send_as = ["sales@example.com"]\n'},
@@ -1910,6 +1942,29 @@ SCENARIOS = {
             ),
         },
     ),
+    "mail-reply-unconfirmed": (
+        [*REPLY, "--yes"],
+        {
+            **REPLIES,
+            "smtp_refusal": SmtpConnectionError(
+                "the message was handed to mail.example.com:465, but no "
+                "usable answer came back -- timed out. It may have been "
+                "sent: check with the recipient before sending it again.",
+                code="send_unconfirmed",
+            ),
+        },
+    ),
+    "mail-reply-smtp-down": (
+        [*REPLY, "--yes"],
+        {
+            **REPLIES,
+            "smtp_down": SmtpConnectionError(
+                "lost the connection to mail.example.com:465 during the "
+                "login -- connection reset by peer.",
+                code="connection_failed",
+            ),
+        },
+    ),
     "mail-reply-refused": (
         [*REPLY, "--yes"],
         {
@@ -1950,6 +2005,10 @@ SCENARIOS = {
     "mail-reply-interrupted-copying": (
         [*REPLY, "--yes"],
         {**REPLIES, "stop": ("copy", KeyboardInterrupt())},
+    ),
+    "mail-reply-interrupted-closing": (
+        [*REPLY, "--yes"],
+        {**REPLIES, "stop": ("logout", KeyboardInterrupt())},
     ),
     "mail-reply-interrupted-marking": (
         [*REPLY, "--yes"],
@@ -4154,8 +4213,9 @@ def refuse_logins_after(accepted, imap, monkeypatch) -> None:
 def fake_smtp(options, imap, monkeypatch) -> list[tuple]:
     """Stand in for the connection that sends, and return the calls it
     gets. The mail server keeps the flags it is given, so that a mark can be
-    read back. ``smtp_refusal`` is the refusal the server answers with, and
-    ``stop`` a step, "send", "copy", or "mark", and what is raised at it."""
+    read back. ``smtp_refusal`` is the refusal the server answers with,
+    ``smtp_down`` what connecting to it raises. ``stop`` is a step, "send",
+    "copy", "mark", or "logout", and what is raised at it."""
     calls: list[tuple] = []
     stops_at, stop = options.get("stop", ("", KeyboardInterrupt()))
 
@@ -4164,6 +4224,9 @@ def fake_smtp(options, imap, monkeypatch) -> list[tuple]:
             calls.append(("connect", settings["host"], settings["port"]))
 
         def open(self):
+            if "smtp_down" in options:
+                raise options["smtp_down"]
+
             calls.append(("login",))
 
         def close(self):
@@ -4201,6 +4264,13 @@ def fake_smtp(options, imap, monkeypatch) -> list[tuple]:
 
     monkeypatch.setattr(imap, "add_flags", add_flags)
     monkeypatch.setattr(imap, "append", append_copy)
+
+    if stops_at == "logout":
+
+        def logout():
+            raise stop
+
+        monkeypatch.setattr(imap, "logout", logout)
 
     return calls
 

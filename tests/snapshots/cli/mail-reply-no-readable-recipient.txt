@@ -3,7 +3,7 @@ exit: 1
 --- stdout
 
 --- stderr
-mailctl: the message has no recipient -- mailctl cannot read these as addresses: ann [31m\u202e at shop
+mailctl: the reply has nobody to go to: mailctl cannot read these as addresses: ann [31m\u202e at shop. Nothing was sent.
 
 --- sieve calls
 --- imap calls

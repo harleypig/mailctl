@@ -19,7 +19,7 @@ Send this reply from user@example.com to ann@shop.example? [y/N]
 
 --- stderr
 
-Interrupted.
+Interrupted. Nothing was sent.
 
 --- sieve calls
 --- imap calls

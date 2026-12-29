@@ -3,7 +3,7 @@ exit: 1
 --- stdout
 
 --- stderr
-mailctl: LIST failed -- connection reset by peer
+mailctl: LIST failed -- connection reset by peer. Nothing was sent.
 
 --- sieve calls
 --- imap calls

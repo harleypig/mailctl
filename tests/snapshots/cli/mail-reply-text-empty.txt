@@ -3,7 +3,7 @@ exit: 1
 --- stdout
 
 --- stderr
-mailctl: the reply has no text, so there is nothing to send
+mailctl: the reply has no text of its own. Nothing was sent.
 
 --- sieve calls
 --- imap calls

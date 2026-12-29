@@ -13,8 +13,8 @@ do not know as an ordinary failure.
   the last on stderr: `{"version", "error": {"message", "code",
   "fields"}}`. `fields` holds the values the refusal carries, as the API's
   does, and is left out where it carries none. Exit status 1 is a failure
-  or refusal. Exit status 2 is a command line
-  rejected before anything ran: the usage and the error come first, as
+  or refusal, and 5 a `mail reply` whose message was sent or may have been.
+  Exit status 2 is a command line rejected before anything ran: the usage and the error come first, as
   text, and the coded line follows them. See [Output for scripts][out].
 * **The API.** A refusal is answered with JSON-RPC error `1`, and its
   `data` is the same document, `fields` always present: the values a
@@ -23,7 +23,8 @@ do not know as an ordinary failure.
 
 Two failures carry no code: an interrupted run (exit status 130, and
 `interrupted` under `--json`), and an unexpected failure, which is named
-by its type alone (exit status 1, or `-32603` on the API). A cancelled API
+by its type alone (exit status 1, or 5 where a message was sent or may have
+been, or `-32603` on the API). A cancelled API
 request is `-32800`, with no code.
 
 ## The command line's own
@@ -199,13 +200,13 @@ A bad `--imap-port`, `--sieve-port`, `--sieve-tls`, or `--smtp-port` is
 |------|-------|
 | `text_empty` | the reply has no text of its own; nothing was sent |
 | `address_invalid` | the address to send from is not a plain e-mail address, such as `sales@example.com`; nothing was sent |
-| `no_sender` | nothing says which address to send from: the `user` setting is not a whole e-mail address and, for `mail reply --as-recipient`, no header says which address the message was sent to. Name one with `--from` |
-| `no_recipients` | the message goes to nobody; `fields.unreadable` holds any recipient left out because its address could not be read |
+| `no_sender` | nothing says which address to send from: the `user` setting is not a whole e-mail address or, for `mail reply --as-recipient`, no header says which address the message was sent to; nothing was sent. Name one with `--from` |
+| `no_recipients` | the message goes to nobody; `fields.unreadable` holds any recipient left out because its address could not be read; nothing was sent |
 | `message_unsafe` | an address, or the text, could be read by a mail server as more than it is, or holds a character that cannot be sent: a line break, a misplaced space or bracket, or a character that is not ASCII in an address; or, in the text, a line break that is not CRLF, a NUL, or a character that is not ASCII. Nothing was sent; `fields.parts` names which of `sender`, `recipients`, and `content` are at fault |
 | `sender_refused` | the login may not send as the message's From address; the error's own text says what would allow it. `fields.sender` and `fields.login` name the two |
 | `recipients_refused` | the server refused one or more recipients, so the message went to nobody; `fields.recipients` names those refused. Where its answers do not show that they are about the recipients, the code is `send_refused` |
 | `send_refused` | the server refused the message for any other reason; it went to nobody |
-| `send_unconfirmed` | the message was handed over, and then the connection was lost before the server answered, or its answer had an unexpected status; so the message may have been sent. Check before sending it again |
+| `send_unconfirmed` | the message was handed over, and then the connection was lost before the server answered, or its answer had an unexpected status; so the message may have been sent. Check with the recipient before sending it again. Exit status 5 |
 
 The three `_refused` codes carry the server's answer in `fields.status` and
 `fields.reply`. A `status` from 400 to 499 is a refusal the server calls
@@ -226,7 +227,7 @@ all come before the message is handed over, so it was not sent.
 | `backup_dir_unreadable` | the backup directory cannot be listed; `fields.path` names it |
 | `backup_unreadable` | the backup to restore cannot be read, or is not UTF-8 |
 | `empty_backup` | the backup to restore is empty |
-| `credential_file` | the file to restore is one this run reads the password from |
+| `credential_file` | the file to restore, or the `--text` file of `mail reply`, is one this run reads the password from; it was not opened |
 | `file_unwritable` | a backup or baseline could not be written |
 | `no_baseline` | no baseline has been saved for this host |
 | `no_host` | no host is configured, so there is no baseline to name |

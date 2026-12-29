@@ -3,7 +3,7 @@ exit: 1
 --- stdout
 
 --- stderr
-mailctl: nothing says which address to reply from: the user setting is not a whole e-mail address. Name one with --from.
+mailctl: nothing says which address to reply from: the user setting is not a whole e-mail address. Name one with --from. Nothing was sent.
 
 --- sieve calls
 --- imap calls
