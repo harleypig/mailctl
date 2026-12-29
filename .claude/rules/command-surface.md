@@ -135,10 +135,23 @@ not exist is refused, never made ([#547 - move or delete one message][i547],
 the API the parameter decides, `uid` or `uids`, whatever the list's length.
 
 **`mail reply UID --text FILE|-` sends one reply, once** ([#538 - the reply
-command][i538]). It shows the whole reply, asks, sends, keeps a copy, and
-marks the original as answered. `--json` prints the plan, so it needs
-`--dry-run`.
+command][i538]), **and `mail send --to ADDRESS --subject TEXT --text FILE|-`
+one new message, once** ([#541 - the send command][i541]). Each shows the
+whole message, asks, sends, and keeps a copy; a reply also marks the original
+as answered. `--json` prints the plan, so it needs `--dry-run`. Both run
+through `send_once` in `cli.py`, so what follows holds for both except where
+it names one.
 
+- **`mail send` takes its recipients from `--to` and `--cc`**, each
+  repeatable, and each value one address or several separated by commas or
+  semicolons. `--to` is required. So is `--subject`, which may be empty.
+  `--from` defaults to the mailbox's own address.
+- **A recipient that cannot be read refuses the whole message**, coded
+  `recipient_unreadable`. The error names it by its place (*To address 2*)
+  and never quotes it. An empty entry, a group, and two addresses with no
+  separator between them are refused too, because the user means every word.
+  So `compose.read_recipients` reads these, not `read_addresses`, which is for
+  a received header and skips an empty entry and a group's name.
 - **The exit status says whether the message went**, because a script that
   repeats a failure would send it twice.
   - 0 is a message sent, a dry run, or a no at the question; a copy not kept,
@@ -152,14 +165,16 @@ marks the original as answered. `--json` prints the plan, so it needs
     went, or that it may have.
 - **`args.sending` holds how far the send has got**, and `main` words every
   failure and interrupt from it: `NOTHING_SENT` from the parser's defaults,
-  `MAYBE_SENT` just before the send, `SENT_REST_UNKNOWN` from `on_accepted`,
-  then `SENT`. Between the first two, stdout is flushed, so that output that
-  cannot be written stops the run while nothing has gone. At `MAYBE_SENT` only
-  a code in `NOT_TAKEN`, in `utilities/send.py`, exits 1. Add a code there
-  only where it proves that the server never took the message. A new command
-  that sends sets `args.sending` in the same way.
+  `MAYBE_SENT` just before the send, then from `on_accepted`
+  `SENT_REST_UNKNOWN` for a reply or `SENT_COPY_UNKNOWN` for a new message,
+  which has no original to mark, then `SENT`. Between the first two, stdout is
+  flushed, so that output that cannot be written stops the run while nothing
+  has gone. At `MAYBE_SENT` only a code in `NOT_TAKEN`, in
+  `utilities/send.py`, exits 1. Add a code there only where it proves that the
+  server never took the message. `send_once` sets every value after the
+  default, so a new command that sends goes through it.
 - **Both interfaces say in the same words whether the message went.** The
-  four values of `args.sending` are in `json_output.py`, with `send_failure`,
+  five values of `args.sending` are in `json_output.py`, with `send_failure`,
   which words an error from the one that applies. So `NOT_TAKEN` also decides
   the API's `data.sent` ([api.md](api.md) *Sending over the API*).
 - **What the host's documentation says against an address is a warning, never
@@ -171,8 +186,8 @@ marks the original as answered. `--json` prints the plan, so it needs
 - **`--text` refuses a file the run reads its password from**, coded
   `credential_file`, on standard input too, because the text is shown and
   sent. The path is checked before the file is opened, and the open file is
-  checked again. No error quotes the value of `--text` or an invalid `--from`,
-  since either may be a misplaced password.
+  checked again. No error quotes the value of `--text`, or an invalid
+  `--from`, `--to`, or `--cc`, since any of them may be a misplaced password.
 
 **`folder rename` reports what it could not finish, and exits non-zero.** A
 subscription change that fails is reported and the next one tried. After a
@@ -242,6 +257,7 @@ stands, exit 2's usage block and error line end with a coded JSON line
 [i216]: https://github.com/harleypig/mailctl/issues/216
 [i150]: https://github.com/harleypig/mailctl/issues/150
 [i538]: https://github.com/harleypig/mailctl/issues/538
+[i541]: https://github.com/harleypig/mailctl/issues/541
 [i547]: https://github.com/harleypig/mailctl/issues/547
 [i548]: https://github.com/harleypig/mailctl/issues/548
 [i204]: https://github.com/harleypig/mailctl/issues/204

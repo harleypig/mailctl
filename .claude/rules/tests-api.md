@@ -187,6 +187,11 @@ Two entries of the unit tier's list ([tests-unit.md](tests-unit.md)).
   still gets its copy; and a prompted password refused before or after the
   send is asked for again. `mail.view`'s `sent_to` tells an alias from the
   mailbox's own address.
+  A new message ([#541 - the send command][i541]): the same promises, tested
+  for `mail.send` where its own code could break them. Its plan refuses a
+  recipient that cannot be read, giving its place and never quoting it; its
+  execute marks no message; and neither it nor `mail.reply.execute` carries
+  out the other's plan.
   And two structural checks. The method set matches the command tree
   both ways: every method but the protocol's own is a CLI command
   path, a `.plan` with its `.execute`, and every command has a method
@@ -273,6 +278,7 @@ Two entries of the unit tier's list ([tests-unit.md](tests-unit.md)).
 [i362]: https://github.com/harleypig/mailctl/issues/362
 [i377]: https://github.com/harleypig/mailctl/issues/377
 [i539]: https://github.com/harleypig/mailctl/issues/539
+[i541]: https://github.com/harleypig/mailctl/issues/541
 [i599]: https://github.com/harleypig/mailctl/issues/599
 [i608]: https://github.com/harleypig/mailctl/issues/608
 [i704]: https://github.com/harleypig/mailctl/issues/704

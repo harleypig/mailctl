@@ -123,11 +123,19 @@ docstring. Read the file before adding to it.
   `mail-reply-*` snapshots) — the plan: who the reply is from, what is
   refused, and nothing sent. The snapshots hold what the command shows, says,
   and exits with, an interrupt at each step included. `test_cli_reply.py`
-  holds what they cannot. One part is the exit status of a real process whose
-  stdout or stderr breaks or is closed; it runs through
-  `tests/reply_child.py`, whose double of the transport takes the message and
-  then fails as told. The other is that a password file, or a password typed
-  into the wrong option, is never shown.
+  holds what they cannot, for `mail send` as well as `mail reply`. One part is
+  the exit status of a real process whose stdout or stderr breaks or is
+  closed; it runs through `tests/reply_child.py`, whose double of the
+  transport takes the message and then fails as told. The other is that a
+  password file, or a password typed into the wrong option, is never shown.
+- **A new message** (`test_utilities_new_message.py` and the `mail-send-*`
+  snapshots) — the plan: the whole message, nothing sent, and what is refused
+  before a connection opens. Recipients are read as a user writes them, and
+  each that cannot be read is given by its place, never quoted. One test
+  bounds the processor time spent reading a quote that is never closed. The
+  snapshots hold what the command shows, says, and exits with. That the help
+  lists neither `mail send` nor `mail reply` where the provider cannot send is
+  in `test_providers.py`.
 - **Who mail is from, and was sent to** (`test_utilities_identities.py`) — the
   address a message was sent to, read from headers shaped as MXroute's are,
   and an address the sender planted in the host's own `Received` line, through
