@@ -815,3 +815,20 @@ async def test_a_reply_without_colour(scene, monkeypatch):
         await try_again(pilot, app)
         assert "! An earlier reply" in drawn(app)
         assert "Send anyway  Y" in drawn(app)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("marked", [True, False])
+async def test_the_key_map_names_y_as_its_button_does(scene, marked):
+    """Break: leave ``y`` as "Send reply" where there is a mark."""
+    asked = people("orders@elsewhere.example") if marked else [ANN]
+    replying(scene, start(to=asked))
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        screen = await reviewed(pilot, app)
+        said = "Send anyway" if marked else "Send reply"
+        assert f"{said}  y" in drawn(app)
+        assert ["y", said] in [
+            list(row) for _, rows in key_map(app, screen) for row in rows
+        ]
