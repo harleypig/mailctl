@@ -192,12 +192,12 @@ the error line.
 | 130 | interrupted |
 
 **Do not repeat a `mail reply` because it exited non-zero without reading
-stderr.** Status 1 or 2 means that nothing was sent. Status 5 means that it
-was sent or may have been: the connection was lost before the server answered,
-or something failed after the server took the message. Status 130 can mean
-either, and stderr says `Nothing was sent.`, that the message may have been
-sent, or that it was sent. Under `--json`, `mail reply` only ever makes a dry
-run.
+stderr.** Status 1 or 2 means that nothing was sent; so does 120, which Python
+gives where the output cannot be written. Status 5 means that it was sent or
+may have been: the connection was lost before the server answered, or
+something failed after the server took the message. Status 130 can mean either,
+and stderr says `Nothing was sent.`, that the message may have been sent, or
+that it was sent. Under `--json`, `mail reply` only ever makes a dry run.
 
 A folder that exists only as the parent of others cannot hold mail, so `mail
 move` and `filter apply` into it, and `folder subscribe` on it, exit 1 with
