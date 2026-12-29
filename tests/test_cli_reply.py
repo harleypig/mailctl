@@ -14,7 +14,7 @@ from typing import IO
 import pytest
 from test_providers import FakeTransport
 
-from mailctl import cli, utilities
+from mailctl import MailctlError, cli, utilities
 from mailctl.engine import Session
 from mailctl.providers.mxroute import MXROUTE
 
@@ -34,9 +34,12 @@ def reply(
     *options: str,
     stdout: IO[str] | int = subprocess.DEVNULL,
     unbuffered: bool = False,
+    closed: str = "",
 ) -> tuple[int, str, int]:
     """Send one reply in a process of its own (see ``reply_child``): its
-    exit status, what it said on stderr, and how many messages went."""
+    exit status, what it said on stderr, and how many messages went. It
+    starts with the descriptor ``closed`` closed, so Python has no stream
+    for it."""
     sends = tmp_path / "sends"
     environment = {
         **os.environ,
@@ -47,8 +50,12 @@ def reply(
         "PYTHONUNBUFFERED": "1" if unbuffered else "",
     }
     child = str(HERE / "reply_child.py")
+    close = f"{closed}>&-" if closed else ""
     done = subprocess.run(
-        [sys.executable, child, str(sends), breaks, happens, *options],
+        [
+            *("sh", "-c", f'exec "$0" "$@" {close}'),
+            *(sys.executable, child, str(sends), breaks, happens, *options),
+        ],
         env=environment,
         input="Yes.\n",
         stdout=stdout,
@@ -105,6 +112,63 @@ def test_lost_output_leaves_the_exit_status_of_a_sent_reply(
 
     assert (ended, sent) == (status, 1)
     assert "Nothing was sent" not in said
+
+
+# ----------------------------------------------------------------------------
+@needs_dev_full
+@pytest.mark.parametrize("breaks", ["none", "out"])
+@pytest.mark.parametrize(
+    ("happens", "status"),
+    [
+        ("nothing", 0),
+        ("quota", 0),
+        ("unconfirmed", 5),
+        ("coded", 5),
+        ("closing", 5),
+        ("interrupt", 130),
+    ],
+)
+def test_a_closed_stderr_leaves_the_exit_status_of_a_sent_reply(
+    tmp_path, happens, status, breaks
+):
+    """``2>&-``, where ``sys.stderr`` is None. Red, each exiting 1, without
+    the guard in ``settle_output``."""
+    ended, _, sent = reply(tmp_path, breaks, happens, closed="2")
+
+    assert (ended, sent) == (status, 1)
+
+
+# ----------------------------------------------------------------------------
+def test_a_stream_that_is_not_there_can_be_given_up_on():
+    """Reached only where stdout breaks between the two reports of a sent
+    reply, with stderr closed."""
+    cli.discard_output(None)
+
+
+# ----------------------------------------------------------------------------
+@needs_dev_full
+@pytest.mark.parametrize("options", [[], ["--dry-run", "--json"]])
+def test_a_closed_stdout_is_refused_before_anything_is_sent(tmp_path, options):
+    status, said, sent = reply(
+        tmp_path, "none", "nothing", *options, closed="1"
+    )
+
+    assert (status, sent) == (1, 0)
+    assert "standard output is closed" in said
+    assert "Nothing was sent." in said
+
+
+# ----------------------------------------------------------------------------
+def test_a_closed_stdin_is_no_text_and_no_answer(account, capfd, monkeypatch):
+    monkeypatch.setattr(sys, "stdin", None)
+
+    assert cli.main(["mail", "reply", "7", "--text", "-", "--yes"]) == 1
+    assert "standard input: it is closed. Nothing" in capfd.readouterr().err
+
+    with pytest.raises(MailctlError) as refused:
+        cli.confirm("Send?", False)
+
+    assert refused.value.code == "confirmation_needed"
 
 
 # ----------------------------------------------------------------------------

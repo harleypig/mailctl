@@ -205,7 +205,7 @@ def confirm(prompt: str, assume_yes: bool) -> bool:
     if assume_yes:
         return True
 
-    if not sys.stdin.isatty():
+    if sys.stdin is None or not sys.stdin.isatty():
         raise MailctlError(
             f"{prompt} -- refusing to continue without a terminal to ask. "
             f"Re-run with --yes to confirm, or --dry-run to preview.",
@@ -4497,6 +4497,14 @@ def cmd_reply(args) -> int:
     copy and the mark, or of what is printed about them: a script that
     tried a failure again would send the reply twice.
     """
+    # Python has no stream for one closed at startup, and printing to none
+    # says nothing: the reply would go unseen.
+    if args.stdout is None:
+        raise Refusal(
+            "standard output is closed, so the reply cannot be shown",
+            code="output_closed",
+        )
+
     config = configure(args)
     text = read_text(args.text_file, config)
 
@@ -4561,8 +4569,8 @@ def cmd_reply(args) -> int:
 def settle_output() -> None:
     """Flush both streams, and give up on one that cannot be written, so
     that the interpreter, which exits 120 where its own flush fails, leaves
-    the exit status as it is."""
-    for stream in (sys.stdout, sys.stderr):
+    the exit status as it is. One closed at startup is None."""
+    for stream in filter(None, (sys.stdout, sys.stderr)):
         try:
             stream.flush()
 
@@ -4573,7 +4581,11 @@ def settle_output() -> None:
 # ----------------------------------------------------------------------------
 def discard_output(stream) -> None:
     """Send the rest of a stream that cannot be written to nowhere, so that
-    flushing it as the interpreter exits does not change the exit status."""
+    flushing it as the interpreter exits does not change the exit status.
+    One closed at startup is None, and holds nothing to send."""
+    if stream is None:
+        return
+
     with contextlib.suppress(OSError):
         target = stream.fileno()
         nowhere = os.open(os.devnull, os.O_WRONLY)
@@ -4599,6 +4611,12 @@ def read_text(path: str, config: Config) -> str:
                 "it was not read. Name the file holding your text.",
                 code="credential_file",
             )
+
+    if given and sys.stdin is None:
+        raise MailctlError(
+            "--text: cannot read standard input: it is closed",
+            code="text_file_unreadable",
+        )
 
     check(0 if given else Path(path))
 
@@ -6793,7 +6811,7 @@ def main(argv: list[str] | None = None) -> int:
         args = parse_command_line(parser, given, argv)
 
     except CommandLineRejected as exc:
-        if json_requested(given):
+        if json_requested(given) and sys.stderr is not None:
             sys.stderr.write(
                 failure_line(exc.message, exc.refusal, exc.fields)
             )
@@ -7060,8 +7078,9 @@ def report_failure(
     the last line stderr holds. A stderr that cannot be written does not
     raise, which would lose the exit status."""
     if getattr(args, "json", False):
-        with contextlib.suppress(OSError):
-            sys.stderr.write(failure_line(message, code, fields))
+        if sys.stderr is not None:
+            with contextlib.suppress(OSError):
+                sys.stderr.write(failure_line(message, code, fields))
 
         return
 

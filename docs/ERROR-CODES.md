@@ -43,6 +43,7 @@ and 1 where one of the command's own checks refuses it after parsing.
 | `filter_file_not_utf8` | the `--filter` file is not UTF-8 |
 | `text_file_unreadable` | the `--text` file, or standard input, cannot be read |
 | `text_file_not_utf8` | the `--text` file, or standard input, is not UTF-8 |
+| `output_closed` | `mail reply` was run with standard output closed, so the reply could not be shown; nothing was sent |
 | `nothing_to_derive` | the `--like` message has none of the headers asked for |
 
 A bad `--imap-port`, `--sieve-port`, `--sieve-tls`, or `--smtp-port` is
