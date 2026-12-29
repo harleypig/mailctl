@@ -5,7 +5,7 @@ acceptance checks of ``clients/tui/design/reply.md``."""
 from typing import Any
 
 import pytest
-from conftest import SIZE, find, reach, settle
+from conftest import SIZE, find, keep_settings, reach, settle
 from mailctl_tui.frame import GatedCommands, MenuScreen, key_map, menu_entries
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.replybox import ReplyText
@@ -114,6 +114,8 @@ async def test_replying_is_named_everywhere_only_where_offered(scene):
 )
 async def test_a_says_why_it_is_not_offered(scene, sent_to, why):
     """Check 2; and check 3, that such a message has no "Sent to"."""
+    # The note that it was marked read would come over what is said here.
+    keep_settings(mark_read_after="never")
     replying(scene, message=message(sent_to))
     app: Any = scene.app()
 
@@ -155,6 +157,8 @@ async def test_the_message_says_where_it_was_sent(scene):
 # ----------------------------------------------------------------------------
 async def test_the_folder_tree_answers_no_message(scene):
     """Check 4, the tree."""
+    # The note that it was marked read would come over what is said here.
+    keep_settings(mark_read_after="never")
     replying(scene)
     app: Any = scene.app()
 
