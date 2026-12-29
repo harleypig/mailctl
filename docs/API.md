@@ -622,8 +622,9 @@ an error. An error without it stopped before the send began.
   `error` where it failed, and the plan's `reason` where the plan had already
   left it out. Where the copy failed because mailctl could not connect to
   the mail server, securely where it must, or the server refused the login,
-  the mark is not tried, and counts as failed. The error's `message` opens by saying that the reply was
-  sent; the codes are in [docs/ERROR-CODES.md][codes].
+  the mark is not tried, and counts as failed. The error's `message` opens by
+  saying that the reply was sent; the codes are in
+  [docs/ERROR-CODES.md][codes].
 * **A `message_sent` event comes the moment the server takes the reply**,
   before the copy and the mark. If mailctl's process ends before it answers,
   the reply was sent if that event came, and may have been if it did not.
