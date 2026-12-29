@@ -28,7 +28,7 @@ from .offer import DISCARD, REPLY, bindings, enter_binding, key_words
 from .popup import Popup
 from .render import error_code, fold
 from .reply import Caution, Copies, Draft, Outcome, Sheet
-from .replybox import ReplyText, Shutter
+from .replybox import InSight, ReplyText, Shutter
 from .replysend import Left, ReviewScreen
 from .scroll import ScrollPane
 from .text import one_line
@@ -121,6 +121,24 @@ class FromSelect(ListSelect):
         return self.NAME_WIDTH if beside else OVERLAY_WIDTH - 5
 
 
+class ToAll(Toggle):
+    """The "Reply to all" box. What ticking it brings is said above it, and
+    must not push it off the screen."""
+
+    # ------------------------------------------------------------------------
+    def __init__(self, **kwargs):
+        super().__init__("Reply to all", **kwargs)
+        self.sight = InSight(self)
+
+    # ------------------------------------------------------------------------
+    def on_mount(self) -> None:
+        self.sight.begin()
+
+    # ------------------------------------------------------------------------
+    def on_focus(self) -> None:
+        self.sight.keep()
+
+
 class ReplyFields(ScrollPane, can_focus=False):
     """The form's rows, made once mailctl has said how the reply begins."""
 
@@ -163,7 +181,7 @@ class ReplyFields(ScrollPane, can_focus=False):
             yield Static("", id=f"{ident}-says", classes="says", markup=False)
 
         yield Static("", id="reply-subject", markup=False)
-        yield Toggle("Reply to all", value=self.to_all, id="to-all")
+        yield ToAll(value=self.to_all, id="to-all")
         yield ReplyText(reply.quoted_original(given.get("quote")), id="text")
 
     # ------------------------------------------------------------------------
@@ -299,7 +317,8 @@ class ReplyScreen(Framed):
         self.refused: dict[str, str] = {}
         # What became of the last try from here, which quitting tells of.
         self.tried: Outcome | None = None
-        # How the screen closes once it is the one in front again.
+        # How the screen closes once it is the one in front again, with
+        # every row there.
         self.closing: Closed | None = None
         self.planning = False
         # Whether the message answered is known to be gone, so that nothing
@@ -401,6 +420,12 @@ class ReplyScreen(Framed):
         self.opened_text = text.written
         self.filled = True
         self.query_one("#reply-actions").disabled = False
+
+        if self.closing is not None:
+            self.close(self.closing)
+
+            return
+
         self.show_tip_prompt()
         self.refill()
         self.show_all()
@@ -418,6 +443,12 @@ class ReplyScreen(Framed):
         self.refresh_bindings()
 
     # ------------------------------------------------------------------------
+    @property
+    def half_made(self) -> bool:
+        """Whether the rows are being put in."""
+        return self.given is not None and not self.filled
+
+    # ------------------------------------------------------------------------
     def show_tip_prompt(self) -> None:
         has_editor = bool(editor.command())
         key = key_words("ctrl+e")
@@ -428,10 +459,12 @@ class ReplyScreen(Framed):
 
     # ------------------------------------------------------------------------
     def close(self, closed: Closed) -> None:
-        """Back to the message; once whatever is over the form has gone."""
+        """Back to the message; once whatever is over the form has gone, and
+        never while its rows are being put in, which fails on a screen that
+        is gone."""
         self.past.unsent = False
 
-        if self.is_active:
+        if self.is_active and not self.half_made:
             self.dismiss(closed)
 
         else:
@@ -439,15 +472,20 @@ class ReplyScreen(Framed):
 
     # ------------------------------------------------------------------------
     def on_screen_resume(self) -> None:
-        if self.closing is not None and self.app.screen is self:
+        if (
+            self.closing is not None
+            and self.app.screen is self
+            and not self.half_made
+        ):
             self.dismiss(self.closing)
 
             return
 
         super().on_screen_resume()
 
-        for box in self.query(ReplyText).results(ReplyText):
-            box.keep_in_sight()
+        for kind in (ReplyText, ToAll):
+            for part in self.query(kind).results(kind):
+                part.sight.keep()
 
     # ########################################################################
     # What the form holds

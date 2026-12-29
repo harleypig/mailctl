@@ -703,6 +703,37 @@ LEFT_OUT = {"others": [BO], "others_left_out": people("team@example.com")}
     [((60, 20), LEFT_OUT), ((60, 20), CROWDED[1][1]), CROWDED[1]],
     ids=["60x20", "60x20-crowded", "80x24-crowded"],
 )
+async def test_the_box_ticked_stays_on_the_screen(scene, size, given):
+    """A second Space unticks a box the user can see. Break: leave it where
+    the rows it brings push it."""
+    replying(scene, start(**given))
+    app: Any = scene.app()
+
+    async with app.run_test(size=size) as pilot:
+        form = await form_open(pilot, app)
+        await pilot.press("shift+tab")
+        box = form.query_one("#to-all")
+        assert form.focused is box
+
+        for state in ("[x]", "[ ]", "[x]"):
+            await pilot.press("space")
+            await pilot.pause(0.2)
+            assert seen_of(app, box).height == 1
+            assert f"{state} Reply to all" in drawn(app)
+
+        # The rows above it are still the user's to scroll to.
+        fields = form.query_one("#reply-fields")
+        fields.scroll_to(y=0, animate=False)
+        await pilot.pause(0.2)
+        assert fields.scroll_y == 0
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("size", "given"),
+    [((60, 20), LEFT_OUT), ((60, 20), CROWDED[1][1]), CROWDED[1]],
+    ids=["60x20", "60x20-crowded", "80x24-crowded"],
+)
 @pytest.mark.parametrize("way", ["gone", "not sent", "maybe", "resized"])
 async def test_the_cursor_is_drawn_on_coming_back(
     scene, monkeypatch, size, given, way

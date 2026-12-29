@@ -2,6 +2,7 @@
 screen waits (#540 - reply in the TUI)."""
 
 import re
+from collections.abc import Callable
 
 from rich.text import Text
 from textual import events
@@ -12,7 +13,7 @@ from textual.widgets.text_area import Edit
 
 from .text import UNSAFE_IN_BLOCK
 
-__all__ = ["ReplyText", "Shutter"]
+__all__ = ["InSight", "ReplyText", "Shutter"]
 
 # The characters ``block`` escapes, each held in the box as one of Unicode's
 # last private characters: those take a column and are drawn as one, so the
@@ -61,6 +62,51 @@ def held(text: str) -> str:
     return UNSAFE_IN_BLOCK.sub(_hold, text)
 
 
+class InSight:
+    """Keeps ``part`` of the form on the screen while it has the focus,
+    however many rows the form has above it; ``then`` is called each time it
+    has been brought there."""
+
+    # ------------------------------------------------------------------------
+    def __init__(
+        self, part: Widget, then: Callable[[], object] | None = None
+    ) -> None:
+        self.part = part
+        self.then = then
+        self.place: tuple | None = None
+
+    # ------------------------------------------------------------------------
+    def begin(self) -> None:
+        """Once ``part`` is on its screen."""
+        self.part.screen.screen_layout_refresh_signal.subscribe(
+            self.part, self.laid_out
+        )
+
+    # ------------------------------------------------------------------------
+    def laid_out(self, _screen: Screen) -> None:
+        """Once the rows are where they will be: asked for with the change
+        that moves them, a scroll can go by where they were. A scroll of the
+        user's own moves nothing, and is left alone."""
+        place = (self.part.virtual_region, self.part.container_size)
+
+        if place != self.place:
+            self.place = place
+            self.keep()
+
+    # ------------------------------------------------------------------------
+    def keep(self) -> None:
+        if self.part.has_focus:
+            self.part.call_after_refresh(self._scroll)
+
+    # ------------------------------------------------------------------------
+    def _scroll(self) -> None:
+        if self.part.has_focus:
+            self.part.scroll_visible(animate=False, immediate=True)
+
+            if self.then is not None:
+                self.then()
+
+
 class ReplyText(TextArea):
     """The reply's text. What is typed, pasted or put in is :attr:`written`,
     unchanged; a character the terminal must not get is drawn as one
@@ -86,7 +132,7 @@ class ReplyText(TextArea):
     # ------------------------------------------------------------------------
     def __init__(self, text: str = "", **kwargs):
         super().__init__(held(text), highlight_cursor_line=False, **kwargs)
-        self.place: tuple | None = None
+        self.sight = InSight(self, self.scroll_cursor_visible)
         # Ctrl+E is the form's, for the user's own editor; End still goes to
         # the end of the line.
         self._bindings.key_to_bindings.pop("ctrl+e", None)
@@ -110,43 +156,19 @@ class ReplyText(TextArea):
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
-        self.screen.screen_layout_refresh_signal.subscribe(self, self.laid_out)
-
-    # ------------------------------------------------------------------------
-    def laid_out(self, _screen: Screen) -> None:
-        """Once the rows are where they will be: asked for with the change
-        that moves them, a scroll can go by where they were. A scroll of the
-        user's own moves nothing, and is left alone."""
-        place = (self.virtual_region, self.container_size)
-
-        if place != self.place:
-            self.place = place
-            self.keep_in_sight()
+        self.sight.begin()
 
     # ------------------------------------------------------------------------
     def on_focus(self) -> None:
-        self.keep_in_sight()
+        self.sight.keep()
 
     # ------------------------------------------------------------------------
     def on_text_area_changed(self) -> None:
-        self.keep_in_sight()
+        self.sight.keep()
 
     # ------------------------------------------------------------------------
     def on_text_area_selection_changed(self) -> None:
-        self.keep_in_sight()
-
-    # ------------------------------------------------------------------------
-    def keep_in_sight(self) -> None:
-        """While it has the focus, the box and its cursor stay on the screen,
-        however many rows the form has above it."""
-        if self.has_focus:
-            self.call_after_refresh(self._into_sight)
-
-    # ------------------------------------------------------------------------
-    def _into_sight(self) -> None:
-        if self.has_focus:
-            self.scroll_visible(animate=False, immediate=True)
-            self.scroll_cursor_visible()
+        self.sight.keep()
 
     # ------------------------------------------------------------------------
     def get_line(self, line_index: int) -> Text:

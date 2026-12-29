@@ -102,7 +102,7 @@ to all" is not a change, though it can make the form fill Cc again.
 
 | Where | Key | What happens |
 |---|---|---|
-| Form, still opening | Escape | stops the read; back to the message |
+| Form, still opening | Escape | stops the read; back to the message, once any rows being put in are there |
 | Form, a list open | Escape | closes the list, and nothing more |
 | Form, nothing changed | Escape | back to the message at once |
 | Form, changed | Escape | the discard question (4.4) |
@@ -253,7 +253,9 @@ Fields take one row, with sides drawn as every field here has them.
   it in. The user changing To removes them.
 - **The rows under Cc** are there only while "Reply to all" is ticked (5.2).
 - **The text box** takes the rows that are left, never fewer than three.
-  Under that the body scrolls, and the row of buttons stays.
+  Under that the body scrolls, and the row of buttons stays. While it has
+  the focus, the box stays on the screen, and so does "Reply to all", whose
+  rows appear above it.
 - **A line about an earlier try** can stand under the title (5.8).
 
 Reply to all. The message asks for replies at `orders@shop.example`, and the
@@ -268,8 +270,8 @@ message was also delivered to `sales@example.com`:
         ! sales@example.com won't get this reply. The message says it was
           delivered there, so it looks like yours. If this is your address,
           do nothing. If it is someone else's, add it to Cc. (Envelope-to) To
-          stop this from the next start, add the address to the send_as
-          setting in config.toml.
+          stop this warning from the next start, add the address to the
+          send_as setting in config.toml.
         ! orders@shop.example is now in Cc: the message asks for replies
           there. Take it out if it should not get this reply.
  Subject  Re: Quote for 40 units
