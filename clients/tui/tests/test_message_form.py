@@ -163,8 +163,8 @@ async def test_a_message_being_read_is_read_on_the_way_back(scene):
     app: Any = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
-        await find(pilot, app)
-        await pilot.press("enter")
+        # The first list's own read: a search here could come before it or
+        # after, and only the first read of all is held.
         await settle(pilot, lambda: scene.seen().get("held") == "mail.view")
         await message_open(pilot, app)
         await settle(
@@ -350,8 +350,13 @@ async def test_the_form_as_it_opens(scene, size):
     app: Any = scene.app()
 
     async with app.run_test(size=size) as pilot:
-        await settle(pilot, lambda: app.folders is not None)
-        await pilot.pause(0.2)
+        # Once the list's own message is read, Mail asks for nothing more.
+        await settle(
+            pilot,
+            lambda: (
+                isinstance(app.screen, MailScreen) and bool(app.screen.message)
+            ),
+        )
         before = scene.seen()["methods"]
         form = await message_open(pilot, app)
         await pilot.pause(0.2)

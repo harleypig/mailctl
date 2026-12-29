@@ -351,7 +351,10 @@ async def test_sent_with_its_copy(scene, place):
 
     async with app.run_test(size=SIZE) as pilot:
         await read_it(pilot, app)
-        await pilot.pause(0.3)
+        # Opening it marks it read, the last thing Mail asks for.
+        await settle(
+            pilot, lambda: "mail.mark.execute" in scene.seen()["methods"]
+        )
         app.screen.query_one(place).focus()
         await pilot.pause()
         before = scene.seen()["methods"]

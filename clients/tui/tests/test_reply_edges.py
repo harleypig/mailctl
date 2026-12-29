@@ -800,6 +800,33 @@ async def test_the_cursor_is_drawn_on_coming_back(
 
 
 # ----------------------------------------------------------------------------
+async def test_the_form_follows_the_focus_and_not_the_part_that_lost_it(scene):
+    """Each part is told of the focus on its own, later than the screen, so
+    under load the text took the form back from the field Escape had gone to
+    (#542). Break: ask the part whether it has the focus."""
+    replying(scene, start(**CROWDED[1][1]))
+    app: Any = scene.app()
+
+    async with app.run_test(size=(60, 20)) as pilot:
+        form = await form_open(pilot, app, "R")
+        text, field = form.query_one(ReplyText), form.query_one("#to")
+        await settle(pilot, lambda: seen_of(app, text).height >= 3)
+        await pilot.pause()
+        assert seen_of(app, field).height == 0
+        form.set_focus(field, scroll_visible=False)
+        was = form.query_one("#reply-fields").scroll_y
+        form.query_one("#reply-fields").scroll_to(
+            y=0, animate=False, immediate=True
+        )
+        text.sight._scroll()
+        assert form.query_one("#reply-fields").scroll_y == 0 < was
+        form.query_one("#reply-fields").scroll_to(
+            y=was, animate=False, immediate=True
+        )
+        await settle(pilot, lambda: seen_of(app, field).height == 1)
+
+
+# ----------------------------------------------------------------------------
 @SIZES
 @pytest.mark.parametrize("code", ["no_such_message", "uidvalidity_changed"])
 async def test_a_message_gone_while_writing(scene, size, code):

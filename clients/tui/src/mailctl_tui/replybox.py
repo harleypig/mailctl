@@ -119,13 +119,21 @@ class InSight:
             self.keep()
 
     # ------------------------------------------------------------------------
+    @property
+    def wanted(self) -> bool:
+        """Whether the focus is here, as the screen has it: ``has_focus`` is
+        told of it later, so the part that lost it would still scroll the
+        form to itself, and the one that got it would not."""
+        return self.part.is_attached and self.part.screen.focused is self.part
+
+    # ------------------------------------------------------------------------
     def keep(self) -> None:
-        if self.part.has_focus:
+        if self.wanted:
             self.part.call_after_refresh(self._scroll)
 
     # ------------------------------------------------------------------------
     def _scroll(self) -> None:
-        if self.part.has_focus:
+        if self.wanted:
             self.part.scroll_visible(animate=False, immediate=True)
 
             if self.then is not None:
