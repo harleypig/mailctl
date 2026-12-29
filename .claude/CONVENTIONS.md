@@ -60,9 +60,10 @@ They are two commands, `filter add` then `filter apply` (*The command
 surface*); on a timer, cron or a systemd timer runs `filter apply`.
 
 **Reading is partly built**: `mail search` and `mail view` read messages,
-and `filter add --like` builds a filter from one. **Replying is built in
-the CLI and the API**, not yet in the TUI (#540 - TUI reply). New
-messages and drafts are designed ([#486][i486]), not built.
+and `filter add --like` builds a filter from one. **Replying and sending
+a new message are built in the CLI and the API**, not yet in the TUI (#540 -
+TUI reply, #542 - TUI new message). Drafts are designed ([#486][i486]), not
+built.
 
 Distribution name and package are both `mailctl`; the console entry point is
 `mailctl = "mailctl.cli:main"`. The package is on no package index; **a
@@ -140,15 +141,14 @@ email*.
 How sending works — which address, which login — was agreed on
 [#486][i486]; M11 and M12 build it.
 
-**A worked example**, so this reads as a rule rather than a slogan. Four
-observations came out of the subscription work
-([#38](https://github.com/harleypig/mailctl/issues/38)) and
-were surfaced as open questions: no CLI way to subscribe an existing folder;
-`folder list` and `server test` silent about subscription; an unsubscribed
-folder left alone; a flag with no effect. Applying the rule, three are not
-questions at all — subscription is a setting, so exposing it is in scope by
-definition ([#42](https://github.com/harleypig/mailctl/issues/42)) — and the
-fourth is a plain bug ([#43](https://github.com/harleypig/mailctl/issues/43)).
+**A worked example.** Four observations came out of the subscription work
+([#38](https://github.com/harleypig/mailctl/issues/38)) as open questions: no
+CLI way to subscribe an existing folder; `folder list` and `server test`
+silent about subscription; an unsubscribed folder left alone; a flag with no
+effect. Applying the rule, three are not questions at all — subscription is a
+setting, so exposing it is in scope by definition
+([#42](https://github.com/harleypig/mailctl/issues/42)) — and the fourth is a
+plain bug ([#43](https://github.com/harleypig/mailctl/issues/43)).
 Asking was the error.
 
 Built on two libraries, both of which the code wraps rather than exposes:
@@ -268,7 +268,7 @@ classification (*Providers*) already names each operation's kind;
 better."* The groups, in the order the top-level help lists them:
 
 ```text
-mailctl mail      search · view · reply · mark · move · delete · senders
+mailctl mail      search · view · send · reply · mark · move · delete · senders
 mailctl folder    list · create · rename · subscribe · unsubscribe
 mailctl filter    list · add · apply · remove · move · extend · rename · enable · disable · optimize
 mailctl filterset list · show · backup · backups · restore · activate · deactivate
@@ -400,7 +400,7 @@ not overlapping**, and the boundary is clean because the API draws it for us.
 | Repo | Owns |
 |------|------|
 | `terraform-provider-mxroute` | account/domain state as code — domains, mailboxes, **forwarders**, catch-all, spam lists, pointers |
-| `mailctl` (here) | filter **rules** (Sieve), retroactive mail sorting (IMAP), and reading and replying to mail |
+| `mailctl` (here) | filter **rules** (Sieve), retroactive mail sorting (IMAP), and reading, sending, and replying to mail |
 
 Two practical consequences:
 

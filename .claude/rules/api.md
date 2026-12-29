@@ -72,11 +72,17 @@ folder does not hold, `no_such_message` with the folder and the UIDs
 ## Sending over the API
 
 **`mail.reply.plan` builds a reply and `mail.reply.execute` sends it, once**
-([#539 - API reply][i539]). `initialize`'s capabilities carry `send`, and a
-client offers replying only where it is true. `text` is the reply's text, a
-string and never a path: nothing on the API's host is opened for it.
-`mail.view` carries `sent_to`, the addresses the message may have been sent
-to, so that a client can offer `as_recipient` where it would work.
+([#539 - API reply][i539]); **`mail.send.plan` and `mail.send.execute` do the
+same for a new message** ([#541 - the send command][i541]). `initialize`'s
+capabilities carry `send`, and a client offers either only where it is true.
+`text` is the message's text, a string and never a path: nothing on the API's
+host is opened for it. `mail.send.plan` also takes `subject`, which is
+required and may be empty, and the lists `to` and `cc`. Each item in them is
+read the way the CLI reads a value of `--to`
+([command-surface.md](command-surface.md)). A plan made for one is refused by
+the other's execute, `plan_unknown`. `mail.view` carries `sent_to`, the
+addresses the message may have been sent to, so that a client can offer
+`as_recipient` where it would work; only a reply takes it.
 
 - **An error from the execute says whether the message was sent**, in
   `data.sent`, beside `data.error`:
@@ -88,12 +94,14 @@ to, so that a client can offer `as_recipient` where it would work.
 - **A method that sends sets `server._sending`**, and from it
   `Server._say_sent` adds `data.sent` and the matching words to the error,
   through `json_output.send_failure`. Set it to `MAYBE_SENT` just before
-  `execute_send`, to `SENT_REST_UNKNOWN` in `on_accepted`, and to `SENT` once
-  `execute_send` returns. A method that leaves it unset answers a lost send as
-  a plain error, which a client may take for *not sent* and send again.
+  `execute_send`, in `on_accepted` to `SENT_REST_UNKNOWN` for a reply or
+  `SENT_COPY_UNKNOWN` for a new message, and to `SENT` once `execute_send`
+  returns. `_send_planned` does this for both executes. A method that leaves
+  `server._sending` unset answers a lost send as a plain error, which a client
+  may take for *not sent* and send again.
 - **A copy or a mark that fails after the send is in the result, never an
-  error answer**: `copy.error` and `answered.error`. To have a result is to
-  know that the message was sent.
+  error answer**: `copy.error` and, for a reply, `answered.error`. To have a
+  result is to know that the message was sent.
 - **The `message_sent` event goes out as soon as the server takes the
   message**, before the copy and the mark, so a client whose API process then
   dies knows that it went. A client that has gone does not stop the copy: a
@@ -113,3 +121,4 @@ to, so that a client can offer `as_recipient` where it would work.
 [i259]: https://github.com/harleypig/mailctl/issues/259
 [i341]: https://github.com/harleypig/mailctl/issues/341
 [i539]: https://github.com/harleypig/mailctl/issues/539
+[i541]: https://github.com/harleypig/mailctl/issues/541
