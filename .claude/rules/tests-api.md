@@ -20,7 +20,7 @@ Two entries of the unit tier's list ([tests-unit.md](tests-unit.md)).
 - **The API** (`test_api.py`, [#258][i258]) — driven across a real
   process boundary by a plain line-reading client
   (`tests/api_support.py`), as a client in any language would drive
-  it. It starts `tests/api_child.py`, the real API with the two protocol
+  it. It starts `tests/api_child.py`, the real API with the three protocol
   clients replaced by doubles that keep their state in a file the test
   can change between a plan and its execute, and holding only the
   password's SHA-256. The state file's keys:
@@ -33,14 +33,21 @@ Two entries of the unit tier's list ([tests-unit.md](tests-unit.md)).
   - `unreachable` makes either server refuse the connection, or fail its TLS
     handshake where it is `"tls"` ([#352 - code every error][i352]).
   - `only` keeps `unreachable` to one half.
-  - `refuses` names the halves that refuse every login.
+  - `refuses` names the halves that refuse every login, `send` among them.
   - `mail_connections` scripts how each of the next mail connections goes
     (`drops`, `refuses`, `silent`, `unreachable`), so a test can drop one and
     refuse the login after it.
   - `imap_writes` records what the IMAP double is asked to write.
+  - `smtp_sent` keeps each message the SMTP double takes: its sender,
+    recipients, and text.
+  - `smtp_fails` makes that double fail: `sender_refused` or `send_refused`
+    before it takes the message, `unconfirmed` or `crash` after.
+  - `client_leaves` closes the reading end of the API's stdout once the
+    message is taken, and `result_breaks` makes the reply's result one that
+    cannot be written.
   - `checkscript`, where it is false, refuses CHECKSCRIPT.
   - `imap_caps` is what the IMAP double advertises.
-  - `hold` counts a double's call (`fetch`, `create_folder`,
+  - `hold` counts a double's call (`fetch`, `append`, `create_folder`,
     `getscript_bytes`, `checkscript`, `putscript`). Such a call is noted in
     `held` and waits until the API has a line from the client it has not yet
     read, so a test knows a request was mid-way when its cancel arrived
@@ -167,7 +174,19 @@ Two entries of the unit tier's list ([tests-unit.md](tests-unit.md)).
   connection made before it, a late answer to it answers nothing, and
   the next request asks again on a fresh one ([#349][i349]); and a
   password command gets no input while the client's next request is
-  still answered.
+  still answered. A write whose own login asks for the password, a folder's
+  or a reply's, is not sent where the cancel comes at that prompt, though the
+  password arrives late.
+  Replying ([#539 - API reply][i539]): the plan shows the whole reply and
+  sends nothing, refuses what the CLI's refuses, and never reads `text` as a
+  path; the execute sends once, as planned, and `message_sent` comes before
+  the copy. `data.sent` is `false` for a refusal, `null` for a lost answer or
+  an unforeseen failure, `true` where the result cannot be written, and
+  absent for a used plan. A copy or a mark that fails is in a result; a
+  cancel after the send is ignored; a client that leaves during the send
+  still gets its copy; and a prompted password refused before or after the
+  send is asked for again. `mail.view`'s `sent_to` tells an alias from the
+  mailbox's own address.
   And two structural checks. The method set matches the command tree
   both ways: every method but the protocol's own is a CLI command
   path, a `.plan` with its `.execute`, and every command has a method
@@ -185,6 +204,9 @@ Two entries of the unit tier's list ([tests-unit.md](tests-unit.md)).
   on. An error whose `fields` cannot be sent, a `Secret` among them,
   is answered with its code and message and `fields` empty, and
   serving goes on, the next request answered in its turn ([#407][i407]).
+  A send stopped by a cancel is answered as any cancel is, with no `sent`,
+  and a failure between the server taking the message and the result says
+  `sent` true.
   The input thread and the cancel ([#280][i280]): `take` picking
   out each cancel with what is held ahead of it and leaving the rest in
   order, a bad line keeping its turn; a cancel already held, or
@@ -250,6 +272,7 @@ Two entries of the unit tier's list ([tests-unit.md](tests-unit.md)).
 [i232]: https://github.com/harleypig/mailctl/issues/232
 [i362]: https://github.com/harleypig/mailctl/issues/362
 [i377]: https://github.com/harleypig/mailctl/issues/377
+[i539]: https://github.com/harleypig/mailctl/issues/539
 [i599]: https://github.com/harleypig/mailctl/issues/599
 [i608]: https://github.com/harleypig/mailctl/issues/608
 [i704]: https://github.com/harleypig/mailctl/issues/704

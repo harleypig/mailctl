@@ -69,6 +69,41 @@ refused as `mail.view`'s is: below 1, coded `uid_below_one`, and one the
 folder does not hold, `no_such_message` with the folder and the UIDs
 ([#341][i341]).
 
+## Sending over the API
+
+**`mail.reply.plan` builds a reply and `mail.reply.execute` sends it, once**
+([#539 - API reply][i539]). `initialize`'s capabilities carry `send`, and a
+client offers replying only where it is true. `text` is the reply's text, a
+string and never a path: nothing on the API's host is opened for it.
+`mail.view` carries `sent_to`, the addresses the message may have been sent
+to, so that a client can offer `as_recipient` where it would work.
+
+- **An error from the execute says whether the message was sent**, in
+  `data.sent`, beside `data.error`:
+  - `false`: nothing was sent.
+  - `null`: it may have been sent.
+  - `true`: it was sent, and what followed is not reported.
+  - absent: this request stopped before the send began. For `plan_unknown`,
+    an earlier execute of the plan may still have sent it.
+- **A method that sends sets `server._sending`**, and `Server._say_sent` adds
+  `data.sent` from it, and the words, through `json_output.send_failure`. Set
+  it to `MAYBE_SENT` just before `execute_send`, to `SENT_REST_UNKNOWN` in
+  `on_accepted`, and to `SENT` once `execute_send` returns. A method that
+  leaves it unset answers a lost send as a plain error, which a client may
+  take for *not sent* and send again.
+- **What fails after the send is in the result, never an error answer**:
+  `copy.error` and `answered.error`. To have a result is to know that the
+  message was sent.
+- **The `message_sent` event goes out as soon as the server takes the
+  message**, before the copy and the mark, so a client whose API process then
+  dies knows that it went. A client that has gone does not stop the copy: a
+  failure to write the event is ignored.
+- **A prompted password that is refused is forgotten here too**
+  (`config.password_refused`). An error answer is handled as any method's is.
+  A login refused after the send raises nothing, so the execute looks for it
+  in the result's two errors, whose `fields.met` is then `auth_failed`, and
+  forgets the password itself.
+
 [adr8]: ../../adr/0008-json-rpc-api-interface-for-out-of-process-clients.md
 [adr9]: ../../adr/0009-python-textual-tui-as-a-separate-package.md
 [i346]: https://github.com/harleypig/mailctl/issues/346
@@ -77,3 +112,4 @@ folder does not hold, `no_such_message` with the folder and the UIDs
 [i279]: https://github.com/harleypig/mailctl/issues/279
 [i259]: https://github.com/harleypig/mailctl/issues/259
 [i341]: https://github.com/harleypig/mailctl/issues/341
+[i539]: https://github.com/harleypig/mailctl/issues/539
