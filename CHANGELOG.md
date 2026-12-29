@@ -54,6 +54,17 @@ FEATURES:
   reply was sent, was not, or may have been, and keeps your text unless it was
   sent. The message shows the address it was sent to, and Account lists the
   addresses you can send from. See *Replying* in [docs/TUI.md][tui].
+* **Write a new message in the terminal UI** ([#542]): `c`, from anywhere in
+  Mail. It is the same form, review and send as for a reply, with a Subject to
+  fill in, and the review points out an empty one. After a try that may have
+  been sent, it names whom that try was to. With it the reply's form changed
+  too:
+  * addresses pasted on several lines are all taken, where only the first was;
+  * Escape on the review goes to the field that a `!` line is about;
+  * after a try that may have been sent, the questions before you discard or
+    quit say so, even if a later try was not sent.
+
+  See *Writing a new message* in [docs/TUI.md][tui].
 * **The API says how a reply would begin, for a form to start from:
   `mail.reply.start`** ([#540]). It gives the addresses to reply from, whom
   the reply would go to, its subject, and the quoted original, and sends
@@ -3143,6 +3154,7 @@ NOTES:
 [#539]: https://github.com/harleypig/mailctl/issues/539
 [#540]: https://github.com/harleypig/mailctl/issues/540
 [#541]: https://github.com/harleypig/mailctl/issues/541
+[#542]: https://github.com/harleypig/mailctl/issues/542
 [#747]: https://github.com/harleypig/mailctl/issues/747
 [#503]: https://github.com/harleypig/mailctl/issues/503
 [#502]: https://github.com/harleypig/mailctl/issues/502

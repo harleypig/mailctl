@@ -1,7 +1,7 @@
 # TUI
 
-`mailctl-tui` is a terminal UI for mailctl: in it you read, sort and reply to
-your mail, and manage your filters. It starts `mailctl-api` and shows only
+`mailctl-tui` is a terminal UI for mailctl: in it you read, sort, write and
+reply to your mail, and manage your filters. It starts `mailctl-api` and shows only
 what that returns. It is a package of its own, in `clients/tui/`, so
 installing mailctl never pulls in its terminal library; why it is built this
 way is [ADR 0009][adr9].
@@ -215,6 +215,29 @@ folders inside it stay as they are.
 Nothing marks which messages arrived in a move. To undo a large one, open
 the folder they went to, search for them, and press `M` there.
 
+### Writing a new message
+
+Press `c` anywhere in Mail, whatever is highlighted. The form opens with your
+mailbox's own address in From and the cursor in To. If mailctl does not know
+your own address, choose one in From first.
+
+**To, and some text, must be filled in** before you can go on. Put a comma
+between addresses, with or without names: `Ann <ann@example.com>,
+bob@example.com`. A list pasted with one address on each line gets its commas
+by itself. Cc and Subject may stay empty. The review points out an empty
+subject, and Escape there takes you to it.
+
+`Ctrl+S` shows the whole message to check, `y` sends it, and then the TUI says
+what became of it. From, your own editor, the review and what follows a send
+are the same as for a reply, [below](#replying). Two things differ:
+
+* **After a try that may have been sent**, the form and the review name whom
+  that try was to, even if you have changed To since. Ask them before you send
+  again.
+* **If you quit after a message that was not sent, or may have been**, the TUI
+  prints its To, Cc and Subject in the terminal as well as its text. To and Cc
+  are those of the last try; a line says so if you have changed them since.
+
 ### Replying
 
 There are three ways to start, from the list or the message:
@@ -268,13 +291,14 @@ sends the reply; Escape goes back to change it. Nothing is sent without
   they have it, discard the reply. If not, send it again from the form; the
   review then asks for a capital `Y`.
 
-Escape while a reply is being sent tries to stop it; once it has gone, it
-cannot be stopped.
+Escape while a message or a reply is being sent tries to stop it; once it was
+sent, it cannot be stopped.
 
-**A reply you are writing is not saved anywhere.** Leaving it or quitting
-asks first. If you quit after a reply that was not sent, or may have been,
-the TUI prints its text in the terminal, so you can keep it. It does the same
-if the message you are answering is gone, since that reply cannot be sent.
+**A message or a reply you are writing is not saved anywhere.** Leaving it or
+quitting asks first. If you quit after one that was not sent, or may have
+been, the TUI prints its text in the terminal, so you can keep it. It does the
+same if the message you are answering is gone, since that reply cannot be
+sent.
 
 ## Filters
 
@@ -411,9 +435,9 @@ moment, it shows a moving mark and the seconds so far, such as
 meanwhile. Escape gives you the screen back at once, and when mailctl
 answers, the TUI says what came of it: that nothing was changed or, where a
 save had already started, that it finished. Going to another section stops
-what the screen was reading; a save is left to finish. While a reply is being
-sent, Escape only tries to stop it, and the screen stays until the answer
-comes.
+what the screen was reading; a save is left to finish. While a message or a
+reply is being sent, Escape only tries to stop it, and the screen stays until
+the answer comes.
 
 ## When something goes wrong
 

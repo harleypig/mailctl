@@ -38,6 +38,12 @@ The acceptance checks test what a slot must say, not the sample.
 - `F7`, the text box's own key, is listed as "Select all the text". It is how
   the quoted original is dropped.
 
+**Changed with #542.** A new message is written on this same form
+([new-message.md](new-message.md)). Its section 6.5 lists seven changes to
+what is described here, B-1 to B-7; each is worked in below and named where it
+stands. "The reply has gone" is also worded "the reply was sent" now, since
+"gone" can read as lost.
+
 ## 1. Who and what for
 
 A person reading mail in the TUI who wants to answer the message in front of
@@ -81,6 +87,12 @@ words over the message. Two refusals say more:
 - the method is not known (`-32601`): mailctl is older than the TUI. The
   status line says so, as for every method an older mailctl lacks.
 
+**An error popup of Mail's own waits until the form is closed** (B-7), and
+opens over Mail then. A mark may still be on its way as the form opens, and
+its popup would take the keys being typed. The review and the outcomes stand
+on the form, so it waits for them too. The password prompt and the "mailctl
+stopped" screen do not wait.
+
 ### 2.2 Reply to all (`R`)
 
 As 2.1, with "Reply to all" ticked and the others listed in Cc. How the tick
@@ -107,13 +119,19 @@ to all" is not a change, though it can make the form fill Cc again.
 | Form, nothing changed | Escape | back to the message at once |
 | Form, changed | Escape | the discard question (4.4) |
 | Form, waiting for the review | Escape | stops the wait; the form stays |
-| Review | Escape | discards the plan; the form as it was |
+| Review | Escape | discards the plan; the form as it was, with the focus as below |
 | Sending, `message_sent` not yet received | Escape | asks mailctl to stop; the answer decides (5.5) |
 | Sending, `message_sent` received | Escape | nothing; it says why |
 | Not sent, or may have been sent | Escape or Enter | the form, text intact |
 | Sent | Escape or Enter | the message in Mail |
 
 An outcome takes no key for its first second (5.6).
+
+**Escape on the review goes to what a caution is about** (B-5): the first of
+From, To and Cc whose caution says "Esc goes back to" gets the focus, From
+with its list closed, or the field under it where the address was typed. With
+no such caution, the part that had the focus last gets it, before the button
+or the menu was used.
 
 ### 2.5 Quitting
 
@@ -192,7 +210,7 @@ opened from the Go menu and the reply is still there on coming back.
 | Form | Review `Ctrl+S`; Edit in your editor `Ctrl+E`; Cancel `Esc` | Go, Help |
 | Review | Back `Esc` | Go, Help |
 | Sending | Try to stop `Esc`, until `message_sent` | Go, Help |
-| Not sent | Review it and send again `p`; Change it `f` where offered; Check the connection `c`, where that failed; Back `Esc` | Go, Help |
+| Not sent | Review it and send again `p`, on its button "Review"; Change it `f` where offered; Check the connection `c`, where that failed; Back `Esc` | Go, Help |
 | Other outcomes | Back or Done `Esc` | Go, Help |
 
 **Sending is in no menu**, on any screen, as deleting for good is in none:
@@ -355,6 +373,10 @@ number changes as the user scrolls.
 Focus on "Keep writing". Escape, `n` and Enter keep writing. `y` discards.
 Whole at 40x15. When quitting asked, the second button says that it quits.
 
+**After a try it says what became of it, and "may have been sent" comes
+first** (B-6): where any earlier try may have gone it says that, whatever the
+last one did.
+
 ### 4.5 Sending, and the outcomes
 
 The review's screen, its title and top rows replaced. From, To, Cc, Subject
@@ -398,6 +420,10 @@ and the message stay under them, so the user can read what went.
 **What to do next stands above mailctl's own words**, which can be long. The
 outcome scrolls to the top, so its title and next step are on screen without
 scrolling at 60x20.
+
+**The buttons are whole at 60x20** (B-1): each is as wide as its words, and
+the one for `p` reads "Review  p". Three of them stand beside each other where
+an address was refused or the connection failed.
 
 ### 4.6 Addresses and names
 
@@ -449,6 +475,9 @@ body, and the overrides that reverse a whole run of text are escaped.
   text is shown, what is sent is what the plan shows, and no such character
   reaches the terminal. (Textual's `TextArea.get_line` is where a line is
   drawn from; the cursor's place is worked out elsewhere, so test both.)
+- **To, Cc and "Another address..." do the same** (B-2): each character
+  `one_line` would escape is drawn as one stand-in, and the field holds what
+  was typed or pasted.
 
 ### 4.7 The password prompt during a send
 
@@ -482,8 +511,9 @@ After "Mark mail read when you open it", where `send` is offered, from
 Read only; nothing in it takes the focus. An address is never cut: at 60
 columns what the host says goes on the next row. What it says comes from
 `documented`, in the words of the hint under From. Where `error` is not null
-its `message` stands in place of the list, with a line saying that no reply
-can be written until the setting is corrected and the TUI started again. With
+its `message` stands in place of the list, with a line saying that no mail
+can be written until the setting is corrected and the TUI started again (B-3).
+With
 no address and no error it says that none is known. `sending` is filled even
 where `send` is false, so the group goes by `capabilities.send`, never by
 whether there are addresses. Where an older mailctl sends no `sending`, there
@@ -505,7 +535,7 @@ is no group.
 | Review | `y` | Send |
 | | `Y` | Send, after an earlier try that may have been sent |
 | | `Escape` | Back |
-| Not sent | `p` | Review it and send again, on a fresh plan |
+| Not sent | `p` | Review it and send again, on a fresh plan; its button reads "Review" |
 | | `f` | Go and fix the address that was refused |
 | | `c` | Check the connection, where that failed |
 | | `Enter`, `Escape` | Back to the form |
@@ -580,6 +610,11 @@ own too, deleting the next character, and stays so.
 **Cc shows who will get a copy, and the user can always edit it.** While the
 box is ticked the form keeps Cc filled in, and says at once when it puts
 somebody there because To changed.
+
+**Every line pasted is taken** (B-4). In To and Cc a line break becomes a
+comma and a blank, and empty lines, and commas and blanks round a break, are
+dropped. In "Another address..." it becomes one blank. Line breaks at the
+start or the end are dropped.
 
 **What the form puts in Cc while the box is ticked:**
 
@@ -776,7 +811,7 @@ can still be named.
   ask for there waits for the send. The words must say both.
 - **After `message_sent`**, the title says the reply was sent and the wait
   line says mailctl is keeping the copy. Escape is dimmed; pressed, it says
-  the reply has gone.
+  the reply was sent.
 - **A stop that came too late** is answered with a result. The outcome is
   "Sent", and its first line says it was sent before it could be stopped.
 - **A password prompt** opens over it as in 4.7. Declined before the send,
@@ -869,7 +904,8 @@ then what to do; then mailctl's own words.
   question closes by itself and nothing quits.
 - **Quitting from an outcome** asks where the text would go back to the form
   ("not sent", "may have been sent"), and the question says that the text
-  will be printed. From "sent" it asks nothing.
+  will be printed. From "sent" it asks nothing. **Where any earlier try may
+  have gone the question says that** (B-6), whatever the last one did.
 - **After a quit during a send, from an outcome, or from the form after
   one**, the TUI gives back the terminal and prints one line: sent, not
   sent, or may have been sent. During a send it decides by 5.6 only once
@@ -1400,7 +1436,9 @@ On a pseudo-terminal, with small scripts as the editor.
     U+200F, U+200B, U+061C, U+FEFF, an escape character, U+2028 and a newline:
     each is shown as its escape or a space, and none reaches the terminal. A
     subject with U+200D in an emoji shows no escape; an `unreadable` entry
-    with U+200D does.
+    with U+200D does. The same characters pasted in To, Cc and "Another
+    address...": each is drawn as one stand-in, and the plan is asked with
+    what was pasted (B-2).
 30. **[v4]** Each of the cautions 2 to 9, and 11, shows, directly under its
     row, on a plan that calls for it. Those the table in 5.4 gives a remedy
     name it; 7 and 9 bring the one sentence on `send_as`, which says that it
@@ -1416,7 +1454,8 @@ On a pseudo-terminal, with small scripts as the editor.
 32. **[v4]** Two scenes, since 3 and 4 never stand together: To is the author
     wherever the Reply-To can't be read. With 2, 3, 5, 6, 7, 8 and 9 present,
     and with 2, 4, 5, 6, 7, 8 and 9, `y` sends one execute.
-33. Escape sends `plan.discard` and no execute, and the form is unchanged.
+33. Escape sends `plan.discard` and no execute, and the form is unchanged,
+    with the focus where 2.4 says (B-5).
     Enter sends no execute, whatever `Tab` reached first. No menu has a
     send entry.
 34. `Ctrl+S` and `y` posted together send no execute. `y` twice, posted
@@ -1473,7 +1512,7 @@ On a pseudo-terminal, with small scripts as the editor.
     the answer say trying, not stopped; answered `-32800`, it says not sent;
     answered with a result, it says that it was sent before it could be
     stopped. Held after `message_sent`: Escape sends no cancel and says the
-    reply has gone.
+    reply was sent.
 48. The wait's seconds change. Past 60 it says that this can be normal, and
     that other sections' requests wait.
 49. **[changed]** The password asked for before `message_sent`: the prompt
@@ -1497,7 +1536,8 @@ On a pseudo-terminal, with small scripts as the editor.
 
 53. **[changed]** The Sending group lists each address with what the host says
     of it, and none of it takes the focus. With `error` set its message stands
-    there, with what to do, and the rest of Account works. With `send` false
+    there, with what to do, which speaks of all mail and not of replies
+    (B-3), and the rest of Account works. With `send` false
     and addresses given there is no group, nor where `sending` is absent.
 
 ### Backing out and quitting
@@ -1505,7 +1545,8 @@ On a pseudo-terminal, with small scripts as the editor.
 54. Escape on the form: unchanged, or with only From changed, it leaves at
     once. With text typed, or only To changed, it asks. Escape, `n` and
     Enter each return to the text unchanged. `y` returns to message 41, and
-    the log has no execute.
+    the log has no execute. After a try that may have gone, whatever the last
+    one did, it says "may have been sent" (B-6).
 55. Escape with From's list open closes the list, and the form stays with no
     question.
 56. With a changed form, `Ctrl+Q` on the form, `Ctrl+C` on the review, `q` on
@@ -1515,7 +1556,8 @@ On a pseudo-terminal, with small scripts as the editor.
 57. `q`, `1` and `?` typed in the text, To and Cc are text.
 58. `Ctrl+Q` with the execute held asks, and pressed again does nothing.
     With the question up and the execute released, the question closes and
-    the outcome shows. `y` quits and prints one line that matches 5.6.
+    the outcome shows. `y` quits and prints one line that matches 5.6. The
+    question goes by any try that may have gone before the last one (B-6).
 59. **[v4]** Quitting from "not sent", from "may have been sent", from the
     form after each, and from "sent" with no copy kept: the terminal then
     shows the line and the whole text under it, with control characters
@@ -1643,6 +1685,23 @@ On a pseudo-terminal, with small scripts as the editor.
     at 60x20.
 90. **[v4]** Caution 7 says that the address looks like the user's, with the
     header in brackets, before it says anything of `send_as`.
+
+### New with #542
+
+Each is a check of [new-message.md](new-message.md), run on a reply too.
+
+91. (N51, B-1) At 60x20 every button of the review and of each outcome is
+    whole.
+92. (N57, N59, B-4) Two addresses pasted on two lines in To, and in Cc: the
+    field holds both, with a comma between, and the plan is asked with both. A
+    paste that starts with a line break goes in.
+93. (N27, B-5) Escape on a review with a caution under To, and on one with a
+    caution under Cc alone: the focus is in that field.
+94. (N61, B-6) After a try that may have gone and one that was not sent, the
+    quit and discard questions say "may have been sent", and neither says "was
+    not sent".
+95. (N62, B-7) A mark refused while the form is open: no popup, and keys typed
+    go on into the form. It opens over Mail once the form is closed.
 
 By hand, once, for #540's done-condition: a reply as an alias on the
 mailbox's own domain, sent from the TUI against the real account and
