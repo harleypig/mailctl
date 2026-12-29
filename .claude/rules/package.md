@@ -82,12 +82,20 @@ layer may call.
     the `send_as` setting names (`send_as_addresses`), each with what the host
     documents of it, which never refuses one; and the address a message was
     sent to, with the header that says so (`sent_to`); offline.
+  - `reply.py` — planning a reply to a message in a folder (`plan_reply`,
+    read-only): reading the original, choosing who the reply is from, having
+    `compose.py` build the message, and working out what sending it will do.
+    The `ReplyPlan` also lists every address it could be from. There is no
+    execute step here: `send.execute_send` carries out the plan's `send`.
   - `send.py` — a finished message checked (`plan_send`, offline), then handed
-    to the server once (`execute_send`). Which address it is sent as is
-    decided in one function, `_envelope_sender`. `plan_copy` finds the sent
-    folder, by the server's mark, then the `sent_folder` setting, then the
-    host's documented names, and never creates one. Once the message has gone,
-    the copy is made first, and then the message a reply answers is marked
+    to the server once (`execute_send`). Its `on_accepted` callback is called
+    as soon as the server has taken the message, before the copy and the mark,
+    so that a front-end interrupted later can say the message was sent; the
+    callback must not raise. Which address the message is sent as is decided
+    in one function, `_envelope_sender`. `plan_copy` finds the sent folder, by
+    the server's mark, then the `sent_folder` setting, then the host's
+    documented names, and never creates one. Once the message has gone, the
+    copy is made first, and then the message a reply answers is marked
     `\Answered`. If either fails for any reason but an interrupt, the failure
     is reported in the result (`SendResult.copy`, `SendResult.answered`), not
     raised, since a raise would read as a send that failed. The error in the

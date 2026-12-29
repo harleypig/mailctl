@@ -117,6 +117,15 @@ docstring. Read the file before adding to it.
   that would be sent, read back with the stdlib's strict parser: nothing
   the original holds adds a header or a recipient, and no recipient is lost
   without being named in `unreadable`.
+- **Replying** (`test_utilities_reply.py`, `test_cli_reply.py`, and the
+  `mail-reply-*` snapshots) — the plan: who the reply is from, what is
+  refused, and nothing sent. The snapshots hold what the command shows, says,
+  and exits with, an interrupt at each step included. `test_cli_reply.py`
+  holds what they cannot. One part is the exit status of a real process whose
+  stdout or stderr breaks or is closed; it runs through
+  `tests/reply_child.py`, whose double of the transport takes the message and
+  then fails as told. The other is that a password file, or a password typed
+  into the wrong option, is never shown.
 - **Who mail is from, and was sent to** (`test_utilities_identities.py`) — the
   address a message was sent to, read from headers shaped as MXroute's are,
   and an address the sender planted in the host's own `Received` line, through

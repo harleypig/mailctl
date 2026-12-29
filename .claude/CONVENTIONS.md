@@ -60,10 +60,10 @@ They are two commands, `filter add` then `filter apply` (*The command
 surface*); on a timer, cron or a systemd timer runs `filter apply`.
 
 **Reading is partly built**: `mail search` and `mail view` read messages,
-and `filter add --like` builds a filter from one. **Sending is only a
-core** (`utilities/send.py`): no API method or command sends mail.
-Replying, new messages and drafts are designed ([#486][i486]), not
-built (milestone M11): do not rely on them.
+and `filter add --like` builds a filter from one. **Replying is built in
+the CLI only**: `mail reply` sends, and no API method does yet (#539 -
+API reply). New messages and drafts are designed ([#486][i486]), not
+built.
 
 Distribution name and package are both `mailctl`; the console entry point is
 `mailctl = "mailctl.cli:main"`. The package is on no package index; **a
@@ -200,7 +200,8 @@ one upload path) and the refusal of a filter set changed or switched
 since the plan (*Rule conventions*), merge-never-overwrite, the
 `--max-messages` ceiling (re-checked when a mail plan is executed), and
 the UIDVALIDITY check on a UID before it is used (checked again when a
-mark or mail plan is executed) hold whichever front-end calls them.
+mark or mail plan is executed) hold whichever front-end calls them. The
+IMAP component repeats that last check before each batch of a write.
 
 **Every command is in every interface.** The operator, 2026-09-27:
 
@@ -268,7 +269,7 @@ classification (*Providers*) already names each operation's kind;
 better."* The groups, in the order the top-level help lists them:
 
 ```text
-mailctl mail      search · view · mark · move · delete · senders
+mailctl mail      search · view · reply · mark · move · delete · senders
 mailctl folder    list · create · rename · subscribe · unsubscribe
 mailctl filter    list · add · apply · remove · move · extend · rename · enable · disable · optimize
 mailctl filterset list · show · backup · backups · restore · activate · deactivate
