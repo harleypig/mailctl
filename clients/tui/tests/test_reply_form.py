@@ -947,7 +947,8 @@ async def test_whoever_is_left_out_for_a_header(scene):
             "If this is your address, do nothing",
             "add it to Cc",
             "(Envelope-to)",
-            "send_as",
+            "To stop this warning from the next start, add the address to "
+            "the send_as setting",
         ]
         assert [said.index(each) for each in order] == sorted(
             said.index(each) for each in order

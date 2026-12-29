@@ -299,23 +299,32 @@ async def test_an_alias_listed_has_no_mark(scene):
 
 
 # ----------------------------------------------------------------------------
-async def test_an_alias_not_listed_takes_few_rows(scene):
-    """The caution and how to be rid of it in 3 rows at 80 columns, and all
-    that stands under From in 5."""
+@pytest.mark.parametrize(
+    ("size", "caution_rows", "from_rows"),
+    [((80, 24), 3, 5), ((60, 20), 5, 8)],
+)
+async def test_an_alias_not_listed_takes_few_rows(
+    scene, size, caution_rows, from_rows
+):
+    """The caution and how to be rid of it, and all that stands under
+    From."""
     unlisted = choice(ALIAS, header="Delivered-To", configured=False)
     replying(scene, start(from_choices=[unlisted, MAILBOX]))
     app: Any = scene.app()
 
-    async with app.run_test(size=(80, 24)) as pilot:
+    async with app.run_test(size=size) as pilot:
         screen = await reviewed(pilot, app, "A")
         _, *under = rows(screen, "review-rows").splitlines()
         end = next(i for i, row in enumerate(under) if row.startswith("To "))
         del under[end:]
-        assert len(under) <= 5
+        assert len(under) <= from_rows
         host = next(i for i, x in enumerate(under) if "Your host" in x)
-        assert host <= 3
+        assert host <= caution_rows
         caution = " ".join(" ".join(under[:host]).split())
-        assert "send_as setting in config.toml" in caution
+        assert caution.endswith(
+            "To stop this warning from the next start, add the address to "
+            "the send_as setting in config.toml."
+        )
 
 
 # ----------------------------------------------------------------------------
@@ -402,6 +411,7 @@ async def test_send_as_is_named_once(scene):
             assert each["address"] in shown
 
         assert "They won't get this reply" in shown
+        assert "To stop these warnings from the next start, add the" in shown
 
 
 # ----------------------------------------------------------------------------

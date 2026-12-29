@@ -771,9 +771,9 @@ def with_send_as(cautions: Iterable[Caution]) -> list[Caution]:
 
     several = len(about) > 1 or len(about[-1].people) > 1
     stop = (
-        "To stop these from the next start, add the addresses"
+        "To stop these warnings from the next start, add the addresses"
         if several
-        else "To stop this from the next start, add the address"
+        else "To stop this warning from the next start, add the address"
     )
     place = found.index(about[-1])
     found[place] = replace(
