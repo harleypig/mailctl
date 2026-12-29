@@ -116,7 +116,7 @@ def _unreadable(to: tuple[int, ...], cc: tuple[int, ...]) -> MailctlError:
     ]
 
     return MailctlError(
-        f"cannot be read as an e-mail address: {', '.join(places)}",
+        f"no e-mail address could be read at {', '.join(places)}",
         code="recipient_unreadable",
         fields={"to": to, "cc": cc},
     )

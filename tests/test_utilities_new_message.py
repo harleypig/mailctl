@@ -217,7 +217,7 @@ def test_a_refusal_says_which_addresses_cannot_be_read(session):
 
     assert refused.value.fields == {"to": (2, 3), "cc": (1,)}
     assert str(refused.value) == (
-        "cannot be read as an e-mail address: To address 2, To address 3, "
+        "no e-mail address could be read at To address 2, To address 3, "
         "Cc address 1"
     )
 

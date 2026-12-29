@@ -3,7 +3,7 @@ exit: 1
 --- stdout
 
 --- stderr
-mailctl: cannot be read as an e-mail address: To address 2. Give --to and --cc addresses such as ann@example.com or 'Ann Buyer <ann@example.com>', with commas between them. Nothing was sent.
+mailctl: no e-mail address could be read at To address 2. Give --to and --cc addresses such as ann@example.com or 'Ann Buyer <ann@example.com>', with commas between them. Nothing was sent.
 
 --- sieve calls
 --- imap calls

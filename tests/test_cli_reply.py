@@ -420,7 +420,7 @@ def test_a_misplaced_password_is_not_quoted_as_a_recipient(
     out, err = capfd.readouterr()
 
     assert out == ""
-    assert "cannot be read" in err
+    assert "no e-mail address could be read at" in err
     assert "Nothing was sent." in err
     assert SENTINEL not in err
 

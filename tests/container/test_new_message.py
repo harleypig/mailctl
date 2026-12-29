@@ -101,7 +101,7 @@ def test_a_new_message_from_an_alias(account, monkeypatch, text):
         (
             ["--cc", "ann at shop"],
             1,
-            "cannot be read as an e-mail address: Cc address 1",
+            "no e-mail address could be read at Cc address 1",
         ),
         (["--dry-run"], 0, ""),
     ],
