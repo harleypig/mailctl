@@ -924,8 +924,8 @@ def test_a_secret_in_an_error_field_is_still_refused():
 # ----------------------------------------------------------------------------
 def test_the_capabilities_name_every_field_the_provider_declares():
     """Red if a capability is added to the record and not to the
-    document: a client would never be offered it. ``send`` waits for a
-    method that sends (#538), and is red here if advertised before."""
+    document: a client would never be offered it. ``send`` waits for the
+    API's reply method (#539), and is red here if advertised before."""
     offer = engine.capabilities_for(Config())
     document = json_output.capabilities(offer)
 

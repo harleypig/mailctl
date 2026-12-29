@@ -15,30 +15,32 @@ SECURITY:
 
 FEATURES:
 
-* **The groundwork for sending mail** ([#533]). mailctl can now hand a
-  finished message to your mail host, but no command or API method does so
-  yet. What you can see of it today:
-  * two settings, `smtp_host` and `smtp_port`, with the flags `--smtp-host`
-    and `--smtp-port`. Nothing reads them yet, and the defaults suit
-    MXroute.
-  * seven new error codes, listed in [docs/ERROR-CODES.md][codes].
-  * a setting, `send_as`, for other addresses you want to send from besides
-    your mailbox's own ([#535]). Nothing reads it yet either.
-* **The groundwork for a copy of what you send** ([#536]). Once a command
-  sends mail, mailctl will put a copy of each message in your sent folder,
-  marked as read. What you can see of it today:
-  * a setting, `sent_folder` (`MAILCTL_SENT_FOLDER` in the environment). It
-    names that folder where your mail server marks none, and `folder list
-    --json` then shows the folder's role as `sent`, unless it has another
+* **Reply to a message: `mailctl mail reply`** ([#538]). It takes your text
+  from a file or standard input, quotes the original under it, and shows the
+  whole reply before you confirm. It can reply from your mailbox's own
+  address, from the address the message was sent to (`--as-recipient`), or
+  from one you name (`--from`), and to everyone on the message (`--all`). The
+  terminal UI and the API cannot send yet. If keeping the copy or marking the
+  original fails, the reply has still been sent: mailctl says so, says what
+  went wrong, and exits 0. With it come:
+  * **a copy of what you send**, in your sent folder and marked as read
+    ([#536]). The `sent_folder` setting (`MAILCTL_SENT_FOLDER` in the
+    environment) names that folder where your mail server marks none, and
+    `folder list --json` then shows its role as `sent`, unless it has another
     role.
-  * four new error codes, `append_failed`, `append_unconfirmed`,
-    `copy_not_kept`, and `copy_unexpected`.
-* **The groundwork for marking a message as answered** ([#537]). Once a
-  command sends replies, mailctl will mark the message you replied to as
-  answered, so your other mail programs show that it was. If it cannot, the
-  reply has still been sent, and mailctl will say what went wrong. What you
-  can see of it today is four new error codes, `answered_failed`,
-  `answered_not_kept`, `answered_unconfirmed`, and `answered_unexpected`.
+  * **the message you replied to, marked as answered**, so your other mail
+    programs show that it was ([#537]).
+  * a new exit status, 5: the reply was sent, or may have been, and the
+    command could not finish. Statuses 1 and 2 mean that nothing was sent.
+  * two refusals, with nothing sent: `--as-recipient` where no header says
+    which address the message was sent to, and `--text` naming a file mailctl
+    reads your password from.
+  * two settings, `smtp_host` and `smtp_port`, with the flags `--smtp-host`
+    and `--smtp-port` ([#533]). The defaults suit MXroute.
+  * a setting, `send_as`, for other addresses you want to send from besides
+    your mailbox's own ([#535]).
+  * new error codes for all of these, listed in
+    [docs/ERROR-CODES.md][codes].
 
 BUG FIXES:
 
@@ -3092,6 +3094,7 @@ NOTES:
 [#535]: https://github.com/harleypig/mailctl/issues/535
 [#536]: https://github.com/harleypig/mailctl/issues/536
 [#537]: https://github.com/harleypig/mailctl/issues/537
+[#538]: https://github.com/harleypig/mailctl/issues/538
 [#747]: https://github.com/harleypig/mailctl/issues/747
 [#503]: https://github.com/harleypig/mailctl/issues/503
 [#502]: https://github.com/harleypig/mailctl/issues/502

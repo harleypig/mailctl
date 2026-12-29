@@ -1,0 +1,14 @@
+$ mailctl mail reply 8 --text - --yes
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: the reply has nobody to go to. Nothing was sent.
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (8,))
+('logout',)
+--- smtp calls

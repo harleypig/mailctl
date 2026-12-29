@@ -1,0 +1,30 @@
+$ mailctl mail reply 7 --text - --all --dry-run
+exit: 0
+--- stdout
+Replying to message 7 in 'INBOX':
+  From:    user@example.com
+  To:      "[31mEve\u202e" <eve@shop.example>
+  Subject: Re: ]0;owned h\u202ei
+
+Hi Ann,
+
+40 units are 12.00 each.
+
+[31mEve\u202e wrote:
+> [2Jgo\u202ene
+
+The reply will not go to these, which mailctl cannot read as addresses:
+  [2J\u202e at nowhere
+A copy will be kept in 'Sent'.
+Message 7 will be marked as answered.
+[dry-run] would send this reply from user@example.com to eve@shop.example; nothing was sent.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (7,))
+('logout',)
+--- smtp calls

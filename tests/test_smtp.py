@@ -848,8 +848,8 @@ def test_one_refused_recipient_stops_the_whole_message(server):
             {"text": b"354 go on\r\n"},
             "send_unconfirmed",
             "no usable answer came back -- the server answered with an "
-            "unexpected status (354). It may have been sent: check before "
-            "sending it again.",
+            "unexpected status (354). It may have been sent: check with "
+            "the recipient before sending it again.",
         ),
     ],
 )

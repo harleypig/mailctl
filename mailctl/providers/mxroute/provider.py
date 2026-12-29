@@ -83,11 +83,10 @@ MXROUTE = Provider(
             "STARTTLS, implicit TLS (ssl), or none; default "
             f"{DEFAULT_SIEVE_TLS}",
             "smtp_host": "the hostname of the server that sends mail, where "
-            "it differs from host; default host. No command sends mail yet",
+            "it differs from host; default host",
             "smtp_port": "the port for sending mail: "
             f"{' and '.join(map(str, sorted(STARTTLS_PORTS)))} are STARTTLS, "
-            f"any other implicit TLS; default {DEFAULT_SMTP_PORT}. No command "
-            "sends mail yet",
+            f"any other implicit TLS; default {DEFAULT_SMTP_PORT}",
         },
         # Sieve runs every rule unless one stops (RFC 5228 section 3.3):
         # two moves file two copies, and a deleted message is still filed

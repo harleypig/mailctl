@@ -4,7 +4,7 @@ Commands are grouped by what they act on, noun first — `mailctl filter add`,
 `mailctl mail search`:
 
 ```text
-mailctl mail      search · view · mark · senders
+mailctl mail      search · view · reply · mark · move · delete · senders
 mailctl folder    list · create · rename · subscribe · unsubscribe
 mailctl filter    list · add · apply · remove · move · rename · enable · disable · optimize
 mailctl filterset list · show · backup · backups · restore · activate · deactivate
@@ -364,6 +364,73 @@ can be saved as the filter and applied to the mail already there. It takes
 the place of the criteria flags, so giving both is refused, and so is
 `--filter` with `--like`; the actions still come from the command line.
 
+## Reply to a message
+
+```bash
+# Reply to message 4127 with the text in a file. The whole reply is shown,
+# with what else sending it will do, then you confirm.
+mailctl mail reply 4127 --text answer.txt
+mailctl mail reply 4127 --text answer.txt --dry-run
+
+# Reply from the address the message was sent to, such as an alias, or from
+# one you name. Without either, it is from your mailbox's own address.
+mailctl mail reply 4127 --text answer.txt --as-recipient
+mailctl mail reply 4127 --text answer.txt --from sales@example.com
+
+# Send it to the original's other recipients too.
+mailctl mail reply 4127 --text answer.txt --all
+
+# '-' reads the text from standard input. If that is a pipe or a file, you
+# cannot be asked to confirm, so add --yes or --dry-run.
+echo 'Yes, Tuesday suits me.' | mailctl mail reply 4127 --text - --yes
+```
+
+The reply goes to the original's Reply-To address, or else its From, with the
+original's text quoted under yours. `--all` adds the original's other
+recipients in Cc and leaves out the addresses of yours mailctl knows of:
+your mailbox's own, those in `send_as`, and the one the message was sent to. A
+recipient whose address mailctl cannot read is left out too, and shown.
+
+`--as-recipient` is refused where no header says which address the message was
+sent to. Leave it out to reply from your mailbox's own address, or name one
+with `--from`. A `--text` file that mailctl reads your password from is
+refused without being opened.
+
+Before you confirm, mailctl also shows:
+
+* **The addresses to choose from**, where it knows of more than one: those
+  the message was sent to, with the header that says so, then your mailbox's
+  own, then those in `send_as` (see [*Sending mail*][sending]). Your mail host
+  does not tell mailctl which aliases you have, so one may be missing;
+  `--from` takes any address.
+* **A warning, where your mail host's documentation says the address may be
+  refused.** You can still send. If the server does refuse it, nothing is
+  sent, and the error says what would allow it.
+* **The folder a copy goes to.** It is the one the server marks for sent
+  mail, else the one `sent_folder` names, whatever that folder is for. With
+  neither, a folder your mail host documents for sent mail is used. Where
+  there is none, the reply goes without a copy, and mailctl says so first.
+* **Whether the original will be marked as answered.**
+* **That the reply goes only to your own address**, where it does, such as a
+  reply to a message you sent.
+
+If the copy or the mark fails after the reply has gone, mailctl warns you
+that the message was sent and what went wrong, and exits 0. Do not send it
+again.
+
+If the connection is lost, or you press Ctrl-C, while the message is being
+sent, mailctl says that it may have been sent. Check with the recipient before
+sending it again. If you press Ctrl-C after the server has taken it, mailctl
+says that it was sent: do not send it again.
+
+When you reply from an alias:
+
+* **Your mailbox's own address is still in the message.** The mail host adds
+  it to every message you send, in a header the recipient can read.
+* **From an alias on another of your domains, the reply passes DMARC only if
+  that domain's SPF record covers the mail host.** The mail host signs for
+  your mailbox's domain, not for the other one.
+
 ## Mark messages
 
 ```bash
@@ -376,8 +443,8 @@ mailctl mail mark 4127 --unflag --no-keyword '$Todo' --yes
 
 # UIDs kept for a later run can carry the folder's UIDVALIDITY, which
 # 'search' shows: if the server has renumbered the folder since, the
-# command is refused and nothing is used or changed. Also on view, and on
-# search, add, and apply with --like.
+# command is refused and nothing is used or changed. Also on view and reply,
+# and on search, add, and apply with --like.
 mailctl mail mark 4127 4128 --read --uidvalidity 1727000000
 ```
 
@@ -387,7 +454,8 @@ made again under the same name — gives it a new value, and a UID kept from
 before may then name other mail. A bare UID works unchecked. Within one
 run, `mark`, `move`, `delete`, and `apply` check the value again just before
 writing, so a folder renumbered while the confirmation was open is refused
-too.
+too. `reply` checks it again before marking the original: the reply has been
+sent by then, and only the mark is given up.
 
 ## Move or delete messages
 
@@ -654,3 +722,4 @@ and save again.
 
 [safety]: SAFETY.md
 [folders]: CONFIGURATION.md#folder-and-provider
+[sending]: CONFIGURATION.md#sending-mail

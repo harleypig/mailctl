@@ -79,6 +79,7 @@ MUTATING = [
     "mail delete",
     "mail mark",
     "mail move",
+    "mail reply",
     "server baseline save",
 ]
 

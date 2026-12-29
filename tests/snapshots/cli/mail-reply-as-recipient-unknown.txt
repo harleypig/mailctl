@@ -1,0 +1,14 @@
+$ mailctl mail reply 2 --text - --as-recipient --dry-run
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: no header says which address the message was sent to. Leave out --as-recipient to reply from your mailbox's own address, or name one with --from. Nothing was sent.
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (2,))
+('logout',)
+--- smtp calls

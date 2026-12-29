@@ -1,0 +1,15 @@
+$ mailctl mail reply 5
+exit: SystemExit(2)
+--- stdout
+
+--- stderr
+usage: mailctl mail reply [-h] [--verbose] [--debug] [--dry-run] [--yes]
+                          [--json] [--folder FOLDER] [--uidvalidity N]
+                          --text FILE|- [--from ADDRESS | --as-recipient]
+                          [--all]
+                          uid
+mailctl mail reply: error: the following arguments are required: --text
+
+--- sieve calls
+--- imap calls
+--- smtp calls

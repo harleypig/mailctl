@@ -1,0 +1,28 @@
+$ mailctl mail reply 5 --text - --dry-run
+exit: 0
+--- stdout
+Replying to message 5 in 'INBOX':
+  From:    user@example.com
+  To:      Ann Buyer <ann@shop.example>
+  Subject: Re: Quote for 40 units
+
+Hi Ann,
+
+40 units are 12.00 each.
+
+On Tue 03 Feb 2026 04:05, Ann Buyer wrote:
+> Could you quote 40 units?
+
+No copy will be kept: the sent folder, 'Sent', only holds other folders.
+Message 5 will be marked as answered.
+[dry-run] would send this reply from user@example.com to ann@shop.example; nothing was sent.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (5,))
+('logout',)
+--- smtp calls

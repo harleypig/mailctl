@@ -1,0 +1,59 @@
+$ mailctl mail reply --help
+exit: SystemExit(0)
+--- stdout
+usage: mailctl mail reply [-h] [--verbose] [--debug] [--dry-run] [--yes]
+                          [--json] [--folder FOLDER] [--uidvalidity N]
+                          --text FILE|- [--from ADDRESS | --as-recipient]
+                          [--all]
+                          uid
+
+Send a reply to one message, by UID ('mail search' lists them), with the
+original quoted under your text. It goes to the original's Reply-To address,
+or else its From. The whole reply is shown first, with what else sending it
+will do: a copy is kept in the sent folder, and the original is marked as
+answered. Then --dry-run stops, or you are asked to confirm (--yes skips the
+question). The message is sent once and never tried again. Exit status 0 means
+it was sent, that you answered no, or that this was a dry run. After any other
+status, read the error before running it again: the reply may have been sent.
+
+positional arguments:
+  uid              the message UID
+
+options:
+  -h, --help       show this help message and exit
+  --verbose, -v    step-by-step progress
+  --debug          show a full traceback on failure (never prints credentials)
+  --folder FOLDER  folder holding it; default: source_folder from the config,
+                   else INBOX
+  --uidvalidity N  the UIDVALIDITY the UID was listed under, as 'mail search'
+                   shows it; if the folder's is now another, its UIDs have
+                   been renumbered and the command is refused, using none of
+                   them
+  --text FILE|-    the file holding your text, or '-' to read it from standard
+                   input; if that is a pipe or a file, you cannot be asked to
+                   confirm, so add --yes or --dry-run
+  --from ADDRESS   the address to reply from, without a display name; default:
+                   your mailbox's own
+  --as-recipient   reply from the address the message was sent to; refused
+                   where no header says which that was
+  --all            send it to the original's other recipients too, in Cc,
+                   leaving out the addresses of yours mailctl knows of: your
+                   mailbox's own, those in send_as, and the one the message
+                   was sent to
+
+connection:
+  the options naming the server, the account, and its password are taken
+  here too; 'mailctl help connection' lists them
+
+safety:
+  --dry-run        show the whole reply and what sending it would do; send
+                   nothing
+  --yes            skip confirmation prompts
+  --json           with --dry-run, print the plan as a JSON document, and
+                   nothing else on stdout; refused without --dry-run
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+--- smtp calls

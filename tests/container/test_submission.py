@@ -1,11 +1,10 @@
 """The container tier's submission server (#530).
 
-mailctl sends nothing yet (#533 builds it), so these tests send with the
-standard library's ``smtplib``, not with mailctl: what they prove is the
-server the send code will be tested against. Postfix takes the message on
-587 (STARTTLS) or 465 (implicit TLS), checks the login against the tier's
-Dovecot, and delivers into that Dovecot over LMTP; each test reads the
-mailbox back with IMAPClient.
+These tests send with the standard library's ``smtplib``, not with mailctl:
+what they prove is the server the send code is tested against. Postfix takes
+the message on 587 (STARTTLS) or 465 (implicit TLS), checks the login
+against the tier's Dovecot, and delivers into that Dovecot over LMTP; each
+test reads the mailbox back with IMAPClient.
 
 A login sends only as itself, except on a domain with Alias Sending on (the
 container's ``ALIAS_SENDING_DOMAINS``), where it may send as any address on

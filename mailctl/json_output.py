@@ -72,6 +72,7 @@ __all__ = [
     "plan",
     "removal_plan",
     "rename_plan",
+    "reply_plan",
     "restore_plan",
     "rules_report",
     "script_change_result",
@@ -378,8 +379,8 @@ def capabilities(offer) -> dict:
     ``copy``, ``leave``, ``delete``), whether one usually stops later
     filters here, empty where the provider cannot stop.
 
-    ``send`` is left out while no method of the API sends (#538 - the
-    sending command and method): a client would offer what it cannot ask
+    ``send`` is left out while no method of the API sends (#539 - the
+    API's reply method): a client would offer what it cannot ask
     for, and what is advertised in a release has to stay.
     """
     return {
@@ -1250,6 +1251,56 @@ def message_delete_plan(record) -> dict:
         count=mail.count,
         messages=[_summary(message) for message in mail.messages],
     )
+
+
+# ----------------------------------------------------------------------------
+def reply_plan(record) -> dict:
+    """``mail reply``: the whole message, and what sending it will do.
+
+    ``from_choices`` is every address the reply could be from. In ``copy``
+    and ``answered``, ``reason`` is null where a copy will be kept and the
+    original marked as answered, and otherwise says why not.
+    """
+    original, message = record.original, record.message
+    copy, answered = record.send.copy, record.send.answered
+
+    def people(addresses):
+        return [
+            {"name": item.name, "address": item.address} for item in addresses
+        ]
+
+    return plan(
+        "mail reply",
+        changes=True,
+        folder=original.folder,
+        uid=original.uid,
+        uidvalidity=original.uidvalidity,
+        **{"from": _from_choice(record.sender)},
+        from_choices=[_from_choice(choice) for choice in record.choices],
+        to=people(message.to),
+        cc=people(message.cc),
+        unreadable=list(message.unreadable),
+        subject=message.subject,
+        in_reply_to=message.in_reply_to or None,
+        references=list(message.references),
+        body=message.body,
+        copy={"folder": copy.folder or None, "reason": copy.reason or None},
+        answered={"reason": answered.reason or None},
+    )
+
+
+# ----------------------------------------------------------------------------
+def _from_choice(choice) -> dict:
+    """An address a reply could be from: the ``header`` that says the
+    original was sent to it, and what the host's documentation, at
+    ``reference``, says of sending as it."""
+    return {
+        "address": choice.send_as.address.address,
+        "own": choice.send_as.own,
+        "header": choice.header or None,
+        "documented": choice.send_as.says,
+        "reference": choice.send_as.reference or None,
+    }
 
 
 # ----------------------------------------------------------------------------

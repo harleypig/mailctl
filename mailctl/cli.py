@@ -21,6 +21,7 @@ import sys
 import textwrap
 import traceback
 from collections.abc import Iterator, Mapping
+from pathlib import Path
 from typing import NoReturn
 
 from . import MailctlError, engine, json_output, utilities
@@ -47,6 +48,7 @@ from .criteria import (
 from .rules import CERTAIN
 from .utilities.extend import ExtendRequest, LikeMessage
 from .utilities.folders import FolderCreation
+from .utilities.identities import NEEDS_HOST_SETTING, NOT_ALLOWED
 from .utilities.mail import DEFAULT_MAX_MESSAGES
 from .utilities.messages import (
     DEFAULT_LIST_LIMIT,
@@ -203,7 +205,7 @@ def confirm(prompt: str, assume_yes: bool) -> bool:
     if assume_yes:
         return True
 
-    if not sys.stdin.isatty():
+    if sys.stdin is None or not sys.stdin.isatty():
         raise MailctlError(
             f"{prompt} -- refusing to continue without a terminal to ask. "
             f"Re-run with --yes to confirm, or --dry-run to preview.",
@@ -296,6 +298,7 @@ def human_size(size: int) -> str:
 PROGRESS_CHANNELS = {
     utilities.events.RULES: "filter",
     utilities.events.MAIL: "mail",
+    utilities.events.SEND: "send",
 }
 
 
@@ -4451,6 +4454,410 @@ def cmd_delete(args) -> int:
     return 0
 
 
+# How far a send has got, for ``main`` to say if the run is cut short:
+# ``args.sending``, which a command that sends has from the start.
+NOTHING_SENT = "Nothing was sent."
+MAYBE_SENT = (
+    "The message may have been sent: check with the recipient before "
+    "sending it again."
+)
+SENT_REST_UNKNOWN = (
+    "The message was sent: do not send it again. Whether a copy was kept, "
+    "and the original marked as answered, is not known."
+)
+SENT = "The message was sent: do not send it again."
+
+# The codes that prove the server never took the message, once sending has
+# begun. With any other it may have, so a new one is unproven until listed.
+NOT_TAKEN = frozenset(
+    {
+        "auth_failed",
+        "connection_failed",
+        "credentials_not_utf8",
+        "login_method_missing",
+        "message_unsafe",
+        "recipients_refused",
+        "send_refused",
+        "sender_refused",
+        "tls_failed",
+    }
+)
+
+# The exit status where a message has been, or may have been, sent and the
+# command could not finish. Not 1, which says that nothing was sent; 3 and 4
+# are the baseline check's.
+SEND_UNKNOWN = 5
+
+
+# ----------------------------------------------------------------------------
+def cmd_reply(args) -> int:
+    """Reply to one message, once, after showing the whole reply.
+
+    Once the server has the message the exit is 0 whatever became of the
+    copy and the mark, or of what is printed about them: a script that
+    tried a failure again would send the reply twice.
+    """
+    # Python has no stream for one closed at startup, and printing to none
+    # says nothing: the reply would go unseen.
+    if args.stdout is None:
+        raise Refusal(
+            "standard output is closed, so the reply cannot be shown",
+            code="output_closed",
+        )
+
+    config = configure(args)
+    text = read_text(args.text_file, config)
+
+    with connect(config, args, rules=False, mail=True) as sessions:
+        plan = utilities.reply.plan_reply(
+            sessions,
+            config,
+            config.source_folder,
+            args.uid,
+            text,
+            uidvalidity=args.uidvalidity,
+            sender=args.sender,
+            as_recipient=args.as_recipient,
+            to_all=args.to_all,
+        )
+
+        if args.json:
+            return emit_json(args, json_output.reply_plan(plan))
+
+        print_reply(plan)
+
+        sender = safe_line(plan.send.sender)
+        recipients = plan.send.recipients
+        whom = (
+            safe_line(recipients[0])
+            if len(recipients) == 1
+            else f"{len(recipients)} recipients"
+        )
+
+        if args.dry_run:
+            print(
+                f"[dry-run] would send this reply from {sender} to {whom}; "
+                f"nothing was sent."
+            )
+
+            return 0
+
+        if not confirm(f"Send this reply from {sender} to {whom}?", args.yes):
+            print("Aborted; nothing was sent.")
+
+            return 0
+
+        # Output that cannot be written fails here, while nothing has gone.
+        # Unflushed, it would fail as the interpreter exits, after the send.
+        sys.stdout.flush()
+
+        args.sending = MAYBE_SENT
+
+        def accepted() -> None:
+            args.sending = SENT_REST_UNKNOWN
+
+        result = utilities.send.execute_send(sessions, plan.send, accepted)
+        args.sending = SENT
+        report_sent(
+            f"Sent from {sender} to {whom}.", result, plan.original.uid
+        )
+
+    return 0
+
+
+# ----------------------------------------------------------------------------
+def settle_output() -> None:
+    """Flush both streams, and give up on one that cannot be written, so
+    that the interpreter, which exits 120 where its own flush fails, leaves
+    the exit status as it is. One closed at startup is None."""
+    for stream in filter(None, (sys.stdout, sys.stderr)):
+        try:
+            stream.flush()
+
+        except OSError:
+            discard_output(stream)
+
+
+# ----------------------------------------------------------------------------
+def discard_output(stream) -> None:
+    """Send the rest of a stream that cannot be written to nowhere, so that
+    flushing it as the interpreter exits does not change the exit status.
+    One closed at startup is None, and holds nothing to send."""
+    if stream is None:
+        return
+
+    with contextlib.suppress(OSError):
+        target = stream.fileno()
+        nowhere = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(nowhere, target)
+        os.close(nowhere)
+
+
+# ----------------------------------------------------------------------------
+def read_text(path: str, config: Config) -> str:
+    """Read a message's text from ``path``, or standard input for '-'.
+
+    A file the run reads its password from is refused, since the text is
+    shown and sent: by its path before it is opened, and again once open, as
+    the path may have come to name another file. No error quotes ``path``:
+    it may be a password given to the wrong option.
+    """
+    given = path == "-"
+
+    def check(file: Path | int) -> None:
+        if utilities.backup.is_credential_file(file, config):
+            raise Refusal(
+                "--text: that is a file this run reads the password from, so "
+                "it was not read. Name the file holding your text.",
+                code="credential_file",
+            )
+
+    if given and sys.stdin is None:
+        raise MailctlError(
+            "--text: cannot read standard input: it is closed",
+            code="text_file_unreadable",
+        )
+
+    check(0 if given else Path(path))
+
+    source = "standard input" if given else "the file"
+
+    # ``from None``: the cause names the path, which --debug would show.
+    try:
+        if given:
+            text = sys.stdin.read()
+
+        else:
+            with open(path, encoding="utf-8") as handle:
+                check(handle.fileno())
+                text = handle.read()
+
+        # Some locales let bytes that are no text through standard input.
+        text.encode()
+
+    except OSError as exc:
+        raise MailctlError(
+            f"--text: cannot read {source}: "
+            f"{exc.strerror or type(exc).__name__}",
+            code="text_file_unreadable",
+        ) from None
+
+    except UnicodeError:
+        raise MailctlError(
+            f"--text: {source} is not UTF-8 text", code="text_file_not_utf8"
+        ) from None
+
+    # A byte order mark would be sent as an invisible first character.
+    return text.removeprefix("\ufeff")
+
+
+# ----------------------------------------------------------------------------
+def print_reply(plan) -> None:
+    """Print a reply in full, then what sending it will do."""
+    original, message = plan.original, plan.message
+    to = ("To", ", ".join(map(str, message.to)))
+    cc = ("Cc", ", ".join(map(str, message.cc)))
+
+    def print_fields(*fields) -> None:
+        for name, value in fields:
+            if value:
+                print(f"  {name + ':':<9}{safe_line(value)}")
+
+    print(
+        f"Replying to message {original.uid} in "
+        f"{safe_line(original.folder)!r}:"
+    )
+    print_fields(
+        ("From", str(message.sender)), to, cc, ("Subject", message.subject)
+    )
+
+    print(f"\n{safe_text(message.body.rstrip())}\n")
+
+    if message.unreadable:
+        print(
+            "The reply will not go to these, which mailctl cannot read as "
+            "addresses:"
+        )
+
+        for entry in message.unreadable:
+            print(f"  {safe_line(entry)}")
+
+    if plan.reply_to_unreadable:
+        print(
+            "The original asks for replies at a Reply-To address mailctl "
+            "cannot read, so this reply goes to its From address instead."
+        )
+
+    if len(plan.choices) > 1:
+        print(
+            "Addresses to choose from, with --from (your mail host may "
+            "refuse some):"
+        )
+
+        for choice in plan.choices:
+            print(f"  {describe_from_choice(choice)}")
+
+    if not plan.sender.send_as.own:
+        print(
+            "Your mailbox's own address is still in the message: the mail "
+            "host adds it to every message you send, in a header the "
+            "recipient can read."
+        )
+
+    copy, answered = plan.send.copy, plan.send.answered
+
+    print(
+        NO_COPY[copy.reason].format(folder=repr(safe_line(copy.folder)))
+        if copy.reason
+        else f"A copy will be kept in {safe_line(copy.folder)!r}."
+    )
+    print(
+        f"Message {original.uid} will not be marked as answered: "
+        f"{NO_MARK[answered.reason]}."
+        if answered.reason
+        else f"Message {original.uid} will be marked as answered."
+    )
+
+    caution = SEND_AS_CAUTIONS.get(plan.sender.send_as.says)
+
+    if caution is not None:
+        warn(
+            f"your mail host may refuse {safe_line(str(message.sender))}: "
+            f"its documentation says {caution}. You can still try; if it is "
+            f"refused, nothing is sent. See {plan.sender.send_as.reference}"
+        )
+
+    several = len(plan.send.recipients) > 1
+
+    if plan.only_to_self:
+        print(f"This reply goes only to your own address{'es' * several}.")
+
+    # A long text has scrolled these away by the time of the question.
+    if several:
+        print("The reply goes to:")
+        print_fields(to, cc)
+
+
+# ----------------------------------------------------------------------------
+def describe_from_choice(choice) -> str:
+    """An address, and why it is one to reply from."""
+    reasons = []
+
+    if choice.header:
+        reasons.append(
+            f"the message was sent to it, by its {choice.header} header"
+        )
+
+    if choice.send_as.own:
+        reasons.append("your mailbox's own")
+
+    return (
+        f"{safe_line(str(choice.send_as.address))} "
+        f"({'; '.join(reasons) or 'in your send_as setting'})"
+    )
+
+
+# ----------------------------------------------------------------------------
+def report_sent(sent: str, result, uid: int) -> None:
+    """Say ``sent``, that the message was, then what became of its copy and
+    of the mark on message ``uid``, which it answers. A failure of either is
+    a warning, not a failure of the command, and its text opens by saying
+    the message was sent.
+
+    Neither stream's failing raises, or keeps the other from being written.
+    """
+    copy, answered = result.copy, result.answered
+    done = [sent]
+    failed = [
+        error_text(part.error)
+        for part in (copy, answered)
+        if part.error is not None
+    ]
+
+    if copy.kept:
+        done.append(f"Kept a copy in {safe_line(copy.folder)!r}.")
+
+    if answered.marked:
+        done.append(f"Marked message {uid} as answered.")
+
+    try:
+        print("\n".join(done), flush=True)
+
+    except OSError as exc:
+        discard_output(sys.stdout)
+        failed.append(
+            f"the message was sent, but mailctl could not print what "
+            f"followed: {exc.strerror or type(exc).__name__}. Do not send it "
+            f"again."
+        )
+
+    try:
+        for text in failed:
+            warn(text)
+
+    except OSError:
+        discard_output(sys.stderr)
+
+
+# ----------------------------------------------------------------------------
+def send_failure(args, message: str, code: str | None) -> tuple[str, int]:
+    """An error of a command that sends, with whether anything was sent,
+    and the exit status that says the same.
+
+    Once sending has begun, only a code in ``NOT_TAKEN`` shows that nothing
+    was sent.
+    """
+    if code == "send_unconfirmed":
+        return message, SEND_UNKNOWN
+
+    stop = "" if message.endswith((".", "?", "!")) else "."
+
+    if args.sending not in (NOTHING_SENT, MAYBE_SENT) or (
+        args.sending == MAYBE_SENT and code not in NOT_TAKEN
+    ):
+        return f"{message}{stop} {args.sending}", SEND_UNKNOWN
+
+    if SAYS_NOTHING_SENT.search(message):
+        return message, 1
+
+    return f"{message}{stop} {NOTHING_SENT}", 1
+
+
+# An error that already says so of the message. One that says it of a login
+# does not.
+SAYS_NOTHING_SENT = re.compile(
+    r"nothing was sent|\b(?:it|the message) was not sent", re.IGNORECASE
+)
+
+
+# What a plan says where no copy will be kept, by the plan's reason. The
+# other two reasons cannot be met: the command always has a mail connection
+# and always plans the copy.
+NO_COPY = {
+    utilities.send.NO_SENT_FOLDER: "No copy will be kept: the account has no "
+    "folder for sent mail that mailctl knows of. Name one with the "
+    "sent_folder setting.",
+    utilities.send.SENT_FOLDER_MISSING: "No copy will be kept: the sent "
+    "folder, {folder}, does not exist.",
+    utilities.send.SENT_FOLDER_PARENT_ONLY: "No copy will be kept: the sent "
+    "folder, {folder}, only holds other folders.",
+}
+
+# Why the original will not be marked, by the plan's reason; as above.
+NO_MARK = {
+    utilities.send.MARK_UNSUPPORTED: "the mail host cannot mark messages",
+}
+
+# What a host's documentation can say against sending as an address. It is
+# never a reason to refuse: a server was seen to take what its host's
+# documentation says it does not (#531 - send as an alias).
+SEND_AS_CAUTIONS = {
+    NEEDS_HOST_SETTING: "sending as another address on your domain needs a "
+    "setting turned on at the host",
+    NOT_ALLOWED: "a login may not send as an address on another domain",
+}
+
+
 # Rows 'senders' shows unless --top says otherwise; --top 0 shows every one.
 DEFAULT_SENDERS_TOP = utilities.senders.DEFAULT_TOP
 
@@ -4921,8 +5328,11 @@ class FolderList(argparse.Action):
 
 
 # ----------------------------------------------------------------------------
-def safety_parser() -> "Parser":
-    """Flags shared by every mutating subcommand."""
+def safety_parser(
+    dry_run: str = "show the diff and the affected messages; change nothing",
+) -> "Parser":
+    """Flags shared by every mutating subcommand; ``dry_run`` is what that
+    flag's help says."""
     parser = Parser(add_help=False)
 
     group = parser.add_argument_group("safety")
@@ -4930,7 +5340,7 @@ def safety_parser() -> "Parser":
         "--dry-run",
         dest="dry_run",
         action="store_true",
-        help="show the diff and the affected messages; change nothing",
+        help=dry_run,
     )
     group.add_argument(
         "--yes", action="store_true", help="skip confirmation prompts"
@@ -5077,7 +5487,7 @@ def build_parser(
 
         return sub
 
-    branch("mail", "find, read, mark, move, and delete messages")
+    branch("mail", "find, read, reply to, mark, move, and delete messages")
 
     search = command(
         "mail search",
@@ -5087,9 +5497,8 @@ def build_parser(
         "and list them newest first. With --like the criteria are built "
         "from a message, and --build-filter prints the filter they make "
         "instead of a listing. Each message is listed with its UID, which "
-        "'mail view', 'mail mark', 'mail move', 'mail delete', and --like "
-        "take. Nothing is marked read, "
-        "and nothing is changed.",
+        "'mail view', 'mail reply', 'mail mark', 'mail move', 'mail delete', "
+        "and --like take. Nothing is marked read, and nothing is changed.",
     )
     search.add_argument(
         "--folder", help=f"folder to list; {FOLDER_DEFAULT_HELP}"
@@ -5179,6 +5588,68 @@ def build_parser(
     )
     shape.add_argument("--json", action="store_true", help=JSON_HELP)
     view.set_defaults(handler=cmd_view)
+
+    reply = command(
+        "mail reply",
+        offer.send,
+        parents=[
+            common,
+            connection,
+            safety_parser(
+                "show the whole reply and what sending it would do; send "
+                "nothing"
+            ),
+        ],
+        help="reply to a message",
+        description="Send a reply to one message, by UID ('mail search' "
+        "lists them), with the original quoted under your text. It goes to "
+        "the original's Reply-To address, or else its From. The whole reply "
+        "is shown first, with what else sending it will do: a copy is kept "
+        "in the sent folder, and the original is marked as answered. Then "
+        "--dry-run stops, or you are asked to confirm (--yes skips the "
+        "question). The message is sent once and never tried again. Exit "
+        "status 0 means it was sent, that you answered no, or that this was "
+        "a dry run. After any other status, read the error before running it "
+        "again: the reply may have been sent.",
+    )
+    reply.add_argument("uid", type=int, help="the message UID")
+    reply.add_argument(
+        "--folder", help=f"folder holding it; {FOLDER_DEFAULT_HELP}"
+    )
+    add_uidvalidity(reply, offer, "the UID")
+    reply.add_argument(
+        "--text",
+        dest="text_file",
+        required=True,
+        metavar="FILE|-",
+        help="the file holding your text, or '-' to read it from standard "
+        "input; if that is a pipe or a file, you cannot be asked to confirm, "
+        "so add --yes or --dry-run",
+    )
+    sender = reply.add_mutually_exclusive_group()
+    sender.add_argument(
+        "--from",
+        dest="sender",
+        metavar="ADDRESS",
+        help="the address to reply from, without a display name; default: "
+        "your mailbox's own",
+    )
+    sender.add_argument(
+        "--as-recipient",
+        dest="as_recipient",
+        action="store_true",
+        help="reply from the address the message was sent to; refused where "
+        "no header says which that was",
+    )
+    reply.add_argument(
+        "--all",
+        dest="to_all",
+        action="store_true",
+        help="send it to the original's other recipients too, in Cc, "
+        "leaving out the addresses of yours mailctl knows of: your "
+        "mailbox's own, those in send_as, and the one the message was sent to",
+    )
+    reply.set_defaults(handler=cmd_reply, sending=NOTHING_SENT)
 
     mark = command(
         "mail mark",
@@ -6340,7 +6811,7 @@ def main(argv: list[str] | None = None) -> int:
         args = parse_command_line(parser, given, argv)
 
     except CommandLineRejected as exc:
-        if json_requested(given):
+        if json_requested(given) and sys.stderr is not None:
             sys.stderr.write(
                 failure_line(exc.message, exc.refusal, exc.fields)
             )
@@ -6376,36 +6847,66 @@ def main(argv: list[str] | None = None) -> int:
             return args.handler(args)
 
     except MailctlError as exc:
-        if args.debug:
-            traceback.print_exc()
+        show_traceback(args)
 
-        report_failure(args, error_text(exc), exc.code, exc.fields)
+        text, status = error_text(exc), 1
 
-        return 1
+        if hasattr(args, "sending"):
+            text, status = send_failure(args, text, exc.code)
+
+        report_failure(args, text, exc.code, exc.fields)
+
+        return status
 
     except KeyboardInterrupt:
         if getattr(args, "json", False):
             report_failure(args, "interrupted")
 
         else:
-            print("\nInterrupted.", file=sys.stderr)
+            # A bare "Interrupted." would invite sending a message again.
+            said = getattr(args, "sending", "")
+
+            with contextlib.suppress(OSError):
+                print(f"\nInterrupted. {said}".rstrip(), file=sys.stderr)
 
         return 130
 
     except Exception as exc:
-        if args.debug:
-            traceback.print_exc()
+        show_traceback(args)
 
         # The type and not the text: an exception nothing expected may
         # carry anything, a credential included -- imaplib's encoding error
         # quoted the character it could not send. --debug shows the rest.
+        said = f"unexpected {type(exc).__name__}"
+        sending = getattr(args, "sending", "")
+
+        # Running it again would send the message again.
+        if sending not in ("", NOTHING_SENT):
+            report_failure(args, f"{said}. {sending}")
+
+            return SEND_UNKNOWN
+
         report_failure(
             args,
-            f"unexpected {type(exc).__name__} "
-            f"(re-run with --debug for a traceback)",
+            f"{said} (re-run with --debug for a traceback)"
+            f"{'. ' * bool(sending)}{sending}",
         )
 
         return 1
+
+    finally:
+        # Before anything has gone, 120 for lost output is true enough.
+        if getattr(args, "sending", NOTHING_SENT) != NOTHING_SENT:
+            settle_output()
+
+
+# ----------------------------------------------------------------------------
+def show_traceback(args) -> None:
+    """Print the exception being handled, under --debug. A stderr that
+    cannot be written does not raise, which would lose the exit status."""
+    if args.debug:
+        with contextlib.suppress(OSError):
+            traceback.print_exc()
 
 
 # ----------------------------------------------------------------------------
@@ -6574,9 +7075,12 @@ def report_failure(
     fields: Mapping[str, object] | None = None,
 ) -> None:
     """Say on stderr why the run failed: as one line of JSON under --json,
-    the last line stderr holds."""
+    the last line stderr holds. A stderr that cannot be written does not
+    raise, which would lose the exit status."""
     if getattr(args, "json", False):
-        sys.stderr.write(failure_line(message, code, fields))
+        if sys.stderr is not None:
+            with contextlib.suppress(OSError):
+                sys.stderr.write(failure_line(message, code, fields))
 
         return
 
@@ -6584,7 +7088,8 @@ def report_failure(
     # leaves the layout here; indent them under the prefix.
     message = message.replace("\n", "\n  ")
 
-    print(f"mailctl: {message}", file=sys.stderr)
+    with contextlib.suppress(OSError):
+        print(f"mailctl: {message}", file=sys.stderr)
 
 
 # ----------------------------------------------------------------------------
@@ -6837,6 +7342,7 @@ ERROR_TEXT = {
         f"{message}; --no-subscribe only applies with --create-folder"
     ),
     # The message says all there is: no flag of this front-end acts on it.
+    "address_invalid": lambda message, _: f"--from: {message}",
     "age_invalid": lambda message, _: message,
     "answered_failed": lambda message, _: message,
     "answered_not_kept": lambda message, _: message,
@@ -6916,6 +7422,12 @@ ERROR_TEXT = {
     "migration_failed": lambda message, _: message,
     "move_failed": lambda message, _: message,
     "move_same_folder": lambda message, _: message,
+    "no_sender": lambda message, fields: (
+        f"{message}. Leave out --as-recipient to reply from your mailbox's "
+        f"own address, or name one with --from."
+        if fields["as_recipient"]
+        else f"{message}. Name one with --from."
+    ),
     "no_such_filter": lambda message, _: message,
     "no_such_message": lambda message, _: message,
     "no_uids": lambda message, _: message,
@@ -6955,13 +7467,20 @@ ERROR_TEXT = {
     "unknown_kind": lambda message, _: message,
     "unknown_provider": lambda message, _: message,
     "unknown_sort_key": lambda message, _: message,
-    "no_recipients": lambda message, _: message,
+    # What the original gives instead of an address is a sender's to write.
+    "no_recipients": lambda _, fields: (
+        f"the reply has nobody to go to, since mailctl cannot read these as "
+        f"addresses: {', '.join(map(safe_line, fields['unreadable']))}"
+        if fields["unreadable"]
+        else "the reply has nobody to go to"
+    ),
     "recipients_refused": lambda message, _: message,
     "login_method_missing": lambda message, _: message,
     "message_unsafe": lambda message, _: message,
     "send_refused": lambda message, _: message,
     "send_unconfirmed": lambda message, _: message,
     "sender_refused": lambda message, _: message,
+    "text_empty": lambda message, _: message,
     "unsupported": lambda message, _: message,
     "no_password": lambda _, fields: (
         f"{PROMPT_ENDED if fields.get('prompt_ended') else NO_PASSWORD}"

@@ -36,12 +36,10 @@ connection:
                         implicit TLS (ssl), or none; default starttls
   --smtp-host SMTP_HOST
                         the hostname of the server that sends mail, where it
-                        differs from host; default host. No command sends mail
-                        yet
+                        differs from host; default host
   --smtp-port SMTP_PORT
                         the port for sending mail: 587 and 2525 are STARTTLS,
-                        any other implicit TLS; default 465. No command sends
-                        mail yet
+                        any other implicit TLS; default 465
   --backup-dir BACKUP_DIR
                         where filter set backups are written, both the
                         automatic pre-upload one and 'mailctl filterset

@@ -314,7 +314,7 @@ class OutgoingMessage:
 
         # Quoted-printable, so no server needs 8BITMIME, no line is too
         # long to send, and the source stays readable.
-        body = quopri.encodestring(_body_text(self.body).encode())
+        body = quopri.encodestring(body_text(self.body).encode())
 
         return (head.encode("ascii") + b"\n" + body).replace(b"\n", b"\r\n")
 
@@ -379,7 +379,7 @@ def _encoded(text: str) -> str:
 
 
 # ----------------------------------------------------------------------------
-def _body_text(text: str) -> str:
+def body_text(text: str) -> str:
     """Body text with one kind of line ending, always ending in one, and
     nothing a text part cannot hold."""
     text = text.replace("\r\n", "\n").replace("\r", "\n")
@@ -533,7 +533,7 @@ def _reply_body(
 ) -> str:
     """``text``, then the original quoted under a line saying who wrote it
     and when. An original with no text is not quoted."""
-    quoted = _body_text(original.body).strip("\n")
+    quoted = body_text(original.body).strip("\n")
 
     if not quoted.strip():
         return text
