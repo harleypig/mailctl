@@ -349,7 +349,14 @@ layer may call.
   the `mailctl-api` command and imports nothing from the package. The
   layer guards walk `mailctl/` only, so they do not reach it; its own
   guards are `clients/tui/tests/test_guards.py`, and its wording guard
-  `test_wording.py` beside it (TESTS.md › *The TUI*).
+  `test_wording.py` beside it (TESTS.md › *The TUI*). Each module's
+  docstring says what it holds. Replying is five of them: `reply.py`, what
+  a reply holds and the words said of it, with no screen; `replyform.py`,
+  the form; `replybox.py`, the text box on it, and what drops the keys
+  pressed while a reply's screen waits; `editor.py`, the user's own editor;
+  and `replysend.py`, the review, the send, and its outcome. Its design spec
+  is `clients/tui/design/reply.md`; where that and `docs/API.md` differ,
+  `docs/API.md` wins.
 
 The split is deliberate: the **offline** logic (criteria translation, Sieve
 generation, folder-name normalization, script merging) is exercisable with no

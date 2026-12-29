@@ -60,9 +60,9 @@ They are two commands, `filter add` then `filter apply` (*The command
 surface*); on a timer, cron or a systemd timer runs `filter apply`.
 
 **Reading is partly built**: `mail search` and `mail view` read messages,
-and `filter add --like` builds a filter from one. **Replying and sending
-a new message are built in the CLI and the API**, not yet in the TUI (#540 -
-TUI reply, #542 - TUI new message). Drafts are designed ([#486][i486]), not
+and `filter add --like` builds a filter from one. **Replying is built in
+every interface, and sending a new message in the CLI and the API**, not yet
+the TUI (#542 - TUI new message). Drafts are designed ([#486][i486]), not
 built.
 
 Distribution name and package are both `mailctl`; the console entry point is
