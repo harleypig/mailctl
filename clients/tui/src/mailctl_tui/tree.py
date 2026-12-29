@@ -468,7 +468,7 @@ class FolderTree(Tree[str]):
         self.clear()
 
         for name in self.rows():
-            self.root.add_leaf(self.folders[name].part, data=name)
+            self.root.add_leaf(Text(self.folders[name].part), data=name)
 
         self.root.expand()
         # The rows' line numbers are worked out as the lines are read.

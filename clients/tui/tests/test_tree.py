@@ -139,6 +139,17 @@ async def test_the_inbox_is_first_and_the_rest_sorted_in_any_case(
 
 
 # ----------------------------------------------------------------------------
+async def test_a_folder_name_is_never_read_as_markup(scene):
+    """Break: give the name to Textual's tree as a plain string."""
+    scene.flow(folders=folders("INBOX", "[/x]y", "[Gmail] x"))
+    app = scene.app()
+
+    async with app.run_test(size=WIDE) as pilot:
+        await ready(pilot, app)
+        assert tree_rows(app) == [" INBOX", " [/x]y", " [Gmail] x"]
+
+
+# ----------------------------------------------------------------------------
 async def test_an_inbox_spelt_in_lower_case_is_still_first(scene):
     """Check 2. Break: match INBOX by its capitals and this goes red."""
     scene.flow(folders=folders("Archive", "inbox", "Zed"))

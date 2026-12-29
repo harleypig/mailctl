@@ -226,6 +226,30 @@ def _rename_unsure(call: Call, answer: object) -> bool:
 
 
 # ----------------------------------------------------------------------------
+def _logins_in_result(answer: object) -> list[ApiError]:
+    """The logins not accepted that a result tells of: a message was sent,
+    and then keeping its copy or marking the original failed, each in an
+    ``error`` of its own whose ``met`` says of what (#540 - reply)."""
+    result = answer.get("result") if isinstance(answer, dict) else None
+
+    if not isinstance(result, dict) or result.get("sent") is not True:
+        return []
+
+    found = []
+
+    for part in ("copy", "answered"):
+        done = result.get(part)
+        error = done.get("error") if isinstance(done, dict) else None
+        fields = error.get("fields") if isinstance(error, dict) else None
+        met = fields.get("met") if isinstance(fields, dict) else None
+
+        if met in PASSWORD_CODES | LOGIN_CODES:
+            found.append(ApiError(0, "", {"error": {"code": met}}))
+
+    return found
+
+
+# ----------------------------------------------------------------------------
 def _error(exc: BaseException) -> dict:
     error = exc.data.get("error") if isinstance(exc, ApiError) else None
 
@@ -425,6 +449,11 @@ class Retries:
             if call.method == "config.test" and isinstance(answer, dict):
                 found = failures(answer)
                 servers = frozenset({MAIL, FILTER})
+
+            sent = _logins_in_result(answer)
+
+            if sent:
+                found = sent
 
             unaccepted = _rename_unsure(call, answer) or any(
                 login_unaccepted(exc) for exc in found

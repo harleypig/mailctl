@@ -18,6 +18,7 @@ from mailctl_tui.frame import KeyMapScreen
 from mailctl_tui.matches import FolderSelect
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.tree import FolderTree
+from reply_support import replying, reviewed, start
 from test_app import ALERT
 from test_delete import uids
 from test_filter_view import many, on_filters
@@ -124,6 +125,18 @@ async def apply_screen(pilot, app) -> Widget:
 
 
 # ----------------------------------------------------------------------------
+def long_reply(scene) -> None:
+    replying(scene, start(quote=LINES))
+
+
+# ----------------------------------------------------------------------------
+async def reply_review(pilot, app) -> Widget:
+    screen = await reviewed(pilot, app)
+
+    return screen.query_one("#review-pane")
+
+
+# ----------------------------------------------------------------------------
 async def stopped(pilot, app) -> Widget:
     await ready(pilot, app)
     await find(pilot, app)
@@ -201,6 +214,7 @@ PLACES = {
     "find form": Place(find_form, flow()),
     "save plan": Place(save_plan, flow(plan=LONG_PLAN)),
     "apply": Place(apply_screen, flow(apply_plans=[apply_plan()])),
+    "reply review": Place(reply_review, long_reply),
     "stopped": Place(
         stopped, flow(die_on="mail.search", die_said=LINES), (60, 12)
     ),

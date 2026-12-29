@@ -115,6 +115,17 @@ API says. ``STUB_SCENE`` names a JSON file holding:
 
 Notifications (``$/cancelRequest``) are noted under ``seen`` in the order
 they came and are not answered, as the API answers none.
+- ``reply``: what ``mail.reply.start`` returns under ``reply``;
+  ``mail.reply.plan`` is worked out from it and from what was asked, with
+  ``reply_plan`` over it; and ``sends``, what each ``mail.reply.execute``
+  does, the last for every one after it (``stub_reply.execute``): a list of
+  ``"sent"``, the ``message_sent`` event; ``"sent_elsewhere"``, one that
+  names another request; ``"hold"``, as ``hold`` holds; ``"prompt"``, asking
+  for the password; ``"die"``; ``{"error": …}``, with ``sent`` where its
+  ``data`` has one and ``code`` for the JSON-RPC code; and
+  ``{"result": {"copy": …, "answered": …}}``, what differs from a result with
+  nothing wrong, which ends a list that nothing else has. Without
+  ``reply`` the three are unknown methods, as in an older API.
 
 What happened is written back to the file under ``seen``: the methods
 called, each request's parameters by method, and whether a password was
@@ -132,7 +143,10 @@ import queue
 import sys
 import threading
 import time
+from functools import partial
 from pathlib import Path
+
+import stub_reply
 
 # What both trees' tests use.
 sys.path.append(str(Path(__file__).parents[3] / "tests" / "shared"))
@@ -351,7 +365,13 @@ def ask_password(ident: object, digest: str) -> dict | None:
     while True:
         line = next_line()
 
-        if line is None or "method" not in json.loads(line):
+        if line is None:
+            # The end is read again, by what reads the next request.
+            waiting.append(None)
+
+            break
+
+        if "method" not in json.loads(line):
             break
 
         waiting.append(line)
@@ -964,6 +984,8 @@ def main() -> int:
     changes = 0
     changes_planned: dict[str, tuple[dict, int]] = {}
     folder_plans: dict[str, dict] = {}
+    reply_plans: dict[str, dict] = {}
+    replies = 0
 
     for name, flag in (
         ("read_elsewhere", "\\Seen"),
@@ -1403,6 +1425,47 @@ def main() -> int:
                     "removed": sum(bool(m["clear"]) for m in plan["messages"]),
                 },
             }
+
+        elif method == stub_reply.START and "reply" in scene:
+            result = {"version": 2, "reply": scene["reply"]}
+
+        elif method == stub_reply.PLAN and "reply" in scene:
+            document = stub_reply.plan(ident, scene["reply"], scene, params)
+
+            if "error" in document:
+                send(document)
+
+                continue
+
+            replies += 1
+            plan_id = f"reply-{replies}"
+            plans.add(plan_id)
+            reply_plans[plan_id] = document
+            result = {"plan_id": plan_id, "document": document}
+
+        elif method == stub_reply.EXECUTE and "reply" in scene:
+            if params.get("plan_id") not in plans:
+                send(refusal(ident, "no plan with that id", "plan_unknown"))
+
+                continue
+
+            plans.discard(params["plan_id"])
+            tries = scene.get("sends") or [["sent"]]
+            done = stub_reply.execute(
+                ident,
+                reply_plans[params["plan_id"]],
+                tries[min(asked, len(tries)) - 1],
+                send,
+                partial(
+                    hold, method, ident, called, bool(scene.get("hold_deaf"))
+                ),
+                partial(ask_password, ident, scene.get("password_sha256", "")),
+            )
+
+            if done:
+                return 3 if done == "die" else 0
+
+            continue
 
         elif method in ("filter.add.execute", "plan.discard"):
             if params.get("plan_id") not in plans:

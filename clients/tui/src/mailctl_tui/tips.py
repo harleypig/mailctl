@@ -72,6 +72,7 @@ EMPTY = "folder empty"
 SEARCH = "search results"
 UNREAD = "message unread"
 READ = "message read"
+REPLY_AS = "sent to an address to reply from"
 HIDDEN = "folder hidden in webmail"
 CLOSED = "folder closed"
 BROKEN = "a filter broken"
@@ -156,6 +157,15 @@ MOVE_ALL = Tip(
     "Tip: {} moves all listed, or all that match; it asks first.",
     ((MAIL, "move_listed"),),
 )
+REPLY = Tip(
+    "Tip: {} replies to the message; {} to everyone on it.",
+    ((MAIL, "reply"), (MAIL, "reply_all")),
+)
+ANSWER_AS = Tip(
+    "Tip: {} replies from the address the message was sent to.",
+    ((MAIL, "reply_as"),),
+    only=REPLY_AS,
+)
 MARK_UNREAD = Tip(
     "Tip: {} marks the message unread, or read again.",
     ((MAIL, "toggle_unread"),),
@@ -216,6 +226,8 @@ LISTS: dict[str, tuple[Tip, ...]] = {
             "Tip: {} starts a filter from the message you are reading.",
             ((MAIL, "add_like"),),
         ),
+        REPLY,
+        ANSWER_AS,
         Tip(
             "Tip: {} moves the message to a folder; {} deletes it.",
             ((MAIL, "move_message"), (MAIL, "delete")),
@@ -253,6 +265,8 @@ LISTS: dict[str, tuple[Tip, ...]] = {
             ((MAIL, "source"),),
         ),
         MARK_UNREAD,
+        REPLY,
+        ANSWER_AS,
     ),
     "filters": (
         Tip("Tip: The mail server tries the filters from the top down."),

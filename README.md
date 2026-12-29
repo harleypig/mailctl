@@ -36,11 +36,12 @@ Filters you made in webmail are kept when mailctl changes the filter set.
 
 `mailctl mail send` sends a new message, and `mailctl mail reply` answers
 one you have, from the mailbox's own address or from the address the message
-was sent to, such as an alias. The API can do both; the terminal UI cannot
-yet. Saving a draft and adding a signature are planned. Forwarding a message
-you are reading, attaching a file to a message you send, an address book,
-and saving or opening an attachment come later; today an attachment is
-named, never saved or opened. [#499][i499] tracks this.
+was sent to, such as an alias. The API can do both. The terminal UI can
+reply, but cannot send a new message yet. Saving a draft and adding a
+signature are planned. Forwarding a message you are reading, attaching a
+file to a message you send, an address book, and saving or opening an
+attachment come later; today an attachment is named, never saved or opened.
+[#499][i499] tracks this.
 
 Forwarding one message is not the server forwarding all mail for an
 address somewhere else. MXroute's own forwarders do that, and mailctl

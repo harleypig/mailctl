@@ -12,7 +12,7 @@ Textual's own commands.
 
 import contextlib
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from rich.cells import cell_len
@@ -27,6 +27,7 @@ from textual.command import (
     DiscoveryHit,
     Hit,
     Hits,
+    Matcher,
     Provider,
 )
 from textual.containers import Horizontal, Vertical
@@ -35,7 +36,7 @@ from textual.message import Message
 from textual.screen import ModalScreen, Screen
 from textual.timer import Timer
 from textual.widget import Widget
-from textual.widgets import Input, OptionList, Rule, Static
+from textual.widgets import Input, OptionList, Rule, Static, TextArea
 
 from .client import CANCELLED, ApiError, ApiGone, Call
 from .fit import cut
@@ -195,6 +196,12 @@ class Gated(ClosesOnce):
     def why(self, action: str) -> str | None:
         """Why ``action`` cannot be used now, where the screen can say."""
         return None
+
+    # ------------------------------------------------------------------------
+    def reworded(self, action: str) -> str:
+        """The words of ``action`` as the screen stands, as the address a
+        reply goes from; empty where its own words do."""
+        return ""
 
     # ------------------------------------------------------------------------
     def offers(self, action: str) -> bool:
@@ -434,6 +441,14 @@ class MenuEntry:
 
 
 # ----------------------------------------------------------------------------
+def described(item: Command, under: DOMNode) -> Command:
+    """``item`` in the words ``under`` has for it now."""
+    words = under.reworded(item.action) if isinstance(under, Gated) else ""
+
+    return replace(item, description=words) if words else item
+
+
+# ----------------------------------------------------------------------------
 def shown_key(item: Command, under: Screen) -> str:
     """The key ``item``'s menu entry shows over ``under``: its own, or the
     key a widget binds for it, while that widget's pane has the focus."""
@@ -508,7 +523,7 @@ def menu_entries(
         seen.add(item.description)
         found.append(
             MenuEntry(
-                item,
+                described(item, target),
                 target,
                 state is True,
                 checked,
@@ -1012,7 +1027,7 @@ class Framed(Gated):
     def takes_text(self) -> bool:
         """Whether a plain key, such as ``c`` or ``1``, is typed into a
         field rather than run as a command."""
-        return isinstance(self.focused, Input)
+        return isinstance(self.focused, (Input, TextArea))
 
     # ------------------------------------------------------------------------
     def failed(
@@ -1169,7 +1184,8 @@ def key_map(app: "MailctlApp", under: Screen) -> list[tuple[str, list]]:
         if state is False:
             continue
 
-        words = item.description + ("" if state else " (not now)")
+        words = described(item, under).description
+        words += "" if state else " (not now)"
         here.setdefault(words, []).append(key_words(item.key))
 
     go_to: list[tuple[str, str]] = []
@@ -1318,7 +1334,7 @@ class GatedCommands(Provider):
                 continue
 
             seen.add(item.description)
-            found.append((item, target))
+            found.append((described(item, target), target))
 
         return found
 
@@ -1340,10 +1356,27 @@ class GatedCommands(Provider):
         return words
 
     # ------------------------------------------------------------------------
+    @staticmethod
+    def highlighted(matcher: Matcher, words: str) -> Text:
+        """``words`` with what matched marked. Textual's own ``highlight``
+        reads them as markup, and one may name an address."""
+        shown = Text(words)
+        _score, offsets = matcher.fuzzy_search.match(matcher.query, words)
+
+        for offset in offsets:
+            if not words[offset].isspace():
+                shown.stylize(
+                    matcher.match_style.rich_style, offset, offset + 1
+                )
+
+        return shown
+
+    # ------------------------------------------------------------------------
     async def discover(self) -> Hits:
         for item, target in self.entries():
             yield DiscoveryHit(
-                item.description,
+                # As text: a description may name an address.
+                Text(item.description),
                 self.runner(item, target),
                 text=item.description,
                 help=self.help(item),
@@ -1362,7 +1395,7 @@ class GatedCommands(Provider):
             if score > 0:
                 yield Hit(
                     score,
-                    matcher.highlight(item.description),
+                    self.highlighted(matcher, item.description),
                     self.runner(item, target),
                     text=item.description,
                     help=self.help(item),

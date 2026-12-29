@@ -29,6 +29,7 @@ from mailctl_tui.app import MailctlApp, PasswordScreen, StoppedScreen
 from mailctl_tui.apply import ApplyScreen, FiltersApplyScreen
 from mailctl_tui.change import ChangeScreen, PlaceScreen
 from mailctl_tui.checks import ConnectionCheck, ServersTest
+from mailctl_tui.editor import EmptyTextScreen, KeptFileScreen
 from mailctl_tui.filterview import FilterText
 from mailctl_tui.find import FindField, FindName, FindScreen, FindValue
 from mailctl_tui.folders import (
@@ -65,6 +66,8 @@ from mailctl_tui.remove import (
     MoveScopeScreen,
     MoveScreen,
 )
+from mailctl_tui.replyform import DiscardScreen, ReplyField, ReplyScreen
+from mailctl_tui.replysend import QuitScreen, ReviewScreen
 from mailctl_tui.screens import (
     AddScreen,
     FolderTree,
@@ -199,6 +202,12 @@ def test_the_import_guard_lets_the_tuis_own_name_through():
 
 
 SCREENS = (
+    ReplyScreen,
+    ReviewScreen,
+    DiscardScreen,
+    QuitScreen,
+    EmptyTextScreen,
+    KeptFileScreen,
     MailScreen,
     AddScreen,
     PlanScreen,
@@ -254,6 +263,7 @@ ENTER_WIDGETS = {
     MoveListedField: "move-listed-to",
     FolderName: "folder-name",
     SubfolderName: "subfolder",
+    ReplyField: "reply",
 }
 
 

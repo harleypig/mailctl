@@ -263,6 +263,9 @@ def test_every_command_with_a_menu_is_in_it_on_its_own_screen():
         "search_again": "Search",
         "leave_search": "Search",
         "add_like": "Message",
+        "reply": "Message",
+        "reply_all": "Message",
+        "reply_as": "Message",
         "source": "Message",
         "every_header": "Message",
         "toggle_unread": "Message",
@@ -324,6 +327,11 @@ def test_every_command_with_a_menu_is_in_it_on_its_own_screen():
 
         if action in ("section", "theme"):
             expected = {"section": "Go", "theme": "View"}[action]
+
+        elif item.screen in ("reply", "reply-review"):
+            # Both are of one message, whatever an action of the name does
+            # elsewhere (#540 - reply).
+            expected = "Message"
 
         elif action == "reload":
             expected = "Folder" if item.screen == "mail" else "Filter"

@@ -4,9 +4,9 @@ A terminal UI for mailctl. It starts the `mailctl-api` command and drives
 mailctl through it, so it shows only what mailctl's API returns. Why it is
 built this way is [ADR 0009](../../adr/0009-python-textual-tui-as-a-separate-package.md).
 
-With it you can read, search, move, delete, mark and flag mail, change your
-folders, and add, change, order, switch off, remove and apply filters. It
-sends no mail. [docs/TUI.md](../../docs/TUI.md) is the guide to using it. The
+With it you can read, search, move, delete, mark, flag and reply to mail,
+change your folders, and add, change, order, switch off, remove and apply
+filters. [docs/TUI.md](../../docs/TUI.md) is the guide to using it. The
 shortest way to a new filter:
 
 1. **Read** a message like the ones you want filtered, by choosing it in
@@ -26,9 +26,11 @@ An alert from the mail server is shown as it arrives, whichever screen
 is up, and Account lists them all. Account also checks the connection,
 tests what each server offers, and sets when opening a message marks it
 read. Where mailctl has no password configured, the TUI asks for it in a
-masked field and hands it to mailctl; it keeps no copy. Any wait shows what
-it is doing and its seconds, and Escape stops it; if mailctl stops, `Ctrl+R`
-on the screen saying so starts it again.
+masked field and hands it to mailctl; it keeps no copy. A password command
+(`password_cmd`) cannot ask on the terminal under the TUI. Any wait shows
+what it is doing and its seconds, and Escape stops it. While a reply is being
+sent, Escape only tries to stop it, and the screen stays until the answer
+comes. If mailctl stops, `Ctrl+R` on the screen saying so starts it again.
 
 ## Install
 
@@ -96,6 +98,9 @@ does not support is not offered.
 
 | Key | Does |
 |-----|------|
+| `r` | Replies to the message, from the list or the message |
+| `R` | Replies to everyone on the message |
+| `A` | Replies from the address the message was sent to, where that is not your mailbox's own |
 | `a` | Adds a filter for mail like this message |
 | `u` | Shows the message's raw source, or leaves it |
 | `U` | Marks the message unread, or read; during the delay before it is marked read, keeps it unread |
@@ -153,6 +158,31 @@ stays; a second leaves the search.
 | `g`, `G` | Goes to the top or the bottom |
 | `Left`, `Right` | Opens the message before or after; `Right` on the last one lists more |
 | `h` | Shows every header of the message, or the short list again |
+
+### The reply form
+
+| Key | Does |
+|-----|------|
+| `Ctrl+S` | Shows the whole reply, to check before it is sent |
+| `Ctrl+E` | Opens the text in your own editor, the one `$VISUAL` or `$EDITOR` names |
+| `F7` | Selects all the text; Backspace then clears it, the quoted original too |
+| `Tab`, `Shift+Tab` | Goes to the next or the previous part |
+| `Enter` | In To or Cc, goes to the next part; in the text, starts a new line |
+| `Escape` | Stops a wait; leaves the form, and asks first if you wrote anything |
+
+### Checking a reply, and after sending it
+
+| When | Key | Does |
+|------|-----|------|
+| Before it is sent | `y` | Sends the reply |
+| Before it is sent | `Y` | Sends it when an earlier reply may have been sent |
+| Before it is sent | `Escape` | Goes back to the form, sending nothing |
+| While it is sent | `Escape` | Tries to stop it |
+| Not sent | `p` | Opens the review again, to check the reply and send it |
+| Not sent | `f` | Goes to the address that was refused |
+| Not sent | `c` | Checks the connection, where that failed |
+| Not sent, or may have been sent | `Enter`, `Escape` | Goes back to the form |
+| Sent | `Enter`, `Escape` | Goes back to the message |
 
 ### Filters
 
@@ -258,6 +288,9 @@ stays; a second leaves the search.
 | Move filter | `Enter` | Shows what the new place would change |
 | The question before a filter changes | `y` | Changes it |
 | Reset the form | `y` | Puts the form back as it was |
+| Discard this reply | `y` | Discards it |
+| Quitting with a reply open | `y` | Quits |
+| Use the empty text | `y` | Empties the reply, as your editor left it |
 | Over the limit | `l` | Raises the limit for this run |
 | Save settings to file | `y` | Saves them, as `Enter` does |
 | Check the connection, Test the servers | `Ctrl+R` | Runs it again |

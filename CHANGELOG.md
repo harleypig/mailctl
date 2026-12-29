@@ -21,9 +21,9 @@ FEATURES:
   address, from the address the message was sent to (`--as-recipient`), or
   from one you name (`--from`), and to everyone on the message (`--all`) or to
   those you name (`--to` and `--cc`, [#540]). `--no-quote` leaves the original
-  out ([#540]). The terminal UI cannot send yet. If keeping the copy or
-  marking the original fails, the reply has still been sent: mailctl says so,
-  says what went wrong, and exits 0. With it come:
+  out ([#540]). If keeping the copy or marking the original fails, the reply
+  has still been sent: mailctl says so, says what went wrong, and exits 0.
+  With it come:
   * **a copy of what you send**, in your sent folder and marked as read
     ([#536]). The `sent_folder` setting (`MAILCTL_SENT_FOLDER` in the
     environment) names that folder where your mail server marks none, and
@@ -47,6 +47,13 @@ FEATURES:
   sending has begun, the answer says whether the reply was sent, so a program
   need not guess before trying again: see *Sending a reply* in
   [docs/API.md][api].
+* **Reply from the terminal UI** ([#540]): `r` replies to a message, `R` to
+  everyone on it, and `A` from the address it was sent to. Write above the
+  quoted original in the form or in your own editor (`Ctrl+E`), see the whole
+  reply and what to check in it, then send it with `y`. It says whether the
+  reply was sent, was not, or may have been, and keeps your text unless it was
+  sent. The message shows the address it was sent to, and Account lists the
+  addresses you can send from. See *Replying* in [docs/TUI.md][tui].
 * **The API says how a reply would begin, for a form to start from:
   `mail.reply.start`** ([#540]). It gives the addresses to reply from, whom
   the reply would go to, its subject, and the quoted original, and sends
@@ -101,6 +108,9 @@ BUG FIXES:
     deleted. Permanent deletes, flag changes and copies sent in that gap were
     refused by our test server. Our test server does apply the move;
     MXroute's has not been tested.
+* **A folder name with square brackets in it, such as `[/x]y`, no longer
+  stops the terminal UI** ([#540]). The name was read as styling instructions
+  as the folder list was drawn.
 
 ## 1.2.1
 
@@ -3118,6 +3128,7 @@ NOTES:
 [adr10]: adr/0010-one-published-image-for-every-interface.md
 [#388]: https://github.com/harleypig/mailctl/issues/388
 [api]: docs/API.md
+[tui]: docs/TUI.md
 [codes]: docs/ERROR-CODES.md
 [docs-index]: docs/README.md
 [#499]: https://github.com/harleypig/mailctl/issues/499

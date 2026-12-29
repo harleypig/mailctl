@@ -241,8 +241,12 @@ def state_mark(item: dict) -> str:
 # ----------------------------------------------------------------------------
 def flags_marked(item: dict, mark: str, on: bool) -> list:
     """A message's flags once ``mark``, ``read`` or ``flagged`` as
-    ``mail.mark.plan`` names them, is set or cleared."""
-    name = {"read": "\\Seen", "flagged": "\\Flagged"}[mark]
+    ``mail.mark.plan`` names them, or ``answered``, is set or cleared."""
+    name = {
+        "read": "\\Seen",
+        "flagged": "\\Flagged",
+        "answered": "\\Answered",
+    }[mark]
     kept = [
         flag
         for flag in item.get("flags", [])

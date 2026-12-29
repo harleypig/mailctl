@@ -59,6 +59,9 @@ from .render import (
     needs_settings,
     old_name_line,
 )
+from .reply import Outcome, Past
+from .replyform import ReplyScreen
+from .replysend import QuitScreen, ReviewScreen, Sending, exit_text
 from .screens import AddScreen, MailScreen, PlanScreen
 from .scroll import ScrollPane
 from .sections import FiltersScreen
@@ -135,16 +138,39 @@ class PasswordScreen(ModalScreen[str | None], ClosesOnce):
     """
 
     # ------------------------------------------------------------------------
-    def __init__(self, prompt: str, refused: str = ""):
+    def __init__(
+        self,
+        prompt: str,
+        refused: str = "",
+        sent: bool | None = None,
+        replying: bool = False,
+    ):
+        """``sent``, where a reply is being sent, is whether it has gone:
+        the password is no longer needed for that; ``replying``, whether
+        one is open (#540 - reply)."""
         super().__init__()
         self.prompt = prompt
         self.refused = refused
+        self.sent = sent
+        self.replying = replying
         # The app's count of drops when the field was last empty.
         self.drops = 0
 
     # ------------------------------------------------------------------------
     def compose(self) -> ComposeResult:
         with Vertical():
+            if self.sent is not None:
+                yield Label(
+                    Text(
+                        "Reply sent. The password is only to keep a "
+                        "copy and mark the original."
+                        if self.sent
+                        else "The reply is not sent yet. Sending it needs "
+                        "the password."
+                    ),
+                    id="stands",
+                )
+
             if self.refused:
                 yield Label(
                     Text(
@@ -162,7 +188,20 @@ class PasswordScreen(ModalScreen[str | None], ClosesOnce):
             )
             yield Label(Text(one_line(self.prompt) or "Password:"))
             yield Input(password=True, id="password")
-            yield Label(Text("Enter to send it, Escape to cancel."))
+            yield Label(Text(self.keys_words()), id="password-keys")
+
+    # ------------------------------------------------------------------------
+    def keys_words(self) -> str:
+        if self.sent is None and not self.replying:
+            return "Enter to send it, Escape to cancel."
+
+        # Not "send", which would read as sending the reply.
+        if self.sent is None:
+            return "Enter uses the password, Escape cancels."
+
+        return "Enter uses the password.\n" + (
+            "Escape skips that." if self.sent else "Escape sends nothing."
+        )
 
     # ------------------------------------------------------------------------
     def on_mount(self) -> None:
@@ -175,6 +214,9 @@ class PasswordScreen(ModalScreen[str | None], ClosesOnce):
         self.drops = drops
         self.query_one(Input).value = ""
         self.query_one("#altered").display = True
+
+        for stands in self.query("#stands"):
+            stands.display = False
 
     # ------------------------------------------------------------------------
     def on_input_submitted(self, event: Input.Submitted) -> None:
@@ -228,16 +270,21 @@ class StoppedScreen(Gated):
     """
 
     # ------------------------------------------------------------------------
-    def __init__(self, cause: str, stderr: list[str]):
+    def __init__(self, cause: str, stderr: list[str], stands: str = ""):
+        """``stands``, where a reply is open, is what became of it."""
         super().__init__()
         self.cause = cause
         self.stderr = stderr
+        self.stands = stands
 
     # ------------------------------------------------------------------------
     def compose(self) -> ComposeResult:
         with ScrollPane():
             yield Static("mailctl stopped", id="stopped-title", markup=False)
             yield Static(Text(one_line(self.cause)), id="cause", markup=False)
+
+            if self.stands:
+                yield Static(Text(self.stands), id="stands", markup=False)
 
             if self.stderr:
                 yield Static(
@@ -364,6 +411,9 @@ class MailctlApp(App[None]):
         self.alerts: list[dict] = []
         self.alert_toast_until = 0.0
         self.old_name = ""
+        # The addresses mailctl can send from, as ``initialize`` lists them;
+        # None where an older one does not.
+        self.send_from: dict | None = None
         self.start_failure = ""
         # What mailctl said as it refused to start, whole, for Account.
         self.start_refusal = ""
@@ -388,6 +438,12 @@ class MailctlApp(App[None]):
         # Where an ``event`` notification goes: the screen carrying a plan
         # out, while it does.
         self.event_sink: Callable[[dict], None] | None = None
+        # The reply being sent, or whose outcome is still up; what became
+        # of the replies to each message, by (folder, UIDVALIDITY, UID); and
+        # what quitting prints of the one open (#540 - reply).
+        self.sending: Sending | None = None
+        self.replies: dict[tuple, Past] = {}
+        self.last_words = ""
         # What is remembered from run to run: the folder column's width as
         # chosen, the folders open, and where each list of tips has got to
         # (#584, #597).
@@ -587,6 +643,10 @@ class MailctlApp(App[None]):
         self.started = True
         self.capabilities = reply.get("capabilities", {})
         self.account, self.host = account_words(reply)
+        account = reply.get("account")
+        self.send_from = (
+            account.get("sending") if isinstance(account, dict) else None
+        )
         self.old_name = old_name_line(reply.get("old_name"))
 
         if self.old_name:
@@ -722,7 +782,9 @@ class MailctlApp(App[None]):
             return await self.retries.run(
                 wait,
                 lambda: self.logging_in(
-                    lambda: self.send_once(wait, params, screen), screen
+                    lambda: self.send_once(wait, params, screen),
+                    screen,
+                    again=not wait.method.endswith(".execute"),
                 ),
                 trying,
             )
@@ -1106,13 +1168,17 @@ class MailctlApp(App[None]):
         self,
         send: Callable[[], Awaitable[Any]],
         screen: Gated | None,
+        again: bool = True,
     ) -> Any:
         """Run a request, ``send``, through the password's turns.
 
         A login refused for a password just typed asks again, the refusal
         shown on the prompt, and runs the request again; one refused or
         declined otherwise is noted on ``screen``, which reads again once a
-        later login succeeds (section 3.10)."""
+        later login succeeds (section 3.10). ``again`` is false for a
+        request whose plan its first try used up: sent again, it would be
+        refused for that, and the user shown the wrong reason (#540 -
+        reply)."""
         while True:
             answered = self.prompts_answered
 
@@ -1128,7 +1194,8 @@ class MailctlApp(App[None]):
                         or exc.message
                     )
 
-                    continue
+                    if again:
+                        continue
 
                 if (
                     code in ("auth_failed", "password_declined")
@@ -1672,12 +1739,109 @@ class MailctlApp(App[None]):
 
     # ------------------------------------------------------------------------
     async def action_quit(self) -> None:
+        """Quit, once the user has said so where that loses a reply. The
+        quit keys do nothing to a question already asked."""
+        if any(isinstance(each, QuitScreen) for each in self.screen_stack):
+            return
+
+        question = self.quit_question()
+
+        if question is None:
+            await self.leave()
+
+            return
+
+        async def answered(answer: str | None) -> None:
+            if answer is not None:
+                await self.leave()
+
+        self.push_screen(question, answered)
+
+    # ------------------------------------------------------------------------
+    def reply_form(self) -> ReplyScreen | None:
+        """The reply open in Mail, whatever is shown now."""
+        for screen in self._screen_stacks.get("mail", []):
+            if isinstance(screen, ReplyScreen):
+                return screen
+
+        return None
+
+    # ------------------------------------------------------------------------
+    def quit_question(self) -> QuitScreen | None:
+        """What quitting would lose of a reply; None where nothing."""
+        form = self.reply_form()
+
+        if form is None:
+            return None
+
+        sending = self.sending
+
+        if sending is not None and sending.outcome is None:
+            return QuitScreen(
+                "The reply was sent, but its copy may not be kept if you "
+                "quit now."
+                if sending.handed_over
+                else "Your reply is being sent. If you quit now, you may "
+                "never know whether it was sent.",
+                about_sending=True,
+            )
+
+        if sending is not None and sending.went:
+            return None
+
+        if form.tried in (Outcome.NOT_SENT, Outcome.MAYBE):
+            return QuitScreen(
+                "Your reply was not sent. Quitting prints its text in the "
+                "terminal."
+                if form.tried is Outcome.NOT_SENT
+                else "Your reply may have been sent. Quitting prints its "
+                "text in the terminal."
+            )
+
+        if not form.changed():
+            return None
+
+        if form.gone:
+            return QuitScreen(
+                "Your reply can't be sent, since the message it answers is "
+                "gone. Quitting prints your text in the terminal."
+            )
+
+        return QuitScreen(
+            "What you wrote is not kept anywhere.",
+            heading="Discard this reply?",
+            close="Keep writing  Esc",
+        )
+
+    # ------------------------------------------------------------------------
+    def reply_words(self) -> str:
+        """What quitting prints of the reply open, once mailctl has ended:
+        an answer that came while it was closing counts."""
+        form = self.reply_form()
+
+        if form is None:
+            return ""
+
+        sending = self.sending
+        outcome = sending.end() if sending is not None else form.tried
+
+        if outcome is None and form.gone and form.changed():
+            outcome = Outcome.NOT_SENT
+
+        if outcome is None:
+            return ""
+
+        return exit_text(outcome, form.past, sending, form.written)
+
+    # ------------------------------------------------------------------------
+    async def leave(self) -> None:
         self.stop_timers()
 
         # A request still waiting is cancelled first, so its answer opens
         # no screen while the app ends, and the API is asked to stop it.
         self.workers.cancel_all()
         await self.client.close()
+        self.last_words = self.reply_words()
         self.exit()
 
     # ------------------------------------------------------------------------
@@ -1696,9 +1860,85 @@ class MailctlApp(App[None]):
                 self.retries.end(wait, Stopped())
 
         self.owed = []
-        self.stopped = StoppedScreen(cause, list(self.client.stderr))
+        self.stopped = StoppedScreen(
+            cause, list(self.client.stderr), self.reply_stands()
+        )
         self.push_screen(self.stopped)
         self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def reply_stands(self) -> str:
+        """What mailctl stopping means for the reply open: whether one
+        being sent went, and that the text is kept where it did not."""
+        form = self.reply_form()
+
+        if form is None:
+            return ""
+
+        kept = "Your reply is still open, and its text is kept until you quit."
+
+        if self.sending is None:
+            return kept
+
+        self.sending.end()
+        became = f"{self.sending.in_a_line()}."
+
+        return became if self.sending.went else f"{became} {kept}"
+
+    # ------------------------------------------------------------------------
+    def send_reply(self, sending: Sending, screen: ReviewScreen) -> None:
+        self.carry_out(sending, screen)
+
+    # ------------------------------------------------------------------------
+    @work(group="sending")
+    async def carry_out(self, sending: Sending, screen: ReviewScreen) -> None:
+        """Send the one request that sends a reply, once, and show its
+        first answer. Never through :meth:`carry`: its plan is used up as it
+        begins, so a second try would say nothing of the first."""
+        self.sending = sending
+        asked = self.prompts_answered
+        refusals = self.retries.refusals
+
+        try:
+            sending.call = await self.client.send(
+                "mail.reply.execute",
+                {"plan_id": sending.plan_id},
+                "Sending your reply",
+            )
+
+            if sending.stopping:
+                self.client.cancel(sending.call)
+
+            # Not awaited itself: quitting would cancel it, and its answer
+            # still says whether the reply went.
+            await asyncio.wait({sending.call.future})
+            sending.end()
+
+        except ApiError as exc:
+            sending.end(exc)
+
+        except ApiGone as exc:
+            sending.end(exc)
+
+        if not self.is_running:
+            raise asyncio.CancelledError
+
+        if self.prompts_answered > asked:
+            if self.retries.refusals > refusals:
+                self.login_refused = sending.login_refused()
+
+            elif sending.went:
+                self.logged_in(screen)
+
+        for each in self.screen_stack:
+            if isinstance(each, QuitScreen) and each.about_sending:
+                each.settle()
+
+        if screen.is_attached:
+            screen.ended()
+
+        if self.current_mode != "mail":
+            self.show_message(f"{sending.in_a_line()}; Mail has the rest.")
 
     # ------------------------------------------------------------------------
     async def restart(self) -> None:
@@ -1729,6 +1969,23 @@ class MailctlApp(App[None]):
         per session, so each is shown once. An ``event`` goes to the screen
         carrying a plan out."""
         document = params.get("document", {})
+
+        sending = self.sending
+
+        # One of another send, or of a filter's, says nothing of this one.
+        if (
+            method == "event"
+            and isinstance(document, dict)
+            and (document.get("event") or {}).get("kind") == "message_sent"
+            and sending is not None
+            and sending.outcome is None
+            and sending.is_for(params.get("request"))
+        ):
+            sending.handed_over = True
+
+            for screen in self._screen_stacks.get("mail", []):
+                if isinstance(screen, ReviewScreen) and self.is_running:
+                    screen.handed_over()
 
         if method == "event" and self.event_sink is not None:
             self.event_sink(document if isinstance(document, dict) else {})
@@ -1776,10 +2033,25 @@ class MailctlApp(App[None]):
         answer: asyncio.Future[str | None] = (
             asyncio.get_running_loop().create_future()
         )
-        self.push_screen(
-            PasswordScreen(str(params.get("prompt", "")), self.login_refused),
-            callback=answer.set_result,
-        )
+        prompt = str(params.get("prompt", ""))
+        sending = self.sending
+
+        # A mailctl started again numbers its requests from the start.
+        if (
+            sending is not None
+            and sending.outcome is None
+            and sending.is_for(params.get("request"))
+        ):
+            asks = PasswordScreen(prompt, sent=sending.handed_over)
+
+        else:
+            asks = PasswordScreen(
+                prompt,
+                self.login_refused,
+                replying=self.reply_form() is not None,
+            )
+
+        self.push_screen(asks, callback=answer.set_result)
         password = await answer
 
         if password is None:
@@ -1834,6 +2106,14 @@ def stopped_on(error: BaseException | None) -> str:
 
 
 # ----------------------------------------------------------------------------
+def print_words(words: str) -> None:
+    """``words`` on the terminal the TUI has given back, whatever its
+    encoding can hold."""
+    encoding = sys.stdout.encoding or "utf-8"
+    print(words.encode(encoding, "backslashreplace").decode(encoding))
+
+
+# ----------------------------------------------------------------------------
 def main(argv: list[str] | None = None) -> int:
     args, passed = build_parser().parse_known_args(argv)
     api = shlex.split(args.api)
@@ -1868,6 +2148,9 @@ def main(argv: list[str] | None = None) -> int:
             tui.finish_output()
 
             raise
+
+        if tui.last_words:
+            print_words(tui.last_words)
 
     except BaseException as exc:
         # Python's own traceback has the error's words, which may hold what

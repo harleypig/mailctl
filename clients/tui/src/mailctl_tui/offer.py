@@ -26,6 +26,8 @@ __all__ = [
     "CHECK",
     "COMMANDS",
     "DELETE",
+    "DISCARD",
+    "EMPTY_TEXT",
     "ENTER",
     "ERROR",
     "FILTERS",
@@ -35,6 +37,7 @@ __all__ = [
     "FOLDER_ALIAS",
     "FOLDER_CHANGE",
     "FOLDER_NAME",
+    "KEPT_FILE",
     "KEYS",
     "LIST_KEYS",
     "MAIL",
@@ -44,7 +47,10 @@ __all__ = [
     "MOVE",
     "PLACE",
     "PLAN",
+    "QUIT_ASK",
     "READER_KEYS",
+    "REPLY",
+    "REPLY_REVIEW",
     "RESET",
     "SECTIONS",
     "SETTINGS",
@@ -90,6 +96,12 @@ FOLDER_NAME = "folder-name"
 FOLDER_CHANGE = "folder-change"
 CHANGE = "filter-change"
 PLACE = "filter-place"
+REPLY = "reply"
+REPLY_REVIEW = "reply-review"
+DISCARD = "discard"
+QUIT_ASK = "quit-ask"
+EMPTY_TEXT = "empty-text"
+KEPT_FILE = "kept-file"
 ABOUT = "about"
 CHECK = "check"
 STOPPED = "stopped"
@@ -454,7 +466,7 @@ COMMANDS: tuple[Command, ...] = (
         listed=True,
     ),
     # Opening a message marks it read; this is how that is undone, or done
-    # by hand (#519). r is kept for Reply.
+    # by hand (#519). r is Reply's.
     Command(
         MAIL,
         "U",
@@ -475,6 +487,38 @@ COMMANDS: tuple[Command, ...] = (
         menu="Message",
         checked="message_flagged",
     ),
+    # An answer to the message shown (#540 - reply). The last names the
+    # address it goes from (``Gated.described``).
+    Command(
+        MAIL,
+        "r",
+        "reply",
+        "Reply...",
+        requires="send",
+        path="mail reply",
+        menu="Message",
+        group=1,
+    ),
+    Command(
+        MAIL,
+        "R",
+        "reply_all",
+        "Reply to all...",
+        requires="send",
+        path="mail reply --to-all",
+        menu="Message",
+        group=1,
+    ),
+    Command(
+        MAIL,
+        "A",
+        "reply_as",
+        "Reply as the recipient...",
+        requires="send",
+        path="mail reply --as-recipient",
+        menu="Message",
+        group=1,
+    ),
     # The message before or after the one highlighted, which the pane
     # follows: Left and Right on the list and on the message (#584, the
     # operator's fifth note).
@@ -484,7 +528,7 @@ COMMANDS: tuple[Command, ...] = (
         "previous_message",
         "Previous message",
         menu="Message",
-        group=1,
+        group=2,
         menu_key="left",
         pane=(LIST_PANE, READER_PANE),
     ),
@@ -494,7 +538,7 @@ COMMANDS: tuple[Command, ...] = (
         "next_message",
         "Next message",
         menu="Message",
-        group=1,
+        group=2,
         menu_key="right",
         pane=(LIST_PANE, READER_PANE),
     ),
@@ -508,7 +552,7 @@ COMMANDS: tuple[Command, ...] = (
         "Move to folder...",
         path="mail move",
         menu="Message",
-        group=2,
+        group=3,
     ),
     # Every message in the list, as X deletes them (#647).
     Command(
@@ -518,7 +562,7 @@ COMMANDS: tuple[Command, ...] = (
         "Move all listed...",
         path="mail move",
         menu="Message",
-        group=2,
+        group=3,
     ),
     Command(
         MAIL,
@@ -527,7 +571,7 @@ COMMANDS: tuple[Command, ...] = (
         "Delete",
         path="mail delete",
         menu="Message",
-        group=2,
+        group=3,
     ),
     Command(
         MAIL,
@@ -536,7 +580,7 @@ COMMANDS: tuple[Command, ...] = (
         "Delete for good...",
         path="mail delete --discard",
         menu="Message",
-        group=2,
+        group=3,
     ),
     Command(
         MAIL,
@@ -546,7 +590,7 @@ COMMANDS: tuple[Command, ...] = (
         shown=False,
         path="mail delete --discard",
         menu="Message",
-        group=2,
+        group=3,
     ),
     # Every message in the list, as a search's results.
     Command(
@@ -556,7 +600,7 @@ COMMANDS: tuple[Command, ...] = (
         "Delete all listed...",
         path="mail delete",
         menu="Message",
-        group=2,
+        group=3,
     ),
     # Search on vim's keys, the operator's choice (#584).
     Command(MAIL, "/", "find", "Find...", path="mail search", menu="Search"),
@@ -776,6 +820,59 @@ COMMANDS: tuple[Command, ...] = (
     # Where the failure can mean a server is not answering (#527).
     Command(ERROR, "c", "check", "Check the connection"),
     *scroll_keys(ERROR),
+    # A reply being written (#540 - reply). F10 opens the menu from inside
+    # its text, where ? is a letter.
+    Command(REPLY, "ctrl+s", "review", "Review...", menu="Message"),
+    Command(REPLY, "ctrl+e", "edit", "Edit in your editor", menu="Message"),
+    # The text box's own key too; how the quoted original is dropped.
+    Command(
+        REPLY,
+        "f7",
+        "select_text",
+        "Select all the text",
+        shown=False,
+        menu="Message",
+    ),
+    Command(REPLY, "escape", "stop", "Stop", menu="Message", group=1),
+    Command(REPLY, "escape", "back", "Cancel", menu="Message", group=1),
+    # The whole reply before it goes, then what became of it. Sending is in
+    # no menu and not in the command list, where Enter would do it; Y is
+    # for a reply that may already have been sent once.
+    Command(REPLY_REVIEW, "y", "send", "Send reply", key_only=True),
+    Command(REPLY_REVIEW, "Y", "send_again", "Send anyway", key_only=True),
+    Command(
+        REPLY_REVIEW,
+        "p",
+        "again",
+        "Review it and send again",
+        menu="Message",
+    ),
+    Command(REPLY_REVIEW, "f", "fix", "Change the address", menu="Message"),
+    Command(
+        REPLY_REVIEW, "c", "check", "Check the connection", menu="Message"
+    ),
+    Command(
+        REPLY_REVIEW,
+        "escape",
+        "try_to_stop",
+        "Try to stop",
+        menu="Message",
+        group=1,
+    ),
+    Command(REPLY_REVIEW, "escape", "stop", "Stop", menu="Message", group=1),
+    Command(REPLY_REVIEW, "escape", "back", "Back", menu="Message", group=1),
+    Command(REPLY_REVIEW, "enter", "done", "Done", shown=False),
+    # The text would be lost, or an editor left it empty: each asks.
+    Command(DISCARD, "escape", "back", "Keep writing"),
+    Command(DISCARD, "n", "back", "Keep writing", shown=False),
+    Command(DISCARD, "y", "discard", "Discard"),
+    Command(QUIT_ASK, "escape", "back", "Stay"),
+    Command(QUIT_ASK, "n", "back", "Stay", shown=False),
+    Command(QUIT_ASK, "y", "leave", "Quit"),
+    Command(EMPTY_TEXT, "escape", "back", "Keep the text"),
+    Command(EMPTY_TEXT, "n", "back", "Keep the text", shown=False),
+    Command(EMPTY_TEXT, "y", "empty", "Use the empty text"),
+    Command(KEPT_FILE, "escape", "back", "Close"),
     # Mail's search form, on the filter form's keys where they do the same;
     # clearing lists the folder whole (#584).
     Command(FIND, "escape", "back", "Close"),
@@ -945,6 +1042,7 @@ ENTER: tuple[Command, ...] = (
     Command(FOLDER_NAME, "enter", "submit", "Show what it does"),
     Command(MAIL, "enter", "select_cursor", "Open"),
     Command(ADD, "enter", "submit", "Save filter..."),
+    Command(REPLY, "enter", "submit", "Next field"),
 )
 
 # A list's own keys, on vim's habit as well as the arrows' (#584): bound
@@ -1057,6 +1155,7 @@ KEY_WORDS = {
     "delete": "Delete",
     "f10": "F10",
     "f9": "F9",
+    "f7": "F7",
     "up": "Up",
     "down": "Down",
     "left": "Left",
