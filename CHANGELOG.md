@@ -108,6 +108,9 @@ BUG FIXES:
     deleted. Permanent deletes, flag changes and copies sent in that gap were
     refused by our test server. Our test server does apply the move;
     MXroute's has not been tested.
+* **A folder name with square brackets in it, such as `[/x]y`, no longer
+  stops the terminal UI** ([#540]). The name was read as styling instructions
+  as the folder list was drawn.
 
 ## 1.2.1
 

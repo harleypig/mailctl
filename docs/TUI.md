@@ -233,13 +233,13 @@ leave it out, select all the text with `F7`, then press Backspace.
 
 `Ctrl+E` opens the text in your own editor, the one `$VISUAL` or `$EDITOR`
 names; an editor with a window of its own must be told to wait, as in
-`code --wait`. Two things to know about that:
+`code --wait`. Two things to know about using your own editor:
 
 * The text is in a private temporary file while the editor is open, removed
   when it closes. If the TUI is killed meanwhile, the file stays.
-* The file holds the quoted original, which somebody else wrote. An editor
-  that obeys modelines, settings written in the text itself, reads theirs
-  too.
+* The file holds the quoted original, which somebody else wrote. Some editors
+  obey modelines, which are settings written in the text itself. Such an
+  editor obeys any in the original too.
 
 **From** lists the addresses mailctl knows you can send from. "Another
 address..." takes one that is not listed. A line under From says what your
@@ -262,11 +262,11 @@ sends the reply; Escape goes back to change it. Nothing is sent without
 * **Sent.** It also says whether a copy was kept and the original marked as
   answered. If either failed, the reply has still gone: do not send it again.
 * **Not sent.** This try sent nothing to anybody. Your text is kept while the
-  reply is open. `p` shows the reply again, to check and send, and `f` goes to
-  an address that was refused.
+  reply is open. `p` opens the review again, to check the reply and send it,
+  and `f` goes to an address that was refused.
 * **May have been sent.** Your mail server never said. Ask the recipient: if
-  they have it, discard the reply. If not, send it again from the form, which
-  takes a capital `Y`.
+  they have it, discard the reply. If not, send it again from the form; the
+  review then asks for a capital `Y`.
 
 Escape while a reply is being sent tries to stop it; once it has gone, it
 cannot be stopped.
@@ -420,8 +420,8 @@ comes.
 **If mailctl runs a command for your password** (`password_cmd`), that
 command cannot ask you anything on the terminal under the TUI, which has the
 terminal itself. One that tries fails, and the TUI says that the password
-command failed. Use a command that asks in a window of its own, or none, and
-the TUI asks for the password.
+command failed. Use a command that asks in a window of its own. Or set no
+command, and the TUI asks you for the password.
 
 **If a later read of the folders fails**, no popup opens. The lower line says
 how old the numbers are, such as `Counts from 14:05; retrying.`, until a read

@@ -31,10 +31,10 @@ The acceptance checks test what a slot must say, not the sample.
   been sent" alone (5.8).
 - A plain reply names the alias the message was sent to in a hint under From,
   with no `!`.
-- Where the message answered is gone, the form says so for good, does not ask
-  mailctl again, and quitting prints the text.
-- Under Cc, somebody moved there who only wrote the message is said to have
-  written it, not to be asked for by it (5.4, caution 11).
+- Where the message answered is gone, the form says so for good, above the
+  rows that scroll, does not ask mailctl again, and quitting prints the text.
+- The line for somebody moved to Cc who only wrote the message says that they
+  wrote it, not that the message asks for replies there.
 - `F7`, the text box's own key, is listed as "Select all the text". It is how
   the quoted original is dropped.
 
@@ -213,7 +213,8 @@ Fields take one row, with sides drawn as every field here has them.
  Message  Go  Help                                       you@example.com
  Reply to ann@shop.example "Ann Buyer"
  From     │ sales@example.com                                      ▼ │
-          Sent to this address (Delivered-To). Your host may refuse it.
+          The message was sent here (Delivered-To). Your host may refuse it
+          until a setting there is on.
  To       │ orders@elsewhere.example                                 │
         ! Not ann@shop.example, who wrote it: the message asks for replies
           here. Change To to answer the writer.
@@ -265,12 +266,12 @@ message was also delivered to `sales@example.com`:
  To       │ ann@shop.example                                         │
  Cc       │ bo@shop.example, orders@shop.example                   2 │
         ! sales@example.com won't get this reply. The message says it was
-          delivered there, so it looks like yours. Not yours: type it in
-          Cc. Yours: nothing to do now. (Envelope-to)
-          To stop this row, list it in send_as. That counts from the next
-          start.
+          delivered there, so it looks like yours. If this is your address,
+          do nothing. If it is someone else's, add it to Cc. (Envelope-to) To
+          stop this from the next start, add the address to the send_as
+          setting in config.toml.
         ! orders@shop.example is now in Cc: the message asks for replies
-          there. Take it out if it should not get this one.
+          there. Take it out if it should not get this reply.
  Subject  Re: Quote for 40 units
           [x] Reply to all
 ```
@@ -290,8 +291,7 @@ text box still has three rows. With rows under Cc as well, the body scrolls.
  From     sales@example.com
         ! Your host's documentation says it refuses this address. Esc goes
           back to choose another. https://...
-          you@example.com may still be in the message where the recipient
-          can see it.
+          The recipient may still see you@example.com.
  To       orders@elsewhere.example "Ann Buyer"
         ! Not ann@shop.example, who wrote it: the message asks for replies
           here. Esc goes back to change To.
@@ -327,7 +327,7 @@ for the rows under Cc that a plan given `cc` cannot know of (5.4):
 | Row | From the plan |
 |---|---|
 | From | `from.address`, whole |
-| Host note, plain | `from.documented` is `needs_host_setting`, with `from.reference` |
+| Host note, plain | `from.documented` is `needs_host_setting`, with `from.reference` unless caution 7 stands: the two and the own address note take five rows at most at 80 columns |
 | Own address note, plain | `from.own` is false; the own address is the one of `from_choices` whose `own` is true. With none, no note |
 | To, Cc | each entry on a row of its own. More than three: the first three, "and N more", and the whole list lower down. An empty Cc says that nobody is in it |
 | Subject | `subject` |
@@ -368,9 +368,10 @@ and the message stay under them, so the user can read what went.
  Reply sent                      Not sent
  ! Do not send it again.         Nothing went to anybody. Your text is
  Copy     Not kept               kept while the reply is open.
-        ! This is the only       p shows the review again.
-          copy. It goes when     Esc goes back to the form.
-          you leave.             mailctl said: (its words)
+        ! This text is the       p opens the review; you send from
+          only copy. It is       there.
+          lost when you          Esc goes back to the form.
+          leave.                 mailctl said: (its words)
           mailctl said: (words)
  Answered ...
 
@@ -379,13 +380,15 @@ and the message stay under them, so the user can read what went.
  This try sent nothing.
  ! An earlier reply, at 14:02, may have been sent. Ask the recipient before
    you send again.
- Your text is kept while the reply is open. p shows the review again.
+ Your text is kept while the reply is open.
+ p opens the review; you send from there.
  mailctl said: (its words)
 
  May have been sent
  Your reply may have been sent
  ! Ask the recipient before you send it again. No copy is in Sent, and
    that says nothing about whether it went.
+ If they have it, discard this reply. If not, send it again from the form.
  Your text is kept while the reply is open.
  mailctl said: (its words)
 ```
@@ -684,7 +687,7 @@ Each one the user can act on says how.
 | 7 | From | `from.header` is not null and `from.configured` is false | the message says it was delivered to this address, with the header in brackets, so it looks like the user's; if it is not, go back to choose another |
 | 8 | Copy | `copy.reason` is not null | no copy will be kept, and why |
 | 9 | Cc | `left_out` | in this order: who will not get the reply; that the message says it was delivered to them, so the address looks like the user's; if it is the user's, do nothing; if it is somebody else's, add it to Cc; the header, in brackets |
-| 11 | Cc | the form put an address in Cc because To changed (5.2), and it is in the plan's `cc` | the message asks for replies to them; take them out if they should not get this one |
+| 11 | Cc | the form put an address in Cc because To changed (5.2), and it is in the plan's `cc` | that the message asks for replies there or, of somebody who wrote it, that they did, each their own reason; take them out if they should not get this reply |
 
 There is no caution 10: the third version's is replaced by 11.
 
@@ -696,10 +699,11 @@ then the words once. The header in 9 is the `header` of the same address in
 `from_choices`; where two people have different ones, each stands by its
 address.
 
-**`send_as` is explained once**, in a plain line under the last of cautions 7
-and 9, on the form and on the review: list the address there and the row does
-not come back, which counts from the next start. It stands last, because mailctl reads the setting only
-as it starts. It must not read as something to do before sending.
+**`send_as` is explained once**, at the end of the last of cautions 7 and 9,
+on the form and on the review: list the address there and the caution does not
+come back, which counts from the next start. It stands last, because mailctl
+reads the setting only as it starts. It must not read as something to do
+before sending.
 
 **7 and 9 say what the message says, not what happened.** The header can be
 forged, so "the message says it was delivered there", never "it was".
@@ -834,7 +838,7 @@ then what to do; then mailctl's own words.
   one may have gone, or went, and when. "Nothing went to anybody" is never
   said then. For the first it says to ask the recipient.
 - `p` makes a fresh plan with the same values and shows the review, and its
-  words say that: "shows the review again", never "tries again". Nothing is
+  words say that: "opens the review", never "tries again". Nothing is
   sent without another `y`, or `Y` where caution 1 stands.
 - `f` goes to the form with the field to fix focused:
   - `sender_refused`: From, with its list open;
@@ -945,9 +949,9 @@ failed. Nothing about the login may put "not sent" on screen.
 ### 5.11 Documents
 
 The TUI's README lists replying among what the TUI does, and its key tables
-hold those of 4.9.
-`docs/TUI.md` gains a section on replying: the three ways to start, how To, Cc
-and "Reply to all" work together, and what each outcome means.
+hold those of 4.9. `docs/TUI.md` has a section on replying: the three ways to
+start, how To, Cc and "Reply to all" work together, and what each outcome
+means.
 
 ### 5.12 The user's own editor
 
@@ -1087,7 +1091,7 @@ words fit.
 | `cc-nobody` | nobody is in Cc | 20 |
 | `caution-1` to `caution-6`, `caution-8`, `caution-11` | section 5.4 | 3 rows of 48 each, and a row for each person |
 | `caution-7`, `caution-9` | section 5.4 | 4 rows of 48 each, and a row for each person |
-| `send-as-once` | the plain line on `send_as`; once on a screen | 3 rows of 48 |
+| `send-as-once` | the sentence on `send_as`, at the end of 7 or 9; once on a screen | 3 rows of 48 |
 | `send`, `send-anyway` | the button, without and with a `!` on the review | 20 |
 | `more-people` | how many more, and that all are below | 48 |
 | `review-tip` | how many to check, how many below the screen, the keys | 58 |
@@ -1103,7 +1107,7 @@ words fit.
 | `check-not-sending` | the check does not try the server that sends | 2 rows of 56 |
 | `quit-prints` | correct the password setting, quit, start again; quitting prints the text in the terminal | 3 rows of 56 |
 | `not-sent-earlier` | this try sent nothing; an earlier one may have gone, or went, and when | 3 rows of 56 |
-| `again-shows-review` | `p` shows the review again | 40 |
+| `again-shows-review` | `p` opens the review, and the user sends from there | 40; 2 rows of 56 where a password is asked for first |
 | `only-copy` | the only copy; it is lost when you leave | 2 rows of 48 |
 | `after-*` | an outcome's `!` in one line, once it is left | 58 |
 | `discard-*` | the question, what is lost, two buttons | 36 |
@@ -1397,7 +1401,7 @@ On a pseudo-terminal, with small scripts as the editor.
     with U+200D does.
 30. **[v4]** Each of the cautions 2 to 9, and 11, shows, directly under its
     row, on a plan that calls for it. Those the table in 5.4 gives a remedy
-    name it; 7 and 9 bring the one line on `send_as`, which says that it
+    name it; 7 and 9 bring the one sentence on `send_as`, which says that it
     counts from the next start. The base scene by `A` shows **no** `!`: not 2,
     3 or 7, and the host note and the own-address note are plain. With
     `configured` false it shows 7 alone. From the own address there is neither
@@ -1435,7 +1439,7 @@ On a pseudo-terminal, with small scripts as the editor.
 39. **[v4]** `data.sent` false: "not sent", that the text is kept until
     quitting, and the API's message under those. Escape returns the text, and
     the form says the last try was not sent. `p`, whose words say that it
-    shows the review again, sends a second `mail.reply.plan` with the same
+    opens the review again, sends a second `mail.reply.plan` with the same
     values and opens the review. No second execute without `y`.
 40. `sender_refused`: `f` opens the form with From's list open.
     `recipients_refused` naming one of three in Cc: `f` puts the focus in Cc
@@ -1632,12 +1636,11 @@ On a pseudo-terminal, with small scripts as the editor.
 88. **[v4]** Two addresses in `author`, no Reply-To, the same two in `to`, in
     the other order and in other capitals: no caution 3 on the form or the
     review. With one of the two taken from `to` by the message: caution 3.
-89. **[v4]** Cautions 7 and 9 together, and 9 with two people: the line on
+89. **[v4]** Cautions 7 and 9 together, and 9 with two people: the sentence on
     `send_as` stands once, and each person has a row with the whole address,
     at 60x20.
-90. **[v4]** Caution 7 says that the user can send if the address is theirs
-    before it says anything of `send_as`, and ends with the header in
-    brackets.
+90. **[v4]** Caution 7 says that the address looks like the user's, with the
+    header in brackets, before it says anything of `send_as`.
 
 By hand, once, for #540's done-condition: a reply as an alias on the
 mailbox's own domain, sent from the TUI against the real account and

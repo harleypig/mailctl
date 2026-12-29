@@ -178,7 +178,7 @@ stays; a second leaves the search.
 | Before it is sent | `Y` | Sends it when an earlier reply may have been sent |
 | Before it is sent | `Escape` | Goes back to the form, sending nothing |
 | While it is sent | `Escape` | Tries to stop it |
-| Not sent | `p` | Reviews it again, to check and send |
+| Not sent | `p` | Opens the review again, to check the reply and send it |
 | Not sent | `f` | Goes to the address that was refused |
 | Not sent | `c` | Checks the connection, where that failed |
 | Not sent, or may have been sent | `Enter`, `Escape` | Goes back to the form |
