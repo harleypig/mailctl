@@ -234,8 +234,9 @@ show nothing.
   it, or `null` where none does and mailctl falls back to the mailbox's own.
   Offer to reply as the recipient where the first has a `header` and its
   `own` is `false`: that is the address `mail.reply.plan` takes with
-  `as_recipient`. There is more than one only where two headers disagree, and
-  none where no header says and the `user` setting is not a whole address.
+  `as_recipient`. The list holds more than one only where two headers
+  disagree. It is empty where no header says which address it was and the
+  `user` setting is not a whole address.
 * **`mail.view` with `raw: true`** returns the message's source as text,
   `{"version", "source": {"uid", "folder", "uidvalidity", "size",
   "truncated", "omitted", "text"}}`, as `mail view --raw` shows it on a
@@ -557,8 +558,8 @@ was shown is what runs.
 ### Sending a reply
 
 `mail.reply.plan` builds the whole reply and sends nothing;
-`mail.reply.execute` sends it, once. Offer it only where `capabilities` has
-`send` true.
+`mail.reply.execute` sends it, once. Offer replying only where
+`capabilities` has `send` true.
 
 * **`text` is the reply's text itself**, never a path: mailctl opens no file
   for it and expands nothing in it. A client that reads the text from a file
@@ -569,10 +570,21 @@ was shown is what runs.
   the message was sent to, and is refused with `no_sender` where no header
   says which that was. Both together are refused with `-32602`. `to_all: true`
   adds the original's other recipients in Cc, as `mail reply --all` does.
-* **The plan's `document`** is in [*Output for scripts*][scripting]. Show all
-  of it before sending: who the reply is from and to, the whole `body`, and
-  what else will happen. Four things in it are for the user to be told, and
-  none of them stops the reply:
+* **The plan's `document`** is described in [*Output for
+  scripts*][scripting]. Show all of it before sending: who the reply is from
+  and to, the whole `body`, and what else will happen.
+* **Show every `address`, never a `name` alone.** The names come from the
+  message being answered, so whoever wrote it chose them. Before showing
+  one, remove or escape its control characters, and the Unicode characters
+  that change the direction of text, which can make an address read as
+  another.
+* **`to` may have nothing to do with who wrote the message**: it is the
+  original's Reply-To where there is one. Point out an address there that is
+  not the original's From.
+* Five more things in the plan are for the user to be told, and none of them
+  stops the reply:
+  * `from.header` is not `null`: that header of the message names the address
+    to reply from, and a header can be forged.
   * `from.documented` is `needs_host_setting` or `not_allowed`: the mail host
     may refuse that address, and `from.reference` is the page saying so.
   * `from.own` is `false`: the mail host may still put the mailbox's own
@@ -583,8 +595,8 @@ was shown is what runs.
   * `only_to_self` is `true`: every recipient is one of the user's own
     addresses.
 
-**Whether the reply was sent is always said, and `sent` is where to read
-it.** Never decide it from the answer being an error.
+**Read `sent` to learn whether the reply was sent**, never the answer being
+an error. An error without it stopped before the send began.
 
 | Answer to `mail.reply.execute` | The reply | Do |
 |--------------------------------|-----------|----|
@@ -592,11 +604,11 @@ it.** Never decide it from the answer being an error.
 | an error whose `data.sent` is `false` | was not sent | show the error; a new plan may be made and sent |
 | an error whose `data.sent` is `null` | may have been sent | tell the user to check with the recipient before sending again |
 | an error whose `data.sent` is `true` | was sent, and mailctl could not say what followed | never send it again |
-| an error with no `data.sent` | this request sent nothing | see below |
+| an error with no `data.sent` | this request sent nothing | show the error; for `plan_unknown`, first check what an earlier execute of the plan answered |
 
-* `data.sent` is beside `data.error`, not in it, and is there for an
-  unexpected failure (`-32603`) too, whose `data` holds nothing else. The
-  error's message says the same in words, so showing it is enough.
+* `data.sent` is beside `data.error`, not in it. An unexpected failure
+  (`-32603`) carries it too, and its `data` holds nothing else. The error's
+  message says the same in words, so showing it is enough.
 * An error with no `data.sent` stopped before the send began: a parameter
   refused (`-32602`), a request cancelled (`-32800`), or `plan_unknown`.
   **`plan_unknown` says nothing about an earlier execute of the same plan**,
@@ -605,16 +617,18 @@ it.** Never decide it from the answer being an error.
   result's `copy` is `{"kept", "folder", "reason", "error"}` and `answered`
   is `{"marked", "reason", "error"}`. `kept` and `marked` are `true`,
   `false`, or `null` where the server's answer was lost and nobody knows.
-  `reason` is `null` where it was done; otherwise it is the plan's `reason`,
-  or the code of `error`, which is `{"message", "code", "fields"}` for one
-  that was tried and failed, and `null` otherwise. The message opens by
-  saying that the reply was sent; the codes are in
-  [docs/ERROR-CODES.md][codes].
+  `error` is `{"message", "code", "fields"}` where the step failed, and
+  `null` otherwise. `reason` is `null` where the step was done, the code of
+  `error` where it failed, and the plan's `reason` where the plan had already
+  left it out. Where the copy's login failed, the mark is not tried, and
+  counts as failed. The error's `message` opens by saying that the reply was
+  sent; the codes are in [docs/ERROR-CODES.md][codes].
 * **A `message_sent` event comes the moment the server takes the reply**,
   before the copy and the mark. If mailctl's process ends before it answers,
   the reply was sent if that event came, and may have been if it did not.
-* A cancel stops the request only before the send begins. Later it is
-  ignored, and the answer comes as usual.
+* A cancel stops the request until mailctl starts to hand the reply over, so
+  also while the login before it waits for a password. Later it is ignored,
+  and the answer comes as usual.
 
 ## The password
 
@@ -664,7 +678,8 @@ name for it, with the id of the request to stop:
   first write.** A write may have landed, and is never sent again, so a
   request that has sent one runs to its end and is answered as usual: a
   result means it ran. One stopped in time is refused with `-32800` (see
-  *Errors*).
+  *Errors*). The login before the first write is not part of it, so a
+  request can still be stopped there.
 * **A cancel names only a request sent before it**: the one in hand, or
   one still waiting its turn ahead of it, which is then refused when its
   turn comes, without running. A cancel for any other id is ignored: one

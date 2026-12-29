@@ -20,9 +20,9 @@ FEATURES:
   whole reply before you confirm. It can reply from your mailbox's own
   address, from the address the message was sent to (`--as-recipient`), or
   from one you name (`--from`), and to everyone on the message (`--all`). The
-  terminal UI cannot send yet. If keeping the copy or marking the
-  original fails, the reply has still been sent: mailctl says so, says what
-  went wrong, and exits 0. With it come:
+  terminal UI cannot send yet. If keeping the copy or marking the original
+  fails, the reply has still been sent: mailctl says so, says what went
+  wrong, and exits 0. With it come:
   * **a copy of what you send**, in your sent folder and marked as read
     ([#536]). The `sent_folder` setting (`MAILCTL_SENT_FOLDER` in the
     environment) names that folder where your mail server marks none, and
@@ -42,9 +42,9 @@ FEATURES:
   * new error codes for all of these, listed in
     [docs/ERROR-CODES.md][codes].
 * **The API can reply too: `mail.reply.plan` and `mail.reply.execute`**
-  ([#539]), offered where `initialize`'s `capabilities` has `send` true. Every
-  answer to the execute says whether the reply was sent, so a program using
-  the API need not guess before trying again: see *Sending a reply* in
+  ([#539]), offered where `initialize`'s `capabilities` has `send` true. Once
+  sending has begun, the answer says whether the reply was sent, so a program
+  need not guess before trying again: see *Sending a reply* in
   [docs/API.md][api].
 * **`mail view --json`, and the API's `mail.view`, say which address a
   message was sent to** ([#539]), in `sent_to`, so a program can offer to
@@ -52,6 +52,15 @@ FEATURES:
 
 BUG FIXES:
 
+* **In the API, cancelling a request while it waits for the password now
+  always stops it** ([#539]). Where the login was for the request's first
+  change, such as making a folder, the cancel was ignored, and the change was
+  still made if a password was then given. Now the request is refused as
+  cancelled, and nothing is changed.
+  * **Affected:** mailctl 1.2.1 or older, with a program that uses the API
+    and gives the password when asked. After the change was shown, the
+    connection had to be lost and the password refused, so that mailctl asked
+    for it again.
 * **If a folder is deleted and made again before you confirm a change,
   mailctl no longer changes the wrong message in it** ([#773]). A new
   folder numbers its messages from 1 again, so the number of the message you
