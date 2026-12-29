@@ -27,6 +27,7 @@ from textual.command import (
     DiscoveryHit,
     Hit,
     Hits,
+    Matcher,
     Provider,
 )
 from textual.containers import Horizontal, Vertical
@@ -1355,10 +1356,27 @@ class GatedCommands(Provider):
         return words
 
     # ------------------------------------------------------------------------
+    @staticmethod
+    def highlighted(matcher: Matcher, words: str) -> Text:
+        """``words`` with what matched marked. Textual's own ``highlight``
+        reads them as markup, and one may name an address."""
+        shown = Text(words)
+        _score, offsets = matcher.fuzzy_search.match(matcher.query, words)
+
+        for offset in offsets:
+            if not words[offset].isspace():
+                shown.stylize(
+                    matcher.match_style.rich_style, offset, offset + 1
+                )
+
+        return shown
+
+    # ------------------------------------------------------------------------
     async def discover(self) -> Hits:
         for item, target in self.entries():
             yield DiscoveryHit(
-                item.description,
+                # As text: a description may name an address.
+                Text(item.description),
                 self.runner(item, target),
                 text=item.description,
                 help=self.help(item),
@@ -1377,7 +1395,7 @@ class GatedCommands(Provider):
             if score > 0:
                 yield Hit(
                     score,
-                    matcher.highlight(item.description),
+                    self.highlighted(matcher, item.description),
                     self.runner(item, target),
                     text=item.description,
                     help=self.help(item),

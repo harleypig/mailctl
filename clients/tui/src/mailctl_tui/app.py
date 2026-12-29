@@ -156,8 +156,8 @@ class PasswordScreen(ModalScreen[str | None], ClosesOnce):
             if self.sent is not None:
                 yield Label(
                     Text(
-                        "The reply was sent. The password is only for "
-                        "its copy and mark."
+                        "Reply sent. The password is only to keep a "
+                        "copy and mark the original."
                         if self.sent
                         else "The reply is not sent yet. Sending it needs "
                         "the password."
@@ -191,9 +191,7 @@ class PasswordScreen(ModalScreen[str | None], ClosesOnce):
 
         # Not "send", which would read as sending the reply.
         return "Enter uses the password.\n" + (
-            "Escape skips the copy or the mark."
-            if self.sent
-            else "Escape sends nothing."
+            "Escape skips that." if self.sent else "Escape sends nothing."
         )
 
     # ------------------------------------------------------------------------
@@ -1774,8 +1772,8 @@ class MailctlApp(App[None]):
                 "The reply was sent, but its copy may not be kept if you "
                 "quit now."
                 if sending.handed_over
-                else "Your reply is being sent. If you quit now, nobody may "
-                "know whether it went.",
+                else "Your reply is being sent. If you quit now, you may "
+                "never know whether it was sent.",
                 about_sending=True,
             )
 
@@ -1794,9 +1792,15 @@ class MailctlApp(App[None]):
         if not form.changed():
             return None
 
+        if form.gone:
+            return QuitScreen(
+                "Your reply can't be sent, since the message it answers is "
+                "gone. Quitting prints its text in the terminal."
+            )
+
         return QuitScreen(
             "What you wrote is not kept anywhere.",
-            heading="Discard this message?",
+            heading="Discard this reply?",
             close="Keep writing  Esc",
         )
 
@@ -1811,6 +1815,9 @@ class MailctlApp(App[None]):
 
         sending = self.sending
         outcome = sending.end() if sending is not None else form.tried
+
+        if outcome is None and form.gone and form.changed():
+            outcome = Outcome.NOT_SENT
 
         if outcome is None:
             return ""
@@ -1853,20 +1860,21 @@ class MailctlApp(App[None]):
     # ------------------------------------------------------------------------
     def reply_stands(self) -> str:
         """What mailctl stopping means for the reply open: whether one
-        being sent went, and that its text is kept."""
+        being sent went, and that the text is kept where it did not."""
         form = self.reply_form()
 
         if form is None:
             return ""
 
-        kept = "The text of your reply is kept until you quit."
+        kept = "The text of your reply is kept while it is open."
 
         if self.sending is None:
             return kept
 
         self.sending.end()
+        became = f"{self.sending.in_a_line()}."
 
-        return f"{self.sending.in_a_line()}. {kept}"
+        return became if self.sending.went else f"{became} {kept}"
 
     # ------------------------------------------------------------------------
     def send_reply(self, sending: Sending, screen: ReviewScreen) -> None:
@@ -2019,7 +2027,12 @@ class MailctlApp(App[None]):
         prompt = str(params.get("prompt", ""))
         sending = self.sending
 
-        if sending is not None and sending.is_for(params.get("request")):
+        # A mailctl started again numbers its requests from the start.
+        if (
+            sending is not None
+            and sending.outcome is None
+            and sending.is_for(params.get("request"))
+        ):
             asks = PasswordScreen(prompt, sent=sending.handed_over)
 
         else:

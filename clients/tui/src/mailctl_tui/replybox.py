@@ -52,8 +52,12 @@ def _let_go(match: re.Match) -> str:
 
 # ----------------------------------------------------------------------------
 def held(text: str) -> str:
-    """``text`` as the box holds it."""
-    return UNSAFE_IN_BLOCK.sub(_hold, LINE_ENDS.sub("\n", text))
+    """``text`` as the box holds it. One of the characters it holds others
+    as is replaced: let go as it came, U+10F00A in a quoted line would end the
+    line, and the rest be sent as the user's own words."""
+    text = HELD.sub(SHOWN_AS, LINE_ENDS.sub("\n", text))
+
+    return UNSAFE_IN_BLOCK.sub(_hold, text)
 
 
 class ReplyText(TextArea):
@@ -101,6 +105,35 @@ class ReplyText(TextArea):
         edit.text = held(edit.text)
 
         return super().edit(edit)
+
+    # ------------------------------------------------------------------------
+    def on_focus(self) -> None:
+        self.keep_in_sight()
+
+    # ------------------------------------------------------------------------
+    def on_resize(self) -> None:
+        self.keep_in_sight()
+
+    # ------------------------------------------------------------------------
+    def on_text_area_changed(self) -> None:
+        self.keep_in_sight()
+
+    # ------------------------------------------------------------------------
+    def on_text_area_selection_changed(self) -> None:
+        self.keep_in_sight()
+
+    # ------------------------------------------------------------------------
+    def keep_in_sight(self) -> None:
+        """While it has the focus, the box and its cursor stay on the screen,
+        however many rows the form has above it."""
+        if self.has_focus:
+            self.call_after_refresh(self._into_sight)
+
+    # ------------------------------------------------------------------------
+    def _into_sight(self) -> None:
+        if self.has_focus:
+            self.scroll_visible(animate=False, immediate=True)
+            self.scroll_cursor_visible()
 
     # ------------------------------------------------------------------------
     def get_line(self, line_index: int) -> Text:

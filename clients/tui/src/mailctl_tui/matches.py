@@ -444,7 +444,10 @@ class ListSelect(Select[str]):
     def _setup_variables_for_options(self, options: Iterable[Any]) -> None:
         # No blank entry at the top: nothing chosen shows the prompt in the
         # cell, and the list holds only what can be chosen (#584).
-        self._options: list[tuple[Any, Any]] = list(options)
+        # As text: a folder or an address may read as markup.
+        self._options: list[tuple[Any, Any]] = [
+            (Text(words), key) for words, key in options
+        ]
         self._legal_values: set[Any] = {Select.NULL} | {
             value for _, value in self._options
         }

@@ -176,9 +176,12 @@ class ApiClient:
                 stderr=asyncio.subprocess.PIPE,
                 env=self._env,
                 limit=LINE_LIMIT,
-                # Ctrl+C in the user's editor, which has the terminal, ends
-                # what is in the TUI's own group (#540 - reply).
-                process_group=0,
+                # Ctrl+C in the user's editor ends what is in the TUI's own
+                # group (#540 - reply). A session, not a group alone: a
+                # password command that reads the terminal from a group in
+                # the background is stopped by the system, and mailctl with
+                # it; one with no terminal is refused at once.
+                start_new_session=True,
             )
 
         except OSError as exc:

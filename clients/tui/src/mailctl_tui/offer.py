@@ -824,6 +824,15 @@ COMMANDS: tuple[Command, ...] = (
     # its text, where ? is a letter.
     Command(REPLY, "ctrl+s", "review", "Review...", menu="Message"),
     Command(REPLY, "ctrl+e", "edit", "Edit in your editor", menu="Message"),
+    # The text box's own key too; how the quoted original is dropped.
+    Command(
+        REPLY,
+        "f7",
+        "select_text",
+        "Select all the text",
+        shown=False,
+        menu="Message",
+    ),
     Command(REPLY, "escape", "stop", "Stop", menu="Message", group=1),
     Command(REPLY, "escape", "back", "Cancel", menu="Message", group=1),
     # The whole reply before it goes, then what became of it. Sending is in
@@ -832,7 +841,11 @@ COMMANDS: tuple[Command, ...] = (
     Command(REPLY_REVIEW, "y", "send", "Send reply", key_only=True),
     Command(REPLY_REVIEW, "Y", "send_again", "Send anyway", key_only=True),
     Command(
-        REPLY_REVIEW, "p", "again", "Show the review again", menu="Message"
+        REPLY_REVIEW,
+        "p",
+        "again",
+        "Review it and send again",
+        menu="Message",
     ),
     Command(REPLY_REVIEW, "f", "fix", "Change the address", menu="Message"),
     Command(
@@ -1142,6 +1155,7 @@ KEY_WORDS = {
     "delete": "Delete",
     "f10": "F10",
     "f9": "F9",
+    "f7": "F7",
     "up": "Up",
     "down": "Down",
     "left": "Left",

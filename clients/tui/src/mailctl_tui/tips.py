@@ -158,7 +158,7 @@ MOVE_ALL = Tip(
     ((MAIL, "move_listed"),),
 )
 REPLY = Tip(
-    "Tip: {} answers the message; {} answers everyone on it.",
+    "Tip: {} replies to the message; {} to everyone on it.",
     ((MAIL, "reply"), (MAIL, "reply_all")),
 )
 ANSWER_AS = Tip(

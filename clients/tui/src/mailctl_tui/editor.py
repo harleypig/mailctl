@@ -215,7 +215,8 @@ def run(
     if same:
         if time.monotonic() - began < QUICK:
             form.show_status(
-                "An editor in its own window must be told to wait.", True
+                "Tell an editor with its own window to wait: code --wait.",
+                True,
             )
 
         return False
@@ -250,7 +251,7 @@ def run(
 @contextlib.contextmanager
 def ignoring_interrupt():
     """Ctrl+C ends nothing here while the editor has the terminal; mailctl,
-    in a process group of its own, does not get it. A handler, since a
+    in a session of its own, does not get it. A handler, since a
     signal ignored would be ignored by the editor too."""
     before = signal.signal(signal.SIGINT, lambda *_args: None)
 

@@ -70,12 +70,13 @@ def failed(code: str, message: str = "no, sorry", **changes) -> dict:
 
 MAYBE = failed("send_unconfirmed", sent=None)
 NOT_SENT = failed("send_refused")
-BROKEN = {**failed("internal", sent=None), "code": -32603}
+BROKEN = {"error": {"message": "broke"}, "code": -32603, "sent": None}
 
 
 # ----------------------------------------------------------------------------
 def part(name: str, done: str, state: bool | None, **changes) -> dict:
-    """A result whose ``copy`` or ``answered`` went wrong."""
+    """A result whose ``copy`` or ``answered`` went wrong: ``reason`` is
+    then the error's code, as the API has it."""
     error = {
         "message": "that folder is full",
         "code": f"{name}_failed",
@@ -83,7 +84,11 @@ def part(name: str, done: str, state: bool | None, **changes) -> dict:
         **changes,
     }
 
-    return {"result": {name: {done: state, "error": error}}}
+    return {
+        "result": {
+            name: {done: state, "reason": error["code"], "error": error}
+        }
+    }
 
 
 # ----------------------------------------------------------------------------
@@ -136,8 +141,8 @@ async def test_the_review_shows_the_plan(scene):
         assert 'To       ann@shop.example "Ann Buyer"' in shown
         assert "Cc       Nobody" in shown
         assert "Subject  Re: from the plan" in shown
-        assert "Copy     Kept in INBOX.Sent" in shown
-        assert "Answered The original is marked answered" in shown
+        assert "Copy     Will be kept in INBOX.Sent" in shown
+        assert "Answered The original will be marked answered" in shown
         body = rows(screen, "review-body")
         assert body.startswith("Hello\n\nOn Wed 17 Dec")
         assert "> Hello, 40 units?" in body
@@ -279,7 +284,7 @@ async def test_an_alias_listed_has_no_mark(scene):
         screen = await reviewed(pilot, app, "A")
         shown = words(screen, "review-rows")
         assert shown.count("!") == 1
-        order = ["Yours: you can send", "(Delivered-To)", "send_as"]
+        order = ["(Delivered-To)", "looks like yours", "send_as"]
         places = [shown.index(each) for each in order]
         assert places == sorted(places)
         await pilot.press("escape")
@@ -338,10 +343,10 @@ async def test_the_first_cautions_need_no_scrolling(scene):
         shown = " ".join(drawn(app).split())
         text = words(screen, "review-rows")
         assert "may have been sent" in shown
-        assert "Yours: you can send" in shown
+        assert "it looks like yours" in shown
         places = [
             text.index(each)
-            for each in ("may have been sent", "Yours: you", "Not ann@")
+            for each in ("may have been sent", "like yours", "Not ann@")
         ]
         assert places == sorted(places)
 
@@ -556,7 +561,7 @@ async def test_a_reply_not_sent(scene):
         assert title(screen) == "Not sent"
         places = [
             shown.index(each)
-            for each in ("Nothing went", "kept until", "no, sorry")
+            for each in ("Nothing went", "kept while", "no, sorry")
         ]
         assert places == sorted(places)
         assert "shows the review again" in shown
@@ -638,9 +643,9 @@ async def test_the_check_is_offered_and_its_limit_said(scene, code):
 
     async with app.run_test(size=SIZE) as pilot:
         screen = await sent(pilot, app)
-        assert "does not try the server that sends" in words(
-            screen, "review-rows"
-        )
+        said = words(screen, "review-rows")
+        assert "does not try the server that sends" in said
+        assert "sending can still fail" in said
         await pilot.press("c")
         await reach(pilot, app, ConnectionCheck)
         await pilot.press("escape")
@@ -960,7 +965,7 @@ async def test_the_password_asked_for_after_it_has_gone(scene):
         screen = await reviewed(pilot, app)
         await pilot.press("y")
         await reach(pilot, app, PasswordScreen)
-        assert "reply was sent" in words(app.screen, "stands")
+        assert "Reply sent" in words(app.screen, "stands")
         await pilot.press("escape")
         await settle(pilot, lambda: app.screen is screen)
         await over(pilot, app)
@@ -1313,7 +1318,7 @@ async def test_the_small_screens_questions(scene):
         await pilot.press("n")
         await reach(pilot, app, ReplyScreen)
 
-        for says in ("not sent yet", "reply was sent"):
+        for says in ("not sent yet", "Reply sent"):
             await review(pilot, app)
             await pilot.press("y")
             await reach(pilot, app, PasswordScreen)

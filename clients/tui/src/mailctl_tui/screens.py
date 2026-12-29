@@ -946,7 +946,7 @@ class MailScreen(Framed):
         ):
             return "sent to your mailbox's own address; r replies."
 
-        return "no header says who it was sent to; r replies."
+        return "no header says which address it was sent to; r replies."
 
     # ------------------------------------------------------------------------
     def pane_with_focus(self) -> str:
@@ -3135,6 +3135,7 @@ class MailScreen(Framed):
         reply = await self.mailctl.logging_in(
             lambda: client.request(method, params, "Marking the message"),
             None,
+            again=not method.endswith(".execute"),
         )
 
         # As in ``ask``: the app is ending, and its widgets may be gone.
@@ -4500,13 +4501,20 @@ class MailScreen(Framed):
 
             return
 
-        then = (
-            "No reply can be started until mailctl's send_as setting is "
-            "corrected. mailctl reads it as it starts, so correct it, then "
-            "quit and start the TUI again."
-            if render.error_code(closed.refusal) == "setting_invalid"
-            else ""
-        )
+        code = render.error_code(closed.refusal)
+        then = ""
+
+        if code == "setting_invalid":
+            then = (
+                "No reply can be started until mailctl's send_as setting is "
+                "corrected. mailctl reads it as it starts, so correct it, "
+                "then quit and start the TUI again."
+            )
+
+        elif code in LIST_STALE:
+            reload = key_words(command(MAIL, "reload").key or "")
+            then = f"The list is out of date; {reload} reloads it."
+
         self.failed(
             closed.refusal, "Reply", "Couldn't start the reply", "r", then
         )

@@ -40,10 +40,16 @@ __all__ = ["Closed", "DiscardScreen", "ReplyScreen"]
 # The value of the From list's last entry, which no address is.
 ANOTHER = "\x00 another"
 
+CORRECT_IT = "it, or take it out"
+
 # Under a field that mailctl refused, by the field.
 FIELDS = ("from", "to", "cc")
 
 NOTHING_WRITTEN = "nothing is written yet."
+
+# The codes of a refusal that no second try can change: the message answered
+# is not there any more.
+GONE = ("uidvalidity_changed", "no_such_message")
 
 
 @dataclass(frozen=True)
@@ -65,10 +71,25 @@ class DiscardScreen(Popup):
     CLOSE = "Keep writing  Esc"
 
     # ------------------------------------------------------------------------
-    def __init__(self) -> None:
+    def __init__(
+        self, tried: Outcome | None = None, maybe: bool = False
+    ) -> None:
+        """``tried``, what became of the last try from the form; ``maybe``,
+        whether one to this message may have been sent."""
+        lost = "What you wrote is not kept anywhere."
+
+        if tried is not None:
+            lost = (
+                "A reply may have been sent. This text may be the only "
+                "record of it."
+                if maybe
+                else "Your reply was not sent, and its text is not kept "
+                "anywhere."
+            )
+
         super().__init__(
-            "Discard this message?",
-            [("discard-lost", "What you wrote is not kept anywhere.")],
+            "Discard this reply?",
+            [("discard-lost", lost)],
             (("discard", "Discard  y"),),
         )
 
@@ -132,9 +153,7 @@ class ReplyFields(ScrollPane, can_focus=False):
             with Horizontal(classes="field"):
                 yield Static(label, classes="label", markup=False)
                 yield ReplyField(
-                    value=", ".join(reply.addresses(given.get("to")))
-                    if ident == "to"
-                    else "",
+                    value=reply.first_to(given) if ident == "to" else "",
                     id=ident,
                 )
                 yield Static(
@@ -236,11 +255,17 @@ class ReplyScreen(Framed):
         border-top: solid $primary;
         padding: 0 1;
     }
+    /* Compact, a button is one row; Textual's ansi themes give a disabled
+       or a pressed one a border all the same. */
     ReplyScreen #reply-actions Button {
         margin-right: 2;
+        border: none !important;
     }
     ReplyScreen #reply-actions .-not-now {
         text-style: dim;
+    }
+    ReplyScreen #reply-actions .-not-now:focus {
+        text-style: dim reverse;
     }
     ReplyScreen #reply-fields:disabled, ReplyScreen #reply-actions:disabled {
         opacity: 100%;
@@ -270,6 +295,9 @@ class ReplyScreen(Framed):
         # How the screen closes once it is the one in front again.
         self.closing: Closed | None = None
         self.planning = False
+        # Whether the message answered is known to be gone, so that nothing
+        # written here can be sent.
+        self.gone = False
 
     # ------------------------------------------------------------------------
     @property
@@ -344,7 +372,6 @@ class ReplyScreen(Framed):
         """The form, from what mailctl said of the reply."""
         self.given = given
         self.copies = Copies(given)
-        self.opened_text = reply.quoted_original(given.get("quote"))
         choices = [str(each["address"]) for each in from_choices(given)]
         own = [
             str(each["address"])
@@ -360,11 +387,13 @@ class ReplyScreen(Framed):
         await self.query_one("#reply-form").mount(
             ReplyFields(given, sender, self.to_all)
         )
+        text = self.query_one(ReplyText)
+        # As the box gives it back, which may not be as mailctl gave it.
+        self.opened_text = text.written
         self.query_one("#reply-actions").disabled = False
         self.show_tip_prompt()
         self.refill()
         self.show_all()
-        text = self.query_one(ReplyText)
 
         if sender is None:
             start: Widget = self.query_one("#from")
@@ -446,7 +475,8 @@ class ReplyScreen(Framed):
     # ------------------------------------------------------------------------
     @property
     def to_changed(self) -> bool:
-        return not reply.same_people(self.value("to"), self.copies.asked_for)
+        # Never by its pieces: the sender chose what the form put there.
+        return self.value("to") != reply.first_to(self.given or {})
 
     # ------------------------------------------------------------------------
     def text_changed(self) -> bool:
@@ -460,7 +490,10 @@ class ReplyScreen(Framed):
 
         return (
             self.text_changed()
-            or reply.typed_in(self.value("to"), self.copies.asked_for)
+            or (
+                self.to_changed
+                and reply.typed_in(self.value("to"), self.copies.asked_for)
+            )
             or reply.typed_in(self.value("cc"), self.copies.placed)
         )
 
@@ -489,6 +522,7 @@ class ReplyScreen(Framed):
         widget = self.query_one(f"#{ident}", Static)
         widget.update(Text(words))
         widget.set_class(bool(words), "-shown")
+        self.query_one(ReplyText).keep_in_sight()
 
     # ------------------------------------------------------------------------
     def show_title(self) -> None:
@@ -505,6 +539,9 @@ class ReplyScreen(Framed):
         )
         sheet = Sheet(self.columns)
 
+        if self.gone:
+            sheet.warn(self.gone_words())
+
         for words in reply.earlier_words(self.past):
             sheet.warn(words)
 
@@ -515,6 +552,18 @@ class ReplyScreen(Framed):
         sheet = Sheet(self.columns)
         sheet.words("Subject", one_line(str(given.get("subject") or "")))
         self.query_one("#reply-subject", Static).update(Text(sheet.text()))
+
+    # ------------------------------------------------------------------------
+    def gone_words(self) -> str:
+        editing = "Ctrl+E opens it in your editor, and " * bool(
+            editor.command()
+        )
+
+        return (
+            "The message you are answering is gone, so this reply can't be "
+            f"sent. Save its text elsewhere: {editing}quitting prints it in "
+            "the terminal."
+        )
 
     # ------------------------------------------------------------------------
     def show_from(self) -> None:
@@ -539,6 +588,12 @@ class ReplyScreen(Framed):
                         sheet.row("", fold(address, sheet.room, ""))
 
                     sheet.words("", reply.from_hint(each))
+                    alias = reply.alias_hint(
+                        each, from_choices(self.given or {})
+                    )
+
+                    if alias:
+                        sheet.words("", alias)
 
         self.put("from-says", sheet.text())
 
@@ -668,14 +723,15 @@ class ReplyScreen(Framed):
 
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
-        if action in ("review", "edit") and (
+        if action in ("review", "edit", "select_text") and (
             self.given is None or self.wait is not None or self.planning
         ):
             return False
 
         if action == "review":
             return (
-                self.text_changed()
+                not self.gone
+                and self.text_changed()
                 and bool(self.written.strip())
                 and bool(self.sender)
             )
@@ -691,6 +747,9 @@ class ReplyScreen(Framed):
             return "the reply is still being opened."
 
         if action == "review":
+            if self.gone:
+                return "the message is gone, so this can't be sent."
+
             if not self.sender:
                 return "choose the address to send from first."
 
@@ -741,7 +800,9 @@ class ReplyScreen(Framed):
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="discarding")
     async def ask_discard(self) -> None:
-        if await self.question(DiscardScreen()):
+        asked = DiscardScreen(self.tried, bool(self.past.maybe))
+
+        if await self.question(asked):
             self.close(Closed())
 
     # ------------------------------------------------------------------------
@@ -854,7 +915,10 @@ class ReplyScreen(Framed):
 
         elif code in ("address_invalid", "no_sender"):
             self.refuse(
-                {"from": "This can't be used as an address to send from."}
+                {
+                    "from": "This can't be used as an address to send from. "
+                    "Choose or type another."
+                }
             )
 
         elif code == "no_recipients":
@@ -863,14 +927,15 @@ class ReplyScreen(Framed):
         elif code == "recipient_unreadable" and self.unreadable(exc):
             return
 
-        elif code in ("uidvalidity_changed", "no_such_message"):
+        elif code in GONE:
+            self.gone = True
+            self.show_title()
+            self.show_review()
             self.failed(
                 exc,
                 "Review the reply",
                 "Couldn't prepare the review",
-                then="The message you are answering is gone from where it "
-                "was, so mailctl can't reply to it. Your text is still "
-                "here.",
+                then=self.gone_words(),
             )
 
         else:
@@ -977,12 +1042,19 @@ class ReplyScreen(Framed):
             found["to"] = list(people)
 
         words = {
-            name: f"The mail server refused {reply.listed(named)}."
+            name: f"The mail server refused {reply.listed(named)}. Correct "
+            f"{'them, or take them out' if len(named) > 1 else CORRECT_IT}."
             for name, those in found.items()
             if (named := [one_line(each) for each in those])
         }
 
         return words, "to" if people[0] in found["to"] else "cc"
+
+    # ------------------------------------------------------------------------
+    def action_select_text(self) -> None:
+        box = self.query_one(ReplyText)
+        box.focus()
+        box.select_all()
 
     # ------------------------------------------------------------------------
     def action_edit(self) -> None:

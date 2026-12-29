@@ -63,10 +63,10 @@ SENDING_LONG = (
     "message. The other sections open meanwhile, but what you ask for there "
     "waits for this."
 )
-KEPT = "Your text is kept until you quit."
+KEPT = "Your text is kept while this reply is open."
 CHECK = (
     "c checks the connection. It does not try the server that sends mail, so "
-    "it can find nothing wrong and sending still fail."
+    "sending can still fail when it finds nothing wrong."
 )
 QUIT_PRINTS = (
     "Correct the password setting, quit, and start the TUI again. Quitting "
@@ -138,6 +138,26 @@ class Sending:
         return found if isinstance(found, dict) else {}
 
     # ------------------------------------------------------------------------
+    def left_out(self, name: str) -> str | None:
+        """Why the plan had left this part out; None where it had not. One
+        that failed gives its error's code as its ``reason``."""
+        part = self.part(name)
+        reason = part.get("reason")
+
+        if reason is None or part.get("error") is not None:
+            return None
+
+        return str(reason)
+
+    # ------------------------------------------------------------------------
+    def settled(self, name: str, done: str) -> bool:
+        """Whether this part owes nothing: done, or never planned."""
+        return (
+            self.part(name).get(done) is True
+            or self.left_out(name) is not None
+        )
+
+    # ------------------------------------------------------------------------
     @property
     def marked(self) -> bool:
         return self.part("answered").get("marked") is True
@@ -153,10 +173,8 @@ class Sending:
         if self.outcome is Outcome.SENT_REST_UNKNOWN:
             return True
 
-        return self.outcome is Outcome.SENT and not all(
-            self.part(part).get(done) is True
-            or self.part(part).get("reason") is not None
-            for part, done in (("copy", "kept"), ("answered", "marked"))
+        return self.outcome is Outcome.SENT and not (
+            self.settled("copy", "kept") and self.settled("answered", "marked")
         )
 
     # ------------------------------------------------------------------------
@@ -180,10 +198,9 @@ class Sending:
 
         self.answer = answer
         self.outcome = reply.judge(answer, self.handed_over)
-        owed = self.part("answered")
         self.past.note(
             self.outcome,
-            owed.get("marked") is True or owed.get("reason") is not None,
+            self.settled("answered", "marked"),
             datetime.now().strftime("%H:%M"),
         )
 
@@ -234,13 +251,15 @@ class Sending:
             return "Sent, but not all was done: don't send it again."
 
         if self.outcome is Outcome.MAYBE:
-            return "It may have been sent: ask before you send again."
+            return (
+                "May have been sent: ask the recipient before sending again."
+            )
 
         if self.outcome is Outcome.NOT_SENT and self.earlier:
             return (
-                "Not sent, but an earlier reply may have been."
+                "Not sent now, but an earlier reply may have been sent."
                 if self.past.maybe
-                else "Not sent, but an earlier reply was."
+                else "Not sent now, but an earlier reply was sent."
             )
 
         return ""
@@ -267,6 +286,12 @@ def exit_text(
 
         if sending is not None and not sending.kept:
             written = str(sending.plan.get("body") or "")
+
+        if written:
+            lines = [
+                "Your reply was sent. A copy may not have been kept, so here "
+                "is its text:"
+            ]
 
     if written:
         lines += ["", block(written).rstrip("\n")]
@@ -343,8 +368,10 @@ class ReviewScreen(Framed):
         border-top: solid $primary;
         padding: 0 1;
     }
+    /* As on the form (ReplyScreen). */
     ReviewScreen #review-actions Button {
         margin-right: 2;
+        border: none !important;
     }
     ReviewScreen #review-actions:disabled {
         opacity: 100%;
@@ -362,7 +389,7 @@ class ReviewScreen(Framed):
         ("back", "Back  Esc"),
         ("try_to_stop", "Try to stop  Esc"),
         ("send", "Send reply  y"),
-        ("again", "Show the review again  p"),
+        ("again", "Review it and send again  p"),
         ("fix", "Change the address  f"),
         ("check", "Check the connection  c"),
     )
@@ -516,8 +543,8 @@ class ReviewScreen(Framed):
         """The tip row: how many rows to check, and how many are further
         down than the screen shows."""
         if self.state == self.SENDING:
-            handed = self.sending is not None and self.sending.handed_over
-            self.show_prompt("" if handed else "Esc tries to stop it.")
+            stops = self.check_action("try_to_stop", ()) is True
+            self.show_prompt("Esc tries to stop it." if stops else "")
 
             return
 
@@ -572,12 +599,12 @@ class ReviewScreen(Framed):
         rows = reply.review_rows(self.plan, self.draft)
         source = self.source()
 
-        if self.past.maybe:
-            to = reply.addresses(self.people("to"))
+        to = reply.addresses(self.people("to"))
+        asked = one_line(to[0]) if len(to) == 1 else "the recipients"
+
+        for words in reply.earlier_words(self.past):
             sheet.warn(
-                f"{reply.earlier_words(self.past)[0]} Ask "
-                f"{one_line(to[0]) if len(to) == 1 else 'the recipients'} "
-                "first."
+                f"{words} Ask {asked} first." if "may have" in words else words
             )
 
         sheet.words("From", one_line(str(source.get("address") or "")))
@@ -594,15 +621,10 @@ class ReviewScreen(Framed):
 
         cautioned(rows.sender)
 
-        if source.get("documented") == "needs_host_setting":
-            sheet.words(
-                "",
-                "Your host may refuse this address until a setting there "
-                "is on.",
-            )
-
-            if source.get("reference"):
-                sheet.words("", one_line(str(source["reference"])))
+        # Caution 2 has said it of one the host does not allow.
+        if source.get("documented") != "not_allowed":
+            for words in self.host_words():
+                sheet.words("", words)
 
         own = [
             one_line(str(each.get("address")))
@@ -625,7 +647,7 @@ class ReviewScreen(Framed):
         copy = self.plan.get("copy") or {}
         sheet.words(
             "Copy",
-            f"Kept in {one_line(str(copy.get('folder') or 'Sent'))}"
+            f"Will be kept in {one_line(str(copy.get('folder') or 'Sent'))}"
             if copy.get("reason") is None
             else reply.not_kept(copy.get("reason")),
         )
@@ -633,13 +655,32 @@ class ReviewScreen(Framed):
         reason = (self.plan.get("answered") or {}).get("reason")
         sheet.words(
             "Answered",
-            "The original is marked answered"
+            "The original will be marked answered"
             if reason is None
             else reply.not_marked(reason),
         )
         self.whole_lists(sheet)
 
         return "Send this reply?"
+
+    # ------------------------------------------------------------------------
+    def host_words(self) -> list[str]:
+        """What the mail host documents against the address it is from, and
+        where."""
+        source = self.source()
+        said = {
+            "needs_host_setting": "Your host may refuse this address until a "
+            "setting there is on.",
+            "not_allowed": "Your host's documentation says it refuses this "
+            "address.",
+        }.get(str(source.get("documented")))
+
+        if said is None:
+            return []
+
+        link = one_line(str(source.get("reference") or ""))
+
+        return [said, link] if link else [said]
 
     # ------------------------------------------------------------------------
     def people_rows(self, sheet: Sheet, label: str, name: str) -> None:
@@ -752,15 +793,15 @@ class ReviewScreen(Framed):
             return "Reply sent"
 
         copy = sending.part("copy")
-        only = "This text is the only copy. It goes when you leave."
+        only = "This text is the only copy. It is lost when you leave."
         folder = one_line(str(copy.get("folder") or "Sent"))
         why = self.why_failed(copy)
 
         if copy.get("kept") is True:
             sheet.words("Copy", f"Kept in {folder}")
 
-        elif copy.get("reason") is not None:
-            sheet.words("Copy", reply.not_kept(copy["reason"]))
+        elif sending.left_out("copy") is not None:
+            sheet.words("Copy", reply.not_kept(sending.left_out("copy")))
             sheet.words("", only)
 
         elif copy.get("kept") is False:
@@ -782,8 +823,11 @@ class ReviewScreen(Framed):
         if answered.get("marked") is True:
             sheet.words("Answered", "The original is marked answered")
 
-        elif answered.get("reason") is not None:
-            sheet.words("Answered", reply.not_marked(answered["reason"]))
+        elif sending.left_out("answered") is not None:
+            sheet.words(
+                "Answered",
+                reply.not_marked(sending.left_out("answered"), sent=True),
+            )
 
         elif answered.get("marked") is False:
             sheet.words("Answered", "The original is not marked answered")
@@ -824,6 +868,10 @@ class ReviewScreen(Framed):
         else:
             sheet.say("Nothing went to anybody.")
 
+        if code == "sender_refused":
+            for words in self.host_words():
+                sheet.say(words)
+
         sheet.say(KEPT)
 
         if code in retry.PASSWORD_CODES:
@@ -861,6 +909,10 @@ class ReviewScreen(Framed):
         for words in sending.earlier:
             sheet.warn(words)
 
+        sheet.say(
+            "If they have it, discard this reply. If not, send it again from "
+            "the form."
+        )
         sheet.say(KEPT)
         sheet.say("Esc goes back to the form.")
         self.said(sheet, sending.answer)
@@ -939,6 +991,9 @@ class ReviewScreen(Framed):
     def reworded(self, action: str) -> str:
         if action == "back" and self.state == self.OVER and self.went:
             return "Done"
+
+        if action == "send" and self.marks:
+            return "Send anyway"
 
         return ""
 

@@ -29,8 +29,10 @@ __all__ = [
     "Sheet",
     "account_rows",
     "addresses",
+    "alias_hint",
     "count_words",
     "earlier_words",
+    "first_to",
     "form_rows",
     "from_hint",
     "holds",
@@ -59,6 +61,9 @@ __all__ = [
 BREAKS = re.compile("\r(?!\n)|[\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")
 
 SEPARATORS = re.compile(r"[,;]")
+
+# What a field is made of: a comma inside quotes separates nothing.
+TOKENS = re.compile(r'"(?:[^"\\]|\\.)*"|[,;]|[^,;"]+|"', re.DOTALL)
 
 # A field with one of the first may hold a comma that separates nothing; one
 # with any of the second may hold more than addresses alone.
@@ -140,6 +145,27 @@ def tidied(field: str) -> str:
 
 
 # ----------------------------------------------------------------------------
+def first_to(start: dict) -> str:
+    """To as the form fills it in."""
+    return ", ".join(addresses(start.get("to")))
+
+
+# ----------------------------------------------------------------------------
+def parted(field: str) -> list[str]:
+    """``field``'s pieces, and between each two what separates them."""
+    parts = [""]
+
+    for token in TOKENS.findall(field):
+        if token in (",", ";"):
+            parts += [token, ""]
+
+        else:
+            parts[-1] += token
+
+    return parts
+
+
+# ----------------------------------------------------------------------------
 def pieces(field: str) -> list[str]:
     """What stands between a field's commas and semicolons."""
     field = tidied(field)
@@ -147,7 +173,7 @@ def pieces(field: str) -> list[str]:
     if not field:
         return []
 
-    return [piece.strip() for piece in SEPARATORS.split(field)]
+    return [piece.strip() for piece in parted(field)[::2]]
 
 
 # ----------------------------------------------------------------------------
@@ -311,7 +337,7 @@ class Copies:
 # ----------------------------------------------------------------------------
 def without(field: str, address: str) -> str:
     """``field`` less the piece that is ``address``; the rest as typed."""
-    parts = re.split(r"([,;])", field)
+    parts = parted(field)
 
     for index in range(0, len(parts), 2):
         if same(parts[index].strip(), address):
@@ -439,7 +465,8 @@ def places_words(places: list[int], field: str) -> str:
 
     return (
         f"The {listed([nth(place) for place in places])} "
-        f"address{'es' if many else ''} in {field} can't be read."
+        f"address{'es' if many else ''} in {field} can't be read. "
+        f"Correct {'them' if many else 'it'}."
     )
 
 
@@ -458,7 +485,7 @@ def from_hint(choice: dict | None) -> str:
     """What the form says under From of ``choice``, or of an address
     typed by hand."""
     if choice is None:
-        return "The review will say what your host documents of this address."
+        return "The review will say what your host says about this address."
 
     if choice.get("own"):
         whose = "Your mailbox's own address."
@@ -473,14 +500,31 @@ def from_hint(choice: dict | None) -> str:
         "allowed": "",
         "needs_host_setting": "Your host may refuse it until a setting "
         "there is on.",
-        "not_allowed": "Your host's documentation says it refuses it. You "
-        "can still try.",
+        "not_allowed": "Your host's documentation says it refuses this "
+        "address. You can still try.",
     }.get(
         str(choice.get("documented")),
         "Your host does not say whether it allows it.",
     )
 
     return f"{whose} {said}".strip()
+
+
+# ----------------------------------------------------------------------------
+def alias_hint(chosen: dict, choices: list[dict]) -> str:
+    """Which address the message was sent to, where the mailbox's own is
+    ``chosen`` and it was not that one."""
+    if not chosen.get("own") or chosen.get("header"):
+        return ""
+
+    for each in choices:
+        if each.get("header") and not each.get("own"):
+            return (
+                f"This was sent to {one_line(str(each['address']))}; choose "
+                "it here to reply from it."
+            )
+
+    return ""
 
 
 # ----------------------------------------------------------------------------
@@ -598,8 +642,8 @@ def answers_elsewhere(start: dict, to: list[str], back: str) -> list[Caution]:
 
 
 # ----------------------------------------------------------------------------
-def not_read(entries: list[str], field: str, back: str) -> list[Caution]:
-    """Caution 5, for the entries of ``field`` that could not be read."""
+def not_read(entries: list[str], back: str) -> list[Caution]:
+    """Caution 5, for the entries of a field that could not be read."""
     if not entries:
         return []
 
@@ -632,17 +676,15 @@ def left_out(people: list[str], start: dict, back: str) -> list[Caution]:
 
     alike = len(set(named)) == 1
     ending = f" ({named[0]})" if alike and named[0] else ""
-    yours = (
-        f"Not yours: {back}type it in Cc. Yours: nothing to do now.{ending}"
-    )
 
     if len(people) == 1:
         return [
             Caution(
                 9,
                 f"{one_line(people[0])} won't get this reply. The message "
-                "says it was delivered there, so it looks like yours. "
-                f"{yours}",
+                "says it was delivered there, so it looks like yours. If "
+                "this is your address, do nothing. If it is someone else's, "
+                f"{back}add it to Cc.{ending}",
             )
         ]
 
@@ -650,7 +692,9 @@ def left_out(people: list[str], start: dict, back: str) -> list[Caution]:
         Caution(
             9,
             "They won't get this reply. The message says it was delivered "
-            f"to them, so they look like yours. {yours}",
+            "to them, so they look like yours. If these are your "
+            f"addresses, do nothing. If they are someone else's, {back}add "
+            f"them to Cc.{ending}",
             tuple(
                 one_line(each)
                 + (f" ({header})" if header and not alike else "")
@@ -661,28 +705,38 @@ def left_out(people: list[str], start: dict, back: str) -> list[Caution]:
 
 
 # ----------------------------------------------------------------------------
-def moved_to_cc(people: list[str], back: str) -> list[Caution]:
+def moved_to_cc(people: list[str], start: dict, back: str) -> list[Caution]:
     """Caution 11: whoever is in Cc because To changed; ``back`` ends in
     "take", said before "it out" or "them out"."""
     if not people:
         return []
 
+    authors = addresses(start.get("author"))
+    wrote = all(among(each, authors) for each in people)
     asks = "the message asks for replies there."
 
     if len(people) == 1:
+        named = one_line(people[0])
+        now = (
+            f"{named}, who wrote it, is now in Cc."
+            if wrote
+            else f"{named} is now in Cc: {asks}"
+        )
+
         return [
-            Caution(
-                11,
-                f"{one_line(people[0])} is now in Cc: {asks} {back} it out "
-                "if it should not get this one.",
-            )
+            Caution(11, f"{now} {back} it out if it should not get this one.")
         ]
+
+    now = (
+        "These wrote it, and are now in Cc."
+        if wrote
+        else f"These are now in Cc: {asks}"
+    )
 
     return [
         Caution(
             11,
-            f"These are now in Cc: {asks} {back} them out if they should "
-            "not get this one.",
+            f"{now} {back} them out if they should not get this one.",
             tuple(one_line(each) for each in people),
         )
     ]
@@ -695,8 +749,8 @@ def send_as_line(cautions: Iterable[Caution]) -> str:
     row = "these rows" if numbers >= {7, 9} else "this row"
 
     return (
-        f"To stop {row}, list the address in mailctl's send_as setting. "
-        "That counts from the next start."
+        f"To stop {row} from the next start, add the address to send_as in "
+        "mailctl's config.toml."
     )
 
 
@@ -720,8 +774,8 @@ def form_rows(
             under_to.append(
                 Caution(
                     3,
-                    "Nobody can be read from the message to reply to. Type "
-                    "an address.",
+                    "No address to reply to can be read from the message. "
+                    "Type one.",
                 )
             )
 
@@ -731,15 +785,16 @@ def form_rows(
             under_to.append(unread_reply_to("Change To if you know it."))
 
         under_to += not_read(
-            texts(start.get("unreadable")), "To", "Type it in To."
+            texts(start.get("unreadable")), "Type the right address in To."
         )
 
     if ticked:
         under_cc += not_read(
-            texts(start.get("others_unreadable")), "Cc", "Type it in Cc."
+            texts(start.get("others_unreadable")),
+            "Type the right address in Cc.",
         )
         under_cc += left_out(nobodys(start, [sender], cc), start, "")
-        under_cc += moved_to_cc(moved, "Take")
+        under_cc += moved_to_cc(moved, start, "Take")
 
     return under_to, under_cc
 
@@ -792,13 +847,14 @@ def not_kept(reason: object) -> str:
 
 
 # ----------------------------------------------------------------------------
-def not_marked(reason: object) -> str:
+def not_marked(reason: object, sent: bool = False) -> str:
     why = reason_words(reason)
+    lacks = "is not" if sent else "won't be"
 
     return (
-        f"The original won't be marked: {why}"
+        f"The original {lacks} marked: {why}"
         if why
-        else "The original won't be marked answered."
+        else f"The original {lacks} marked answered."
     )
 
 
@@ -840,9 +896,9 @@ def review_rows(plan: dict, draft: Draft) -> Rows:
         sender.append(
             Caution(
                 7,
-                "The message says it was delivered to this address, so it "
-                "looks like yours. Yours: you can send. Not yours: Esc goes "
-                f"back to choose another. ({one_line(str(source['header']))})",
+                "The message says it was delivered to this address "
+                f"({one_line(str(source['header']))}), so it looks like "
+                "yours. If it is not, Esc goes back to choose another.",
             )
         )
 
@@ -863,8 +919,7 @@ def review_rows(plan: dict, draft: Draft) -> Rows:
             for each, field in zip(unread, where, strict=False)
             if field != "cc"
         ],
-        "To",
-        "Esc goes back to type it in To.",
+        "Esc goes back to type the right address in To.",
     )
 
     if plan.get("only_to_self"):
@@ -887,14 +942,15 @@ def review_rows(plan: dict, draft: Draft) -> Rows:
 
     under_cc += not_read(
         unread_cc,
-        "Cc",
-        "Esc goes back to type it in Cc, unless you have."
+        "If you have not typed the right address in Cc, Esc goes back to do "
+        "it."
         if draft.cc_given
-        else "Esc goes back to type it in Cc.",
+        else "Esc goes back to type the right address in Cc.",
     )
     under_cc += left_out(lost, start, "Esc goes back to ")
     under_cc += moved_to_cc(
         [each for each in draft.moved if among(each, cc)],
+        start,
         "Esc goes back to take",
     )
 
@@ -905,7 +961,7 @@ def review_rows(plan: dict, draft: Draft) -> Rows:
         tuple(sender),
         tuple(under_to),
         tuple(under_cc),
-        (Caution(8, "No copy of this reply will be there afterwards."),)
+        (Caution(8, "There will be no copy of this reply once it is sent."),)
         if reason is not None
         else (),
     )

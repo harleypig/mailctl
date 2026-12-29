@@ -493,7 +493,8 @@ async def test_unreadable_addresses_are_named_by_place(scene):
         await pilot.press("ctrl+s")
         await settle(pilot, lambda: "cc" in form.refused)
         assert (
-            words(form, "cc-says") == "! The 2nd address in Cc can't be read."
+            words(form, "cc-says")
+            == "! The 2nd address in Cc can't be read. Correct it."
         )
         assert words(form, "to-says") == ""
         await settle(pilot, lambda: form.focused.id == "cc")
@@ -543,9 +544,8 @@ async def test_a_refused_plan_leaves_the_text(scene, code, row, focus):
             await reach(pilot, app, ErrorScreen)
 
             if code != "unforeseen":
-                assert "Your text is still here" in words(
-                    app.screen, "error-then"
-                )
+                said = words(app.screen, "error-then")
+                assert "Save its text elsewhere" in said
 
             await pilot.press("escape")
             await reach(pilot, app, ReplyScreen)
@@ -663,7 +663,7 @@ async def test_nobody_to_reply_to(scene):
     async with app.run_test(size=SIZE) as pilot:
         form = await form_open(pilot, app)
         assert form.focused.id == "to"
-        assert "Type an address" in words(form, "to-says")
+        assert "Type one" in words(form, "to-says")
         assert "can't be read" in words(form, "reply-title")
 
 
@@ -681,6 +681,7 @@ async def test_f10_opens_the_forms_menu(scene, monkeypatch):
         assert [each.command.description for each in app.screen.entries()] == [
             "Review...",
             "Edit in your editor",
+            "Select all the text",
             "Cancel",
         ]
 
@@ -943,8 +944,8 @@ async def test_whoever_is_left_out_for_a_header(scene):
         order = [
             f"! {ALIAS} won't get this reply",
             "The message says it was delivered there",
-            "type it in Cc",
-            "nothing to do now",
+            "If this is your address, do nothing",
+            "add it to Cc",
             "(Envelope-to)",
             "send_as",
         ]

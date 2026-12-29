@@ -10,20 +10,24 @@ PLAN = "mail.reply.plan"
 EXECUTE = "mail.reply.execute"
 
 INVALID_PARAMS = -32602
+UNEXPECTED = -32603
 
 
 # ----------------------------------------------------------------------------
 def error(
     ident: object, said: dict, json_code: int = 1, **data: object
 ) -> dict:
-    """A refusal; ``data`` is what stands beside ``error``, as ``sent``."""
+    """A refusal; ``data`` is what stands beside ``error``, as ``sent``.
+    An unexpected failure's holds nothing else."""
+    held = {"version": 2, "error": said, **data}
+
     return {
         "jsonrpc": "2.0",
         "id": ident,
         "error": {
             "code": json_code,
             "message": said["message"],
-            "data": {"version": 2, "error": said, **data},
+            "data": data if json_code == UNEXPECTED else held,
         },
     }
 
@@ -47,6 +51,12 @@ def split(field: list[str]) -> list[str]:
         ]
 
     return found
+
+
+# ----------------------------------------------------------------------------
+def own_lines(text: str) -> list[str]:
+    """``text``'s lines, less the blank ones around them."""
+    return text.strip().splitlines()
 
 
 # ----------------------------------------------------------------------------
@@ -88,7 +98,10 @@ def plan(ident: object, start: dict, scene: dict, params: dict) -> dict:
             **bad,
         )
 
-    if not params["text"].strip():
+    if not params["text"].strip() or (
+        params.get("quote") is False
+        and own_lines(params["text"]) == own_lines(start["quote"] or "")
+    ):
         return coded(ident, "text_empty", "the reply has no text")
 
     to = (
@@ -124,6 +137,11 @@ def plan(ident: object, start: dict, scene: dict, params: dict) -> dict:
         *((each, "cc") for each in start["others_unreadable"] if to_all),
     ]
 
+    copied = [
+        each for each in given if each["address"].casefold() not in taken
+    ]
+    mine = {name for name, each in choices.items() if each["configured"]}
+
     return {
         "version": 2,
         "plan": {
@@ -139,11 +157,7 @@ def plan(ident: object, start: dict, scene: dict, params: dict) -> dict:
             "from": source,
             "from_choices": start["from_choices"],
             "to": to,
-            "cc": [
-                each
-                for each in given
-                if each["address"].casefold() not in taken
-            ],
+            "cc": copied,
             "unreadable": [each for each, _ in unreadable],
             "unreadable_in": [field for _, field in unreadable],
             "left_out": [
@@ -154,7 +168,10 @@ def plan(ident: object, start: dict, scene: dict, params: dict) -> dict:
             "reply_to_unreadable": (
                 start["reply_to_unreadable"] and "to" not in params
             ),
-            "only_to_self": False,
+            "only_to_self": {
+                each["address"].casefold() for each in (*to, *copied)
+            }
+            <= mine,
             "copy": {"folder": "INBOX.Sent", "reason": None},
             "answered": {"reason": None},
             "changes": True,
@@ -240,7 +257,6 @@ def execute(
                         ident,
                         {"message": "the request was cancelled"},
                         -32800,
-                        sent=False,
                     )
                 )
 
@@ -257,14 +273,20 @@ def execute(
 
             if refused:
                 met = refused["error"]["data"]["error"]
-                result["copy"] |= {
-                    "kept": False,
-                    "error": {
-                        "message": met["message"],
-                        "code": "copy_failed",
-                        "fields": {"met": met["code"]},
-                    },
-                }
+                # With no login for the copy, the mark is not tried.
+                for part, done, code in (
+                    ("copy", "kept", "copy_not_kept"),
+                    ("answered", "marked", "answered_failed"),
+                ):
+                    result[part] |= {
+                        done: False,
+                        "reason": code,
+                        "error": {
+                            "message": met["message"],
+                            "code": code,
+                            "fields": {"met": met["code"]},
+                        },
+                    }
 
         elif "error" in step:
             data = {"sent": step["sent"]} if "sent" in step else {}
@@ -275,6 +297,9 @@ def execute(
         else:
             for part, change in step["result"].items():
                 result[part] |= change
+
+                if change.get("error"):
+                    result[part]["reason"] = change["error"]["code"]
 
     send(
         {

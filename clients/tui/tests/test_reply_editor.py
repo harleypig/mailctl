@@ -117,8 +117,8 @@ async def test_an_emptied_file_is_asked_about(scene, scripted):
         ('printf changed > "$1"\nexit 1', "ended with an error", b"changed"),
         ("printf 'caf\\351' > \"$1\"", "not UTF-8", b"caf\xe9"),
         ('rm "$1"', "left no file", None),
-        ("exit 0", "must be told to wait", None),
-        ('printf "\\n" >> "$1"', "must be told to wait", None),
+        ("exit 0", "to wait: code --wait", None),
+        ('printf "\\n" >> "$1"', "to wait: code --wait", None),
     ],
 )
 async def test_what_the_form_did_not_take(scene, scripted, body, says, kept):
@@ -220,6 +220,9 @@ def test_ctrl_c_and_a_resize_while_it_is_open(scene, monkeypatch, tmp_path):
     import struct
     import termios
 
+    # Some builds of readline put the width and height in the environment
+    # the test workers are started with, and there they outrank the
+    # terminal's own, so no resize is ever seen.
     for name in ("TEXTUAL_DRIVER", "COLUMNS", "LINES"):
         monkeypatch.delenv(name, raising=False)
 
