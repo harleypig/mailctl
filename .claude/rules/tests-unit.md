@@ -118,16 +118,25 @@ docstring. Read the file before adding to it.
 - **Building a reply** (`test_utilities_compose.py`) — mostly the bytes
   that would be sent, read back with the stdlib's strict parser: nothing
   the original holds adds a header or a recipient, and no recipient is lost
-  without being named in `unreadable`.
+  without being named in `unreadable`, and the reply says whether it would
+  have been in To or Cc. The people the user names replace those the original
+  names, and are never left out. The cases of a reply to all whose `to` was
+  changed hold that nobody in the original's To or Cc but the user is lost,
+  and that nobody who was in neither is added.
 - **Replying** (`test_utilities_reply.py`, `test_cli_reply.py`, and the
   `mail-reply-*` snapshots) — the plan: who the reply is from, what is
-  refused, and nothing sent. The snapshots hold what the command shows, says,
-  and exits with, an interrupt at each step included. `test_cli_reply.py`
-  holds what they cannot, for `mail send` as well as `mail reply`. One part is
-  the exit status of a real process whose stdout or stderr breaks or is
-  closed; it runs through `tests/reply_child.py`, whose double of the
-  transport takes the message and then fails as told. The other is that a
-  password file, or a password typed into the wrong option, is never shown.
+  refused, and nothing sent. A start agrees with the plan made after it, and
+  is not refused for want of a sender or a recipient. The plan names whom a
+  reply to all leaves out because of a header, and does not name an address
+  the settings hold. The quote alone is refused as no text of the user's own,
+  even where a text box broke it into more lines. The snapshots hold what the
+  command shows, says, and exits with, an interrupt at each step included.
+  `test_cli_reply.py` holds what they cannot, for `mail send` as well as
+  `mail reply`. One part is the exit status of a real process whose stdout or
+  stderr breaks or is closed; it runs through `tests/reply_child.py`, whose
+  double of the transport takes the message and then fails as told. The other
+  is that a password file, or a password typed into the wrong option, is never
+  shown.
 - **A new message** (`test_utilities_new_message.py` and the `mail-send-*`
   snapshots) — the plan: the whole message, nothing sent, and what is refused
   before a connection opens. Recipients are read as a user writes them, and
@@ -140,7 +149,8 @@ docstring. Read the file before adding to it.
   address a message was sent to, read from headers shaped as MXroute's are,
   and an address the sender planted in the host's own `Received` line, through
   its HELO or envelope sender, not believed; and each address the account may
-  send as listed with what the host documents of it, cautions included.
+  send as listed with what the host documents of it, cautions included. Only
+  the settings make an address `configured`, never a header.
 - **The send check** (`test_send_check.py`) — `scripts/send_check.py` run
   whole, through its `main`, against `test_smtp.py`'s loopback server. The
   server refusing the sender, the recipient, or the text is a result, exit

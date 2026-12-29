@@ -147,12 +147,15 @@ tests/container/test_image.py` ([#387][i387]).
   not, the reply is refused, with nothing sent, copied, or marked. A dry run
   changes nothing. Where another client deletes the sent folder, or remakes
   the original's folder, while the command waits at its question, the reply is
-  still sent and the lost copy or mark is reported.
+  still sent and the lost copy or mark is reported. A reply with `--to`,
+  `--cc`, and `--no-quote` reaches the people named, and holds only the text.
 - **Replying over the API** (`test_api_reply.py`, [#539 - API reply][i539]).
   The answer to `mail.reply.execute` matches what the servers hold: one reply
   delivered as planned, its copy kept, the original marked, and the password
   asked for once. A sender the server refuses is an error with `data.sent`
-  false, and a sent folder deleted after the plan loses only the copy. The
+  false, and a sent folder deleted after the plan loses only the copy. A reply
+  begun with `mail.reply.start`, edited, and sent goes to the person chosen,
+  with the quote once, and the start itself marks and sends nothing. The
   `api` fixture, in the tier's `conftest.py`, is the API process on the test's
   account, asking for its password; `test_api_filter_add.py` uses it too.
 - **A new message** (`test_new_message.py`, [#541 - the send command][i541]).
