@@ -69,10 +69,9 @@
   cannot be written out, where `--text` names a file this run reads the
   password from, and where `--as-recipient` finds no header saying which
   address the message was sent to.
-* `mail send` **keeps every one of those promises for a new message**, which
-  has no original to mark. It is also refused, with nothing sent to anyone,
-  where any `--to` or `--cc` address cannot be read, rather than sent to the
-  others.
+* `mail send` **makes the same promises for a new message**, apart from those
+  about the original. It is also refused, with nothing sent to anyone, where
+  any `--to` or `--cc` address cannot be read, rather than sent to the others.
 * `mail move` and `mail delete` act on **only the messages you name by
   UID**. Each shows them first — date, sender, and subject, the first 20 of
   a long list — then `--dry-run` stops, or you confirm. A UID the folder

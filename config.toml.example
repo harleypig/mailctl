@@ -86,8 +86,8 @@ password_cmd = "pass show email/you@yourdomain.com"
 #smtp_port = 465
 
 # Other addresses you want to send from, such as an alias, besides your
-# mailbox's own. Both commands list them as choices for --from.
-# MAILCTL_SEND_AS replaces it. Default: none.
+# mailbox's own. `mail send` and `mail reply` list them as choices for
+# --from. MAILCTL_SEND_AS replaces it. Default: none.
 #send_as = ["sales@example.com"]
 
 # --- Behaviour ------------------------------------------------------------

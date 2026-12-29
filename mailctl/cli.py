@@ -4532,10 +4532,10 @@ def send_once(
 
     Once the server has the message the exit is 0 whatever became of the
     copy and the mark, or of what is printed about them: a script that
-    tried a failure again would send the reply twice.
+    tried a failure again would send the message twice.
     """
     # Python has no stream for one closed at startup, and printing to none
-    # says nothing: the reply would go unseen.
+    # says nothing: the message would go unseen.
     if args.stdout is None:
         raise Refusal(
             f"standard output is closed, so the {noun} cannot be shown",
@@ -5682,7 +5682,7 @@ def build_parser(
         help="write a new message and send it",
         description="Send a new plain-text message, one that is not a reply "
         "('mail reply' sends those). The whole message is shown first, with "
-        "the sent folder a copy of it is kept in. Then --dry-run stops, or "
+        "the folder a copy will be kept in. Then --dry-run stops, or "
         "you are asked to confirm (--yes skips the question). The message is "
         "sent once and never tried again. Exit status 0 means it was sent, "
         "that you answered no, or that this was a dry run. After any other "
