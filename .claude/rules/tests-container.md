@@ -155,6 +155,13 @@ tests/container/test_image.py` ([#387][i387]).
   false, and a sent folder deleted after the plan loses only the copy. The
   `api` fixture, in the tier's `conftest.py`, is the API process on the test's
   account, asking for its password; `test_api_filter_add.py` uses it too.
+- **A new message** (`test_new_message.py`, [#541 - the send command][i541]).
+  `mail send` run whole: everyone in To and Cc gets the message once, and one
+  copy is kept, marked read. A message from an alias is sent, with the host's
+  caution shown, where the domain allows that sender. A sender the server
+  refuses, a recipient that cannot be read, and a dry run each reach nobody
+  and leave no copy. Over the API, `mail.send.execute` sends once what the
+  plan showed.
 - **A plan whose folder is remade** (`test_stale_plan.py`, [#773 - a stale
   plan's wrong message][i773]). Another client deletes the folder and makes it
   again between plan and execute, while mailctl's connection still has the old
@@ -280,6 +287,7 @@ tests/container/test_image.py` ([#387][i387]).
 [i537]: https://github.com/harleypig/mailctl/issues/537
 [i538]: https://github.com/harleypig/mailctl/issues/538
 [i539]: https://github.com/harleypig/mailctl/issues/539
+[i541]: https://github.com/harleypig/mailctl/issues/541
 [i530]: https://github.com/harleypig/mailctl/issues/530
 [i548]: https://github.com/harleypig/mailctl/issues/548
 [i551]: https://github.com/harleypig/mailctl/issues/551

@@ -72,22 +72,31 @@ layer may call.
   - `baseline.py` — a saved probe per host, and drift from it: the
     comparison is a pure function over two probe records and what the
     active script requires.
-  - `compose.py` — a reply built from a message already read (`build_reply`),
-    as an `OutgoingMessage` a front-end lets its user edit before it is sent;
-    and addresses read out of a header, with any unreadable one named rather
-    than dropped. What the original holds is untrusted, so none of it may add
-    a header or a recipient. `answers` names the message the reply answers, by
-    folder, UID, and UIDVALIDITY, so that `send.py` can mark it as answered;
-    offline.
+  - `compose.py` — a new message (`build_message`), or a reply built from a
+    message already read (`build_reply`), as an `OutgoingMessage` a front-end
+    lets its user edit before it is sent; addresses read out of a header, with
+    any unreadable one named rather than dropped; and the recipients a user
+    gave (`read_recipients`), with each unreadable one given by its place,
+    since it may be a misplaced password. What the original holds is
+    untrusted, so none of it may add a header or a recipient. `answers` names
+    the message the reply answers, by folder, UID, and UIDVALIDITY, so that
+    `send.py` can mark it as answered; offline.
   - `identities.py` — the addresses the account may send as, its own and those
     the `send_as` setting names (`send_as_addresses`), each with what the host
-    documents of it, which never refuses one; and the address a message was
-    sent to, with the header that says so (`sent_to`); offline.
+    documents of it, which never refuses one; the address a message was sent
+    to, with the header that says so (`sent_to`); and what `reply.py` and
+    `new_message.py` share in choosing who a message is from: an address it
+    could be from (`FromChoice`), the one a user gave (`read_sender`), and the
+    mailbox's own (`own_sender`); offline.
   - `reply.py` — planning a reply to a message in a folder (`plan_reply`,
     read-only): reading the original, choosing who the reply is from, having
     `compose.py` build the message, and working out what sending it will do.
     The `ReplyPlan` also lists every address it could be from. There is no
     execute step here: `send.execute_send` carries out the plan's `send`.
+  - `new_message.py` — planning a message that answers no other
+    (`plan_new_message`, read-only): who it is from and to, the message built
+    by `compose.py`, and what sending it will do. Its plan is carried out as a
+    reply's is.
   - `send.py` — a finished message checked (`plan_send`, offline), then handed
     to the server once (`execute_send`). Its `on_accepted` callback is called
     as soon as the server has taken the message, before the copy and the mark,
