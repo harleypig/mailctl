@@ -48,9 +48,9 @@ code.
 `mail.search`, and a write command as a pair, `filter.add.plan` and
 `filter.add.execute` — so the API and the help name an operation alike;
 `initialize`, `shutdown`, `plan.discard`, and `$/cancelRequest` are the
-protocol's own. A read that a client needs before a command's plan is named
-by that command's path and a word of its own: `mail.reply.start`. The CLI
-needs no such command, because its dry run shows the same facts.
+protocol's own. Where a client needs a read before a command's plan, the
+read's name is that command's path and a word of its own: `mail.reply.start`.
+The CLI needs no such command, because its dry run shows the same facts.
 **The API offers every command but `help`** ([#258][i258],
 [#279][i279]). `help` is the CLI's help for its own command line; a client
 learns what it can call from `initialize`'s capabilities and the method
@@ -92,11 +92,11 @@ addresses the message may have been sent to, so that a client can offer
   `mail.view` would be, where the provider cannot send, and where `send_as` is
   invalid. It is never refused as `no_sender` or `no_recipients`, because the
   user can still give the address in the form.
-- **In `mail.reply.plan`, `to` and `cc` each take the place of whom the
-  original would fill in.** An empty `cc` means nobody; an empty `to` is
+- **In `mail.reply.plan`, `to` and `cc` each replace the people the original
+  would fill in.** An empty `cc` means nobody; an empty `to` is
   refused, `no_recipients`. `cc` with `to_all` is refused, `-32602`. With `to`
   and `to_all`, Cc is everyone in the original's To and Cc, less the user's
-  own addresses and whoever is in the new To.
+  own addresses, the one the reply is from, and whoever is in the new To.
 - **`quote` false makes `text` the whole reply.** A `text` that is only the
   quote `mail.reply.start` gave is then refused, `text_empty`.
 - **A reply's plan holds what the user should be told before it is sent**:
@@ -104,13 +104,14 @@ addresses the message may have been sent to, so that a client can offer
   - `unreadable_in`: for each entry of `unreadable`, whether it would have
     been in `to` or `cc`.
   - `left_out`: whom `to_all` left out only because a header of the original
-    says it was sent to them. That header can be forged.
+    says it was sent to them. That header can be forged. An address the
+    user's settings name, or the one the reply is from, is not listed.
   - `configured`, on `from` and each of `from_choices`: whether the user's
     settings name the address. A header that names it does not count.
 - **`initialize`'s `account.sending` lists the addresses the settings name to
   send from.** Listing them contacts no server and asks for no password. An
-  invalid `send_as` is reported in its `error`, and `initialize` still
-  succeeds.
+  invalid `send_as` is reported in `account.sending`'s `error`, and
+  `initialize` still succeeds.
 - **An error from the execute says whether the message was sent**, in
   `data.sent`, beside `data.error`:
   - `false`: nothing was sent.

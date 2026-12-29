@@ -118,11 +118,11 @@ docstring. Read the file before adding to it.
 - **Building a reply** (`test_utilities_compose.py`) — mostly the bytes
   that would be sent, read back with the stdlib's strict parser: nothing
   the original holds adds a header or a recipient, and no recipient is lost
-  without being named in `unreadable`, with whether it would have been in To
-  or Cc. Whom the user names takes the place of whom the original does, and is
-  never left out. Four cases of a reply to all whose `to` was changed hold
-  that nobody in the original's To or Cc is lost, and that nobody who was in
-  neither is added.
+  without being named in `unreadable`, and the reply says whether it would
+  have been in To or Cc. The people the user names replace those the original
+  names, and are never left out. The cases of a reply to all whose `to` was
+  changed hold that nobody in the original's To or Cc but the user is lost,
+  and that nobody who was in neither is added.
 - **Replying** (`test_utilities_reply.py`, `test_cli_reply.py`, and the
   `mail-reply-*` snapshots) — the plan: who the reply is from, what is
   refused, and nothing sent. A start agrees with the plan made after it, and

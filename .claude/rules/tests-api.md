@@ -192,14 +192,16 @@ These entries belong to the unit tier's list
   the message gives a reply, reads the `folder` it is given, uses up no plan,
   and writes and sends nothing. It refuses what `mail.view` refuses, and a
   provider that cannot send, but not a message with nobody to reply from or
-  to. A form's whole course, start, edit, plan with `to`, `cc`, and `quote`
-  false, and execute, sends the text as given, with the quote once, to the
-  chosen recipients only; the quote untouched is refused. With `to` and
-  `to_all`, everyone in the original's To and Cc is in `to`, `cc`, or
-  `left_out`. The plan says which header each unreadable address came from,
-  and which address the settings name. `initialize` lists the addresses to
-  send from with no connection and no prompt, and succeeds with a bad
-  `send_as`, which it reports.
+  to. A form's whole course is tested: start, edit, plan (with `to`, `cc`, and
+  `quote` false), then execute. It sends the text as given, so the quote
+  appears once, and only to the chosen recipients. The quote sent back
+  untouched is refused. With `to` and `to_all`, everyone in the original's To
+  and Cc is in `to`, `cc`, or `left_out`, apart from the addresses the
+  settings name and the one the reply is from. The plan says whether each
+  unreadable address would have been in `to` or `cc`, and which addresses the
+  settings name. `initialize` lists the addresses to send from with no
+  connection and no prompt, and succeeds with a bad `send_as`, which it
+  reports.
   A new message ([#541 - the send command][i541]): the same promises, tested
   for `mail.send` where its own code could break them. Its plan refuses a
   recipient that cannot be read, giving its place and never quoting it; its

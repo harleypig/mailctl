@@ -151,14 +151,15 @@ where it names one.
   them. Each takes the place of what the original would fill in, and everyone
   named is kept, even an address of the user's own. `--cc` and `--all` cannot
   go together, since both say who is in Cc. `--to` and `--all` can: Cc is then
-  everyone in the original's To and Cc, less the user's own addresses and
-  whoever `--to` names.
+  everyone in the original's To and Cc, less the user's own addresses, the one
+  the reply is from, and whoever `--to` names.
 - **`--no-quote` makes the text the whole reply.** A text that is only the
   quoted original is then refused, coded `text_empty`.
 - **Whom `--all` leaves out only because a header names them is shown, with
   that header.** The header says that the original was sent to them, so each
   looks like an address of the user's, but whoever wrote the message may have
-  forged it. An address the user's settings name is left out and not shown.
+  forged it. An address the user's settings name, or the one the reply is
+  from, is left out and not shown.
 - **A recipient that cannot be read refuses the whole message**, coded
   `recipient_unreadable`. The error names it by its place (*To address 2*) and
   never quotes it. An empty entry, a group, and two addresses with no
