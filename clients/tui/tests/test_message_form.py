@@ -632,7 +632,8 @@ async def test_a_refused_plan_leaves_the_form(scene, code, row, focus):
 
 # ----------------------------------------------------------------------------
 async def test_the_form_is_held_while_the_plan_is_made(scene):
-    """N19."""
+    """N19, by keys and by the mouse. Break: leave the fields as they are
+    while the plan is made."""
     messaging(scene, hold=PLAN)
     app: Any = scene.app()
 
@@ -642,6 +643,11 @@ async def test_the_form_is_held_while_the_plan_is_made(scene):
         await pilot.press("ctrl+s", *"abc")
         await settle(pilot, lambda: scene.seen().get("held") == PLAN)
         await pilot.press(*"def", "tab", "enter")
+
+        for place in ("#to", "#text", "#review"):
+            await pilot.click(place)
+            await pilot.press(*"ghi")
+
         await pilot.press("escape")
         await settle(
             pilot,
@@ -650,6 +656,7 @@ async def test_the_form_is_held_while_the_plan_is_made(scene):
         assert app.screen is form
         assert form.written == "Hello Ann"
         assert value(form, "to") == ANN
+        assert len(scene.params(PLAN)) == 1
 
 
 # ----------------------------------------------------------------------------
