@@ -889,7 +889,6 @@ async def test_a_state_brings_its_tip_forward_once(scene, clock, name):
             "capabilities": EVERYTHING,
             "folders": FOLDERS,
             "filters": five(),
-            "message": message(),
             **changes,
         }
     )
@@ -901,8 +900,9 @@ async def test_a_state_brings_its_tip_forward_once(scene, clock, name):
         for each in words(named)
         if each != tip
         and not (name == "off" and "!" in each)
-        # The message open there is not the one sent to another address.
-        and not (name in ("unread", "read") and "Tip: A " in each)
+        # The message here was sent to no other address, so the tip is
+        # offered neither before the message is read nor after.
+        and "Tip: A " not in each
     ]
 
     async def pane_turns(app, pilot, count: int) -> list[str]:
