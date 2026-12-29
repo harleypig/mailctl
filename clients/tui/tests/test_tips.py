@@ -40,6 +40,7 @@ from mailctl_tui.screens import MailScreen, PlanScreen
 from mailctl_tui.sections import FiltersScreen
 from mailctl_tui.tips import LISTS, TIPS, Here, Turns, fits
 from mailctl_tui.tree import FolderTree
+from reply_support import message
 from test_filter_view import five
 from test_flow import open_form
 from textual.keys import _character_to_key
@@ -49,7 +50,7 @@ SMALL = (80, 24)
 NARROW = (60, 20)
 SIZES = pytest.mark.parametrize("size", [NARROW, SMALL], ids=["60", "80"])
 
-EVERYTHING = {**CAPABILITIES, "mark": True}
+EVERYTHING = {**CAPABILITIES, "mark": True, "send": True}
 
 FOLDERS = {
     "version": 2,
@@ -151,7 +152,12 @@ def mail(scene) -> Scene:
     for each in filters["filters"]:
         each["source"] = "stop;"
 
-    scene.flow(capabilities=EVERYTHING, folders=FOLDERS, filters=filters)
+    scene.flow(
+        capabilities=EVERYTHING,
+        folders=FOLDERS,
+        filters=filters,
+        message=message(),
+    )
 
     return scene
 
@@ -233,8 +239,8 @@ def test_every_tip_is_58_columns_at_most_and_the_times_are_the_designs():
         "general": 8,
         "mail": 7,
         "mail-tree": 3,
-        "mail-list": 10,
-        "mail-message": 3,
+        "mail-list": 12,
+        "mail-message": 5,
         "filters": 4,
         "filters-list": 3,
         "filters-shown": 2,
@@ -338,7 +344,8 @@ async def test_show_a_tip_reaches_every_tip_of_its_place_whole(
         await pilot.press(NO_KEY)
         seen = []
 
-        for _ in range(3 * 9 + 3):
+        # Every third is the pane's, whose longest list has 12.
+        for _ in range(3 * 12 + 3):
             app.action_show_tip()
             await pilot.pause()
             seen.append(app.notice)
@@ -479,7 +486,7 @@ async def test_the_first_is_f10_and_then_list_mail_general(mail, clock):
 
 # ----------------------------------------------------------------------------
 @pytest.mark.parametrize("where", ["list", "filters", "account", "form"])
-async def test_thirty_turns_show_only_the_screens_tips_and_general_ones(
+async def test_three_dozen_turns_show_only_the_screens_tips_and_general_ones(
     mail, clock, where
 ):
     """Checks 7, 14 and 16. Break: keep one shared list."""
@@ -490,12 +497,12 @@ async def test_thirty_turns_show_only_the_screens_tips_and_general_ones(
         await ready(pilot, app)
         await go(pilot, app)
         await pilot.press(NO_KEY)
-        seen = await turns(pilot, app, clock, 30)
+        seen = await turns(pilot, app, clock, 36)
         own = words(*lists)
 
         assert set(seen) <= {*own, *GENERAL}
         assert set(own) <= set(seen)
-        assert sum(each in GENERAL for each in seen) == 10
+        assert sum(each in GENERAL for each in seen) == 12
         assert all(a != b for a, b in pairwise(seen))
 
         if where == "form":
@@ -882,6 +889,7 @@ async def test_a_state_brings_its_tip_forward_once(scene, clock, name):
             "capabilities": EVERYTHING,
             "folders": FOLDERS,
             "filters": five(),
+            "message": message(),
             **changes,
         }
     )
@@ -891,7 +899,10 @@ async def test_a_state_brings_its_tip_forward_once(scene, clock, name):
     others = [
         each
         for each in words(named)
-        if each != tip and not (name == "off" and "!" in each)
+        if each != tip
+        and not (name == "off" and "!" in each)
+        # The message open there is not the one sent to another address.
+        and not (name in ("unread", "read") and "Tip: A " in each)
     ]
 
     async def pane_turns(app, pilot, count: int) -> list[str]:

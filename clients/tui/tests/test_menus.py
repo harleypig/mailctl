@@ -7,6 +7,7 @@ opening state is checked at a wide one too.
 
 import re
 import tomllib
+from pathlib import Path
 
 import pytest
 from conftest import FILTERS as FILTER_LIST
@@ -24,6 +25,7 @@ from mailctl_tui.about import AboutScreen
 from mailctl_tui.app import PasswordScreen
 from mailctl_tui.change import ChangeScreen, PlaceScreen
 from mailctl_tui.checks import CheckScreen, ConnectionCheck, ServersTest
+from mailctl_tui.editor import EmptyTextScreen, KeptFileScreen
 from mailctl_tui.find import FindScreen
 from mailctl_tui.folders import FolderChangeScreen, FolderNameScreen
 from mailctl_tui.frame import (
@@ -59,6 +61,8 @@ from mailctl_tui.remove import (
     ToFolderScreen,
 )
 from mailctl_tui.render import header_block
+from mailctl_tui.replyform import DiscardScreen
+from mailctl_tui.replysend import QuitScreen
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.sections import CantEditScreen, FiltersScreen
 from mailctl_tui.settings import SaveSettingsScreen
@@ -593,6 +597,10 @@ def overlays() -> list[type]:
 
 # Each overlay as the app opens one; a new overlay with none here fails.
 OVERLAYS = {
+    "DiscardScreen": lambda _app: DiscardScreen(),
+    "QuitScreen": lambda _app: QuitScreen("It is not kept."),
+    "EmptyTextScreen": lambda _app: EmptyTextScreen(),
+    "KeptFileScreen": lambda _app: KeptFileScreen("Why.", Path("/a/b.txt")),
     "MenuScreen": lambda app: MenuScreen(app.screen, "Folder"),
     "KeyMapScreen": lambda app: KeyMapScreen(app.screen),
     "CommandScreen": lambda app: CommandScreen(),

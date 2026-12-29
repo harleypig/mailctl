@@ -96,6 +96,9 @@ class Popup(Gated, ModalScreen[str | None]):
     any ``buttons`` more, each an id and its label. Dismissed with the id
     of the button pressed, or None for Close."""
 
+    # The first button, which changes nothing.
+    CLOSE = "Close  Esc"
+
     # As the settings save is drawn: over the frame, which stays seen
     # round it, in the terminal's colours too.
     DEFAULT_CSS = """
@@ -150,7 +153,7 @@ class Popup(Gated, ModalScreen[str | None]):
             yield from self.compose_lines()
 
             with Horizontal():
-                yield Button("Close  Esc", id="close", compact=True)
+                yield Button(self.CLOSE, id="close", compact=True)
 
                 for ident, label in self.buttons:
                     yield Button(label, id=ident, compact=True)

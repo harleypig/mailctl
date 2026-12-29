@@ -215,6 +215,54 @@ folders inside it stay as they are.
 Nothing marks which messages arrived in a move. To undo a large one, open
 the folder they went to, search for them, and press `M` there.
 
+### Replying
+
+There are three ways to start, from the list or the message:
+
+* **Reply** (`r`): from your mailbox's own address, to whoever the message
+  asks for replies at.
+* **Reply to all** (`R`): the same, with everyone else on the message in Cc.
+* **Reply as the address it was sent to** (`A`): from an alias or another
+  address that the message was sent to. It is offered only where that is not
+  your mailbox's own address. The message shows the address on its
+  `Sent to` line.
+
+The original is quoted in the text. Write above it, or anywhere in it.
+`Ctrl+E` opens the text in your own editor, the one `$VISUAL` or `$EDITOR`
+names; an editor with a window of its own must be told to wait, as in
+`code --wait`.
+
+**From** lists the addresses mailctl knows you can send from. "Another
+address..." takes one that is not listed. A line under From says what your
+mail host documents about the address you chose. An address it does not allow
+can still be tried.
+
+**To and Cc** can be changed, with a comma between addresses. "Reply to all"
+puts everyone else in Cc or takes them out again, and leaves what you typed.
+If you change To in a reply to all, whoever the message asked for replies at
+moves to Cc, and a line says so. Take them out if they should not get it.
+
+**`Ctrl+S` shows the whole reply before it goes**: who it is from, who gets
+it, and every line of the text. Anything to check first is marked `!`. `y`
+sends the reply; Escape goes back to change it. Nothing is sent without
+`y`.
+
+**Then it says what became of the reply:**
+
+* **Sent.** It also says whether a copy was kept and the original marked as
+  answered. If either failed, the reply has still gone: do not send it again.
+* **Not sent.** Nothing went to anybody. Your text is kept until you quit.
+  `p` shows the reply again, and `f` goes to an address that was refused.
+* **May have been sent.** Your mail server never said. Ask the recipient
+  before you send it again. If you do send it again, it takes a capital `Y`.
+
+Escape while a reply is being sent tries to stop it; once it has gone, it
+cannot be stopped.
+
+**A reply you are writing is not saved anywhere.** Leaving it or quitting
+asks first. If you quit after a reply that was not sent, or may have been,
+the TUI prints its text in the terminal, so you can keep it.
+
 ## Filters
 
 The list shows the filters in the active filter set, the one your mail server
@@ -318,6 +366,9 @@ Account says which account mailctl is connected as, and holds:
 * **Test the servers** (`t`): what each server offers mailctl, with the
   details to copy into a problem report. It stops at the first problem, so
   check the connection first.
+* **Addresses you can send from**, and what your mail host documents about
+  each. To add one, list it in mailctl's `send_as` setting and start the TUI
+  again.
 * **Mark mail read when you open it**: at once, after a delay of 1 to 60
   seconds, or never. A choice is in force at once and kept for next time.
   During a delay the seconds left show near the bottom of the screen, `U`

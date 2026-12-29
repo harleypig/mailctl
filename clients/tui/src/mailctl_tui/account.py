@@ -27,6 +27,7 @@ from .matches import RadioChoice
 from .offer import ACCOUNT, ANYWHERE, MAIL, bindings, command, key_words
 from .prefs import LONGEST_DELAY, NEVER
 from .render import alert_row
+from .reply import account_rows
 from .scroll import AlertLog
 
 __all__ = ["AccountScreen", "DelayField", "MarkChoice"]
@@ -195,6 +196,10 @@ class AccountScreen(Framed):
 
                 yield Static("", id="mark-kept", markup=False)
 
+            with Vertical(id="account-sending"):
+                yield Static("Addresses you can send from", markup=False)
+                yield Static("", id="send-from", markup=False)
+
             yield Static("", id="alerts-heading", markup=False)
             yield AlertLog(id="account-alerts", markup=False, wrap=True)
 
@@ -249,6 +254,28 @@ class AccountScreen(Framed):
             not app.capabilities
             or app.capabilities.get(command(ANYWHERE, "mark_when").requires)
         )
+        self.show_send_from()
+
+    # ------------------------------------------------------------------------
+    def show_send_from(self) -> None:
+        """The addresses a reply can go from; not the list alone decides,
+        since mailctl fills it in where it can send nothing too."""
+        app = self.mailctl
+        listed = app.send_from
+        shown = app.capabilities.get("send") is True and isinstance(
+            listed, dict
+        )
+        self.query_one("#account-sending").display = shown
+
+        if shown and listed is not None:
+            # The body's padding, and its scroll bar.
+            words = account_rows(listed, self.size.width - 4)
+            self.query_one("#send-from", Static).update(Text(words))
+
+    # ------------------------------------------------------------------------
+    def on_resize(self) -> None:
+        if self.query("#send-from"):
+            self.show_send_from()
 
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:

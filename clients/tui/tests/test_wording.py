@@ -13,11 +13,13 @@ server holds one of the words, so a hit is the TUI's own.
 
 import copy
 import re
+from pathlib import Path
+from typing import Any
 
 import pytest
 from check_documents import CHECKED, LOST, TESTED, document
 from conftest import CAPABILITIES, FILTERS, SIZE, digest, reach, settle
-from mailctl_tui import render
+from mailctl_tui import render, replysend
 from mailctl_tui.about import AboutScreen
 from mailctl_tui.account import AccountScreen
 from mailctl_tui.app import PasswordScreen, StoppedScreen
@@ -38,6 +40,7 @@ from mailctl_tui.checks import (
     connection_rows,
 )
 from mailctl_tui.client import NO_METHOD, ApiError
+from mailctl_tui.editor import EmptyTextScreen, KeptFileScreen
 from mailctl_tui.find import FindScreen
 from mailctl_tui.folders import (
     FolderNameScreen,
@@ -65,9 +68,25 @@ from mailctl_tui.remove import (
     MoveScreen,
     Scope,
 )
-from mailctl_tui.screens import PlanScreen
+from mailctl_tui.replyform import DiscardScreen, ReplyScreen
+from mailctl_tui.replysend import QuitScreen
+from mailctl_tui.screens import MailScreen, PlanScreen
 from mailctl_tui.sections import CantEditScreen, FiltersScreen
 from mailctl_tui.subfolder import ParentFolder, SubfolderScreen
+from reply_support import (
+    BO,
+    MAILBOX,
+    choice,
+    form_open,
+    over,
+    people,
+    put,
+    replying,
+    review,
+    reviewed,
+    start,
+    write,
+)
 from test_flow import held_message, open_plan, ready, shown
 from test_guards import listed
 from textual.widgets import (
@@ -517,6 +536,139 @@ async def collect(scene) -> dict[str, list[str]]:
 
 
 # ----------------------------------------------------------------------------
+async def collect_replies(scene) -> dict[str, list[str]]:
+    """The words of a reply (#540): the form with each hint and refusal,
+    the review with every caution, each outcome, each question, the prompt
+    during a send, and Account's addresses."""
+    seen: dict[str, list[str]] = {}
+    documented = ("allowed", "needs_host_setting", "not_allowed", "")
+    choices = [
+        choice(
+            f"a{number}@example.org",
+            documented=each or "undocumented",
+            configured=False,
+            header="Delivered-To",
+        )
+        for number, each in enumerate(documented)
+    ]
+    gone = people("gone@example.org")
+    given = start(
+        from_choices=[*choices, MAILBOX],
+        to=people("orders@elsewhere.example"),
+        others=[BO],
+        others_left_out=gone,
+        unreadable=["b@d@d"],
+        others_unreadable=["w@r@se"],
+        reply_to_unreadable=True,
+    )
+    error = {"message": "no, sorry", "code": "send_refused"}
+    part = {"error": error}
+    sends = [
+        [{"error": error, "sent": None}],
+        [{"error": error | {"code": "connection_failed"}, "sent": False}],
+        [{"error": error | {"code": "auth_failed"}, "sent": False}],
+        [{"error": error | {"code": "sender_refused"}, "sent": False}],
+        [{"error": error, "sent": True}],
+    ]
+    replying(
+        scene,
+        given,
+        sends=sends,
+        account={
+            "user": "you@example.com",
+            "host": "mail.example.com",
+            "sending": {"addresses": [*choices, MAILBOX], "error": None},
+        },
+        reply_plan={
+            "only_to_self": True,
+            "copy": {"folder": None, "reason": "no_sent_folder"},
+            "answered": {"reason": "mark_unsupported"},
+            "left_out": gone,
+        },
+    )
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        form = await form_open(pilot, app, "R")
+
+        for each in choices:
+            form.query_one("#from").value = each["address"]
+            await pilot.pause()
+            seen[f"reply form, {each['documented']}"] = words_on(form)
+
+        await write(pilot, app, "Hello")
+        await put(pilot, app, "to", "broken")
+        await put(pilot, app, "cc", "broken")
+        await pilot.press("ctrl+s")
+        await settle(pilot, lambda: "cc" in form.refused)
+        seen["reply form, refused"] = words_on(form)
+        await put(pilot, app, "to", "orders@elsewhere.example")
+        await put(pilot, app, "cc", "bo@shop.example")
+        await review(pilot, app)
+        seen["reply review"] = words_on(app.screen)
+
+        for number, _steps in enumerate(sends):
+            await pilot.press("Y" if number else "y")
+            await over(pilot, app)
+            seen[f"reply outcome {number}"] = words_on(app.screen)
+            await pilot.press("escape")
+
+            if number < len(sends) - 1:
+                await reach(pilot, app, ReplyScreen)
+                await review(pilot, app)
+
+        await reach(pilot, app, MailScreen)
+        await pilot.press("3")
+        await settle(pilot, lambda: app.current_mode == "account")
+        await pilot.pause(0.2)
+        seen["account, addresses"] = words_on(app.screen)
+
+        for name, popup in {
+            "discard a reply": DiscardScreen(),
+            "empty text": EmptyTextScreen(),
+            "kept file": KeptFileScreen("Not text.", Path("/a/b.txt")),
+        }.items():
+            app.push_screen(popup)
+            await reach(pilot, app, type(popup))
+            seen[name] = words_on(app.screen)
+            await close_popup(pilot, popup)
+
+    nothing_kept = {
+        "copy": {"kept": None, **part},
+        "answered": {"marked": None, **part},
+    }
+
+    for name, steps in (
+        ("before", ["prompt"]),
+        ("after", ["sent", "prompt", {"result": nothing_kept}]),
+    ):
+        replying(
+            scene,
+            sends=[steps],
+            password_sha256=digest("x"),
+            password_on=[],
+        )
+        app: Any = scene.app()
+
+        async with app.run_test(size=SIZE) as pilot:
+            screen = await reviewed(pilot, app)
+            await pilot.press("y")
+            await reach(pilot, app, PasswordScreen)
+            seen[f"password {name}"] = words_on(app.screen)
+            seen[f"sending {name}"] = words_on(screen)
+            await app.action_quit_now()
+            await reach(pilot, app, QuitScreen)
+            seen[f"quit {name}"] = words_on(app.screen)
+            await pilot.press("n")
+            await reach(pilot, app, PasswordScreen)
+            await pilot.press("escape")
+            await over(pilot, app)
+            seen[f"outcome {name}"] = words_on(app.screen)
+
+    return seen
+
+
+# ----------------------------------------------------------------------------
 async def collect_waits(scene) -> dict[str, list[str]]:
     """The words of section 3.10's screens (#514): a wait and its stop, an
     alert on the notice line and Account, the password asked again after a
@@ -579,6 +731,18 @@ async def test_no_screen_uses_a_providers_words(scene):
     assert {name: provider_words(texts) for name, texts in seen.items()} == {
         name: [] for name in seen
     }
+
+
+# ----------------------------------------------------------------------------
+async def test_no_word_of_a_reply_is_a_providers(scene, monkeypatch):
+    """Break: put a provider's word in any text of the reply's screens; the
+    second walk plants one."""
+    seen = await collect_replies(scene)
+    said = {name: provider_words(texts) for name, texts in seen.items()}
+    assert {name: each for name, each in said.items() if each} == {}
+    monkeypatch.setattr(replysend, "KEPT", "Kept, as Roundcube does.")
+    seen = await collect_replies(scene)
+    assert provider_words(seen["reply outcome 0"])
 
 
 # ----------------------------------------------------------------------------

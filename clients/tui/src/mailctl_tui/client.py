@@ -176,6 +176,9 @@ class ApiClient:
                 stderr=asyncio.subprocess.PIPE,
                 env=self._env,
                 limit=LINE_LIMIT,
+                # Ctrl+C in the user's editor, which has the terminal, ends
+                # what is in the TUI's own group (#540 - reply).
+                process_group=0,
             )
 
         except OSError as exc:

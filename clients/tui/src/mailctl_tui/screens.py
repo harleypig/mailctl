@@ -48,7 +48,7 @@ from textual.worker import Worker
 from . import derived, folders, popup, render, retry, tips
 from .apply import ApplyScreen
 from .checks import ConnectionCheck
-from .client import ApiError, ApiGone
+from .client import NO_METHOD, ApiError, ApiGone
 from .find import FindScreen
 from .fit import cut_middle, fill, kept_top, scroll_to_top
 from .frame import NOWHERE_BACK, Framed, Gated
@@ -98,6 +98,7 @@ from .remove import (
     Scope,
     heading,
 )
+from .replyform import Closed, ReplyScreen
 from .scroll import ScrollPane, TextPane
 from .subfolder import SubfolderScreen, parent_for
 from .text import block, one_line
@@ -196,6 +197,12 @@ ON_MESSAGES = (
     "toggle_unread",
     "toggle_flag",
 )
+
+# Those that answer the message shown, and the widest a menu shows the one
+# that names an address (#540 - reply).
+REPLIES = ("reply", "reply_all", "reply_as")
+REPLY_AS_WIDTH = 40
+
 FOLDER_METHODS = (
     "folder.create",
     "folder.rename",
@@ -877,7 +884,69 @@ class MailScreen(Framed):
         if action == "leave_search" and not self.in_search:
             return False
 
+        if action == "reply_as" and self.recipient() is None:
+            return False
+
         return super().check_action(action, parameters)
+
+    # ------------------------------------------------------------------------
+    def recipient(self) -> str | None:
+        """The address the message was sent to, where a header says so and
+        it is not the mailbox's own: the one a reply can go from (#540 -
+        reply)."""
+        sent_to = self.message.get("sent_to")
+        first = sent_to[0] if isinstance(sent_to, list) and sent_to else None
+
+        if (
+            not isinstance(first, dict)
+            or not first.get("header")
+            or first.get("own") is not False
+            or self.mailctl.capabilities.get("send") is not True
+        ):
+            return None
+
+        return str(first.get("address") or "") or None
+
+    # ------------------------------------------------------------------------
+    def reworded(self, action: str) -> str:
+        address = self.recipient() if action == "reply_as" else None
+
+        if address is None:
+            return ""
+
+        # Whole in the headers' "Sent to" line and on the form.
+        room = REPLY_AS_WIDTH - len("Reply as ")
+
+        return f"Reply as {cut_middle(one_line(address), room)}"
+
+    # ------------------------------------------------------------------------
+    def on_key(self, event: events.Key) -> None:
+        """``A`` answers where it is offered nowhere too: a user who knows
+        it learns why this message has no address to reply from."""
+        if (
+            event.key == command(MAIL, "reply_as").key
+            and self.offers("reply_as")
+            and self.recipient() is None
+        ):
+            self.show_status(f"A: {self.why_not_as()}")
+
+            return
+
+        super().on_key(event)
+
+    # ------------------------------------------------------------------------
+    def why_not_as(self) -> str:
+        if not self.message or not self.wanted("reply"):
+            return self.why("reply") or "not now."
+
+        sent_to = self.message.get("sent_to")
+
+        if isinstance(sent_to, list) and any(
+            isinstance(each, dict) and each.get("header") for each in sent_to
+        ):
+            return "sent to your mailbox's own address; r replies."
+
+        return "no header says who it was sent to; r replies."
 
     # ------------------------------------------------------------------------
     def pane_with_focus(self) -> str:
@@ -911,6 +980,7 @@ class MailScreen(Framed):
             tips.SEARCH: bool(messages) and self.in_search,
             tips.UNREAD: self.message_unread,
             tips.READ: key is not None and not self.message_unread,
+            tips.REPLY_AS: self.recipient() is not None,
             tips.HIDDEN: folder is not None and folder.hidden,
             tips.CLOSED: folder is not None
             and bool(folder.children)
@@ -1083,6 +1153,11 @@ class MailScreen(Framed):
         if action in ("add_like", "source"):
             return bool(self.message)
 
+        if action in REPLIES:
+            return (
+                bool(self.message) and self.pane_with_focus() != "folder-pane"
+            )
+
         if action == "open":
             return self.shown is not None
 
@@ -1144,7 +1219,14 @@ class MailScreen(Framed):
         if action == "back":
             return NOWHERE_BACK
 
-        if action in ("add_like", "source"):
+        if action in REPLIES:
+            if self.highlighted_key() is None:
+                return self.nothing_listed()
+
+            if self.pane_with_focus() == "folder-pane":
+                return "it acts on a message; Tab goes to the list."
+
+        if action in ("add_like", "source", *REPLIES):
             if self.shown is not None and self.reading:
                 return "the message is still being read."
 
@@ -2586,8 +2668,40 @@ class MailScreen(Framed):
             words = render.header_block(
                 self.message, self.mailctl.prefs.headers, width
             )
+            words = "\n".join(
+                filter(None, [words, *self.sent_to_lines(width)])
+            )
 
         return words + "\n" if words else ""
+
+    # ------------------------------------------------------------------------
+    def sent_to_lines(self, width: int) -> list[str]:
+        """The addresses the message was sent to beside the mailbox's own,
+        and the header each is from (#540 - reply)."""
+        sent_to = self.message.get("sent_to")
+        lines = []
+
+        for index, each in enumerate(
+            sent_to if isinstance(sent_to, list) else []
+        ):
+            if (
+                not isinstance(each, dict)
+                or not each.get("header")
+                or each.get("own") is not False
+            ):
+                continue
+
+            words = (
+                f"Sent to: {one_line(str(each.get('address') or ''))} "
+                f"({one_line(str(each['header']))})"
+            )
+
+            if index == 0 and self.recipient() is not None:
+                words += "   A replies from it"
+
+            lines += render.fold(words, width, "  ")
+
+        return lines
 
     # ------------------------------------------------------------------------
     def beside_bar(self, width: int) -> int:
@@ -3034,7 +3148,9 @@ class MailScreen(Framed):
         """Redraw the one row, ``mark`` now set or cleared, the list left
         where it is and not read again; and the message's headers, where it
         is the one shown and they say so."""
-        if mark == "flagged" and key == self.shown and self.message:
+        shown_by = ("flagged", "answered")
+
+        if mark in shown_by and key == self.shown and self.message:
             self.message["flags"] = render.flags_marked(self.message, mark, on)
             self.redraw_headers()
 
@@ -4336,6 +4452,64 @@ class MailScreen(Framed):
         self.mailctl.open_folders.update(opened)
 
         return now(name)
+
+    # ------------------------------------------------------------------------
+    def action_reply(self) -> None:
+        self.open_reply()
+
+    # ------------------------------------------------------------------------
+    def action_reply_all(self) -> None:
+        self.open_reply(to_all=True)
+
+    # ------------------------------------------------------------------------
+    def action_reply_as(self) -> None:
+        self.open_reply(sender=self.recipient())
+
+    # ------------------------------------------------------------------------
+    def open_reply(
+        self, to_all: bool = False, sender: str | None = None
+    ) -> None:
+        """The form at once, before mailctl says how the reply begins: the
+        next key typed is meant for it, and here could move or delete the
+        message (#540 - reply)."""
+        if self.shown is not None:
+            self.app.push_screen(
+                ReplyScreen(self.shown, to_all, sender), self.reply_closed
+            )
+
+    # ------------------------------------------------------------------------
+    def reply_closed(self, closed: Closed | None) -> None:
+        """Back from a reply: what it changed, or why none was started."""
+        if closed is None:
+            return
+
+        if closed.answered and self.shown is not None:
+            self.show_marked(self.shown, "answered", True)
+
+        if closed.words:
+            self.show_status(closed.words, attention=True)
+
+        if closed.refusal is None or isinstance(closed.refusal, ApiGone):
+            return
+
+        if closed.refusal.code == NO_METHOD:
+            self.show_status(
+                "This mailctl is too old to reply. Update mailctl.",
+                attention=True,
+            )
+
+            return
+
+        then = (
+            "No reply can be started until mailctl's send_as setting is "
+            "corrected. mailctl reads it as it starts, so correct it, then "
+            "quit and start the TUI again."
+            if render.error_code(closed.refusal) == "setting_invalid"
+            else ""
+        )
+        self.failed(
+            closed.refusal, "Reply", "Couldn't start the reply", "r", then
+        )
 
     # ------------------------------------------------------------------------
     def action_add_like(self) -> None:
