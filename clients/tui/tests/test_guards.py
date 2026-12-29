@@ -587,8 +587,10 @@ async def test_the_command_list_guard_catches_a_withheld_command(
     monkeypatch.setattr(frame_module, "offered", lambda *_args: True)
     monkeypatch.setattr(app_module, "offered", lambda *_args: True)
 
-    # And the one of the TUI's own that needs it (#527).
+    # And the TUI's own: the one that needs it (#527), and a new message.
     assert await strays(scene, Planted) == [
+        "MailScreen: New message...",
+    ] + [
         f"{screen}: {words}"
         for screen in ("MailScreen", "FiltersScreen")
         for words in ("When to mark mail read", "Mark")

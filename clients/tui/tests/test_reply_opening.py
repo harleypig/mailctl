@@ -82,7 +82,7 @@ class Held:
         await read_it(pilot, app)
         app.post_message(events.Key("r", "r"))
         await until(lambda: self.stopped)
-        form = app.reply_form()
+        form = app.open_form()
         assert form.given is not None and not form.filled
 
         return form
@@ -122,7 +122,7 @@ async def test_escape_goes_back_once_the_rows_are_in(
         await until(lambda: isinstance(app.screen, MailScreen))
         await pilot.pause()
         assert app.is_running
-        assert app.reply_form() is None
+        assert app.open_form() is None
         assert app.screen.message
         # Another opens as ever.
         await pilot.press("r")
@@ -162,7 +162,7 @@ async def test_escape_with_a_menu_opened_after_it(
         await until(lambda: isinstance(app.screen, MailScreen))
         await pilot.pause()
         assert app.is_running
-        assert app.reply_form() is None
+        assert app.open_form() is None
 
 
 # ----------------------------------------------------------------------------

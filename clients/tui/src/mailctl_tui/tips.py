@@ -157,6 +157,7 @@ MOVE_ALL = Tip(
     "Tip: {} moves all listed, or all that match; it asks first.",
     ((MAIL, "move_listed"),),
 )
+WRITE = Tip("Tip: {} writes a new message.", ((MAIL, "new_message"),))
 REPLY = Tip(
     "Tip: {} replies to the message; {} to everyone on it.",
     ((MAIL, "reply"), (MAIL, "reply_all")),
@@ -189,6 +190,7 @@ LISTS: dict[str, tuple[Tip, ...]] = {
             only=TREE_SHOWN,
         ),
         FIND,
+        WRITE,
         Tip(
             "Tip: {} puts the message beside the list, or under it.",
             ((MAIL, "flip"),),

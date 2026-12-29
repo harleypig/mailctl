@@ -1,6 +1,7 @@
-"""The stub API's replies: ``mail.reply.start``, ``.plan`` and
-``.execute``, for ``stub_api.py``, whose docstring says what a scene
-holds. Not a test module."""
+"""The stub API's replies and new messages: ``mail.reply.start``, ``.plan``
+and ``.execute``, and ``mail.send.plan`` and ``.execute``, for
+``stub_api.py``, whose docstring says what a scene holds. Not a test
+module."""
 
 import re
 from collections.abc import Callable
@@ -8,6 +9,8 @@ from collections.abc import Callable
 START = "mail.reply.start"
 PLAN = "mail.reply.plan"
 EXECUTE = "mail.reply.execute"
+SEND_PLAN = "mail.send.plan"
+SEND_EXECUTE = "mail.send.execute"
 
 INVALID_PARAMS = -32602
 UNEXPECTED = -32603
@@ -71,6 +74,106 @@ def person(piece: str) -> dict:
 
 
 # ----------------------------------------------------------------------------
+def unreadable_places(params: dict) -> dict[str, list[int]]:
+    """The places of the addresses in To and Cc that cannot be read."""
+    return {
+        name: [
+            place
+            for place, piece in enumerate(split(params.get(name) or []), 1)
+            if not re.fullmatch(r"[^\s@]+@[^\s@]+", person(piece)["address"])
+        ]
+        for name in ("to", "cc")
+    }
+
+
+# ----------------------------------------------------------------------------
+def sender_of(address: str, choices: dict[str, dict]) -> dict:
+    return choices.get(address.casefold()) or {
+        "address": address,
+        "own": False,
+        "configured": False,
+        "header": None,
+        "documented": "undocumented",
+        "reference": None,
+    }
+
+
+# ----------------------------------------------------------------------------
+def send_plan(ident: object, listed: list, scene: dict, params: dict) -> dict:
+    """The plan of a new message, worked out from the addresses ``listed``
+    in ``initialize`` and what was asked, with the scene's ``send_plan``
+    over it; or the refusal to send."""
+    unknown = set(params) - {"to", "cc", "from", "subject", "text"}
+    wrong = [
+        name
+        for name in ("to", "cc")
+        if name in params
+        and not (
+            isinstance(params[name], list)
+            and all(isinstance(each, str) for each in params[name])
+        )
+    ]
+
+    if unknown or wrong or not {"to", "subject", "text"} <= set(params):
+        return {
+            "jsonrpc": "2.0",
+            "id": ident,
+            "error": {"code": INVALID_PARAMS, "message": "wrong parameters"},
+        }
+
+    bad = unreadable_places(params)
+
+    if any(bad.values()):
+        return coded(
+            ident,
+            "recipient_unreadable",
+            "an address given can't be read",
+            **bad,
+        )
+
+    if not params["text"].strip():
+        return coded(ident, "text_empty", "the message has no text")
+
+    named: set[str] = set()
+    people: dict[str, list[dict]] = {"to": [], "cc": []}
+
+    for name, found in people.items():
+        for piece in split(params.get(name) or []):
+            each = person(piece)
+
+            if each["address"].casefold() not in named:
+                named.add(each["address"].casefold())
+                found.append(each)
+
+    if not people["to"]:
+        return coded(ident, "no_recipients", "the message goes to nobody")
+
+    choices = {
+        each["address"].casefold(): {
+            "configured": not each["own"],
+            **each,
+            "header": None,
+        }
+        for each in listed
+    }
+
+    return {
+        "version": 2,
+        "plan": {
+            "command": "mail send",
+            "from": sender_of(str(params.get("from")), choices),
+            "from_choices": list(choices.values()),
+            **people,
+            "subject": re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", params["subject"]),
+            "body": params["text"],
+            "copy": {"folder": "INBOX.Sent", "reason": None},
+            "changes": True,
+            **scene.get("send_plan", {}),
+        },
+    }
+
+
+# ----------------------------------------------------------------------------
 def plan(ident: object, start: dict, scene: dict, params: dict) -> dict:
     """The plan's document, worked out from ``start`` and what was asked,
     with the scene's ``reply_plan`` over it; or the refusal to send."""
@@ -81,14 +184,7 @@ def plan(ident: object, start: dict, scene: dict, params: dict) -> dict:
             "error": {"code": INVALID_PARAMS, "message": "cc with to_all"},
         }
 
-    bad = {
-        name: [
-            place
-            for place, piece in enumerate(split(params.get(name) or []), 1)
-            if not re.fullmatch(r"[^\s@]+@[^\s@]+", person(piece)["address"])
-        ]
-        for name in ("to", "cc")
-    }
+    bad = unreadable_places(params)
 
     if any(bad.values()):
         return coded(
@@ -117,14 +213,7 @@ def plan(ident: object, start: dict, scene: dict, params: dict) -> dict:
     choices = {
         each["address"].casefold(): each for each in start["from_choices"]
     }
-    source = choices.get(sender.casefold()) or {
-        "address": sender,
-        "own": False,
-        "configured": False,
-        "header": None,
-        "documented": "undocumented",
-        "reference": None,
-    }
+    source = sender_of(sender, choices)
     taken = {each["address"].casefold() for each in to} | {sender.casefold()}
     to_all = params.get("to_all") is True
     given = (
@@ -193,10 +282,10 @@ def execute(
     the event and a result with nothing wrong. Returns ``die`` or ``ended``
     where the stub is to end."""
     planned = document["plan"]
+    marks = "answered" in planned
     result = {
-        "command": "mail reply",
-        "folder": planned["folder"],
-        "uid": planned["uid"],
+        "command": planned["command"],
+        **({name: planned[name] for name in ("folder", "uid") if marks}),
         "from": planned["from"]["address"],
         "recipients": [
             each["address"] for each in (*planned["to"], *planned["cc"])
@@ -208,12 +297,15 @@ def execute(
             "reason": planned["copy"]["reason"],
             "error": None,
         },
-        "answered": {
+    }
+
+    if marks:
+        result["answered"] = {
             "marked": planned["answered"]["reason"] is None,
             "reason": planned["answered"]["reason"],
             "error": None,
-        },
-    }
+        }
+
     sent = False
 
     def said_sent(request: object) -> None:
@@ -277,7 +369,7 @@ def execute(
                 for part, done, code in (
                     ("copy", "kept", "copy_not_kept"),
                     ("answered", "marked", "answered_failed"),
-                ):
+                )[: 2 if marks else 1]:
                     result[part] |= {
                         done: False,
                         "reason": code,

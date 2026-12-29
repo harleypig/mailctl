@@ -1,4 +1,5 @@
-"""The user's own editor for a reply's text (#540 - reply in the TUI).
+"""The user's own editor for the text of a reply or a new message (#540 -
+reply in the TUI).
 
 ``$VISUAL``, else ``$EDITOR``, on a file only the user can read. What the
 user wrote outlives every failure: the box keeps its text unless the editor
@@ -27,7 +28,7 @@ from .replybox import ReplyText
 from .text import one_line
 
 if TYPE_CHECKING:
-    from .replyform import ReplyScreen
+    from .replyform import WriteScreen
 
 __all__ = [
     "HOW_TO_SET",
@@ -100,7 +101,7 @@ def command() -> str:
 
 
 # ----------------------------------------------------------------------------
-def edit(form: ReplyScreen) -> None:
+def edit(form: WriteScreen) -> None:
     """Give the terminal to the user's editor on ``form``'s text, and take
     what it leaves. Nothing else runs meanwhile, mailctl included, which is
     asked for nothing."""
@@ -117,8 +118,8 @@ def edit(form: ReplyScreen) -> None:
         return
 
     # mkdtemp's directory is the user's alone.
-    folder = Path(tempfile.mkdtemp(prefix="mailctl-reply-"))
-    path = folder / "reply.txt"
+    folder = Path(tempfile.mkdtemp(prefix=form.KIND.folder))
+    path = folder / form.KIND.file
     kept = False
 
     try:
@@ -148,7 +149,7 @@ def edit(form: ReplyScreen) -> None:
 
 # ----------------------------------------------------------------------------
 def run(
-    form: ReplyScreen,
+    form: WriteScreen,
     box: ReplyText,
     before: str,
     words: list[str],
@@ -213,7 +214,8 @@ def run(
         return True
 
     if same:
-        if time.monotonic() - began < QUICK:
+        # An empty box left empty: nothing to say.
+        if before.strip() and time.monotonic() - began < QUICK:
             form.show_status(
                 "Tell an editor with its own window to wait: code --wait.",
                 True,
@@ -232,6 +234,9 @@ def run(
         return True
 
     if not text.strip():
+        # Blank before too: nothing to lose, and nothing to say.
+        if not before.strip():
+            return False
 
         def answered(answer: str | None) -> None:
             if answer is not None:

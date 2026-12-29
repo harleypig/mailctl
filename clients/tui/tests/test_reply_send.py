@@ -919,7 +919,7 @@ async def test_what_has_gone_is_not_stopped(scene, monkeypatch):
         await settle(pilot, lambda: title(screen) == "Reply sent")
         await pilot.press("escape")
         await pilot.pause()
-        assert "the reply has gone" in screen.note_words
+        assert "the reply was sent" in screen.note_words
         assert "$/cancelRequest" not in scene.seen()["methods"]
         now[0] += 7
         await settle(pilot, lambda: "7 s" in words(screen, "review-rows"))

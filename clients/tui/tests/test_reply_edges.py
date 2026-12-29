@@ -779,6 +779,15 @@ async def test_the_cursor_is_drawn_on_coming_back(
         await reach(pilot, app, ReplyScreen)
         await pilot.pause(0.2)
         box = form.query_one(ReplyText)
+
+        if way == "resized":
+            # A caution under one says that Escape goes back to it.
+            field = form.query_one("#cc" if given is LEFT_OUT else "#to")
+            assert form.focused is field
+            assert seen_of(app, field).height == 1
+
+            return
+
         assert form.focused is box
         assert "zebra" in drawn(app)
         assert seen_of(app, box).height >= 3
