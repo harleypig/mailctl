@@ -15,7 +15,8 @@ the `paths:` above is read or edited.
 
 ## The API's tests
 
-Two entries of the unit tier's list ([tests-unit.md](tests-unit.md)).
+These entries belong to the unit tier's list
+([tests-unit.md](tests-unit.md)).
 
 - **The API** (`test_api.py`, [#258][i258]) — driven across a real
   process boundary by a plain line-reading client
@@ -187,6 +188,18 @@ Two entries of the unit tier's list ([tests-unit.md](tests-unit.md)).
   still gets its copy; and a prompted password refused before or after the
   send is asked for again. `mail.view`'s `sent_to` tells an alias from the
   mailbox's own address.
+  Starting a reply ([#540 - TUI reply][i540]): `mail.reply.start` returns what
+  the message gives a reply, reads the `folder` it is given, uses up no plan,
+  and writes and sends nothing. It refuses what `mail.view` refuses, and a
+  provider that cannot send, but not a message with nobody to reply from or
+  to. A form's whole course, start, edit, plan with `to`, `cc`, and `quote`
+  false, and execute, sends the text as given, with the quote once, to the
+  chosen recipients only; the quote untouched is refused. With `to` and
+  `to_all`, everyone in the original's To and Cc is in `to`, `cc`, or
+  `left_out`. The plan says which header each unreadable address came from,
+  and which address the settings name. `initialize` lists the addresses to
+  send from with no connection and no prompt, and succeeds with a bad
+  `send_as`, which it reports.
   A new message ([#541 - the send command][i541]): the same promises, tested
   for `mail.send` where its own code could break them. Its plan refuses a
   recipient that cannot be read, giving its place and never quoting it; its
@@ -194,7 +207,8 @@ Two entries of the unit tier's list ([tests-unit.md](tests-unit.md)).
   out the other's plan.
   And two structural checks. The method set matches the command tree
   both ways: every method but the protocol's own is a CLI command
-  path, a `.plan` with its `.execute`, and every command has a method
+  path, a `.plan` with its `.execute`, or a read that `READ_BEFORE_A_PLAN`
+  names with the plan it comes before; and every command has a method
   unless `NOT_IN_THE_API` names it with its reason (only `help`). And
   the API takes the CLI's connection settings except `--password`.
 - **The API's framing** (`test_api_protocol.py`) — what is easier to pin
@@ -278,6 +292,7 @@ Two entries of the unit tier's list ([tests-unit.md](tests-unit.md)).
 [i362]: https://github.com/harleypig/mailctl/issues/362
 [i377]: https://github.com/harleypig/mailctl/issues/377
 [i539]: https://github.com/harleypig/mailctl/issues/539
+[i540]: https://github.com/harleypig/mailctl/issues/540
 [i541]: https://github.com/harleypig/mailctl/issues/541
 [i599]: https://github.com/harleypig/mailctl/issues/599
 [i608]: https://github.com/harleypig/mailctl/issues/608

@@ -77,22 +77,32 @@ layer may call.
     lets its user edit before it is sent; addresses read out of a header, with
     any unreadable one named rather than dropped; and the recipients a user
     gave (`read_recipients`), with each unreadable one given by its place,
-    since it may be a misplaced password. What the original holds is
+    since it may be a misplaced password. `given_recipients` reads a To and a
+    Cc that way, for `reply.py` and `new_message.py`, and refuses them where
+    any is unreadable. `read_reply_parts` reads from the original what any
+    reply to it needs, as the `ReplyParts` that `build_reply` takes. Those
+    hold everyone the original was sent to (`recipients`) and the addresses
+    taken for the account's (`own`); `others_beside(to)` works out from them
+    who is in Cc when a reply to all goes to `to`. What the original holds is
     untrusted, so none of it may add a header or a recipient. `answers` names
     the message the reply answers, by folder, UID, and UIDVALIDITY, so that
     `send.py` can mark it as answered; offline.
   - `identities.py` — the addresses the account may send as, its own and those
     the `send_as` setting names (`send_as_addresses`), each with what the host
-    documents of it, which never refuses one; the address a message was sent
-    to, with the header that says so (`sent_to`); and what `reply.py` and
-    `new_message.py` share in choosing who a message is from: an address it
-    could be from (`FromChoice`), the one a user gave (`read_sender`), and the
-    mailbox's own (`own_sender`); offline.
-  - `reply.py` — planning a reply to a message in a folder (`plan_reply`,
-    read-only): reading the original, choosing who the reply is from, having
-    `compose.py` build the message, and working out what sending it will do.
-    The `ReplyPlan` also lists every address it could be from. There is no
-    execute step here: `send.execute_send` carries out the plan's `send`.
+    documents of it, which never refuses one, and whether the user's settings
+    name it (`configured`); the address a message was sent to, with the header
+    that says so (`sent_to`); and what `reply.py` and `new_message.py` share
+    in choosing who a message is from: an address it could be from
+    (`FromChoice`), the one a user gave (`read_sender`), and the mailbox's own
+    (`own_sender`); offline.
+  - `reply.py` — a reply to a message in a folder, in two read-only steps.
+    `start_reply` reads the original and says how a reply would begin, before
+    anything is written: its parts, every address it could be from, and whom a
+    reply to all would leave out only because a header names them.
+    `plan_reply` starts from that, chooses who the reply is from, has
+    `compose.py` build the message, and works out what sending it will do.
+    There is no execute step here: `send.execute_send` carries out the plan's
+    `send`.
   - `new_message.py` — planning a message that answers no other
     (`plan_new_message`, read-only): who it is from and to, the message built
     by `compose.py`, and what sending it will do. Its plan is carried out as a
