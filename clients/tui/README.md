@@ -26,9 +26,11 @@ An alert from the mail server is shown as it arrives, whichever screen
 is up, and Account lists them all. Account also checks the connection,
 tests what each server offers, and sets when opening a message marks it
 read. Where mailctl has no password configured, the TUI asks for it in a
-masked field and hands it to mailctl; it keeps no copy. Any wait shows what
-it is doing and its seconds, and Escape stops it; if mailctl stops, `Ctrl+R`
-on the screen saying so starts it again.
+masked field and hands it to mailctl; it keeps no copy. A password command
+(`password_cmd`) cannot ask on the terminal under the TUI. Any wait shows
+what it is doing and its seconds, and Escape stops it. While a reply is being
+sent, Escape only tries to stop it, and the screen stays until the answer
+comes. If mailctl stops, `Ctrl+R` on the screen saying so starts it again.
 
 ## Install
 
@@ -163,6 +165,7 @@ stays; a second leaves the search.
 |-----|------|
 | `Ctrl+S` | Shows the whole reply, to check before it is sent |
 | `Ctrl+E` | Opens the text in your own editor, the one `$VISUAL` or `$EDITOR` names |
+| `F7` | Selects all the text; Backspace then clears it, the quoted original too |
 | `Tab`, `Shift+Tab` | Goes to the next or the previous part |
 | `Enter` | In To or Cc, goes to the next part; in the text, starts a new line |
 | `Escape` | Stops a wait; leaves the form, and asks first if you wrote anything |
@@ -175,7 +178,7 @@ stays; a second leaves the search.
 | Before it is sent | `Y` | Sends it when an earlier reply may have been sent |
 | Before it is sent | `Escape` | Goes back to the form, sending nothing |
 | While it is sent | `Escape` | Tries to stop it |
-| Not sent | `p` | Shows the reply again, to check and send |
+| Not sent | `p` | Reviews it again, to check and send |
 | Not sent | `f` | Goes to the address that was refused |
 | Not sent | `c` | Checks the connection, where that failed |
 | Not sent, or may have been sent | `Enter`, `Escape` | Goes back to the form |

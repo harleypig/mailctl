@@ -1,10 +1,10 @@
 # TUI
 
-`mailctl-tui` is a terminal UI for mailctl: in it you read and sort your
-mail and manage your filters. It starts `mailctl-api` and shows only what
-that returns. It is a package of its own, in `clients/tui/`, so installing
-mailctl never pulls in its terminal library; why it is built this way is
-[ADR 0009][adr9].
+`mailctl-tui` is a terminal UI for mailctl: in it you read, sort and reply to
+your mail, and manage your filters. It starts `mailctl-api` and shows only
+what that returns. It is a package of its own, in `clients/tui/`, so
+installing mailctl never pulls in its terminal library; why it is built this
+way is [ADR 0009][adr9].
 
 This guide says what you can do in it. The keys, screen by screen, are in
 [clients/tui/README.md][keys], and how to install it is at the
@@ -219,18 +219,27 @@ the folder they went to, search for them, and press `M` there.
 
 There are three ways to start, from the list or the message:
 
-* **Reply** (`r`): from your mailbox's own address, to whoever the message
-  asks for replies at.
+* **Reply** (`r`): from your mailbox's own address, to the address the
+  message asks for replies at. Where the message was sent to another of your
+  addresses, a line under From names it, and you can choose it there.
 * **Reply to all** (`R`): the same, with everyone else on the message in Cc.
 * **Reply as the address it was sent to** (`A`): from an alias or another
   address that the message was sent to. It is offered only where that is not
-  your mailbox's own address. The message shows the address on its
-  `Sent to` line.
+  your mailbox's own address. The menu shows it as `Reply as` and the
+  address. The message shows the address on its `Sent to` line.
 
-The original is quoted in the text. Write above it, or anywhere in it.
+The original is quoted in the text. Write above it, or anywhere in it. To
+leave it out, select all the text with `F7`, then press Backspace.
+
 `Ctrl+E` opens the text in your own editor, the one `$VISUAL` or `$EDITOR`
 names; an editor with a window of its own must be told to wait, as in
-`code --wait`.
+`code --wait`. Two things to know about that:
+
+* The text is in a private temporary file while the editor is open, removed
+  when it closes. If the TUI is killed meanwhile, the file stays.
+* The file holds the quoted original, which somebody else wrote. An editor
+  that obeys modelines, settings written in the text itself, reads theirs
+  too.
 
 **From** lists the addresses mailctl knows you can send from. "Another
 address..." takes one that is not listed. A line under From says what your
@@ -239,8 +248,9 @@ can still be tried.
 
 **To and Cc** can be changed, with a comma between addresses. "Reply to all"
 puts everyone else in Cc or takes them out again, and leaves what you typed.
-If you change To in a reply to all, whoever the message asked for replies at
-moves to Cc, and a line says so. Take them out if they should not get it.
+If you change To in a reply to all, the address the message asked for replies
+at moves to Cc, and a line says so. Take it out if it should not get the
+reply.
 
 **`Ctrl+S` shows the whole reply before it goes**: who it is from, who gets
 it, and every line of the text. Anything to check first is marked `!`. `y`
@@ -251,17 +261,20 @@ sends the reply; Escape goes back to change it. Nothing is sent without
 
 * **Sent.** It also says whether a copy was kept and the original marked as
   answered. If either failed, the reply has still gone: do not send it again.
-* **Not sent.** Nothing went to anybody. Your text is kept until you quit.
-  `p` shows the reply again, and `f` goes to an address that was refused.
-* **May have been sent.** Your mail server never said. Ask the recipient
-  before you send it again. If you do send it again, it takes a capital `Y`.
+* **Not sent.** This try sent nothing to anybody. Your text is kept while the
+  reply is open. `p` shows the reply again, to check and send, and `f` goes to
+  an address that was refused.
+* **May have been sent.** Your mail server never said. Ask the recipient: if
+  they have it, discard the reply. If not, send it again from the form, which
+  takes a capital `Y`.
 
 Escape while a reply is being sent tries to stop it; once it has gone, it
 cannot be stopped.
 
 **A reply you are writing is not saved anywhere.** Leaving it or quitting
 asks first. If you quit after a reply that was not sent, or may have been,
-the TUI prints its text in the terminal, so you can keep it.
+the TUI prints its text in the terminal, so you can keep it. It does the same
+if the message you are answering is gone, since that reply cannot be sent.
 
 ## Filters
 
@@ -398,9 +411,17 @@ moment, it shows a moving mark and the seconds so far, such as
 meanwhile. Escape gives you the screen back at once, and when mailctl
 answers, the TUI says what came of it: that nothing was changed or, where a
 save had already started, that it finished. Going to another section stops
-what the screen was reading; a save is left to finish.
+what the screen was reading; a save is left to finish. While a reply is being
+sent, Escape only tries to stop it, and the screen stays until the answer
+comes.
 
 ## When something goes wrong
+
+**If mailctl runs a command for your password** (`password_cmd`), that
+command cannot ask you anything on the terminal under the TUI, which has the
+terminal itself. One that tries fails, and the TUI says that the password
+command failed. Use a command that asks in a window of its own, or none, and
+the TUI asks for the password.
 
 **If a later read of the folders fails**, no popup opens. The lower line says
 how old the numbers are, such as `Counts from 14:05; retrying.`, until a read

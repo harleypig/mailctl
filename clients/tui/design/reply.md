@@ -15,15 +15,28 @@ the API cannot do.
 a slot: what it must say, and its longest length. The writer writes them.
 The acceptance checks test what a slot must say, not the sample.
 
-**Built as designed, but for these:**
+**Built as designed, but for these.** Where this says "today", "as built" or
+"at present", it means the TUI before replying was added (`a86b891`).
 
 - An execute of any kind, not only a reply's, is sent once whatever a login
   says (5.5): its plan is used up either way.
 - The quoted original also has U+000B, U+000C, U+001C to U+001E and a lone
   carriage return turned into spaces, since the text box ends a line at each
   of those too (4.6).
-- mailctl runs in a process group of its own, so that `Ctrl+C` in the user's
-  editor does not reach it (5.12).
+- mailctl runs in a session of its own, so that `Ctrl+C` in the user's editor
+  does not reach it (5.12). It has no terminal there, so a password command
+  that asks on the terminal fails at once.
+- "A reply was already sent" stands on the next review too, with a `!`, and
+  the button reads "Send anyway". The key is still `y`; `Y` is for "may have
+  been sent" alone (5.8).
+- A plain reply names the alias the message was sent to in a hint under From,
+  with no `!`.
+- Where the message answered is gone, the form says so for good, does not ask
+  mailctl again, and quitting prints the text.
+- Under Cc, somebody moved there who only wrote the message is said to have
+  written it, not to be asked for by it (5.4, caution 11).
+- `F7`, the text box's own key, is listed as "Select all the text". It is how
+  the quoted original is dropped.
 
 ## 1. Who and what for
 
@@ -179,7 +192,7 @@ opened from the Go menu and the reply is still there on coming back.
 | Form | Review `Ctrl+S`; Edit in your editor `Ctrl+E`; Cancel `Esc` | Go, Help |
 | Review | Back `Esc` | Go, Help |
 | Sending | Try to stop `Esc`, until `message_sent` | Go, Help |
-| Not sent | Make a fresh plan `p`; Change it `f` where offered; Back `Esc` | Go, Help |
+| Not sent | Review it and send again `p`; Change it `f` where offered; Check the connection `c`, where that failed; Back `Esc` | Go, Help |
 | Other outcomes | Back or Done `Esc` | Go, Help |
 
 **Sending is in no menu**, on any screen, as deleting for good is in none:
@@ -330,7 +343,7 @@ number changes as the user scrolls.
 ### 4.4 The discard question
 
 ```text
- ┌ Discard this message? ─────────────────┐
+ ┌ Discard this reply? ───────────────────┐
  │ What you wrote is not kept anywhere.   │
  │                                        │
  │ Keep writing  Esc    Discard  y        │
@@ -354,7 +367,7 @@ and the message stay under them, so the user can read what went.
  Sent, something failed after    Not sent
  Reply sent                      Not sent
  ! Do not send it again.         Nothing went to anybody. Your text is
- Copy     Not kept               kept until you quit.
+ Copy     Not kept               kept while the reply is open.
         ! This is the only       p shows the review again.
           copy. It goes when     Esc goes back to the form.
           you leave.             mailctl said: (its words)
@@ -366,14 +379,14 @@ and the message stay under them, so the user can read what went.
  This try sent nothing.
  ! An earlier reply, at 14:02, may have been sent. Ask the recipient before
    you send again.
- Your text is kept until you quit. p shows the review again.
+ Your text is kept while the reply is open. p shows the review again.
  mailctl said: (its words)
 
  May have been sent
  Your reply may have been sent
  ! Ask the recipient before you send it again. No copy is in Sent, and
    that says nothing about whether it went.
- Your text is kept until you quit.
+ Your text is kept while the reply is open.
  mailctl said: (its words)
 ```
 
@@ -480,14 +493,16 @@ is no group.
 | | `A` | Reply as the recipient, where offered |
 | Form | `Ctrl+S` | Review |
 | | `Ctrl+E` | Edit in your own editor |
+| | `F7` | Select all the text |
 | | `Tab`, `Shift+Tab` | Next, previous part |
 | | `Enter` | In To or Cc the next part; in the text a new line |
 | | `Escape` | Stop, or Cancel |
 | Review | `y` | Send |
 | | `Y` | Send, after an earlier try that may have been sent |
 | | `Escape` | Back |
-| Not sent | `p` | Make a fresh plan, and review it again |
+| Not sent | `p` | Review it and send again, on a fresh plan |
 | | `f` | Go and fix the address that was refused |
+| | `c` | Check the connection, where that failed |
 | | `Enter`, `Escape` | Back to the form |
 | May have been sent | `Enter`, `Escape` | Back to the form |
 | Sent | `Enter`, `Escape` | Back to the message |
@@ -666,9 +681,9 @@ Each one the user can act on says how.
 | 4 | To | `reply_to_unreadable` | the address asked for cannot be read, so it goes to the writer |
 | 5 | To or Cc, by `unreadable_in` | `unreadable` | who it will not go to, shown safely; go back to type them, unless they have been |
 | 6 | To | `only_to_self` | it goes to nobody but the user |
-| 7 | From | `from.header` is not null and `from.configured` is false | the message says it was delivered to this address, so it looks like the user's. Yours: you can send. Not yours: go back to choose another. Then the header, in brackets |
+| 7 | From | `from.header` is not null and `from.configured` is false | the message says it was delivered to this address, with the header in brackets, so it looks like the user's; if it is not, go back to choose another |
 | 8 | Copy | `copy.reason` is not null | no copy will be kept, and why |
-| 9 | Cc | `left_out` | in this order: who will not get the reply; that the message says it was delivered to them, so the address looks like the user's; not yours: type it in Cc; yours: nothing to do now; the header, in brackets |
+| 9 | Cc | `left_out` | in this order: who will not get the reply; that the message says it was delivered to them, so the address looks like the user's; if it is the user's, do nothing; if it is somebody else's, add it to Cc; the header, in brackets |
 | 11 | Cc | the form put an address in Cc because To changed (5.2), and it is in the plan's `cc` | the message asks for replies to them; take them out if they should not get this one |
 
 There is no caution 10: the third version's is replaced by 11.
@@ -683,8 +698,7 @@ address.
 
 **`send_as` is explained once**, in a plain line under the last of cautions 7
 and 9, on the form and on the review: list the address there and the row does
-not come back, which counts from the next start. It stands last and after
-"you can send" or "nothing to do now", because mailctl reads the setting only
+not come back, which counts from the next start. It stands last, because mailctl reads the setting only
 as it starts. It must not read as something to do before sending.
 
 **7 and 9 say what the message says, not what happened.** The header can be
@@ -713,8 +727,8 @@ has no `!`. From an alias not listed there it has one, number 7, and its
 words say how to be rid of it. A reply to all from the mailbox's own address
 to a message sent to such an alias has one too, number 9, with the same cure.
 
-**Answering a message the user sent themselves** names them as nobody's lost
-recipient: 9 never lists an address whose `configured` is true, and 11 leaves
+**Answering a message the user sent themselves** never names them as somebody
+left out: 9 never lists an address whose `configured` is true, and 11 leaves
 them out. An alias that `send_as` does not list is not known to be theirs, and
 can still be named.
 
@@ -881,7 +895,7 @@ title, in this order.
 | Kept | Set by | The form says | The next review |
 |---|---|---|---|
 | may have gone, and when | an outcome "may have been sent"; the latest time | `!`, an earlier reply may have been sent, and when | caution 1, and `Y` |
-| already sent, and when | "sent" with the mark failed or unknown | `!`, a reply was already sent, and when | as usual, `y` |
+| already sent, and when | "sent" with the mark failed or unknown | `!`, a reply was already sent, and when | the same line with its `!`, and `y` |
 | last try not sent | "not sent" | the last try was not sent | as usual |
 
 - **"Not sent" never clears or replaces either of the first two.** It says
@@ -930,8 +944,8 @@ failed. Nothing about the login may put "not sent" on screen.
 
 ### 5.11 Documents
 
-The TUI's README says that it sends no mail. That sentence goes, its list of
-what the TUI does gains replying, and its key tables gain those of 4.9.
+The TUI's README lists replying among what the TUI does, and its key tables
+hold those of 4.9.
 `docs/TUI.md` gains a section on replying: the three ways to start, how To, Cc
 and "Reply to all" work together, and what each outcome means.
 
@@ -1085,12 +1099,12 @@ words fit.
 | `sent-too-late` | it was sent before it could be stopped | 56 |
 | `do-not-resend` | do not send it again | 56 |
 | `ask-recipient` | ask before sending again; Sent proves nothing | 3 rows of 56 |
-| `not-sent-kept` | nothing went; the text is kept until you quit | 2 rows of 56 |
+| `not-sent-kept` | nothing went; the text is kept while the reply is open | 2 rows of 56 |
 | `check-not-sending` | the check does not try the server that sends | 2 rows of 56 |
 | `quit-prints` | correct the password setting, quit, start again; quitting prints the text in the terminal | 3 rows of 56 |
 | `not-sent-earlier` | this try sent nothing; an earlier one may have gone, or went, and when | 3 rows of 56 |
 | `again-shows-review` | `p` shows the review again | 40 |
-| `only-copy` | the only copy; it goes when you leave | 2 rows of 48 |
+| `only-copy` | the only copy; it is lost when you leave | 2 rows of 48 |
 | `after-*` | an outcome's `!` in one line, once it is left | 58 |
 | `discard-*` | the question, what is lost, two buttons | 36 |
 | `quit-sending`, `quit-sent` | what quitting now risks | 3 rows of 36 |
@@ -1111,7 +1125,7 @@ words fit.
 | An address on another domain is dimmed; `A` opens on the mailbox's own | usable, with a caution | the operator, 2026-12-28: never blocked |
 | "sent as X, not Y" on the review | the own address may still be visible | the operator, 2026-12-28 |
 | No stop is offered once sending begins | offered until `message_sent` | the API can stop it until then |
-| The draft question; `Ctrl+D` | "Discard this message?" | drafts are #544 |
+| The draft question; `Ctrl+D` | "Discard this reply?" | drafts are #544 |
 | Keys on an action line and in a footer | in the menus, `?`, `Ctrl+P` and "Sent to" | the TUI as built has neither |
 | Title names the sender | names the address first | S-9 |
 
@@ -1128,7 +1142,7 @@ To record on #540. Every other check that names replying stands as written.
 | R28 | the first lines are shown | the whole text is |
 | R28 | a From other than the mailbox's own is said in words, "not Y" | the words say that Y may still be visible |
 | R28 | once sending, no stop is offered | one is, until `message_sent` |
-| R29 | "Keep this message?" with `s`, `d`, Escape | "Discard this message?" with `y`, `n`, Escape; #540's own text says so |
+| R29 | "Keep this message?" with `s`, `d`, Escape | "Discard this reply?" with `y`, `n`, Escape; #540's own text says so |
 | R29 | `q` with typed text asks | `q` in a text field is a letter; it asks from outside one, as `Ctrl+Q` does everywhere |
 | R30 | `A` is in none of the footer, the action line, `Ctrl+P` | in none of the menus, `?`, `Ctrl+P` and the tips; pressed, it says why |
 | R30 | the action line reads "A Reply as ..." | the Message menu does, and the "Sent to" line names the key |
@@ -1389,9 +1403,10 @@ On a pseudo-terminal, with small scripts as the editor.
     `configured` false it shows 7 alone. From the own address there is neither
     note.
 31. **[v4]** With 1, 2, 3 and 7 together at 80x24, 1, 2 and 7 are on screen
-    without scrolling, 3 follows them in that order, and the tip row counts it
-    as below where it is. With 12 in Cc and caution 8, the tip row counts what
-    is below the screen, and says none once scrolled to the end.
+    without scrolling. 3 comes after them, and the tip row counts it as
+    further down when it is off the screen. With 12 in Cc and caution 8, the
+    tip row counts what is below the screen, and says none once scrolled to
+    the end.
 32. **[v4]** Two scenes, since 3 and 4 never stand together: To is the author
     wherever the Reply-To can't be read. With 2, 3, 5, 6, 7, 8 and 9 present,
     and with 2, 4, 5, 6, 7, 8 and 9, `y` sends one execute.
