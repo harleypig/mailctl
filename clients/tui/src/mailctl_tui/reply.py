@@ -9,7 +9,7 @@ words its answers.
 
 import re
 from collections.abc import Collection, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Any
 
@@ -49,10 +49,10 @@ __all__ = [
     "review_rows",
     "same_people",
     "same_text",
-    "send_as_line",
     "tidied",
     "typed_in",
     "who",
+    "with_send_as",
 ]
 
 # Beside a line feed, what ``str.splitlines`` ends a line at. Textual's text
@@ -477,7 +477,10 @@ def places_words(places: list[int], field: str) -> str:
 
 # ----------------------------------------------------------------------------
 def sent_here(choice: dict) -> str:
-    return f"Sent to this address ({one_line(str(choice.get('header')))})."
+    # "To this address" would take a third row at 60 columns.
+    return (
+        f"The message was sent here ({one_line(str(choice.get('header')))})."
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -520,8 +523,8 @@ def alias_hint(chosen: dict, choices: list[dict]) -> str:
     for each in choices:
         if each.get("header") and not each.get("own"):
             return (
-                f"This was sent to {one_line(str(each['address']))}; choose "
-                "it here to reply from it."
+                f"The message was sent to {one_line(str(each['address']))}. "
+                "Choose it here to reply from it."
             )
 
     return ""
@@ -712,46 +715,74 @@ def moved_to_cc(people: list[str], start: dict, back: str) -> list[Caution]:
         return []
 
     authors = addresses(start.get("author"))
-    wrote = all(among(each, authors) for each in people)
+    named = [one_line(each) for each in people]
+    wrote = [
+        name
+        for name, each in zip(named, people, strict=True)
+        if among(each, authors)
+    ]
+    asked = [name for name in named if name not in wrote]
     asks = "the message asks for replies there."
+    them = f"{back} them out if they should not get this reply."
 
-    if len(people) == 1:
-        named = one_line(people[0])
-        now = (
-            f"{named}, who wrote it, is now in Cc."
-            if wrote
-            else f"{named} is now in Cc: {asks}"
-        )
-
+    if wrote and asked:
         return [
-            Caution(11, f"{now} {back} it out if it should not get this one.")
+            Caution(
+                11,
+                f"{listed(wrote)} wrote the message, and it asks for replies "
+                f"at {listed(asked)}. They are now in Cc. {them}",
+            )
         ]
 
-    now = (
-        "These wrote it, and are now in Cc."
-        if wrote
-        else f"These are now in Cc: {asks}"
-    )
+    if len(named) > 1:
+        now = (
+            "They wrote the message and are now in Cc."
+            if wrote
+            else f"These are now in Cc: {asks}"
+        )
+
+        return [Caution(11, f"{now} {them}", tuple(named))]
+
+    if wrote:
+        return [
+            Caution(
+                11, f"{named[0]} wrote the message and is now in Cc. {them}"
+            )
+        ]
 
     return [
         Caution(
             11,
-            f"{now} {back} them out if they should not get this one.",
-            tuple(one_line(each) for each in people),
+            f"{named[0]} is now in Cc: {asks} {back} it out if it should not "
+            "get this reply.",
         )
     ]
 
 
 # ----------------------------------------------------------------------------
-def send_as_line(cautions: Iterable[Caution]) -> str:
-    """How to be rid of cautions 7 and 9, said once under the last."""
-    numbers = {each.number for each in cautions}
-    row = "these rows" if numbers >= {7, 9} else "this row"
+def with_send_as(cautions: Iterable[Caution]) -> list[Caution]:
+    """``cautions``, and how to be rid of 7 and 9 said once, at the end of
+    the last of them."""
+    found = list(cautions)
+    about = [each for each in found if each.number in (7, 9)]
 
-    return (
-        f"To stop {row} from the next start, add the address to send_as in "
-        "mailctl's config.toml."
+    if not about:
+        return found
+
+    several = len(about) > 1 or len(about[-1].people) > 1
+    stop = (
+        "To stop these from the next start, add the addresses"
+        if several
+        else "To stop this from the next start, add the address"
     )
+    place = found.index(about[-1])
+    found[place] = replace(
+        about[-1],
+        words=f"{about[-1].words} {stop} to the send_as setting in "
+        "config.toml.",
+    )
+
+    return found
 
 
 # ----------------------------------------------------------------------------
@@ -840,10 +871,11 @@ def reason_words(reason: object) -> str:
 
 
 # ----------------------------------------------------------------------------
-def not_kept(reason: object) -> str:
+def not_kept(reason: object, sent: bool = False) -> str:
     why = reason_words(reason)
+    lacks = "Not" if sent else "Won't be"
 
-    return f"Not kept: {why}" if why else "Not kept."
+    return f"{lacks} kept: {why}" if why else f"{lacks} kept."
 
 
 # ----------------------------------------------------------------------------
@@ -896,9 +928,9 @@ def review_rows(plan: dict, draft: Draft) -> Rows:
         sender.append(
             Caution(
                 7,
-                "The message says it was delivered to this address "
+                "The message says it was delivered here "
                 f"({one_line(str(source['header']))}), so it looks like "
-                "yours. If it is not, Esc goes back to choose another.",
+                "yours. If not, Esc goes back.",
             )
         )
 
@@ -942,8 +974,7 @@ def review_rows(plan: dict, draft: Draft) -> Rows:
 
     under_cc += not_read(
         unread_cc,
-        "If you have not typed the right address in Cc, Esc goes back to do "
-        "it."
+        "Esc goes back to type the right address in Cc, if you have not."
         if draft.cc_given
         else "Esc goes back to type the right address in Cc.",
     )

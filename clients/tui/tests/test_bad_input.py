@@ -9,6 +9,7 @@ may hold what was typed.
 
 import contextlib
 import fcntl
+import json
 import os
 import pty
 import re
@@ -172,13 +173,38 @@ class Terminal:
 
     # ------------------------------------------------------------------------
     def close(self) -> None:
-        # Kill the TUI and the stub it started; the stub outlives a killed
-        # TUI.
+        # Kill the TUI. The stub is in a session of its own, out of reach of
+        # this, and ends as its input does.
         with contextlib.suppress(ProcessLookupError):
             os.killpg(self.process.pid, signal.SIGKILL)
 
         self.process.wait()
         os.close(self.fd)
+
+
+# ----------------------------------------------------------------------------
+def test_the_stub_ends_with_its_input_at_a_password_prompt(scene):
+    """Nothing else ends it: it is in a session of its own. Break: lose
+    the end of the input in the prompt."""
+    scene.flow(password_sha256=digest(SECRET))
+    stub = subprocess.Popen(
+        [sys.executable, str(STUB)],
+        env={**os.environ, "STUB_SCENE": str(scene.path)},
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    asks = {"jsonrpc": "2.0", "id": 1, "method": "filter.list"}
+
+    try:
+        said, _ = stub.communicate(json.dumps(asks) + "\n", timeout=20)
+
+    finally:
+        stub.kill()
+        stub.wait()
+
+    assert "credentials.prompt" in said
+    assert "password_declined" in said
 
 
 # ----------------------------------------------------------------------------

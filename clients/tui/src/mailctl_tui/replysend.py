@@ -11,6 +11,7 @@ counts, and one this does not understand means that it may have gone.
 from __future__ import annotations
 
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -373,6 +374,12 @@ class ReviewScreen(Framed):
         margin-right: 2;
         border: none !important;
     }
+    ReviewScreen #review-actions .-not-now {
+        text-style: dim;
+    }
+    ReviewScreen #review-actions .-not-now:focus {
+        text-style: dim reverse;
+    }
     ReviewScreen #review-actions:disabled {
         opacity: 100%;
     }
@@ -506,6 +513,10 @@ class ReviewScreen(Framed):
             if ident in shown:
                 button.label = shown[ident]
 
+        self.query_one("#do-try_to_stop").set_class(
+            self.sending is not None and self.sending.stopping, "-not-now"
+        )
+
         if top:
             self.query_one("#review-pane").scroll_home(animate=False)
 
@@ -608,23 +619,29 @@ class ReviewScreen(Framed):
             )
 
         sheet.words("From", one_line(str(source.get("address") or "")))
-        explains = [
-            each for each in (*rows.sender, *rows.cc) if each.number in (7, 9)
-        ]
+        said = reply.with_send_as([*rows.sender, *rows.cc])
+        under_cc = said[len(rows.sender) :]
 
-        def cautioned(cautions: tuple[Caution, ...]) -> None:
+        def cautioned(cautions: Iterable[Caution]) -> None:
             for each in cautions:
                 sheet.caution(each)
 
-                if explains and each is explains[-1]:
-                    sheet.words("", reply.send_as_line(explains))
-
-        cautioned(rows.sender)
+        cautioned(said[: len(rows.sender)])
 
         # Caution 2 has said it of one the host does not allow.
-        if source.get("documented") != "not_allowed":
-            for words in self.host_words():
-                sheet.words("", words)
+        if source.get("documented") == "needs_host_setting":
+            sheet.words(
+                "",
+                "Your host may refuse this address until a setting there is "
+                "on.",
+            )
+
+            # Under caution 7 it would push To off a small screen; the
+            # outcome gives it, should the host refuse.
+            link = one_line(str(source.get("reference") or ""))
+
+            if link and not rows.sender:
+                sheet.words("", link)
 
         own = [
             one_line(str(each.get("address")))
@@ -635,14 +652,13 @@ class ReviewScreen(Framed):
         if source.get("own") is False and own:
             sheet.words(
                 "",
-                f"{own[0]} may still be in the message where the recipient "
-                "can see it.",
+                f"The recipient may still see {own[0]}.",
             )
 
         self.people_rows(sheet, "To", "to")
         cautioned(rows.to)
         self.people_rows(sheet, "Cc", "cc")
-        cautioned(rows.cc)
+        cautioned(under_cc)
         sheet.words("Subject", one_line(str(self.plan.get("subject") or "")))
         copy = self.plan.get("copy") or {}
         sheet.words(
@@ -665,22 +681,25 @@ class ReviewScreen(Framed):
 
     # ------------------------------------------------------------------------
     def host_words(self) -> list[str]:
-        """What the mail host documents against the address it is from, and
-        where."""
+        """Once the host refused the address the reply is from, what it
+        documents against it, and where."""
         source = self.source()
-        said = {
-            "needs_host_setting": "Your host may refuse this address until a "
-            "setting there is on.",
-            "not_allowed": "Your host's documentation says it refuses this "
-            "address.",
-        }.get(str(source.get("documented")))
-
-        if said is None:
-            return []
-
         link = one_line(str(source.get("reference") or ""))
 
-        return [said, link] if link else [said]
+        if source.get("documented") == "needs_host_setting":
+            said = (
+                "Your host may need a setting turned on before it takes this "
+                "address"
+            )
+
+            return [f"{said}: {link}" if link else f"{said}."]
+
+        if source.get("documented") == "not_allowed":
+            said = "Your host's documentation says it refuses this address."
+
+            return [said, link] if link else [said]
+
+        return []
 
     # ------------------------------------------------------------------------
     def people_rows(self, sheet: Sheet, label: str, name: str) -> None:
@@ -801,7 +820,9 @@ class ReviewScreen(Framed):
             sheet.words("Copy", f"Kept in {folder}")
 
         elif sending.left_out("copy") is not None:
-            sheet.words("Copy", reply.not_kept(sending.left_out("copy")))
+            sheet.words(
+                "Copy", reply.not_kept(sending.left_out("copy"), sent=True)
+            )
             sheet.words("", only)
 
         elif copy.get("kept") is False:
@@ -877,14 +898,15 @@ class ReviewScreen(Framed):
         if code in retry.PASSWORD_CODES:
             if self.mailctl.asked_password or code == "password_declined":
                 sheet.say(
-                    "p asks for the password again and shows the review again."
+                    "p asks for the password again, then opens the review; "
+                    "you send from there."
                 )
 
             else:
                 sheet.say(QUIT_PRINTS)
 
         else:
-            sheet.say("p shows the review again.")
+            sheet.say("p opens the review; you send from there.")
 
         if self.fixable:
             sheet.say("f goes to the address to change.")

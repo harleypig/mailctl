@@ -139,14 +139,20 @@ class PasswordScreen(ModalScreen[str | None], ClosesOnce):
 
     # ------------------------------------------------------------------------
     def __init__(
-        self, prompt: str, refused: str = "", sent: bool | None = None
+        self,
+        prompt: str,
+        refused: str = "",
+        sent: bool | None = None,
+        replying: bool = False,
     ):
         """``sent``, where a reply is being sent, is whether it has gone:
-        the password is no longer needed for that (#540 - reply)."""
+        the password is no longer needed for that; ``replying``, whether
+        one is open (#540 - reply)."""
         super().__init__()
         self.prompt = prompt
         self.refused = refused
         self.sent = sent
+        self.replying = replying
         # The app's count of drops when the field was last empty.
         self.drops = 0
 
@@ -186,10 +192,13 @@ class PasswordScreen(ModalScreen[str | None], ClosesOnce):
 
     # ------------------------------------------------------------------------
     def keys_words(self) -> str:
-        if self.sent is None:
+        if self.sent is None and not self.replying:
             return "Enter to send it, Escape to cancel."
 
         # Not "send", which would read as sending the reply.
+        if self.sent is None:
+            return "Enter uses the password, Escape cancels."
+
         return "Enter uses the password.\n" + (
             "Escape skips that." if self.sent else "Escape sends nothing."
         )
@@ -1795,7 +1804,7 @@ class MailctlApp(App[None]):
         if form.gone:
             return QuitScreen(
                 "Your reply can't be sent, since the message it answers is "
-                "gone. Quitting prints its text in the terminal."
+                "gone. Quitting prints your text in the terminal."
             )
 
         return QuitScreen(
@@ -1866,7 +1875,7 @@ class MailctlApp(App[None]):
         if form is None:
             return ""
 
-        kept = "The text of your reply is kept while it is open."
+        kept = "Your reply is still open, and its text is kept until you quit."
 
         if self.sending is None:
             return kept
@@ -2036,7 +2045,11 @@ class MailctlApp(App[None]):
             asks = PasswordScreen(prompt, sent=sending.handed_over)
 
         else:
-            asks = PasswordScreen(prompt, self.login_refused)
+            asks = PasswordScreen(
+                prompt,
+                self.login_refused,
+                replying=self.reply_form() is not None,
+            )
 
         self.push_screen(asks, callback=answer.set_result)
         password = await answer

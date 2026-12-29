@@ -83,8 +83,8 @@ class DiscardScreen(Popup):
                 "A reply may have been sent. This text may be the only "
                 "record of it."
                 if maybe
-                else "Your reply was not sent, and its text is not kept "
-                "anywhere."
+                else "Your reply was not sent. Its text is lost if you "
+                "discard it."
             )
 
         super().__init__(
@@ -235,10 +235,14 @@ class ReplyScreen(Framed):
         padding: 0 0 0 1;
         color: $text-muted;
     }
-    ReplyScreen .says, ReplyScreen #reply-earlier {
+    ReplyScreen #reply-gone {
+        padding: 0 1;
+    }
+    ReplyScreen .says, ReplyScreen #reply-earlier, ReplyScreen #reply-gone {
         display: none;
     }
-    ReplyScreen .says.-shown, ReplyScreen #reply-earlier.-shown {
+    ReplyScreen .says.-shown, ReplyScreen #reply-earlier.-shown,
+    ReplyScreen #reply-gone.-shown {
         display: block;
     }
     ReplyScreen #other-row {
@@ -287,6 +291,9 @@ class ReplyScreen(Framed):
         self.asked_sender = sender
         # What mail.reply.start said; None until it has.
         self.given: dict | None = None
+        # Whether every row is there to be read: they come one by one, and a
+        # key or the menu bar can ask for one meanwhile.
+        self.filled = False
         self.opened_text = ""
         self.copies = Copies({})
         self.refused: dict[str, str] = {}
@@ -310,6 +317,8 @@ class ReplyScreen(Framed):
         yield Shutter("escape", id="shutter")
 
         with Vertical(id="reply-form"):
+            # Over the rows, not among them, so that it never scrolls away.
+            yield Static("", id="reply-gone", markup=False)
             yield Static(
                 " Opening the reply ...", id="reply-opening", markup=False
             )
@@ -390,6 +399,7 @@ class ReplyScreen(Framed):
         text = self.query_one(ReplyText)
         # As the box gives it back, which may not be as mailctl gave it.
         self.opened_text = text.written
+        self.filled = True
         self.query_one("#reply-actions").disabled = False
         self.show_tip_prompt()
         self.refill()
@@ -436,6 +446,9 @@ class ReplyScreen(Framed):
 
         super().on_screen_resume()
 
+        for box in self.query(ReplyText).results(ReplyText):
+            box.keep_in_sight()
+
     # ########################################################################
     # What the form holds
     # ########################################################################
@@ -476,7 +489,9 @@ class ReplyScreen(Framed):
     @property
     def to_changed(self) -> bool:
         # Never by its pieces: the sender chose what the form put there.
-        return self.value("to") != reply.first_to(self.given or {})
+        return reply.tidied(self.value("to")) != reply.tidied(
+            reply.first_to(self.given or {})
+        )
 
     # ------------------------------------------------------------------------
     def text_changed(self) -> bool:
@@ -485,7 +500,7 @@ class ReplyScreen(Framed):
     # ------------------------------------------------------------------------
     def changed(self) -> bool:
         """Whether closing would lose something the user wrote."""
-        if self.given is None or not self.query(ReplyFields):
+        if not self.filled:
             return False
 
         return (
@@ -509,7 +524,7 @@ class ReplyScreen(Framed):
 
     # ------------------------------------------------------------------------
     def show_all(self) -> None:
-        if not self.query(ReplyFields):
+        if not self.filled:
             return
 
         self.show_title()
@@ -522,7 +537,6 @@ class ReplyScreen(Framed):
         widget = self.query_one(f"#{ident}", Static)
         widget.update(Text(words))
         widget.set_class(bool(words), "-shown")
-        self.query_one(ReplyText).keep_in_sight()
 
     # ------------------------------------------------------------------------
     def show_title(self) -> None:
@@ -541,6 +555,9 @@ class ReplyScreen(Framed):
 
         if self.gone:
             sheet.warn(self.gone_words())
+
+        self.put("reply-gone", sheet.text())
+        sheet = Sheet(self.columns)
 
         for words in reply.earlier_words(self.past):
             sheet.warn(words)
@@ -622,11 +639,8 @@ class ReplyScreen(Framed):
             if ident in self.refused:
                 sheet.caution(Caution(0, self.refused[ident]))
 
-            for each in cautions:
+            for each in reply.with_send_as(cautions):
                 sheet.caution(each)
-
-                if each.number == 9:
-                    sheet.words("", reply.send_as_line(cautions))
 
             self.put(f"{ident}-says", sheet.text())
             self.query_one(f"#{ident}-count", Static).update(
@@ -668,7 +682,7 @@ class ReplyScreen(Framed):
     def on_select_changed(self, event: Select.Changed) -> None:
         event.stop()
 
-        if not self.query("#cc"):
+        if not self.filled:
             return
 
         self.refused.pop("from", None)
@@ -681,6 +695,10 @@ class ReplyScreen(Framed):
     # ------------------------------------------------------------------------
     def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
         event.stop()
+
+        if not self.filled:
+            return
+
         self.refill()
         given = self.given or {}
 
@@ -693,6 +711,10 @@ class ReplyScreen(Framed):
     # ------------------------------------------------------------------------
     def on_input_changed(self, event: Input.Changed) -> None:
         event.stop()
+
+        if not self.filled:
+            return
+
         ident = "from" if event.input.id == "from-other" else event.input.id
 
         if self.refused.pop(str(ident), None) is not None:
@@ -704,7 +726,7 @@ class ReplyScreen(Framed):
     def on_input_blurred(self, event: Input.Blurred) -> None:
         event.stop()
 
-        if event.input.id in ("to", "from-other") and self.query("#cc"):
+        if event.input.id in ("to", "from-other") and self.filled:
             self.refill()
 
     # ------------------------------------------------------------------------
@@ -724,7 +746,7 @@ class ReplyScreen(Framed):
     # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
         if action in ("review", "edit", "select_text") and (
-            self.given is None or self.wait is not None or self.planning
+            not self.filled or self.wait is not None or self.planning
         ):
             return False
 
@@ -743,12 +765,15 @@ class ReplyScreen(Framed):
 
     # ------------------------------------------------------------------------
     def why(self, action: str) -> str | None:
-        if self.given is None:
+        if not self.filled:
             return "the reply is still being opened."
 
         if action == "review":
             if self.gone:
-                return "the message is gone, so this can't be sent."
+                return (
+                    "the message you are answering is gone, so this can't "
+                    "be sent."
+                )
 
             if not self.sender:
                 return "choose the address to send from first."
@@ -770,7 +795,7 @@ class ReplyScreen(Framed):
     # ------------------------------------------------------------------------
     def to_what_is_missing(self) -> None:
         """The focus where the review waits for something."""
-        if self.given is None or self.wanted("review"):
+        if not self.filled or self.wanted("review"):
             return
 
         go_to(self.query_one("#text" if self.sender else "#from"))

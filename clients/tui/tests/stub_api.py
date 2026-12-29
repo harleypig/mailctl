@@ -365,7 +365,13 @@ def ask_password(ident: object, digest: str) -> dict | None:
     while True:
         line = next_line()
 
-        if line is None or "method" not in json.loads(line):
+        if line is None:
+            # The end is read again, by what reads the next request.
+            waiting.append(None)
+
+            break
+
+        if "method" not in json.loads(line):
             break
 
         waiting.append(line)

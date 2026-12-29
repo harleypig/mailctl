@@ -273,7 +273,8 @@ async def test_an_alias_listed_has_no_mark(scene):
         shown = words(screen, "review-rows")
         assert "!" not in shown
         assert "Your host may refuse" in shown
-        assert f"{OWN} may still be in" in shown
+        assert f"The recipient may still see {OWN}." in shown
+        assert "https://host.example/aliases" in shown
         assert "Send reply" in drawn(app)
 
     unlisted = choice(ALIAS, header="Delivered-To", configured=False)
@@ -293,8 +294,28 @@ async def test_an_alias_listed_has_no_mark(scene):
         await pilot.pause()
         await review(pilot, app)
         shown = words(app.screen, "review-rows")
-        assert "may still be in" not in shown
+        assert "may still see" not in shown
         assert "may refuse" not in shown
+
+
+# ----------------------------------------------------------------------------
+async def test_an_alias_not_listed_takes_few_rows(scene):
+    """The caution and how to be rid of it in 3 rows at 80 columns, and all
+    that stands under From in 5."""
+    unlisted = choice(ALIAS, header="Delivered-To", configured=False)
+    replying(scene, start(from_choices=[unlisted, MAILBOX]))
+    app: Any = scene.app()
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        screen = await reviewed(pilot, app, "A")
+        _, *under = rows(screen, "review-rows").splitlines()
+        end = next(i for i, row in enumerate(under) if row.startswith("To "))
+        del under[end:]
+        assert len(under) <= 5
+        host = next(i for i, x in enumerate(under) if "Your host" in x)
+        assert host <= 3
+        caution = " ".join(" ".join(under[:host]).split())
+        assert "send_as setting in config.toml" in caution
 
 
 # ----------------------------------------------------------------------------
@@ -564,7 +585,7 @@ async def test_a_reply_not_sent(scene):
             for each in ("Nothing went", "kept while", "no, sorry")
         ]
         assert places == sorted(places)
-        assert "shows the review again" in shown
+        assert "p opens the review; you send from there." in shown
         await pilot.press("escape")
         await reach(pilot, app, ReplyScreen)
         assert app.screen.written.startswith("Hello")
@@ -850,12 +871,15 @@ async def test_escape_tries_to_stop(scene, answered):
             entry.command.description
             for entry in menu_entries(app, screen, "Message")
         ]
+        button = screen.query_one("#do-try_to_stop")
+        assert not button.rich_style.dim
         type_fast(app, "escape", "escape")
         await settle(
             pilot, lambda: "$/cancelRequest" in scene.seen()["methods"]
         )
 
         if answered == "result":
+            assert button.rich_style.dim
             assert "Trying to stop" in words(screen, "review-rows")
             assert "ot sent" not in title(screen)
             scene.release()
@@ -995,6 +1019,34 @@ async def test_a_login_refused_inside_a_result_stops_the_reads(
         await reach(pilot, app, MailScreen)
         await pilot.pause(0.2)
         assert scene.seen()["methods"] == before
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("name", ["copy", "answered"])
+async def test_a_password_refused_after_the_send_is_said_at_the_next_prompt(
+    scene, name
+):
+    """Break: look for a refused login in the send's own error alone."""
+    other, done = {
+        "copy": ("answered", "marked"),
+        "answered": ("copy", "kept"),
+    }[name]
+    well = {"result": {other: {done: True, "reason": None, "error": None}}}
+    replying(
+        scene,
+        sends=[["sent", "prompt", well]],
+        password_sha256=digest(SECRET),
+        password_on=[],
+    )
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await reviewed(pilot, app)
+        await pilot.press("y")
+        await reach(pilot, app, PasswordScreen)
+        await pilot.press(*"wrong", "enter")
+        assert title(await over(pilot, app)) == "Reply sent"
+        assert app.login_refused == "the server refused the login"
 
 
 # ----------------------------------------------------------------------------
@@ -1278,7 +1330,7 @@ async def test_quitting_tells_of_the_earlier_try(scene):
     [
         ("sent", "Reply sent", "Enter goes back"),
         (NO_COPY, "Reply sent", "Do not send it again"),
-        (NOT_SENT, "Not sent", "shows the review again"),
+        (NOT_SENT, "Not sent", "p opens the review"),
         (MAYBE, "may have been sent", "Ask the recipient"),
     ],
 )

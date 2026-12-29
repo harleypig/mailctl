@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 import test_delete
 from conftest import API_CHILD, SIZE, digest, reach, settle
-from mailctl_tui import replysend
+from mailctl_tui import replyform, replysend
 from mailctl_tui.app import PasswordScreen, StoppedScreen
 from mailctl_tui.frame import key_map
 from mailctl_tui.matches import ListSelect
@@ -265,8 +265,11 @@ async def test_the_host_setting_is_named_again_once_it_refuses(scene):
         await review(pilot, app)
         await pilot.press("y")
         shown = words(await over(pilot, app), "review-rows")
-        assert "until a setting there is on" in shown
-        assert "https://host.example/aliases" in shown
+        assert (
+            "Your host may need a setting turned on before it takes this "
+            "address: https://host.example/aliases"
+        ) in shown
+        assert "until a setting there is on" not in shown
 
 
 # ############################################################################
@@ -353,6 +356,27 @@ async def test_the_prompt_after_a_wrong_password_says_so(scene):
         assert "The server refused that password." in " ".join(
             drawn(app).split()
         )
+
+
+# ----------------------------------------------------------------------------
+async def test_a_password_for_the_review_is_not_said_to_send(scene):
+    """Just after "Not sent", "send it" reads as sending the reply."""
+    replying(
+        scene,
+        sends=[[NOT_SENT]],
+        password_sha256=digest(SECRET),
+        password_on=[PLAN],
+        password_from=2,
+    )
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await sent(pilot, app)
+        await pilot.press("p")
+        await reach(pilot, app, PasswordScreen)
+        keys = str(app.screen.query_one("#password-keys").render())
+        assert "Enter uses the password" in keys
+        assert "send" not in keys
 
 
 # ----------------------------------------------------------------------------
@@ -557,9 +581,61 @@ def test_a_comma_in_quotes_separates_nothing():
     ]
 
 
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("ending", [" ", ",", " ; "])
+async def test_a_stray_mark_after_to_hides_no_caution(scene, ending):
+    """Break: tell a changed To by its text as typed."""
+    replying(
+        scene,
+        start(
+            to=people("orders@elsewhere.example"),
+            unreadable=["Ann <ann@"],
+            reply_to_unreadable=True,
+        ),
+    )
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        form = await form_open(pilot, app)
+        before = words(form, "to-says")
+        assert before.count("!") == 3
+        await put(pilot, app, "to", f"orders@elsewhere.example{ending}")
+        assert words(form, "to-says") == before
+        assert not form.changed()
+
+
 # ############################################################################
 # The form
 # ############################################################################
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("quote", ["> Hello\n", "> Hello\U0010f00a\n"])
+async def test_a_form_half_made_takes_no_command(scene, monkeypatch, quote):
+    """On a busy machine the rows are filled in a moment after the text box
+    is there, and the menu bar is drawn meanwhile. Break: offer Review by the
+    text before there is a From to read."""
+    asked = []
+
+    class Slow(replyform.Horizontal):
+        async def _compose(self) -> None:
+            form: Any = self.screen
+
+            if form.query(ReplyText) and not form.query("#from"):
+                form.show_all()
+                form.refresh_bindings()
+                asked.append((form.wanted("review"), form.changed()))
+
+            await super()._compose()
+
+    monkeypatch.setattr(replyform, "Horizontal", Slow)
+    replying(scene, start(quote=quote))
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        form = await form_open(pilot, app)
+        assert set(asked) == {(False, False)}
+        assert not form.changed()
 
 
 # ----------------------------------------------------------------------------
@@ -618,6 +694,72 @@ async def test_the_text_and_its_cursor_are_always_drawn(scene, size, given):
 
 
 # ----------------------------------------------------------------------------
+LEFT_OUT = {"others": [BO], "others_left_out": people("team@example.com")}
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("size", "given"),
+    [((60, 20), LEFT_OUT), ((60, 20), CROWDED[1][1]), CROWDED[1]],
+    ids=["60x20", "60x20-crowded", "80x24-crowded"],
+)
+@pytest.mark.parametrize("way", ["gone", "not sent", "maybe", "resized"])
+async def test_the_cursor_is_drawn_on_coming_back(
+    scene, monkeypatch, size, given, way
+):
+    """No key is pressed on the form. Break: scroll to the text only while
+    the form is behind another screen, or before its rows are laid out."""
+    monkeypatch.setenv("EDITOR", "vi")
+    refusal = {
+        "refuse": PLAN,
+        "refusal_code": "no_such_message",
+        "refusal_message": "no message there",
+    }
+    replying(
+        scene,
+        start(**given),
+        sends=[[MAYBE if way == "maybe" else NOT_SENT]],
+        **(refusal if way == "gone" else {}),
+    )
+    app: Any = scene.app()
+
+    async with app.run_test(
+        size=(120, 40) if way == "resized" else size
+    ) as pilot:
+        form = await form_open(pilot, app, "R")
+        await pilot.press(*"one", "enter", *"two", "enter", *"zebra")
+
+        if way == "gone":
+            await pilot.press("ctrl+s")
+            await reach(pilot, app, ErrorScreen)
+
+        else:
+            await review(pilot, app)
+
+        if way == "resized":
+            await pilot.resize_terminal(*size)
+            await pilot.pause()
+
+        elif way != "gone":
+            await pilot.press("y")
+            await over(pilot, app)
+
+        await pilot.press("escape")
+        await reach(pilot, app, ReplyScreen)
+        await pilot.pause(0.2)
+        box = form.query_one(ReplyText)
+        assert form.focused is box
+        assert "zebra" in drawn(app)
+        assert seen_of(app, box).height >= 3
+        assert seen_of(app, box).contains_point(box.cursor_screen_offset)
+
+        if way == "gone":
+            shown = " ".join(drawn(app).split())
+            assert "! The message you are answering is gone" in shown
+            assert "in the terminal." in shown
+
+
+# ----------------------------------------------------------------------------
 @SIZES
 @pytest.mark.parametrize("code", ["no_such_message", "uidvalidity_changed"])
 async def test_a_message_gone_while_writing(scene, size, code):
@@ -639,7 +781,7 @@ async def test_a_message_gone_while_writing(scene, size, code):
         await pilot.press("escape")
         await reach(pilot, app, ReplyScreen)
         assert "! The message you are answering is gone" in words(
-            form, "reply-earlier"
+            form, "reply-gone"
         )
         asked = len(scene.params(PLAN))
         await pilot.press("ctrl+s")
@@ -648,7 +790,7 @@ async def test_a_message_gone_while_writing(scene, size, code):
         assert len(scene.params(PLAN)) == asked
         await pilot.press("ctrl+q")
         await reach(pilot, app, QuitScreen)
-        assert "prints its text" in " ".join(drawn(app).split())
+        assert "prints your text" in " ".join(drawn(app).split())
         await pilot.press("y")
         await settle(pilot, lambda: not app.is_running)
 
@@ -683,11 +825,14 @@ async def test_a_plain_reply_names_the_alias_it_was_sent_to(scene):
     async with app.run_test(size=SIZE) as pilot:
         form = await form_open(pilot, app)
         shown = words(form, "from-says")
-        assert f"This was sent to {ALIAS}; choose it here" in shown
+        assert f"The message was sent to {ALIAS}. Choose it here" in shown
         assert "!" not in shown
         form.query_one("#from", Select).value = ALIAS
         await pilot.pause()
-        assert "This was sent to" not in words(form, "from-says")
+        assert "Choose it here" not in words(form, "from-says")
+        assert "The message was sent here (Delivered-To)." in words(
+            form, "from-says"
+        )
 
 
 # ----------------------------------------------------------------------------
@@ -703,8 +848,28 @@ async def test_who_moved_to_cc_and_why(scene, wrote):
         await pilot.press("tab")
         await pilot.pause()
         shown = words(form, "cc-says")
-        assert ("who wrote it, is now in Cc" in shown) is wrote
+        assert ("wrote the message and is now in Cc" in shown) is wrote
         assert ("asks for replies there" in shown) is not wrote
+        assert "should not get this reply." in shown
+
+
+# ----------------------------------------------------------------------------
+async def test_each_moved_to_cc_has_its_own_reason(scene):
+    """Break: say of whoever wrote it that the message asks for replies
+    there, since it does of somebody else."""
+    replying(scene, start(to=[ANN, *people("orders@shop.example")]))
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        form = await form_open(pilot, app, "R")
+        await put(pilot, app, "to", "cy@shop.example")
+        await pilot.press("tab")
+        await pilot.pause()
+        assert words(form, "cc-says") == (
+            "! ann@shop.example wrote the message, and it asks for replies "
+            "at orders@shop.example. They are now in Cc. Take them out if "
+            "they should not get this reply."
+        )
 
 
 # ----------------------------------------------------------------------------

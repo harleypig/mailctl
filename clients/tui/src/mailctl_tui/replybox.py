@@ -5,6 +5,7 @@ import re
 
 from rich.text import Text
 from textual import events
+from textual.screen import Screen
 from textual.widget import Widget
 from textual.widgets import Static, TextArea
 from textual.widgets.text_area import Edit
@@ -85,6 +86,7 @@ class ReplyText(TextArea):
     # ------------------------------------------------------------------------
     def __init__(self, text: str = "", **kwargs):
         super().__init__(held(text), highlight_cursor_line=False, **kwargs)
+        self.place: tuple | None = None
         # Ctrl+E is the form's, for the user's own editor; End still goes to
         # the end of the line.
         self._bindings.key_to_bindings.pop("ctrl+e", None)
@@ -107,11 +109,22 @@ class ReplyText(TextArea):
         return super().edit(edit)
 
     # ------------------------------------------------------------------------
-    def on_focus(self) -> None:
-        self.keep_in_sight()
+    def on_mount(self) -> None:
+        self.screen.screen_layout_refresh_signal.subscribe(self, self.laid_out)
 
     # ------------------------------------------------------------------------
-    def on_resize(self) -> None:
+    def laid_out(self, _screen: Screen) -> None:
+        """Once the rows are where they will be: asked for with the change
+        that moves them, a scroll can go by where they were. A scroll of the
+        user's own moves nothing, and is left alone."""
+        place = (self.virtual_region, self.container_size)
+
+        if place != self.place:
+            self.place = place
+            self.keep_in_sight()
+
+    # ------------------------------------------------------------------------
+    def on_focus(self) -> None:
         self.keep_in_sight()
 
     # ------------------------------------------------------------------------
