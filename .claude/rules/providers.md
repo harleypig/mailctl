@@ -99,10 +99,12 @@ classification** (`engine.Session`):
   trusting the one a previous call left selected.
 - **A front-end may stop a call before it is sent.** `engine.connect` and
   `Session` take a `checkpoint`, a third callback beside `progress` and
-  `on_event`, called before every transport operation, True for a write,
-  and before the half is connected; what it raises stops the operation
-  unsent and reaches the caller as raised. The utilities never know it is
-  there, so every loop in them stops between exchanges, never during one.
+  `on_event`. `Session.call` calls it with False ahead of every transport
+  operation, before probing an idle half or connecting one. For a write it
+  calls it again, with True, once the half is connected and the write is the
+  next thing to go. What the checkpoint raises stops the operation unsent and
+  reaches the caller as raised. The utilities never know it is there, so every
+  loop in them stops between exchanges, never during one.
 - **A session owns its connections, and nothing is shared between
   sessions.** There is no module-level connection state: a long-running
   front-end keeps one session per user.
@@ -121,13 +123,16 @@ between exchanges, never after its first write**. The
 client sends `$/cancelRequest`, the Language Server Protocol's
 notification, naming the request's id, and the API's checkpoint stops it
 before its next exchange, answered `-32800` with `written` false and the
-path of any backup it wrote first. Once a write is sent the request runs
-to its end and answers as it would have, since that write may have landed
-and is never sent again. A cancel names only a request sent before it,
-the one in hand or one waiting its turn ahead of it; any other id is
-ignored, so a late cancel never stops a later request reusing the id.
-How far the input is read ahead, and what that bound does to a cancel and
-a password prompt, is `mailctl/api/`'s (`INBOX_LIMIT`).
+path of any backup it wrote first. The login before the first write can
+still be stopped, so a cancel ends its wait for a password. Once the
+checkpoint has been called with True for a write, the request runs to its end
+and answers as it would have, since that write may have landed and is never
+sent again. A password prompt from a later login is then ended by declining
+it, not by a cancel. A cancel names only a request sent before it, the one in
+hand or one waiting its turn ahead of it; any other id is ignored, so a late
+cancel never stops a later request reusing the id. How far the input is read
+ahead, and what that bound does to a cancel and a password prompt, is
+`mailctl/api/`'s (`INBOX_LIMIT`).
 
 **How a provider is chosen, declared, and held to its interface:**
 

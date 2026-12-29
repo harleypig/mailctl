@@ -148,6 +148,13 @@ tests/container/test_image.py` ([#387][i387]).
   changes nothing. Where another client deletes the sent folder, or remakes
   the original's folder, while the command waits at its question, the reply is
   still sent and the lost copy or mark is reported.
+- **Replying over the API** (`test_api_reply.py`, [#539 - API reply][i539]).
+  The answer to `mail.reply.execute` matches what the servers hold: one reply
+  delivered as planned, its copy kept, the original marked, and the password
+  asked for once. A sender the server refuses is an error with `data.sent`
+  false, and a sent folder deleted after the plan loses only the copy. The
+  `api` fixture, in the tier's `conftest.py`, is the API process on the test's
+  account, asking for its password; `test_api_filter_add.py` uses it too.
 - **A plan whose folder is remade** (`test_stale_plan.py`, [#773 - a stale
   plan's wrong message][i773]). Another client deletes the folder and makes it
   again between plan and execute, while mailctl's connection still has the old
@@ -272,6 +279,7 @@ tests/container/test_image.py` ([#387][i387]).
 [i536]: https://github.com/harleypig/mailctl/issues/536
 [i537]: https://github.com/harleypig/mailctl/issues/537
 [i538]: https://github.com/harleypig/mailctl/issues/538
+[i539]: https://github.com/harleypig/mailctl/issues/539
 [i530]: https://github.com/harleypig/mailctl/issues/530
 [i548]: https://github.com/harleypig/mailctl/issues/548
 [i551]: https://github.com/harleypig/mailctl/issues/551
