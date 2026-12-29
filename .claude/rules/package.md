@@ -34,7 +34,8 @@ layer may call.
 - `mailctl/json_output.py` — **interface**: the interface layer's shared
   module. The documents the CLI's `--json` prints and the API returns, one
   explicit mapping per neutral record, built by the same functions so the
-  two are one contract.
+  two are one contract. Also `send_failure`, which tells both, in words and as
+  a value, whether the message went when a command that sends fails.
 - `mailctl/api/` — **interface**: the API, mailctl's operations over
   JSON-RPC 2.0 for a client in any language ([ADR 0008][adr8]). A client
   starts `mailctl-api` with the settings it would give `mailctl`.
@@ -109,7 +110,8 @@ layer may call.
     selection, then checks the UIDVALIDITY that selection reported, and does
     both again after the flag is stored, because a server may accept a flag
     and not keep it. If the copy could not connect or log in, the mark is not
-    tried.
+    tried. `NOT_TAKEN` lists the error codes that prove the server never took
+    the message.
   - `extend.py` — matches added to a saved filter, given outright or taken
     from a message, and which of them it already has.
   - `flags.py` — marking messages read, flagged, or with keywords: a

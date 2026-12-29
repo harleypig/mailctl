@@ -155,9 +155,13 @@ marks the original as answered. `--json` prints the plan, so it needs
   `MAYBE_SENT` just before the send, `SENT_REST_UNKNOWN` from `on_accepted`,
   then `SENT`. Between the first two, stdout is flushed, so that output that
   cannot be written stops the run while nothing has gone. At `MAYBE_SENT` only
-  a code in `NOT_TAKEN` exits 1. Add a code there only where it proves that
-  the server never took the message. A new command that sends sets
-  `args.sending` in the same way.
+  a code in `NOT_TAKEN`, in `utilities/send.py`, exits 1. Add a code there
+  only where it proves that the server never took the message. A new command
+  that sends sets `args.sending` in the same way.
+- **Both interfaces say in the same words whether the message went.** The
+  four values of `args.sending` are in `json_output.py`, with `send_failure`,
+  which words an error from the one that applies. So `NOT_TAKEN` also decides
+  the API's `data.sent` ([api.md](api.md) *Sending over the API*).
 - **What the host's documentation says against an address is a warning, never
   a refusal** (operator, 2026-12-28: *"caution is fine, don't block"*;
   [providers.md](providers.md)). The server's own refusal is exit 1.
