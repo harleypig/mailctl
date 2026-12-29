@@ -19,10 +19,11 @@ FEATURES:
   from a file or standard input, quotes the original under it, and shows the
   whole reply before you confirm. It can reply from your mailbox's own
   address, from the address the message was sent to (`--as-recipient`), or
-  from one you name (`--from`), and to everyone on the message (`--all`). The
-  terminal UI cannot send yet. If keeping the copy or marking the original
-  fails, the reply has still been sent: mailctl says so, says what went
-  wrong, and exits 0. With it come:
+  from one you name (`--from`), and to everyone on the message (`--all`) or to
+  those you name (`--to` and `--cc`, [#540]). `--no-quote` leaves the original
+  out ([#540]). The terminal UI cannot send yet. If keeping the copy or
+  marking the original fails, the reply has still been sent: mailctl says so,
+  says what went wrong, and exits 0. With it come:
   * **a copy of what you send**, in your sent folder and marked as read
     ([#536]). The `sent_folder` setting (`MAILCTL_SENT_FOLDER` in the
     environment) names that folder where your mail server marks none, and
@@ -46,6 +47,11 @@ FEATURES:
   sending has begun, the answer says whether the reply was sent, so a program
   need not guess before trying again: see *Sending a reply* in
   [docs/API.md][api].
+* **The API says how a reply would begin, for a form to start from:
+  `mail.reply.start`** ([#540]). It gives the addresses to reply from, whom
+  the reply would go to, its subject, and the quoted original, and sends
+  nothing. `initialize`'s `account` now lists the addresses you can send from,
+  in `sending`.
 * **Send a new message: `mailctl mail send`** ([#541]). Give it the
   addresses (`--to`, `--cc`), the subject, and your text from a file or
   standard input. It shows the whole message before you confirm, sends it
@@ -3124,6 +3130,7 @@ NOTES:
 [#537]: https://github.com/harleypig/mailctl/issues/537
 [#538]: https://github.com/harleypig/mailctl/issues/538
 [#539]: https://github.com/harleypig/mailctl/issues/539
+[#540]: https://github.com/harleypig/mailctl/issues/540
 [#541]: https://github.com/harleypig/mailctl/issues/541
 [#747]: https://github.com/harleypig/mailctl/issues/747
 [#503]: https://github.com/harleypig/mailctl/issues/503

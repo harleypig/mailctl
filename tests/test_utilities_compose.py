@@ -22,6 +22,7 @@ from mailctl.utilities.compose import (
     Original,
     build_reply,
     read_addresses,
+    read_reply_parts,
 )
 from mailctl.utilities.messages import parse_message
 
@@ -55,8 +56,10 @@ def ann(*headers: str, **parts):
 
 
 # ----------------------------------------------------------------------------
-def reply(message, **options):
-    return build_reply(message, ME, now=NOW, **options)
+def reply(message, sender=ME, own=(), **options):
+    parts = read_reply_parts(message, own)
+
+    return build_reply(parts, sender, now=NOW, **options)
 
 
 # ----------------------------------------------------------------------------
@@ -159,12 +162,11 @@ def test_the_to_header_names_the_mailbox_sent_to():
 
 # ----------------------------------------------------------------------------
 def test_reply_to_all_as_an_alias_still_leaves_out_the_mailbox():
-    message = build_reply(
+    message = reply(
         ann("To: sales@example.com", "Cc: you@example.com, bob@example.net"),
         Address("sales@example.com"),
         to_all=True,
         own=["you@example.com"],
-        now=NOW,
     )
 
     assert listed(sent(message)["From"]) == ["sales@example.com"]
@@ -190,6 +192,61 @@ def test_a_message_naming_nobody_has_no_recipient_and_no_to():
     assert message.unreadable == ()
     assert "To" not in sent(message)
     assert "the sender wrote:\n> Hello," in message.body
+
+
+# ----------------------------------------------------------------------------
+def test_whom_the_user_names_takes_the_place_of_whom_the_original_does():
+    """Never left out, even an address of the account's own. Red if either
+    is added to what the original names, or filtered as it is."""
+    asked = ann("Reply-To: desk@shop.example, no one", "To: bob@example.net")
+    to = reply(asked, to=[ME, Address("eve@example.net")], to_all=True)
+    cc = reply(asked, own=[ME.address], cc=[ME, Address("Desk@shop.example")])
+
+    assert [item.address for item in to.to] == [ME.address, "eve@example.net"]
+    assert [item.address for item in to.cc] == ["bob@example.net"]
+    assert to.unreadable == ()
+    assert [item.address for item in cc.to] == ["desk@shop.example"]
+    # Named in both, so in To alone.
+    assert [item.address for item in cc.cc] == [ME.address]
+    assert (cc.unreadable, cc.unreadable_in) == (("no one",), ("to",))
+
+
+# ----------------------------------------------------------------------------
+def test_changing_to_adds_nobody_else_to_a_reply_to_all():
+    """Whoever the original asks for replies is not one of its others. Red
+    if taking them out of To puts them in Cc."""
+    asked = ann("To: ann@shop.example, bob@example.net")
+    made = reply(asked, to=[Address("eve@example.net")], to_all=True)
+
+    assert made.recipients == ("eve@example.net", "bob@example.net")
+
+
+# ----------------------------------------------------------------------------
+def test_each_unreadable_entry_says_where_it_would_have_been():
+    asked = ann("Reply-To: a b", "To: a b, c d", "Cc: e f")
+    parts = read_reply_parts(asked)
+    made = reply(asked, to_all=True)
+
+    assert parts.unreadable == ("a b",)
+    assert parts.others_unreadable == ("a b", "c d", "e f")
+    assert made.unreadable == ("a b", "c d", "e f")
+    assert made.unreadable_in == ("to", "cc", "cc")
+    assert reply(asked).unreadable_in == ("to",)
+    assert reply(asked, cc=[]).unreadable == ("a b",)
+
+
+# ----------------------------------------------------------------------------
+def test_the_quote_read_is_the_quote_a_reply_gets():
+    parts = read_reply_parts(ann(body="Hello,\r\n"))
+
+    assert parts.quote == (
+        "On Thu 17 Dec 2026 09:14, Ann Buyer wrote:\n> Hello,\n"
+    )
+    assert reply(ann(body="Hello,\r\n"), text="Yes.\n").body == (
+        f"Yes.\n\n{parts.quote}"
+    )
+    assert reply(ann(), text="Yes.\n", quote=False).body == "Yes.\n"
+    assert read_reply_parts(ann(body="\r\n")).quote == ""
 
 
 # ############################################################################
@@ -507,7 +564,7 @@ def test_the_bytes_are_the_same_every_time_and_carry_the_date():
 # ----------------------------------------------------------------------------
 def test_the_date_is_now_with_its_zone_unless_given():
     before = datetime.now(UTC)
-    message = build_reply(ann(), ME)
+    message = build_reply(read_reply_parts(ann()), ME)
 
     assert message.date.tzinfo is not None
     assert before <= message.date <= datetime.now(UTC)

@@ -263,17 +263,21 @@ def test_initialize_reports_the_versions_and_the_offer_and_connects_nothing(
 
 # ----------------------------------------------------------------------------
 def test_initialize_names_the_account_and_no_credential(start, tmp_path):
-    """``account`` is the user and host and nothing else, beside every
-    field there was before it. Red if it is missing, carries the
-    password, from a file or an env file, or anything else, or an
-    existing field went."""
+    """``account`` is the user, the host, and the addresses to send from,
+    and nothing else, beside every field there was before it. Red if it is
+    missing, carries the password, from a file or an env file, or anything
+    else, or an existing field went."""
     env_file = tmp_path / "account.env"
     env_file.write_text(f"MAILCTL_PASSWORD={SENTINEL}\n", encoding="utf-8")
     env_file.chmod(0o600)
     client = start("--env-file", str(env_file), configured=False)
     result = client.request("initialize")["result"]
 
-    assert result["account"] == {"user": USER, "host": "mail.example.com"}
+    account = dict(result["account"])
+    sending = account.pop("sending")
+
+    assert account == {"user": USER, "host": "mail.example.com"}
+    assert set(sending) == {"addresses", "error"}
     assert set(result) == {
         "protocol",
         "json_version",
@@ -3335,6 +3339,17 @@ def test_group_parameters_are_refused_as_parameters(start):
                 "as_recipient": True,
             },
         ),
+        ("mail.reply.plan", {"uid": 4, "text": "Hi.", "to": "a@b.example"}),
+        ("mail.reply.plan", {"uid": 4, "text": "Hi.", "cc": [1]}),
+        ("mail.reply.plan", {"uid": 4, "text": "Hi.", "quote": 0}),
+        (
+            "mail.reply.plan",
+            {"uid": 4, "text": "Hi.", "cc": [], "to_all": True},
+        ),
+        ("mail.reply.start", {}),
+        ("mail.reply.start", {"uid": "4"}),
+        ("mail.reply.start", {"uid": 4, "text": "Hi."}),
+        ("mail.reply.start", {"uid": 4, "to_all": True}),
         ("mail.send.plan", {"subject": "Hi", "text": "Hi."}),
         ("mail.send.plan", {"to": ["ann@shop.example"], "text": "Hi."}),
         ("mail.send.plan", {"to": ["ann@shop.example"], "subject": "Hi"}),
@@ -3833,6 +3848,11 @@ NOT_IN_THE_API = {
 }
 
 
+# A step of a command that comes before its plan, and that plan: a read for
+# a client to fill a form from. The CLI shows the same facts in its dry run.
+READ_BEFORE_A_PLAN = {"mail.reply.start": "mail.reply.plan"}
+
+
 # ----------------------------------------------------------------------------
 def test_every_command_method_is_a_command_of_the_cli():
     """A method's name is its CLI command path, dotted, so the API and the
@@ -3843,13 +3863,18 @@ def test_every_command_method_is_a_command_of_the_cli():
     named = set(server.METHODS) - server.PROTOCOL_METHODS
     paths = {
         name.removesuffix(".plan").removesuffix(".execute").replace(".", " ")
-        for name in named
+        for name in named - set(READ_BEFORE_A_PLAN)
     }
 
     assert named
     assert paths <= commands
     assert commands - paths == set(NOT_IN_THE_API)
     assert not paths & set(NOT_IN_THE_API)
+
+    for name, plan in READ_BEFORE_A_PLAN.items():
+        assert name in named
+        assert plan in named
+        assert name.rpartition(".")[0] == plan.removesuffix(".plan")
 
     for name in named:
         if name.endswith(".plan"):
@@ -6188,6 +6213,10 @@ def test_a_reply_is_sent_once_as_planned(start, extra, sender, cc):
         ({"uid": 0}, "uid_below_one"),
         ({"uidvalidity": 9}, "uidvalidity_changed"),
         ({"uid": 1, "as_recipient": True}, "no_sender"),
+        ({"to": [SENTINEL]}, "recipient_unreadable"),
+        ({"cc": [f"bob@shop.example, {SENTINEL}"]}, "recipient_unreadable"),
+        ({"to": []}, "no_recipients"),
+        ({"text": "\n", "quote": False}, "text_empty"),
     ],
 )
 def test_a_reply_plan_refuses_what_the_cli_refuses(start, extra, code):
@@ -6585,6 +6614,196 @@ def test_mail_view_says_which_address_the_message_was_sent_to(start):
         {"address": ALIAS, "own": False, "header": "Envelope-to"}
     ]
     assert sent_to(1) == [{"address": USER, "own": True, "header": None}]
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_starts_from_what_the_message_says_and_keeps_no_plan(start):
+    """Red if the start makes a plan, uses one up, sends, or changes or
+    marks anything."""
+    client = initialized(start, **REPLYING)
+    waiting = reply_plan(client)["plan_id"]
+    response = client.request("mail.reply.start", {"uid": 4})
+    begun = response["result"]["reply"]
+    ann = [{"name": "Ann Buyer", "address": "ann@shop.example"}]
+    choices = begun.pop("from_choices")
+
+    assert set(response["result"]) == {"version", "reply"}
+    assert [
+        (item["address"], item["own"], item["configured"], item["header"])
+        for item in choices
+    ] == [(ALIAS, False, False, "Envelope-to"), (USER, True, True, None)]
+    assert begun.pop("uidvalidity") is not None
+    assert begun == {
+        "folder": "INBOX",
+        "uid": 4,
+        "author": ann,
+        "to": ann,
+        "others": [{"name": "Bob", "address": "bob@shop.example"}],
+        "others_left_out": [{"name": "", "address": ALIAS}],
+        "unreadable": [],
+        "others_unreadable": [],
+        "reply_to_unreadable": False,
+        "subject": "Re: Quote",
+        "quote": "Ann Buyer wrote:\n> How much for 40?\n",
+    }
+
+    state = client.read_state()
+
+    assert "smtp_sent" not in state
+    assert "imap_writes" not in state
+    assert "result" in client.request(
+        "mail.reply.execute", {"plan_id": waiting}
+    )
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("params", "code"),
+    [
+        ({"uid": 9}, "no_such_message"),
+        ({"uid": 0}, "uid_below_one"),
+        ({"uid": 4, "uidvalidity": 9}, "uidvalidity_changed"),
+    ],
+)
+def test_a_reply_start_refuses_what_a_view_refuses(start, params, code):
+    client = initialized(start, **REPLYING)
+
+    for method in ("mail.reply.start", "mail.view"):
+        assert refusal(client.request(method, params))["code"] == code
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_starts_with_nobody_to_send_it_from_or_to(start):
+    """Which the plan refuses; a form is where the user puts it right."""
+    nobody = "To: undisclosed-recipients:;\r\n\r\n\r\n"
+    client = initialized(
+        start,
+        *("--user", "mailbox"),
+        **{**REPLYING, "messages": {"4": nobody}},
+    )
+    begun = client.request("mail.reply.start", {"uid": 4})["result"]["reply"]
+
+    assert begun["from_choices"] == begun["to"] == begun["author"] == []
+    assert begun["quote"] is None
+
+
+# ----------------------------------------------------------------------------
+def test_a_provider_that_cannot_send_refuses_a_reply_start(start, monkeypatch):
+    monkeypatch.setenv("MAILCTL_TEST_DECLINE", "send")
+    client = initialized(start, **REPLYING)
+    response = client.request("mail.reply.start", {"uid": 4})
+
+    assert refusal(response)["code"] == "unsupported"
+    assert "imap_connects" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_written_over_its_quote_is_sent_as_the_client_gave_it(start):
+    """What a form does: start, edit, plan, send. Red if the quote is added
+    again, or someone the user took out is still written to."""
+    client = initialized(start, **REPLYING)
+    quote = client.request("mail.reply.start", {"uid": 4})["result"]["reply"][
+        "quote"
+    ]
+    text = f"{TEXT}\n{quote}"
+    given = {
+        "text": text,
+        "quote": False,
+        "from": USER,
+        "to": ["Cy <cy@shop.example>, dee@shop.example"],
+        "cc": [USER],
+    }
+    planned = reply_plan(client, **given)
+    plan = planned["document"]["plan"]
+    untouched = client.request(
+        "mail.reply.plan", {"uid": 4, **given, "text": f"\n\n{quote}"}
+    )
+
+    assert plan["body"] == text
+    assert plan["to"][0] == {"name": "Cy", "address": "cy@shop.example"}
+    assert [person["address"] for person in plan["cc"]] == [USER]
+    assert plan["author"] == [
+        {"name": "Ann Buyer", "address": "ann@shop.example"}
+    ]
+    assert refusal(untouched)["code"] == "text_empty"
+
+    done = client.request(
+        "mail.reply.execute", {"plan_id": planned["plan_id"]}
+    )
+
+    assert done["result"]["result"]["recipients"] == [
+        "cy@shop.example",
+        "dee@shop.example",
+        USER,
+    ]
+
+    ((_, _, source),) = client.read_state()["smtp_sent"]
+
+    assert source.count("> How much for 40?") == 1
+    assert "In-Reply-To: <q1@shop.example>" in source
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_plan_says_where_each_address_came_from(start):
+    client = initialized(
+        start,
+        **{
+            **REPLYING,
+            "messages": {
+                "4": QUOTE_MAIL.replace(
+                    "Subject:", "Reply-To: a b\r\nCc: c d\r\nSubject:"
+                )
+            },
+        },
+    )
+    plan = reply_plan(client, to_all=True, as_recipient=True)["document"][
+        "plan"
+    ]
+    own = reply_plan(client, to_all=True)["document"]["plan"]
+
+    assert plan["unreadable"] == ["a b", "c d"]
+    assert plan["unreadable_in"] == ["to", "cc"]
+    assert plan["from"]["configured"] is False
+    assert plan["left_out"] == []
+    assert own["from"]["configured"] is True
+    assert own["left_out"] == [{"name": "", "address": ALIAS}]
+
+
+# ----------------------------------------------------------------------------
+def test_initialize_lists_the_addresses_to_send_from(start, monkeypatch):
+    monkeypatch.setenv("MAILCTL_SEND_AS", f"{ALIAS},{USER},me@example.org")
+    client = start(**REPLYING)
+    sending = client.request("initialize")["result"]["account"]["sending"]
+
+    assert sending["error"] is None
+    assert [
+        (item["address"], item["own"], item["documented"])
+        for item in sending["addresses"]
+    ] == [
+        (USER, True, "allowed"),
+        (ALIAS, False, "needs_host_setting"),
+        ("me@example.org", False, "not_allowed"),
+    ]
+    assert set(sending["addresses"][0]) == {
+        "address",
+        "own",
+        "documented",
+        "reference",
+    }
+    assert client.prompted == 0
+    assert "imap_connects" not in client.read_state()
+
+
+# ----------------------------------------------------------------------------
+def test_a_bad_send_as_setting_does_not_stop_initialize(start, monkeypatch):
+    monkeypatch.setenv("MAILCTL_SEND_AS", "Sales <sales@example.com>")
+    client = start(**REPLYING)
+    sending = client.request("initialize")["result"]["account"]["sending"]
+
+    assert sending["addresses"] == []
+    assert sending["error"]["code"] == "setting_invalid"
+    assert sending["error"]["fields"] == {"setting": "send_as"}
+    assert "result" in client.request("mail.view", {"uid": 4})
 
 
 # ############################################################################

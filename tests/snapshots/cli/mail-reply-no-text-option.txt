@@ -6,7 +6,7 @@ exit: SystemExit(2)
 usage: mailctl mail reply [-h] [--verbose] [--debug] [--dry-run] [--yes]
                           [--json] [--folder FOLDER] [--uidvalidity N]
                           --text FILE|- [--from ADDRESS | --as-recipient]
-                          [--all]
+                          [--to ADDRESS] [--cc ADDRESS | --all] [--no-quote]
                           uid
 mailctl mail reply: error: the following arguments are required: --text
 

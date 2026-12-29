@@ -76,12 +76,14 @@ __all__ = [
     "rename_plan",
     "reply_plan",
     "reply_result",
+    "reply_start",
     "restore_plan",
     "rules_report",
     "script_change_result",
     "scripts",
     "send_failure",
     "sender_report",
+    "sending",
     "server_report",
     "server_test",
     "source",
@@ -1321,13 +1323,44 @@ def message_delete_plan(record) -> dict:
 
 
 # ----------------------------------------------------------------------------
+def reply_start(record) -> dict:
+    """``mail.reply.start``: how a reply to a message begins, before anything
+    is written. ``quote`` is null where the original has no text to quote.
+
+    ``others_left_out`` is each other recipient that is not among ``others``
+    only because the original says it was sent to them.
+    """
+    parts = record.parts
+
+    return _document(
+        reply={
+            "folder": parts.original.folder,
+            "uid": parts.original.uid,
+            "uidvalidity": parts.original.uidvalidity,
+            "author": _people(parts.author),
+            "from_choices": [_from_choice(item) for item in record.choices],
+            "to": _people(parts.to),
+            "others": _people(parts.others),
+            "others_left_out": _people(record.left_out),
+            "unreadable": list(parts.unreadable),
+            "others_unreadable": list(parts.others_unreadable),
+            "reply_to_unreadable": parts.reply_to_unreadable,
+            "subject": parts.subject,
+            "quote": parts.quote or None,
+        }
+    )
+
+
+# ----------------------------------------------------------------------------
 def reply_plan(record) -> dict:
     """``mail reply``: the whole message, and what sending it will do.
 
     ``from_choices`` is every address the reply could be from. In ``copy``
     and ``answered``, ``reason`` is null where a copy will be kept and the
     original marked as answered, and otherwise says why not.
-    ``reply_to_unreadable`` and ``only_to_self`` are ``ReplyPlan``'s.
+    ``reply_to_unreadable``, ``only_to_self`` and ``left_out`` are
+    ``ReplyPlan``'s. ``unreadable_in`` says, for each of ``unreadable``,
+    whether it would have been in ``to`` or ``cc``.
     """
     original, message = record.original, record.message
 
@@ -1337,11 +1370,14 @@ def reply_plan(record) -> dict:
         folder=original.folder,
         uid=original.uid,
         uidvalidity=original.uidvalidity,
+        author=_people(record.author),
         **{"from": _from_choice(record.sender)},
         from_choices=[_from_choice(choice) for choice in record.choices],
         to=_people(message.to),
         cc=_people(message.cc),
         unreadable=list(message.unreadable),
+        unreadable_in=list(message.unreadable_in),
+        left_out=_people(record.left_out),
         reply_to_unreadable=record.reply_to_unreadable,
         only_to_self=record.only_to_self,
         subject=message.subject,
@@ -1385,14 +1421,34 @@ def _copy_plan(copy) -> dict:
 # ----------------------------------------------------------------------------
 def _from_choice(choice) -> dict:
     """An address a message could be from: the ``header`` that says a reply's
-    original was sent to it, and what the host's documentation, at
-    ``reference``, says of sending as it."""
+    original was sent to it, whether the user's own settings name it
+    (``configured``), and what the host's documentation, at ``reference``,
+    says of sending as it."""
     return {
         "address": choice.send_as.address.address,
         "own": choice.send_as.own,
+        "configured": choice.send_as.configured,
         "header": choice.header or None,
         "documented": choice.send_as.says,
         "reference": choice.send_as.reference or None,
+    }
+
+
+# ----------------------------------------------------------------------------
+def sending(account, error) -> dict:
+    """The addresses the settings name to send from (``send_as_addresses``),
+    or the ``error`` that refused the setting."""
+    return {
+        "addresses": [
+            {
+                "address": item.address.address,
+                "own": item.own,
+                "documented": item.says,
+                "reference": item.reference or None,
+            }
+            for item in account
+        ],
+        "error": _failure(error),
     }
 
 

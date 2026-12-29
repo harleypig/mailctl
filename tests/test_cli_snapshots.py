@@ -377,6 +377,10 @@ REPLIES = {
         12: asked("Reply-To: User@example.com, help@example.com"),
         # Its sender says, falsely, that it was sent to the sender.
         13: asked("Envelope-to: ann@shop.example"),
+        14: asked(
+            "Envelope-to: bob@shop.example",
+            "To: user@example.com, Bob <bob@shop.example>, eve@shop.example",
+        ),
     },
 }
 REPLY = ["mail", "reply", "5", "--text", "-"]
@@ -1863,6 +1867,33 @@ SCENARIOS = {
     "mail-reply-all-dry": (
         ["mail", "reply", "6", "--text", "-", "--all", "--dry-run"],
         {**REPLIES, "config": 'send_as = ["sales@example.com"]\n'},
+    ),
+    # #540: whom it goes to, and its whole text, can be the user's.
+    "mail-reply-to-cc-dry": (
+        [
+            *REPLY,
+            *("--to", "Bob <bob@shop.example>, user@example.com"),
+            *("--cc", "eve@shop.example", "--cc", "x@example.org"),
+            "--dry-run",
+        ],
+        REPLIES,
+    ),
+    "mail-reply-to-no-quote-yes": (
+        [*REPLY, "--to", "bob@shop.example", "--no-quote", "--yes"],
+        REPLIES,
+    ),
+    "mail-reply-to-unreadable": (
+        [*REPLY, "--to", "s3cret", "--cc", "a@b.example, ", "--yes"],
+        REPLIES,
+    ),
+    "mail-reply-cc-and-all": (
+        [*REPLY, "--cc", "bob@shop.example", "--all", "--yes"],
+        REPLIES,
+    ),
+    # Its sender names Bob as whom it was sent to, so he is not in Cc.
+    "mail-reply-all-forged": (
+        ["mail", "reply", "14", "--text", "-", "--all", "--dry-run"],
+        REPLIES,
     ),
     "mail-reply-from-invalid": (
         [*REPLY, "--from", "Sales <sales@example.com>", "--yes"],

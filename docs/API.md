@@ -84,6 +84,7 @@ anything connects, as the command line refuses the option it hides.
 | `folder.list` | `counts?` | the `folder list --json` document, each folder's `role` and `parent_only` included, with `counts` as `--counts` gives it |
 | `mail.search` | `folder?`, `filter?`, `raw?`, `limit?`, `sort?`, `like?`, `build_filter?`, `previews?` | the `mail search --json` document, each message with its `preview`, or with `build_filter` a filter document |
 | `mail.view` | `uid`, `folder?`, `uidvalidity?`, `raw?`, `max_bytes?` | the `mail view --json` document, `sent_to` included, or with `raw` `{"version", "source"}` (both below) |
+| `mail.reply.start` | `uid`, `folder?`, `uidvalidity?` | `{"version", "reply"}`: how a reply would begin (see *Starting a reply*) |
 | `mail.senders` | `folder?`, `filter?`, `by?`, `top?`, `minimum?`, `max_messages?` | the `mail senders --json` document |
 | `server.test` | | `{"version", "test": {…}}` (below) |
 | `config.test` | `partial?` | `{"version", "test": {…}}`, `server.test`'s cut short (below) |
@@ -111,7 +112,7 @@ The pairs. Every `.plan` returns `{"plan_id", "document"}`, and every
 | `folder.create` | `folder`, `subscribe?` | `{"command", "folder", "subscribed", "subscribe_error", "by_subscription"}` |
 | `folder.rename` | `old`, `new` | `{"command", "old", "new", "filterset", "backup", "subscribed", "unsubscribed", "subscription_errors", "subscriptions_not_attempted", "ok", "checks"}` |
 | `folder.subscribe`, `folder.unsubscribe` | `folder` | `{"command", "folder", "subscribed"}` |
-| `mail.reply` | `uid`, `text`, `folder?`, `uidvalidity?`, `from?`, `as_recipient?`, `to_all?` | `{"command", "folder", "uid", "from", "recipients", "sent", "copy", "answered"}` (see *Sending a reply*) |
+| `mail.reply` | `uid`, `text`, `folder?`, `uidvalidity?`, `from?`, `as_recipient?`, `to_all?`, `to?`, `cc?`, `quote?` | `{"command", "folder", "uid", "from", "recipients", "sent", "copy", "answered"}` (see *Sending a reply*) |
 | `mail.send` | `to`, `subject`, `text`, `cc?`, `from?` | `{"command", "from", "recipients", "sent", "copy"}` (see *Sending a new message*) |
 | `mail.mark` | `uids`, `folder?`, `uidvalidity?`, `read?`, `flagged?`, `keywords?`, `no_keywords?` | `{"command", "folder", "added", "removed"}` |
 | `mail.move` | `uid` or `uids`, `destination`, `folder?`, `uidvalidity?`, `max_messages?` | `{"command", "folder", "destination", "uid", "moved"}`; for `uids`, `uid` gives way to `uids` |
@@ -159,9 +160,17 @@ show nothing.
   provider cannot stop one. `filter.add.plan` sends `stop` as given, and
   its result's `stops` and `usual_stop` say what will be written and
   whether that is the usual. `log: true` asks for `log` notifications.
-* **`initialize`'s `account`** is `{"user", "host"}`: the login and the
-  server mailctl was started with, as the settings give them. It holds no
-  password or other credential.
+* **`initialize`'s `account`** is `{"user", "host", "sending"}`: the login and
+  the server mailctl was started with, as the settings give them, and the
+  addresses to send from. It holds no password or other credential.
+  * `sending` is `{"addresses", "error"}`. `addresses` lists the mailbox's
+    own address, then those in the `send_as` setting, each once, as
+    `{"address", "own", "documented", "reference"}`, whose meanings are those
+    of a plan's `from` (see [*Output for scripts*][scripting]). It is empty
+    where the settings name none.
+  * Where `send_as` holds something that is not an address, `initialize`
+    still succeeds: `addresses` is empty and `error` is the refusal,
+    `{"message", "code", "fields"}`. `error` is `null` otherwise.
 * **`initialize`'s `old_name`** is what the rename from `mxfilter` left
   behind, which the command line warns about on stderr (see [*Coming from
   mxfilter*][mxfilter]): `{"settings", "config_dir"}`. `settings` lists each
@@ -556,6 +565,38 @@ was shown is what runs.
   when it started, so only a process started afterwards reads what
   moved.
 
+### Starting a reply
+
+`mail.reply.start` says how a reply to a message would begin, so a client can
+fill in a form before the user has written anything. It is a read: it makes no
+plan, sends nothing, and does not mark the message read. It is refused as
+`mail.view` is, with `unsupported` where `capabilities` has `send` false, and
+with `setting_invalid` where the `send_as` setting holds something that is not
+an address. Having no address to send from, or nobody to send to, does not
+refuse it: the lists are then empty, for the user to fill in.
+
+Its `reply` holds:
+
+| Key | Holds |
+|-----|-------|
+| `folder`, `uid`, `uidvalidity` | the message it answers |
+| `author` | who the message says it is from |
+| `from_choices` | the addresses the reply could be from, as in a plan |
+| `to` | whom the reply goes to unless told otherwise |
+| `others` | whom `to_all` would add in Cc, less the address the reply is from |
+| `others_left_out` | whom `to_all` would leave out only because a header says the message was sent to them (see `left_out`, below) |
+| `unreadable`, `others_unreadable` | what could not be read as an address among those `to`, and `others`, came from |
+| `reply_to_unreadable` | as in a plan |
+| `subject` | the subject the reply will have |
+| `quote` | the line saying who wrote the message and when, and the message quoted under it, ending in a line break; `null` where it has no text |
+
+`author`, `to`, `others`, and `others_left_out` are lists of `{"name",
+"address"}`.
+
+To let the user write in and around the quoted text, put `quote` in the text
+box under an empty line, and plan the reply with the whole text and `quote`
+`false`.
+
 ### Sending a reply
 
 `mail.reply.plan` builds the whole reply and sends nothing;
@@ -571,6 +612,18 @@ was shown is what runs.
   the message was sent to, and is refused with `no_sender` where no header
   says which that was. Both together are refused with `-32602`. `to_all: true`
   adds the original's other recipients in Cc, as `mail reply --all` does.
+* **`to` and `cc` take the place of whom the reply would go to.** They are
+  lists of strings, read as [*Sending a new message*](#sending-a-new-message)
+  says, and refused the same way, with `recipient_unreadable`, before anything
+  is read from the server. Nobody given is left out, not even the user's own
+  address. An empty `cc` means nobody. An empty `to` is refused with
+  `no_recipients`. So for a field the user left blank send `[]`, never `[""]`,
+  which is an address that cannot be read. `cc` with `to_all: true` is refused
+  with `-32602`. `to` with `to_all: true` changes only To: whoever the message
+  asked for replies to is not moved to Cc.
+* **`quote: false` makes `text` the whole reply**: the original is not added
+  under it. A `text` that is only the quoted original, as `mail.reply.start`
+  gives it, is then refused with `text_empty`, blank lines around it or not.
 * **The plan's `document`** is described in [*Output for
   scripts*][scripting]. Show all of it before sending: who the reply is from
   and to, the whole `body`, and what else will happen.
@@ -581,16 +634,24 @@ was shown is what runs.
   another.
 * **`to` may have nothing to do with who wrote the message**: it is the
   original's Reply-To where there is one. Point out an address there that is
-  not the original's From.
-* Five more things in the plan are for the user to be told, and none of them
+  not in `author`, the original's From.
+* These things in the plan are for the user to be told, and none of them
   stops the reply:
-  * `from.header` is not `null`: that header of the message names the address
-    to reply from, and a header can be forged.
+  * `from.header` is not `null` and `from.configured` is `false`: only that
+    header of the message names the address to reply from, and a header can be
+    forged. `configured` is `true` where the address is the mailbox's own or
+    in the `send_as` setting, whatever the message says.
+  * `left_out` is not empty: `to_all` left these people out of Cc because a
+    header says that the message was sent to them, which makes each look like
+    an address of the user's. It usually is one, an alias that `send_as` does
+    not list, but whoever wrote the message could have forged the header to
+    drop somebody from the reply. To include them, plan again with `cc`.
   * `from.documented` is `needs_host_setting` or `not_allowed`: the mail host
     may refuse that address, and `from.reference` is the page saying so.
   * `from.own` is `false`: the mail host may still put the mailbox's own
     address in a header the recipient can read, as MXroute does.
-  * `unreadable` lists recipients the reply will not go to, and
+  * `unreadable` lists recipients the reply will not go to, with `to` or `cc`
+    for each, in the same order, in `unreadable_in`; and
     `reply_to_unreadable` is `true` where it goes to the original's From
     because its Reply-To cannot be read.
   * `only_to_self` is `true`: every recipient is one of the user's own
@@ -801,7 +862,7 @@ start `<`, and `…` marks what is left out.
 
 ```text
 > {"jsonrpc":"2.0","id":1,"method":"initialize"}
-< {"jsonrpc": "2.0", "id": 1, "result": {"protocol": 1, "json_version": 2, "mailctl": "…", "provider": "mxroute", "capabilities": {…}, "old_name": {"settings": [], "config_dir": null}, "account": {"user": "you@example.com", "host": "mail.example.com"}}}
+< {"jsonrpc": "2.0", "id": 1, "result": {"protocol": 1, "json_version": 2, "mailctl": "…", "provider": "mxroute", "capabilities": {…}, "old_name": {"settings": [], "config_dir": null}, "account": {"user": "you@example.com", "host": "mail.example.com", "sending": {…}}}}
 > {"jsonrpc":"2.0","id":2,"method":"filter.add.plan","params":{"filter":{"version":1,"criteria":{"match":"all","compare":"contains","terms":[{"header":"From","value":"noreply@github.com"}]}},"actions":{"move_to":"Lists/GitHub"},"name":"github","create_folder":true}}
 < {"jsonrpc": "2.0", "id": "mailctl-1", "method": "credentials.prompt", "params": {"request": 2, "prompt": "Password for you@example.com: "}}
 > {"jsonrpc":"2.0","id":"mailctl-1","result":{"password":"…"}}

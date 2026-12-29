@@ -203,9 +203,9 @@ sent, in `data.sent` (see [docs/API.md][api-reply]).
 
 | Code | Means |
 |------|-------|
-| `text_empty` | the new message has no text, or the reply has no text of its own; nothing was sent |
+| `text_empty` | the new message has no text, or the reply has no text of its own: it is blank or, with `--no-quote` (`quote` false in the API), only the quoted original; nothing was sent |
 | `address_invalid` | the address to send from is not a plain e-mail address, such as `sales@example.com`; nothing was sent |
-| `recipient_unreadable` | a To or Cc address of a new message cannot be read as an e-mail address, is empty, or is two addresses with no comma between them; nothing was sent to anyone. `fields.to` and `fields.cc` list which, by their places counted from 1. The error does not repeat the address, since it may be a misplaced password |
+| `recipient_unreadable` | a To or Cc address given for a new message or a reply cannot be read as an e-mail address, is empty, or is two addresses with no comma between them; nothing was sent to anyone. `fields.to` and `fields.cc` list which, by their places counted from 1. The error does not repeat the address, since it may be a misplaced password |
 | `no_sender` | nothing says which address to send from: the `user` setting is not a whole e-mail address or, for `mail reply --as-recipient`, no header says which address the message was sent to; nothing was sent. Name one with `--from`, or `from` in the API |
 | `no_recipients` | the message goes to nobody; `fields.unreadable` holds any recipient left out because its address could not be read; nothing was sent |
 | `message_unsafe` | an address, or the text, could be read by a mail server as more than it is, or holds a character that cannot be sent: a line break, a misplaced space or bracket, or a character that is not ASCII in an address; or, in the text, a line break that is not CRLF, a NUL, or a character that is not ASCII. Nothing was sent; `fields.parts` names which of `sender`, `recipients`, and `content` are at fault |

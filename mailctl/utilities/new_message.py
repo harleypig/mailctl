@@ -15,7 +15,7 @@ from .compose import (
     OutgoingMessage,
     body_text,
     build_message,
-    read_recipients,
+    given_recipients,
 )
 from .identities import (
     FromChoice,
@@ -75,11 +75,7 @@ def plan_new_message(
         raise MailctlError("the message has no text", code="text_empty")
 
     given = None if sender is None else read_sender(sender)
-    to_read, to_unreadable = read_recipients(to)
-    cc_read, cc_unreadable = read_recipients(cc)
-
-    if to_unreadable or cc_unreadable:
-        raise _unreadable(to_unreadable, cc_unreadable)
+    to_read, cc_read = given_recipients(to, cc)
 
     if not to_read:
         raise MailctlError(
@@ -99,24 +95,4 @@ def plan_new_message(
         FromChoice(send_as(session, config, address)),
         tuple(FromChoice(known) for known in account),
         plan_send(session, message, plan_copy(session, config)),
-    )
-
-
-# ----------------------------------------------------------------------------
-def _unreadable(to: tuple[int, ...], cc: tuple[int, ...]) -> MailctlError:
-    """The refusal naming each recipient that cannot be read by its place.
-
-    By place and never quoted: it may be a password given to the wrong
-    option.
-    """
-    places = [
-        f"{field} address {place}"
-        for field, found in (("To", to), ("Cc", cc))
-        for place in found
-    ]
-
-    return MailctlError(
-        f"no e-mail address could be read at {', '.join(places)}",
-        code="recipient_unreadable",
-        fields={"to": to, "cc": cc},
     )

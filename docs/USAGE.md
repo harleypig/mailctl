@@ -421,6 +421,14 @@ mailctl mail reply 4127 --text answer.txt --from sales@example.com
 # Send it to the original's other recipients too.
 mailctl mail reply 4127 --text answer.txt --all
 
+# Say who it goes to yourself. --to replaces the address the original asks
+# for, and --cc is instead of --all.
+mailctl mail reply 4127 --text answer.txt --to bob@example.com \
+  --cc 'Ann Buyer <ann@example.com>, carl@example.com'
+
+# Leave the original out: the file holds the whole reply.
+mailctl mail reply 4127 --text answer.txt --no-quote
+
 # '-' reads the text from standard input. If that is a pipe or a file, you
 # cannot be asked to confirm, so add --yes or --dry-run.
 echo 'Yes, Tuesday suits me.' | mailctl mail reply 4127 --text - --yes
@@ -431,6 +439,11 @@ original's text quoted under yours. `--all` adds the original's other
 recipients in Cc and leaves out the addresses of yours mailctl knows of:
 your mailbox's own, those in `send_as`, and the one the message was sent to. A
 recipient whose address mailctl cannot read is left out too, and shown.
+
+`--to` and `--cc` take addresses as `mail send` does, above, and refuse one
+that cannot be read the same way. Everyone you name there gets the reply, even
+an address of your own. With `--no-quote`, a text that is only the quoted
+original is refused, as an empty one is.
 
 `--as-recipient` is refused where no header says which address the message was
 sent to. Leave it out to reply from your mailbox's own address, or name one
@@ -452,6 +465,11 @@ Before you confirm, mailctl also shows:
   neither, a folder your mail host documents for sent mail is used. Where
   there is none, the reply goes without a copy, and mailctl says so first.
 * **Whether the original will be marked as answered.**
+* **Anyone `--all` left out because a header says the message was sent to
+  them**, unless `send_as` lists the address or the reply is from it. It is
+  most likely an alias of yours. But whoever wrote the message could have
+  forged that header to keep someone out of your reply, so check that you know
+  the address.
 * **That the reply goes only to your own address**, where it does, such as a
   reply to a message you sent.
 

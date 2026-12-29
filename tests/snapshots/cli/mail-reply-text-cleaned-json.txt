@@ -9,9 +9,16 @@ exit: 0
     "folder": "INBOX",
     "uid": 5,
     "uidvalidity": 1727000000,
+    "author": [
+      {
+        "name": "Ann Buyer",
+        "address": "ann@shop.example"
+      }
+    ],
     "from": {
       "address": "user@example.com",
       "own": true,
+      "configured": true,
       "header": "Envelope-to",
       "documented": "allowed",
       "reference": "https://docs.mxroute.com/docs/troubleshooting/smtp-rejections.html"
@@ -20,6 +27,7 @@ exit: 0
       {
         "address": "user@example.com",
         "own": true,
+        "configured": true,
         "header": "Envelope-to",
         "documented": "allowed",
         "reference": "https://docs.mxroute.com/docs/troubleshooting/smtp-rejections.html"
@@ -33,6 +41,8 @@ exit: 0
     ],
     "cc": [],
     "unreadable": [],
+    "unreadable_in": [],
+    "left_out": [],
     "reply_to_unreadable": false,
     "only_to_self": false,
     "subject": "Re: Quote for 40 units",

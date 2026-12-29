@@ -4508,6 +4508,9 @@ def cmd_reply(args) -> int:
             sender=args.sender,
             as_recipient=args.as_recipient,
             to_all=args.to_all,
+            to=args.to,
+            cc=args.cc,
+            quote=args.quote,
         )
 
     return send_once(
@@ -4701,6 +4704,16 @@ def print_reply(plan) -> None:
 
         for entry in message.unreadable:
             print(f"  {safe_line(entry)}")
+
+    if plan.left_out:
+        print(
+            "Not in Cc, because a header says the message was sent to them, "
+            "as it would to an address of yours. To include them, name "
+            "everyone in Cc with --cc instead of --all:"
+        )
+
+        for person in plan.left_out:
+            print(f"  {safe_line(str(person))}")
 
     if plan.reply_to_unreadable:
         print(
@@ -5733,7 +5746,8 @@ def build_parser(
         help="reply to a message",
         description="Send a reply to one message, by UID ('mail search' "
         "lists them), with the original quoted under your text. It goes to "
-        "the original's Reply-To address, or else its From. The whole reply "
+        "the original's Reply-To address, or else its From, unless --to "
+        "names someone. The whole reply "
         "is shown first, with what else sending it will do: a copy is kept "
         "in the sent folder, and the original is marked as answered. Then "
         "--dry-run stops, or you are asked to confirm (--yes skips the "
@@ -5764,12 +5778,34 @@ def build_parser(
         "no header says which that was",
     )
     reply.add_argument(
+        "--to",
+        action="append",
+        metavar="ADDRESS",
+        help="who it goes to, instead of whom the original asks for: an "
+        "address, with or without a name ('Ann Buyer <ann@example.com>'), or "
+        "several separated by commas; repeatable",
+    )
+    copied = reply.add_mutually_exclusive_group()
+    copied.add_argument(
+        "--cc",
+        action="append",
+        metavar="ADDRESS",
+        help="who gets a copy, given as for --to; everyone who gets the "
+        "reply sees these addresses",
+    )
+    copied.add_argument(
         "--all",
         dest="to_all",
         action="store_true",
         help="send it to the original's other recipients too, in Cc, "
         "leaving out the addresses of yours mailctl knows of: your "
         "mailbox's own, those in send_as, and the one the message was sent to",
+    )
+    reply.add_argument(
+        "--no-quote",
+        dest="quote",
+        action="store_false",
+        help="do not add the quoted original: your text is the whole reply",
     )
     reply.set_defaults(handler=cmd_reply, sending=NOTHING_SENT)
 

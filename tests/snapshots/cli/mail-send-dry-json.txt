@@ -9,6 +9,7 @@ exit: 0
     "from": {
       "address": "user@example.com",
       "own": true,
+      "configured": true,
       "header": null,
       "documented": "allowed",
       "reference": "https://docs.mxroute.com/docs/troubleshooting/smtp-rejections.html"
@@ -17,6 +18,7 @@ exit: 0
       {
         "address": "user@example.com",
         "own": true,
+        "configured": true,
         "header": null,
         "documented": "allowed",
         "reference": "https://docs.mxroute.com/docs/troubleshooting/smtp-rejections.html"

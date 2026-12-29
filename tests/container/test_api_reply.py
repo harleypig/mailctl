@@ -8,7 +8,7 @@ import email.policy
 from email import message_from_bytes
 
 import pytest
-from dovecot_support import DOMAIN
+from dovecot_support import DOMAIN, new_user
 from test_reply import FOLDER, SENT, ask, received
 from test_send import held
 
@@ -111,3 +111,46 @@ def test_a_sent_folder_deleted_after_the_plan_loses_only_the_copy(
     )
     assert result["answered"]["marked"] is True
     assert len(received(account, customer, subject)) == 1
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_begun_edited_and_sent_holds_the_quote_once(account, api):
+    """As a form does it. Red if the start marks or sends, if the quote is
+    added again, or if the reply goes to whom the message asks for."""
+    ask(account, account.user)
+    other = new_user()
+
+    assert "result" in api.request("initialize")
+
+    begun = api.request("mail.reply.start", {"uid": 1, "folder": FOLDER})[
+        "result"
+    ]["reply"]
+
+    assert [flags for _, flags in held(account, FOLDER)] == [()]
+    assert held(account, SENT) == []
+
+    planned = api.request(
+        "mail.reply.plan",
+        {
+            "uid": 1,
+            "folder": FOLDER,
+            "uidvalidity": begun["uidvalidity"],
+            "text": f"{TEXT}\n{begun['quote']}",
+            "quote": False,
+            "from": account.user,
+            "to": [other],
+            "cc": [],
+        },
+    )["result"]
+    done = api.request("mail.reply.execute", {"plan_id": planned["plan_id"]})
+
+    assert done["result"]["result"]["recipients"] == [other]
+
+    (source,) = received(account, other, begun["subject"])
+    arrived = message_from_bytes(source, policy=email.policy.default)
+    text = arrived.get_content()
+
+    assert arrived["To"] == other
+    assert text.count("> How many can you send?") == 1
+    assert text.splitlines()[:2] == TEXT.splitlines()
+    assert [flags for _, flags in held(account, FOLDER)] == [(b"\\Answered",)]

@@ -1,0 +1,37 @@
+$ mailctl mail reply 14 --text - --all --dry-run
+exit: 0
+--- stdout
+Replying to message 14 in 'INBOX':
+  From:    user@example.com
+  To:      Ann Buyer <ann@shop.example>
+  Cc:      eve@shop.example
+  Subject: Re: Quote for 40 units
+
+Hi Ann,
+
+40 units are 12.00 each.
+
+On Tue 03 Feb 2026 04:05, Ann Buyer wrote:
+> Could you quote 40 units?
+
+Not in Cc, because a header says the message was sent to them, as it would to an address of yours. To include them, name everyone in Cc with --cc instead of --all:
+  Bob <bob@shop.example>
+Addresses to choose from, with --from (your mail host may refuse some):
+  bob@shop.example (the message was sent to it, by its Envelope-to header)
+  user@example.com (your mailbox's own)
+A copy will be kept in 'Sent'.
+Message 14 will be marked as answered.
+The reply goes to:
+  To:      Ann Buyer <ann@shop.example>
+  Cc:      eve@shop.example
+[dry-run] would send this reply from user@example.com to 2 recipients; nothing was sent.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (14,))
+('logout',)
+--- smtp calls
