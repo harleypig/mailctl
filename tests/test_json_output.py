@@ -29,7 +29,7 @@ from mailctl.providers.base import FolderCreation, MailActionResult
 from mailctl.providers.model import FILEINTO, OTHER, STOP, ActionStep
 from mailctl.providers.mxroute.sieve import _ACTION_KINDS
 from mailctl.rules import Rule
-from mailctl.utilities import events
+from mailctl.utilities import events, send
 from mailctl.utilities.about import About, Library
 from mailctl.utilities.folder_rename import (
     FolderRenamePlan,
@@ -1334,3 +1334,27 @@ def test_every_step_kind_a_provider_reports_has_a_document_word():
     assert len(set(json_output.STEP_KINDS.values())) == len(
         json_output.STEP_KINDS
     )
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("code", sorted(send.NOT_TAKEN))
+def test_a_code_met_before_the_message_went_says_nothing_was_sent(code):
+    """The send had begun, so only the code tells. Red if one of them reads
+    as a reply that may have been sent."""
+    text, sent = json_output.send_failure(
+        "it failed", code, json_output.MAYBE_SENT
+    )
+
+    assert sent is False
+    assert text.endswith(json_output.NOTHING_SENT)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("code", [None, "unheard_of"])
+def test_a_code_nobody_knows_once_the_send_began_may_have_been_sent(code):
+    text, sent = json_output.send_failure(
+        "it failed", code, json_output.MAYBE_SENT
+    )
+
+    assert sent is None
+    assert text.endswith(json_output.MAYBE_SENT)

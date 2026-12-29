@@ -6352,6 +6352,109 @@ def test_a_reply_cancelled_before_the_send_sends_nothing(start):
 
 
 # ----------------------------------------------------------------------------
+def cancel_at_prompt(client: ChildClient, method: str, plan_id: str) -> dict:
+    """The answer to an execute cancelled while its login waits for the
+    password, which the client then gives all the same."""
+    execute = post(client, method, {"plan_id": plan_id})
+    prompt = client.receive()
+
+    assert prompt["method"] == "credentials.prompt"
+    assert prompt["params"]["request"] == execute
+
+    cancel(client, execute)
+    client.send(
+        {
+            "jsonrpc": "2.0",
+            "id": prompt["id"],
+            "result": {"password": PASSWORD},
+        }
+    )
+
+    return client.until(execute)
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_cancelled_at_its_password_prompt_is_never_sent(start):
+    """The sending server refused the password, so the next execute's login
+    asks for it. Red if the send counts as begun before that login: the
+    cancel is then ignored and the late password sends the reply."""
+    client = start(configured=False, refuses=["send"], **REPLYING)
+    client.answer = {"result": {"password": PASSWORD}}
+    client.request("initialize")
+
+    assert refusal(reply(client))["code"] == "auth_failed"
+
+    change(client, refuses=[])
+    planned = reply_plan(client)
+
+    answer = cancel_at_prompt(client, "mail.reply.execute", planned["plan_id"])
+
+    assert answer["error"] == CANCELLED
+
+    # Answered after the late password, so that has been read by now.
+    assert "result" in client.request("mail.search")
+
+    state = client.read_state()
+
+    assert "smtp_sent" not in state
+    assert "imap_writes" not in state
+
+    # The session still sends: the cancelled login left nothing half open.
+    assert reply(client)["result"]["result"]["sent"] is True
+    assert len(client.read_state()["smtp_sent"]) == 1
+    nowhere(client, b"", PASSWORD)
+
+
+# ----------------------------------------------------------------------------
+def test_a_write_cancelled_at_its_password_prompt_is_never_sent(start):
+    """Any write whose login asks, not only a reply's. A drop closes the
+    connection between plan and execute, and the login after it is refused,
+    so the execute's own login asks. Red as the reply's test is."""
+    client = start(configured=False)
+    client.answer = {"result": {"password": PASSWORD}}
+    client.request("initialize")
+    first, second = (
+        client.request("folder.create.plan", {"folder": f"INBOX.{name}"})[
+            "result"
+        ]["plan_id"]
+        for name in ("First", "Second")
+    )
+
+    change(client, write_drops="create_folder", refuses=["mail"])
+    client.request("folder.create.execute", {"plan_id": first})
+
+    assert refusal(client.request("mail.search"))["code"] == "auth_failed"
+
+    change(client, refuses=[])
+    before = client.read_state()["imap_writes"]
+
+    answer = cancel_at_prompt(client, "folder.create.execute", second)
+
+    assert answer["error"] == CANCELLED
+    assert "result" in client.request("mail.search")
+    assert client.read_state()["imap_writes"] == before
+
+
+# ----------------------------------------------------------------------------
+def test_a_client_that_leaves_during_the_send_still_gets_its_copy(start):
+    """The event has nobody to read it. Red if that failure ends the
+    request before the copy is kept and the original marked."""
+    client = initialized(start, client_leaves=True, **REPLYING)
+    planned = reply_plan(client)
+
+    post(client, "mail.reply.execute", {"plan_id": planned["plan_id"]})
+    client.close()
+
+    state = client.read_state()
+
+    assert len(state["smtp_sent"]) == 1
+    assert [name for name, *_ in state["imap_writes"]] == [
+        "append",
+        "add_flags",
+    ]
+
+
+# ----------------------------------------------------------------------------
 def test_a_prompted_password_the_sending_server_refuses_is_asked_for_again(
     start,
 ):

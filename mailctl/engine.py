@@ -17,11 +17,13 @@ asks which provider it has: what it does around each call -- connect,
 serialise, re-connect -- it reads from the transport interface's own
 classification of that call.
 
-Before each operation the session calls the front-end's ``checkpoint``,
-if it gave one, saying whether the operation is a write; a checkpoint that
-raises stops the operation before it is sent. That is how a front-end
-that can be told to stop a request in hand stops it between exchanges,
-never during one.
+Before each operation connects or sends anything, the session calls the
+front-end's ``checkpoint``, if it gave one; a checkpoint that raises stops
+the operation before it is sent. A write is asked about once more, as a
+write, when its half is connected and it is the next thing to go. That is
+how a front-end that can be told to stop a request in hand stops it between
+exchanges, never during one, and can still stop it while a write's login
+waits for a password.
 
 A session that lives long has halves that sit idle, and a server may log
 an idle client out, or a network forget it without a word. So before an
@@ -93,10 +95,10 @@ class Session:
     how many seconds of ``clock`` a connected half may go without an
     exchange before the next is preceded by the half's probe.
 
-    ``checkpoint``, where given, is called before every operation, with
-    True for a write, and before the half is connected or waited on; what
-    it raises stops the operation unsent, and reaches the caller as it
-    was raised.
+    ``checkpoint``, where given, is called with False before every
+    operation, before the half is connected or waited on, and with True
+    just before a write is sent, once its half is connected; what it raises
+    stops the operation unsent, and reaches the caller as it was raised.
     """
 
     # ------------------------------------------------------------------------
@@ -219,7 +221,7 @@ class Session:
         half = cast(str, operation.half)
 
         if self._checkpoint is not None:
-            self._checkpoint(operation.kind == WRITE)
+            self._checkpoint(False)
 
         with self._locks[half]:
             if not operation.probe:
@@ -227,6 +229,11 @@ class Session:
 
             for attempt in (1, 2):
                 self._open(half)
+
+                # Not before the login, which sends nothing of the write's
+                # and may wait on a person for the password.
+                if self._checkpoint is not None and operation.kind == WRITE:
+                    self._checkpoint(True)
 
                 try:
                     result = getattr(self.connection, name)(*args, **kwargs)

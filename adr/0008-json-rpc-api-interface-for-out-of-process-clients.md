@@ -523,8 +523,9 @@ one-at-a-time, in-order handling stands around it.
   runs. Handling and every line written stay on the serving thread.
 - **The session checks before each transport operation.** `engine.connect`
   takes a `checkpoint` callback, beside `progress` and `on_event`, and
-  the session calls it before every operation, saying whether it is a
-  write; one that raises stops the operation before it is sent. So a
+  the session calls it before every operation, and again, as a write,
+  once a write's login is done and the write is next to go; one that
+  raises stops the operation before it is sent. So a
   request stops between exchanges with the server, never during one, and
   the utilities do not know a request can be stopped.
 - **Never after the first write.** A write may have landed, and §3 never

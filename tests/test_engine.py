@@ -923,8 +923,10 @@ def test_an_operation_without_its_session_raises_rather_than_crashing():
 def test_the_checkpoint_is_asked_before_every_operation_saying_which_write(
     fake_imap, imap_config
 ):
-    """Red if an operation goes out unasked, or a read is called a write:
-    the API's cancel relies on both."""
+    """A write is asked about twice: before its half is connected, and as
+    a write when it is next to go. Red if an operation goes out unasked, a
+    read is called a write, or a write is not: the API's cancel relies on
+    all three."""
     checkpoint = Checkpoint(allowed=10)
 
     with engine.connect(
@@ -933,7 +935,7 @@ def test_the_checkpoint_is_asked_before_every_operation_saying_which_write(
         utilities.folders.list_folders(live)
         live.transport.create_folder("INBOX.New")
 
-    assert checkpoint.asked == [False, True]
+    assert checkpoint.asked == [False, False, True]
 
 
 # ----------------------------------------------------------------------------
@@ -957,7 +959,7 @@ def test_an_operation_the_checkpoint_stops_is_never_sent_nor_connected(
     assert live.opened == ()
     assert fake_imap.calls == []
 
-    checkpoint.allowed = 2
+    checkpoint.allowed = 3
     live.transport.create_folder("INBOX.New")
     live.close()
 
@@ -965,11 +967,40 @@ def test_an_operation_the_checkpoint_stops_is_never_sent_nor_connected(
 
 
 # ----------------------------------------------------------------------------
-def test_an_idle_probe_before_a_write_is_asked_about_after_the_write(
+def test_a_write_is_called_one_only_once_its_half_is_connected(
     fake_imap, imap_config
 ):
-    """The write is asked about first, so a front-end that stops nothing
-    once a write is under way does not stop its probe either."""
+    """A login may wait on a person for the password, and nothing of the
+    write has gone by then, so it can still be stopped after it. Red if the
+    write is announced before the login, or sent when stopped there."""
+    checkpoint = Checkpoint(before_write=True)
+    live = engine.Session(
+        MXROUTE,
+        MxrouteTransport.open(imap_config),
+        rules=False,
+        checkpoint=checkpoint,
+    )
+
+    with pytest.raises(Stopped):
+        live.transport.create_folder("INBOX.New")
+
+    assert live.opened == (MAIL,)
+    assert "create_folder" not in fake_imap.names()
+
+    checkpoint.before_write = False
+    live.transport.create_folder("INBOX.New")
+    live.close()
+
+    assert fake_imap.names().count("create_folder") == 1
+
+
+# ----------------------------------------------------------------------------
+def test_an_idle_probe_goes_before_its_write_is_called_one(
+    fake_imap, imap_config
+):
+    """Nothing is asked between a write's announcement and the write, its
+    probe included, so a front-end that stops nothing once a write is under
+    way is never asked to stop one half done."""
     clock = Clock()
     checkpoint = Checkpoint(allowed=10)
     live = engine.Session(
@@ -985,5 +1016,8 @@ def test_an_idle_probe_before_a_write_is_asked_about_after_the_write(
     live.transport.create_folder("INBOX.New")
     live.close()
 
-    assert checkpoint.asked == [False, True, False]
-    assert "noop" in fake_imap.names()
+    # The listing, the write's first asking, its probe, and the write.
+    assert checkpoint.asked == [False, False, False, True]
+    assert fake_imap.names().index("noop") < fake_imap.names().index(
+        "create_folder"
+    )

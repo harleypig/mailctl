@@ -44,8 +44,10 @@ resets the connection.
 A message sent is appended to ``smtp_sent``, as its sender, recipients, and
 text. ``smtp_fails`` is what the submission server does instead: a code of
 ``SMTP_FAILS``, before it has the message, or ``"unconfirmed"`` or
-``"crash"``, once it has. Where ``result_breaks`` is set, what a reply did
-is a document that cannot be written.
+``"crash"``, once it has. Where ``client_leaves`` is set, nobody reads this
+process's stdout from the moment that server has the message. Where
+``result_breaks`` is set, what a reply did is a document that cannot be
+written.
 
 The items each IMAP FETCH asks for are appended to the file's
 ``imap_fetches``, so a test can see what was never read.
@@ -358,6 +360,12 @@ class FileSmtpSession:
             [sender, list(recipients), source.decode("ascii")]
         )
         save(state)
+
+        if state.get("client_leaves"):
+            unread, stdout = os.pipe()
+            os.close(unread)
+            # The API has sent sys.stdout to stderr by now.
+            os.dup2(stdout, 1)
 
         if how == "unconfirmed":
             raise SmtpConnectionError(
