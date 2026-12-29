@@ -1,5 +1,6 @@
 """What replying rests on, one part at a time (#540 - reply)."""
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -165,3 +166,24 @@ async def test_the_senders_name_is_not_in_to(scene):
     async with app.run_test(size=SIZE) as pilot:
         form = await form_open(pilot, app)
         assert form.value("to") == "ann@shop.example"
+
+
+# ----------------------------------------------------------------------------
+def test_the_readme_lists_every_key_of_a_reply():
+    """Check 81. Break: take a row out of its tables."""
+    readme = Path(__file__).parents[1] / "README.md"
+    text = readme.read_text(encoding="utf-8")
+    assert "sends no mail" not in " ".join(text.split())
+    form, _, rest = text.partition("### The reply form")[2].partition(
+        "### Checking a reply"
+    )
+    reviewed, _, _ = rest.partition("### Filters")
+    mail = text.partition("### Mail\n")[2].partition("### ")[0]
+
+    for place, keys in (
+        (mail, ("r", "R", "A")),
+        (form, ("Ctrl+S", "Ctrl+E", "Tab", "Shift+Tab", "Enter", "Escape")),
+        (reviewed, ("y", "Y", "Escape", "p", "f", "c", "Enter")),
+    ):
+        for key in keys:
+            assert f"`{key}`" in place, key
