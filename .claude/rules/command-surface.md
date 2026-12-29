@@ -136,22 +136,22 @@ the API the parameter decides, `uid` or `uids`, whatever the list's length.
 
 **`mail reply UID --text FILE|-` sends one reply, once** ([#538 - the reply
 command][i538]), **and `mail send --to ADDRESS --subject TEXT --text FILE|-`
-one new message, once** ([#541 - the send command][i541]). Each shows the
-whole message, asks, sends, and keeps a copy; a reply also marks the original
-as answered. `--json` prints the plan, so it needs `--dry-run`. Both run
-through `send_once` in `cli.py`, so what follows holds for both except where
-it names one.
+sends one new message, once** ([#541 - the send command][i541]). Each shows
+the whole message, asks, sends, and keeps a copy; a reply also marks the
+original as answered. `--json` prints the plan, so it needs `--dry-run`. Both
+run through `send_once` in `cli.py`, so what follows holds for both except
+where it names one.
 
 - **`mail send` takes its recipients from `--to` and `--cc`**, each
   repeatable, and each value one address or several separated by commas or
   semicolons. `--to` is required. So is `--subject`, which may be empty.
   `--from` defaults to the mailbox's own address.
 - **A recipient that cannot be read refuses the whole message**, coded
-  `recipient_unreadable`. The error names it by its place (*To address 2*)
-  and never quotes it. An empty entry, a group, and two addresses with no
+  `recipient_unreadable`. The error names it by its place (*To address 2*) and
+  never quotes it. An empty entry, a group, and two addresses with no
   separator between them are refused too, because the user means every word.
-  So `compose.read_recipients` reads these, not `read_addresses`, which is for
-  a received header and skips an empty entry and a group's name.
+  So `compose.read_recipients` reads the recipients, not `read_addresses`,
+  which is for a received header and skips an empty entry and a group's name.
 - **The exit status says whether the message went**, because a script that
   repeats a failure would send it twice.
   - 0 is a message sent, a dry run, or a no at the question; a copy not kept,
@@ -165,14 +165,15 @@ it names one.
     went, or that it may have.
 - **`args.sending` holds how far the send has got**, and `main` words every
   failure and interrupt from it: `NOTHING_SENT` from the parser's defaults,
-  `MAYBE_SENT` just before the send, then from `on_accepted`
-  `SENT_REST_UNKNOWN` for a reply or `SENT_COPY_UNKNOWN` for a new message,
-  which has no original to mark, then `SENT`. Between the first two, stdout is
-  flushed, so that output that cannot be written stops the run while nothing
-  has gone. At `MAYBE_SENT` only a code in `NOT_TAKEN`, in
-  `utilities/send.py`, exits 1. Add a code there only where it proves that the
-  server never took the message. `send_once` sets every value after the
-  default, so a new command that sends goes through it.
+  `MAYBE_SENT` just before the send, then the value `on_accepted` sets, then
+  `SENT`. `on_accepted` sets `SENT_REST_UNKNOWN` for a reply, and
+  `SENT_COPY_UNKNOWN` for a new message, which has no original to mark.
+  Between `NOTHING_SENT` and `MAYBE_SENT`, stdout is flushed, so that output
+  that cannot be written stops the run while nothing has gone. At `MAYBE_SENT`
+  only a code in `NOT_TAKEN`, in `utilities/send.py`, exits 1. Add a code
+  there only where it proves that the server never took the message.
+  `send_once` sets every value after the default, so a new command that sends
+  goes through it.
 - **Both interfaces say in the same words whether the message went.** The
   five values of `args.sending` are in `json_output.py`, with `send_failure`,
   which words an error from the one that applies. So `NOT_TAKEN` also decides

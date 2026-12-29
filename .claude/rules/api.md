@@ -77,12 +77,12 @@ same for a new message** ([#541 - the send command][i541]). `initialize`'s
 capabilities carry `send`, and a client offers either only where it is true.
 `text` is the message's text, a string and never a path: nothing on the API's
 host is opened for it. `mail.send.plan` also takes `subject`, which is
-required and may be empty, and the lists `to` and `cc`, whose every item is
-read as a value of the CLI's `--to` is
+required and may be empty, and the lists `to` and `cc`. Each item in them is
+read the way the CLI reads a value of `--to`
 ([command-surface.md](command-surface.md)). A plan made for one is refused by
 the other's execute, `plan_unknown`. `mail.view` carries `sent_to`, the
 addresses the message may have been sent to, so that a client can offer
-`as_recipient`, which only a reply takes, where it would work.
+`as_recipient` where it would work; only a reply takes it.
 
 - **An error from the execute says whether the message was sent**, in
   `data.sent`, beside `data.error`:
@@ -97,8 +97,8 @@ addresses the message may have been sent to, so that a client can offer
   `execute_send`, in `on_accepted` to `SENT_REST_UNKNOWN` for a reply or
   `SENT_COPY_UNKNOWN` for a new message, and to `SENT` once `execute_send`
   returns. `_send_planned` does this for both executes. A method that leaves
-  it unset answers a lost send as a plain error, which a client may take for
-  *not sent* and send again.
+  `server._sending` unset answers a lost send as a plain error, which a client
+  may take for *not sent* and send again.
 - **A copy or a mark that fails after the send is in the result, never an
   error answer**: `copy.error` and, for a reply, `answered.error`. To have a
   result is to know that the message was sent.

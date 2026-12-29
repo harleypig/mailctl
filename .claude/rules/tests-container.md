@@ -157,7 +157,7 @@ tests/container/test_image.py` ([#387][i387]).
   account, asking for its password; `test_api_filter_add.py` uses it too.
 - **A new message** (`test_new_message.py`, [#541 - the send command][i541]).
   `mail send` run whole: everyone in To and Cc gets the message once, and one
-  copy is kept, marked read. One from an alias is sent, with the host's
+  copy is kept, marked read. A message from an alias is sent, with the host's
   caution shown, where the domain allows that sender. A sender the server
   refuses, a recipient that cannot be read, and a dry run each reach nobody
   and leave no copy. Over the API, `mail.send.execute` sends once what the

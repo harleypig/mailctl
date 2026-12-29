@@ -133,9 +133,9 @@ docstring. Read the file before adding to it.
   before a connection opens. Recipients are read as a user writes them, and
   each that cannot be read is given by its place, never quoted. One test
   bounds the processor time spent reading a quote that is never closed. The
-  snapshots hold what the command shows, says, and exits with. That the help
-  lists neither `mail send` nor `mail reply` where the provider cannot send is
-  in `test_providers.py`.
+  snapshots hold what the command shows, says, and exits with.
+  `test_providers.py` holds that the help lists neither `mail send` nor `mail
+  reply` where the provider cannot send.
 - **Who mail is from, and was sent to** (`test_utilities_identities.py`) — the
   address a message was sent to, read from headers shaped as MXroute's are,
   and an address the sender planted in the host's own `Received` line, through
