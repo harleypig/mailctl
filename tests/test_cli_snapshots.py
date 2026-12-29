@@ -375,6 +375,8 @@ REPLIES = {
         # the mailbox's own, as in a message its user sent.
         11: asked("Envelope-to: user@example.com", "Reply-To: ann at shop"),
         12: asked("Reply-To: User@example.com, help@example.com"),
+        # Its sender says, falsely, that it was sent to the sender.
+        13: asked("Envelope-to: ann@shop.example"),
     },
 }
 REPLY = ["mail", "reply", "5", "--text", "-"]
@@ -1833,6 +1835,11 @@ SCENARIOS = {
     ),
     "mail-reply-reply-to-unreadable": (
         ["mail", "reply", "11", "--text", "-", "--dry-run"],
+        REPLIES,
+    ),
+    # Not said to go only to an address of the user's own.
+    "mail-reply-to-forged-self": (
+        ["mail", "reply", "13", "--text", "-", "--dry-run"],
         REPLIES,
     ),
     "mail-reply-to-self": (

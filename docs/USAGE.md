@@ -387,8 +387,8 @@ echo 'Yes, Tuesday suits me.' | mailctl mail reply 4127 --text - --yes
 
 The reply goes to the original's Reply-To address, or else its From, with the
 original's text quoted under yours. `--all` adds the original's other
-recipients in Cc and leaves out the addresses of yours it knows of: your
-mailbox's own, those in `send_as`, and the one the message was sent to. A
+recipients in Cc and leaves out the addresses of yours mailctl knows of:
+your mailbox's own, those in `send_as`, and the one the message was sent to. A
 recipient whose address mailctl cannot read is left out too, and shown.
 
 `--as-recipient` is refused where no header says which address the message was

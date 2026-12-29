@@ -203,7 +203,10 @@ def test_a_reply_to_that_cannot_be_read_is_told(session, reply_to, expected):
     ("reply_to", "expected"),
     [
         ("Me@example.com", True),
-        (f"{ME}, {ALIAS}, {OTHER}", True),
+        (f"{ME}, {OTHER}", True),
+        # Only the original's Envelope-to says it is ours, and whoever sent
+        # it may have written that.
+        (ALIAS, False),
         (f"{ME}, bob@shop.example", False),
     ],
 )

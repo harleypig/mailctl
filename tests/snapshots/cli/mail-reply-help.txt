@@ -14,8 +14,7 @@ will do: a copy is kept in the sent folder, and the original is marked as
 answered. Then --dry-run stops, or you are asked to confirm (--yes skips the
 question). The message is sent once and never tried again. Exit status 0 means
 it was sent, that you answered no, or that this was a dry run. After any other
-status, read the message before running it again: the reply may have been
-sent.
+status, read the error before running it again: the reply may have been sent.
 
 positional arguments:
   uid              the message UID
@@ -38,7 +37,7 @@ options:
   --as-recipient   reply from the address the message was sent to; refused
                    where no header says which that was
   --all            send it to the original's other recipients too, in Cc,
-                   leaving out the addresses of yours it knows of: your
+                   leaving out the addresses of yours mailctl knows of: your
                    mailbox's own, those in send_as, and the one the message
                    was sent to
 

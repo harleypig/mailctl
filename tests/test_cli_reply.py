@@ -6,13 +6,15 @@ password (#538).
 import os
 import subprocess
 import sys
+from argparse import Namespace
 from contextlib import contextmanager
 from pathlib import Path
+from typing import IO
 
 import pytest
 from test_providers import FakeTransport
 
-from mailctl import cli
+from mailctl import cli, utilities
 from mailctl.engine import Session
 from mailctl.providers.mxroute import MXROUTE
 
@@ -25,17 +27,28 @@ needs_dev_full = pytest.mark.skipif(
 
 
 # ----------------------------------------------------------------------------
-def reply(tmp_path, break_at: str, stdout) -> tuple[int, str, int]:
-    """Send one reply in a process of its own: its exit status, what it
-    said on stderr, and how many messages went."""
+def reply(
+    tmp_path,
+    breaks: str = "none",
+    happens: str = "nothing",
+    *options: str,
+    stdout: IO[str] | int = subprocess.DEVNULL,
+    unbuffered: bool = False,
+) -> tuple[int, str, int]:
+    """Send one reply in a process of its own (see ``reply_child``): its
+    exit status, what it said on stderr, and how many messages went."""
     sends = tmp_path / "sends"
     environment = {
         **os.environ,
         "MAILCTL_HOST": "mail.example.com",
         "MAILCTL_USER": "user@example.com",
+        # A folder the double has, so that a copy is kept.
+        "MAILCTL_SENT_FOLDER": "Lists",
+        "PYTHONUNBUFFERED": "1" if unbuffered else "",
     }
+    child = str(HERE / "reply_child.py")
     done = subprocess.run(
-        [sys.executable, str(HERE / "reply_child.py"), str(sends), break_at],
+        [sys.executable, child, str(sends), breaks, happens, *options],
         env=environment,
         input="Yes.\n",
         stdout=stdout,
@@ -50,9 +63,10 @@ def reply(tmp_path, break_at: str, stdout) -> tuple[int, str, int]:
 
 
 # ----------------------------------------------------------------------------
+@needs_dev_full
 def test_a_reply_that_can_be_shown_is_sent(tmp_path):
-    """What the two tests below differ from."""
-    assert reply(tmp_path, "never", subprocess.DEVNULL) == (0, "", 1)
+    """What the tests below differ from."""
+    assert reply(tmp_path) == (0, "", 1)
 
 
 # ----------------------------------------------------------------------------
@@ -61,7 +75,7 @@ def test_a_reply_that_cannot_be_shown_is_not_sent(tmp_path):
     """Red without the flush after the confirmation: the review is lost as
     the interpreter exits, once the message has gone."""
     with open("/dev/full", "w") as full:
-        status, said, sent = reply(tmp_path, "never", full)
+        status, said, sent = reply(tmp_path, stdout=full)
 
     assert status != 0
     assert sent == 0
@@ -70,14 +84,92 @@ def test_a_reply_that_cannot_be_shown_is_not_sent(tmp_path):
 
 # ----------------------------------------------------------------------------
 @needs_dev_full
-@pytest.mark.parametrize("break_at", ["accepted", "both"])
-def test_output_that_fails_after_the_send_still_exits_0(tmp_path, break_at):
-    """A script would otherwise send the reply again. Red without the
-    handler around what is printed after the send."""
-    status, said, sent = reply(tmp_path, break_at, subprocess.DEVNULL)
+@pytest.mark.parametrize("breaks", ["out", "err", "out,err"])
+@pytest.mark.parametrize("unbuffered", [False, True])
+@pytest.mark.parametrize(
+    ("happens", "status"),
+    [
+        ("nothing", 0),
+        ("quota", 0),
+        ("unconfirmed", 5),
+        ("coded", 5),
+        ("closing", 5),
+        ("interrupt", 130),
+    ],
+)
+def test_lost_output_leaves_the_exit_status_of_a_sent_reply(
+    tmp_path, happens, status, breaks, unbuffered
+):
+    """Not the interpreter's 120, which says that nothing was sent."""
+    ended, said, sent = reply(tmp_path, breaks, happens, unbuffered=unbuffered)
 
-    assert (status, sent) == (0, 1)
-    assert ("the message was sent, but" in said) is (break_at == "accepted")
+    assert (ended, sent) == (status, 1)
+    assert "Nothing was sent" not in said
+
+
+# ----------------------------------------------------------------------------
+@needs_dev_full
+@pytest.mark.parametrize(
+    ("happens", "status"),
+    [("nothing", 0), ("unconfirmed", 5), ("interrupt", 130)],
+)
+def test_progress_that_cannot_be_written_leaves_it_too(
+    tmp_path, happens, status
+):
+    """It goes to stdout, after the flush that comes before the send."""
+    ended, _, sent = reply(tmp_path, "out", happens, "-v")
+
+    assert (ended, sent) == (status, 1)
+
+
+# ----------------------------------------------------------------------------
+@needs_dev_full
+@pytest.mark.parametrize(
+    ("happens", "said"),
+    [
+        ("coded", "mailctl: no. The message may have been sent:"),
+        ("closing", "mailctl: no. The message was sent: do not"),
+    ],
+)
+def test_an_error_that_does_not_prove_it_unsent_exits_5(
+    tmp_path, happens, said
+):
+    status, told, sent = reply(tmp_path, "none", happens)
+
+    assert (status, sent) == (5, 1)
+    assert told.startswith(said)
+    assert "Nothing was sent" not in told
+
+
+# ----------------------------------------------------------------------------
+@needs_dev_full
+@pytest.mark.parametrize("unbuffered", [False, True])
+def test_a_lost_stdout_does_not_hide_a_copy_not_kept(tmp_path, unbuffered):
+    status, said, _ = reply(tmp_path, "out", "quota", unbuffered=unbuffered)
+
+    assert status == 0
+    assert "no copy was kept in 'INBOX.Lists'" in said
+    assert "could not print what followed" in said
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("message", "told"),
+    [
+        ("no usable login, so the login was not sent", True),
+        ("LOGIN sends ASCII only, so nothing was sent", False),
+        ("the server hung up. It was not sent.", False),
+        ("the message was not sent: its To cannot be written", False),
+        ("LIST failed", True),
+    ],
+)
+def test_nothing_was_sent_is_said_once(message, told):
+    args = Namespace(sending=cli.NOTHING_SENT)
+    text, status = cli.send_failure(args, message, "login_method_missing")
+
+    assert status == 1
+    assert text.endswith(". Nothing was sent.") is told
+    assert (text == message) is not told
 
 
 # ############################################################################
@@ -170,6 +262,32 @@ def test_the_password_file_as_standard_input_is_never_the_text(
         )
 
     assert_refused(done.returncode, done.stdout, done.stderr, mode)
+
+
+# ----------------------------------------------------------------------------
+def test_a_text_file_swapped_for_the_password_file_is_not_read(
+    account, monkeypatch, capfd
+):
+    """The path is checked, then comes to name the password file. Red
+    without the check of the file once it is open."""
+    path = account / "answer"
+    path.write_text("Yes.\n")
+    check = utilities.backup.is_credential_file
+
+    def then_swapped(source, config):
+        found = check(source, config)
+
+        if isinstance(source, Path):
+            path.unlink()
+            path.symlink_to(account / "password")
+
+        return found
+
+    monkeypatch.setattr(utilities.backup, "is_credential_file", then_swapped)
+    status = cli.main(["mail", "reply", "7", "--text", str(path), "--dry-run"])
+    out, err = capfd.readouterr()
+
+    assert_refused(status, out, err, [])
 
 
 # ----------------------------------------------------------------------------

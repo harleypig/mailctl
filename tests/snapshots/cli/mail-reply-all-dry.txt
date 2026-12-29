@@ -21,7 +21,7 @@ Addresses to choose from, with --from (your mail host may refuse some):
   sales@example.com (in your send_as setting)
 A copy will be kept in 'Sent'.
 Message 6 will be marked as answered.
-It goes to:
+The reply goes to:
   To:      Ann Buyer <ann@shop.example>
   Cc:      Bob <bob@shop.example>, eve@shop.example
 [dry-run] would send this reply from user@example.com to 3 recipients; nothing was sent.

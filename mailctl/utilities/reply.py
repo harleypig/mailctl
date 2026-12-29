@@ -46,6 +46,9 @@ class ReplyPlan:
     likeliest first, then the mailbox's own, then the ``send_as`` setting's.
     ``reply_to_unreadable`` says the original asked for replies at an
     address that could not be read, so this one goes to its From.
+    ``only_to_self`` says every recipient is the mailbox's own address or in
+    the ``send_as`` setting. An address only a header of the original names
+    does not count, since its sender may have written that header.
     """
 
     original: MessageContent
@@ -54,17 +57,7 @@ class ReplyPlan:
     choices: tuple[FromChoice, ...]
     send: SendPlan
     reply_to_unreadable: bool = False
-
-    # ------------------------------------------------------------------------
-    @property
-    def only_to_self(self) -> bool:
-        """Whether every recipient is one of the account's own addresses."""
-        own = {choice.send_as.address.key for choice in self.choices}
-
-        return all(
-            address.key in own
-            for address in (*self.message.to, *self.message.cc)
-        )
+    only_to_self: bool = False
 
 
 # ----------------------------------------------------------------------------
@@ -85,7 +78,7 @@ def plan_reply(
     It is from ``sender``, a bare address, where one is given; otherwise,
     with ``as_recipient``, from the address a header says the original was
     sent to, and refused where none does, since falling back to the
-    mailbox's own would show an address the user meant to keep out; and
+    mailbox's own would write from an address the user did not ask for; and
     otherwise from the mailbox's own. An address is never refused for what
     the host documents of it: ``ReplyPlan.sender`` carries that, for a
     front-end to caution with.
@@ -171,6 +164,8 @@ def plan_reply(
         tuple(choices.values()),
         plan_send(session, message, plan_copy(session, config)),
         _reply_to_unreadable(original),
+        {to.key for to in (*message.to, *message.cc)}
+        <= {known.address.key for known in account},
     )
 
 

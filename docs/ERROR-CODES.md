@@ -13,9 +13,10 @@ do not know as an ordinary failure.
   the last on stderr: `{"version", "error": {"message", "code",
   "fields"}}`. `fields` holds the values the refusal carries, as the API's
   does, and is left out where it carries none. Exit status 1 is a failure
-  or refusal, and 5 a `mail reply` whose message was sent or may have been.
-  Exit status 2 is a command line rejected before anything ran: the usage and the error come first, as
-  text, and the coded line follows them. See [Output for scripts][out].
+  or refusal, and 5 a `mail reply` whose message was sent or may have been,
+  and which could not finish. Exit status 2 is a command line rejected before
+  anything ran: the usage and the error come first, as text, and the coded
+  line follows them. See [Output for scripts][out].
 * **The API.** A refusal is answered with JSON-RPC error `1`, and its
   `data` is the same document, `fields` always present: the values a
   client needs, such as a setting's name. See [Errors][api-errors] in
@@ -227,7 +228,7 @@ all come before the message is handed over, so it was not sent.
 | `backup_dir_unreadable` | the backup directory cannot be listed; `fields.path` names it |
 | `backup_unreadable` | the backup to restore cannot be read, or is not UTF-8 |
 | `empty_backup` | the backup to restore is empty |
-| `credential_file` | the file to restore, or the `--text` file of `mail reply`, is one this run reads the password from; it was not opened |
+| `credential_file` | the file to restore, or the `--text` file of `mail reply`, is one this run reads the password from; it was not read |
 | `file_unwritable` | a backup or baseline could not be written |
 | `no_baseline` | no baseline has been saved for this host |
 | `no_host` | no host is configured, so there is no baseline to name |

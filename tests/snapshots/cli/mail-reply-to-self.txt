@@ -19,7 +19,7 @@ Addresses to choose from, with --from (your mail host may refuse some):
 A copy will be kept in 'Sent'.
 Message 12 will be marked as answered.
 This reply goes only to your own addresses.
-It goes to:
+The reply goes to:
   To:      User@example.com, help@example.com
 [dry-run] would send this reply from user@example.com to 2 recipients; nothing was sent.
 

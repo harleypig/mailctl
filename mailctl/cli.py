@@ -4467,6 +4467,22 @@ SENT_REST_UNKNOWN = (
 )
 SENT = "The message was sent: do not send it again."
 
+# The codes that prove the server never took the message, once sending has
+# begun. With any other it may have, so a new one is unproven until listed.
+NOT_TAKEN = frozenset(
+    {
+        "auth_failed",
+        "connection_failed",
+        "credentials_not_utf8",
+        "login_method_missing",
+        "message_unsafe",
+        "recipients_refused",
+        "send_refused",
+        "sender_refused",
+        "tls_failed",
+    }
+)
+
 # The exit status where a message has been, or may have been, sent and the
 # command could not finish. Not 1, which says that nothing was sent; 3 and 4
 # are the baseline check's.
@@ -4534,26 +4550,24 @@ def cmd_reply(args) -> int:
 
         result = utilities.send.execute_send(sessions, plan.send, accepted)
         args.sending = SENT
-
-        try:
-            print(f"Sent from {sender} to {whom}.")
-            report_sent(result, plan.original.uid)
-            sys.stdout.flush()
-
-        except OSError as exc:
-            discard_output(sys.stdout)
-
-            try:
-                warn(
-                    f"the message was sent, but mailctl could not print what "
-                    f"followed: {exc.strerror or type(exc).__name__}. Do not "
-                    f"send it again."
-                )
-
-            except OSError:
-                discard_output(sys.stderr)
+        report_sent(
+            f"Sent from {sender} to {whom}.", result, plan.original.uid
+        )
 
     return 0
+
+
+# ----------------------------------------------------------------------------
+def settle_output() -> None:
+    """Flush both streams, and give up on one that cannot be written, so
+    that the interpreter, which exits 120 where its own flush fails, leaves
+    the exit status as it is."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+
+        except OSError:
+            discard_output(stream)
 
 
 # ----------------------------------------------------------------------------
@@ -4571,18 +4585,22 @@ def discard_output(stream) -> None:
 def read_text(path: str, config: Config) -> str:
     """Read a message's text from ``path``, or standard input for '-'.
 
-    A file the run reads its password from is refused unopened, since the
-    text is shown and sent. No error quotes ``path``: it may be a password
-    given to the wrong option.
+    A file the run reads its password from is refused, since the text is
+    shown and sent: by its path before it is opened, and again once open, as
+    the path may have come to name another file. No error quotes ``path``:
+    it may be a password given to the wrong option.
     """
     given = path == "-"
 
-    if utilities.backup.is_credential_file(0 if given else Path(path), config):
-        raise Refusal(
-            "--text: that is a file this run reads the password from, so it "
-            "was not opened. Name the file holding your text.",
-            code="credential_file",
-        )
+    def check(file: Path | int) -> None:
+        if utilities.backup.is_credential_file(file, config):
+            raise Refusal(
+                "--text: that is a file this run reads the password from, so "
+                "it was not read. Name the file holding your text.",
+                code="credential_file",
+            )
+
+    check(0 if given else Path(path))
 
     source = "standard input" if given else "the file"
 
@@ -4593,6 +4611,7 @@ def read_text(path: str, config: Config) -> str:
 
         else:
             with open(path, encoding="utf-8") as handle:
+                check(handle.fileno())
                 text = handle.read()
 
         # Some locales let bytes that are no text through standard input.
@@ -4697,7 +4716,7 @@ def print_reply(plan) -> None:
 
     # A long text has scrolled these away by the time of the question.
     if several:
-        print("It goes to:")
+        print("The reply goes to:")
         print_fields(to, cc)
 
 
@@ -4721,24 +4740,45 @@ def describe_from_choice(choice) -> str:
 
 
 # ----------------------------------------------------------------------------
-def report_sent(result, uid: int) -> None:
-    """Say what became of a sent message's copy, and of the mark on message
-    ``uid``, which it answers. A failure of either is a warning, not a
-    failure of the command, and its text opens by saying the message was
-    sent."""
+def report_sent(sent: str, result, uid: int) -> None:
+    """Say ``sent``, that the message was, then what became of its copy and
+    of the mark on message ``uid``, which it answers. A failure of either is
+    a warning, not a failure of the command, and its text opens by saying
+    the message was sent.
+
+    Neither stream's failing raises, or keeps the other from being written.
+    """
     copy, answered = result.copy, result.answered
+    done = [sent]
+    failed = [
+        error_text(part.error)
+        for part in (copy, answered)
+        if part.error is not None
+    ]
 
-    if copy.error is not None:
-        warn(error_text(copy.error))
+    if copy.kept:
+        done.append(f"Kept a copy in {safe_line(copy.folder)!r}.")
 
-    elif copy.kept:
-        print(f"Kept a copy in {safe_line(copy.folder)!r}.")
+    if answered.marked:
+        done.append(f"Marked message {uid} as answered.")
 
-    if answered.error is not None:
-        warn(error_text(answered.error))
+    try:
+        print("\n".join(done), flush=True)
 
-    elif answered.marked:
-        print(f"Marked message {uid} as answered.")
+    except OSError as exc:
+        discard_output(sys.stdout)
+        failed.append(
+            f"the message was sent, but mailctl could not print what "
+            f"followed: {exc.strerror or type(exc).__name__}. Do not send it "
+            f"again."
+        )
+
+    try:
+        for text in failed:
+            warn(text)
+
+    except OSError:
+        discard_output(sys.stderr)
 
 
 # ----------------------------------------------------------------------------
@@ -4746,21 +4786,30 @@ def send_failure(args, message: str, code: str | None) -> tuple[str, int]:
     """An error of a command that sends, with whether anything was sent,
     and the exit status that says the same.
 
-    Once sending has begun, only ``send_unconfirmed`` leaves it unknown:
-    with any other code the server refused the message or never got it.
+    Once sending has begun, only a code in ``NOT_TAKEN`` shows that nothing
+    was sent.
     """
     if code == "send_unconfirmed":
         return message, SEND_UNKNOWN
 
-    if args.sending not in (NOTHING_SENT, MAYBE_SENT):
-        return f"{message} {args.sending}", SEND_UNKNOWN
-
-    if NOTHING_SENT.rstrip(".") in message or "was not sent" in message:
-        return message, 1
-
     stop = "" if message.endswith((".", "?", "!")) else "."
 
+    if args.sending not in (NOTHING_SENT, MAYBE_SENT) or (
+        args.sending == MAYBE_SENT and code not in NOT_TAKEN
+    ):
+        return f"{message}{stop} {args.sending}", SEND_UNKNOWN
+
+    if SAYS_NOTHING_SENT.search(message):
+        return message, 1
+
     return f"{message}{stop} {NOTHING_SENT}", 1
+
+
+# An error that already says so of the message. One that says it of a login
+# does not.
+SAYS_NOTHING_SENT = re.compile(
+    r"nothing was sent|\b(?:it|the message) was not sent", re.IGNORECASE
+)
 
 
 # What a plan says where no copy will be kept, by the plan's reason. The
@@ -5542,8 +5591,8 @@ def build_parser(
         "--dry-run stops, or you are asked to confirm (--yes skips the "
         "question). The message is sent once and never tried again. Exit "
         "status 0 means it was sent, that you answered no, or that this was "
-        "a dry run. After any other status, read the message before running "
-        "it again: the reply may have been sent.",
+        "a dry run. After any other status, read the error before running it "
+        "again: the reply may have been sent.",
     )
     reply.add_argument("uid", type=int, help="the message UID")
     reply.add_argument(
@@ -5579,8 +5628,8 @@ def build_parser(
         dest="to_all",
         action="store_true",
         help="send it to the original's other recipients too, in Cc, "
-        "leaving out the addresses of yours it knows of: your mailbox's own, "
-        "those in send_as, and the one the message was sent to",
+        "leaving out the addresses of yours mailctl knows of: your "
+        "mailbox's own, those in send_as, and the one the message was sent to",
     )
     reply.set_defaults(handler=cmd_reply, sending=NOTHING_SENT)
 
@@ -6780,8 +6829,7 @@ def main(argv: list[str] | None = None) -> int:
             return args.handler(args)
 
     except MailctlError as exc:
-        if args.debug:
-            traceback.print_exc()
+        show_traceback(args)
 
         text, status = error_text(exc), 1
 
@@ -6799,13 +6847,14 @@ def main(argv: list[str] | None = None) -> int:
         else:
             # A bare "Interrupted." would invite sending a message again.
             said = getattr(args, "sending", "")
-            print(f"\nInterrupted. {said}".rstrip(), file=sys.stderr)
+
+            with contextlib.suppress(OSError):
+                print(f"\nInterrupted. {said}".rstrip(), file=sys.stderr)
 
         return 130
 
     except Exception as exc:
-        if args.debug:
-            traceback.print_exc()
+        show_traceback(args)
 
         # The type and not the text: an exception nothing expected may
         # carry anything, a credential included -- imaplib's encoding error
@@ -6826,6 +6875,20 @@ def main(argv: list[str] | None = None) -> int:
         )
 
         return 1
+
+    finally:
+        # Before anything has gone, 120 for lost output is true enough.
+        if getattr(args, "sending", NOTHING_SENT) != NOTHING_SENT:
+            settle_output()
+
+
+# ----------------------------------------------------------------------------
+def show_traceback(args) -> None:
+    """Print the exception being handled, under --debug. A stderr that
+    cannot be written does not raise, which would lose the exit status."""
+    if args.debug:
+        with contextlib.suppress(OSError):
+            traceback.print_exc()
 
 
 # ----------------------------------------------------------------------------
@@ -6994,9 +7057,11 @@ def report_failure(
     fields: Mapping[str, object] | None = None,
 ) -> None:
     """Say on stderr why the run failed: as one line of JSON under --json,
-    the last line stderr holds."""
+    the last line stderr holds. A stderr that cannot be written does not
+    raise, which would lose the exit status."""
     if getattr(args, "json", False):
-        sys.stderr.write(failure_line(message, code, fields))
+        with contextlib.suppress(OSError):
+            sys.stderr.write(failure_line(message, code, fields))
 
         return
 
@@ -7004,7 +7069,8 @@ def report_failure(
     # leaves the layout here; indent them under the prefix.
     message = message.replace("\n", "\n  ")
 
-    print(f"mailctl: {message}", file=sys.stderr)
+    with contextlib.suppress(OSError):
+        print(f"mailctl: {message}", file=sys.stderr)
 
 
 # ----------------------------------------------------------------------------
@@ -7384,7 +7450,7 @@ ERROR_TEXT = {
     "unknown_sort_key": lambda message, _: message,
     # What the original gives instead of an address is a sender's to write.
     "no_recipients": lambda _, fields: (
-        f"the reply has nobody to go to: mailctl cannot read these as "
+        f"the reply has nobody to go to, since mailctl cannot read these as "
         f"addresses: {', '.join(map(safe_line, fields['unreadable']))}"
         if fields["unreadable"]
         else "the reply has nobody to go to"

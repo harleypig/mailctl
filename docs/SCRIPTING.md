@@ -89,13 +89,14 @@ exit status. `server probe --json` prints its own versioned document (see
   `from` and each of `from_choices` is `{"address", "own", "header",
   "documented", "reference"}`: `own` is whether it is the mailbox's own;
   `header` is the header of the original that says the original was sent to
-  this address, or `null`; `documented` what the mail host's documentation says of sending as
-  it, `allowed`, `needs_host_setting`, `not_allowed`, or `undocumented`; and
-  `reference` the page saying so. `to` and `cc` are lists of `{"name",
-  "address"}`. `copy` is `{"folder", "reason"}` and `answered` `{"reason"}`:
-  a `reason` of `null` means the copy will be kept, or the original marked;
-  any other value says why not. `changes` is always `true`, since a reply
-  always has something to send. The dry run itself sends nothing.
+  this address, or `null`; `documented` what the mail host's documentation
+  says of sending as it, `allowed`, `needs_host_setting`, `not_allowed`, or
+  `undocumented`; and `reference` the page saying so. `to` and `cc` are lists
+  of `{"name", "address"}`. `copy` is `{"folder", "reason"}` and `answered`
+  `{"reason"}`: a `reason` of `null` means the copy will be kept, or the
+  original marked; any other value says why not. `changes` is always `true`,
+  since a reply always has something to send. The dry run itself sends
+  nothing.
 * A `mail move` plan holds `folder`, `uidvalidity`, `destination`, and
   `message`, the one message, as in `search`; with several UIDs, `count`
   and `messages` take the place of `message`. A `mail delete` plan holds
@@ -188,16 +189,22 @@ the error line.
 | 1 | a failure or a refusal, with the reason on stderr (one JSON line under `--json`) |
 | 2 | the command line was rejected before anything ran — an unknown command or option, a value that cannot be read, `--no-subscribe` without `--create-folder`; the usage and the reason are text, and under `--json` one coded JSON line follows them |
 | 3, 4 | `server baseline check` only: informational, or serious, drift |
-| 5 | `mail reply` only: the message was sent or may have been, and the command could not finish; stderr says which |
+| 5 | `mail reply` only: the message may have been sent, and the command could not finish; stderr says what is known |
 | 130 | interrupted |
 
-**Do not repeat a `mail reply` because it exited non-zero without reading
-stderr.** Status 1 or 2 means that nothing was sent; so does 120, which Python
-gives where the output cannot be written. Status 5 means that it was sent or
-may have been: the connection was lost before the server answered, or
-something failed after the server took the message. Status 130 can mean either,
+**Before you repeat a `mail reply` that exited non-zero, read its stderr.**
+Status 1 or 2 means that nothing was sent; so does 120, which Python gives
+where the output cannot be written. Status 5 means that it may have been sent:
+the connection was lost before the server answered, or mailctl itself failed
+while sending or after the server took the message. A copy not kept, or an
+original not marked, is status 0 with a warning. Status 130 can mean either,
 and stderr says `Nothing was sent.`, that the message may have been sent, or
-that it was sent. Under `--json`, `mail reply` only ever makes a dry run.
+that it was sent.
+
+Any other status, such as one from `timeout` or a signal, says nothing about
+the message: treat it as status 5. **A script may repeat the command by itself
+only after 1, 2, or 120.** Under `--json`, `mail reply` only ever makes a dry
+run.
 
 A folder that exists only as the parent of others cannot hold mail, so `mail
 move` and `filter apply` into it, and `folder subscribe` on it, exit 1 with
