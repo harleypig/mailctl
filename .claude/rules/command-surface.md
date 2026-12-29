@@ -134,17 +134,22 @@ not exist is refused, never made ([#547 - move or delete one message][i547],
 `message`, which scripts read; with several it has `count` and `messages`. In
 the API the parameter decides, `uid` or `uids`, whatever the list's length.
 
-**`mail reply UID --text FILE|-` sends one reply, once** (#538 - the reply
-command). It shows the whole reply, asks, sends, keeps a copy, and marks the
-original as answered. `--json` prints the plan, so it needs `--dry-run`.
+**`mail reply UID --text FILE|-` sends one reply, once** ([#538 - the reply
+command][i538]). It shows the whole reply, asks, sends, keeps a copy, and
+marks the original as answered. `--json` prints the plan, so it needs
+`--dry-run`.
 
 - **The exit status says whether the message went**, because a script that
-  repeats a failure would send it twice. 0 is a message sent, a dry run, or a
-  no at the question; a copy not kept, a mark not made, or a report that could
-  not be printed is a warning, still 0. 1 is a failure with nothing sent, and
-  its text says so. 2 is a command line refused before anything ran. 5
-  (`SEND_UNKNOWN`) is a message that was, or may have been, sent by a command
-  that then failed. 130 is an interrupt at any point, and the text says which.
+  repeats a failure would send it twice.
+  - 0 is a message sent, a dry run, or a no at the question; a copy not kept,
+    a mark not made, or a report that could not be printed is a warning, still
+    0.
+  - 1 is a failure with nothing sent, and its text says so.
+  - 2 is a command line refused before anything ran.
+  - 5 (`SEND_UNKNOWN`) is a message that was, or may have been, sent by a
+    command that then failed.
+  - 130 is an interrupt at any point, and the text says whether the message
+    went, or that it may have.
 - **`args.sending` holds how far the send has got**, and `main` words every
   failure and interrupt from it: `NOTHING_SENT` from the parser's defaults,
   `MAYBE_SENT` just before the send, `SENT_REST_UNKNOWN` from `on_accepted`,
@@ -160,10 +165,10 @@ original as answered. `--json` prints the plan, so it needs `--dry-run`.
   was sent to**, coded `no_sender`. It never falls back to the mailbox's own
   address, which the user asked not to write from.
 - **`--text` refuses a file the run reads its password from**, coded
-  `credential_file`, on standard input too: the text is shown and sent. The
-  path is checked before the file is opened, and the open file again. No error
-  quotes the value of `--text` or an invalid `--from`, since either may be a
-  misplaced password.
+  `credential_file`, on standard input too, because the text is shown and
+  sent. The path is checked before the file is opened, and the open file is
+  checked again. No error quotes the value of `--text` or an invalid `--from`,
+  since either may be a misplaced password.
 
 **`folder rename` reports what it could not finish, and exits non-zero.** A
 subscription change that fails is reported and the next one tried. After a
@@ -232,6 +237,7 @@ stands, exit 2's usage block and error line end with a coded JSON line
 [i148]: https://github.com/harleypig/mailctl/issues/148
 [i216]: https://github.com/harleypig/mailctl/issues/216
 [i150]: https://github.com/harleypig/mailctl/issues/150
+[i538]: https://github.com/harleypig/mailctl/issues/538
 [i547]: https://github.com/harleypig/mailctl/issues/547
 [i548]: https://github.com/harleypig/mailctl/issues/548
 [i204]: https://github.com/harleypig/mailctl/issues/204
