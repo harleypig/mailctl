@@ -620,8 +620,9 @@ an error. An error without it stopped before the send began.
   `error` is `{"message", "code", "fields"}` where the step failed, and
   `null` otherwise. `reason` is `null` where the step was done, the code of
   `error` where it failed, and the plan's `reason` where the plan had already
-  left it out. Where the copy's login failed, the mark is not tried, and
-  counts as failed. The error's `message` opens by saying that the reply was
+  left it out. Where the copy failed because mailctl could not connect to
+  the mail server, securely where it must, or the server refused the login,
+  the mark is not tried, and counts as failed. The error's `message` opens by saying that the reply was
   sent; the codes are in [docs/ERROR-CODES.md][codes].
 * **A `message_sent` event comes the moment the server takes the reply**,
   before the copy and the mark. If mailctl's process ends before it answers,
@@ -661,8 +662,14 @@ the client, with a request of its own, the first time a server needs it:
 * An empty password in the answer is refused as `no_password`, and the next
   request asks again.
 * Cancelling the request that needed the password ends the wait (see
-  *Cancelling a request*). An answer sent after that answers nothing, and
-  the next request that needs the password asks again.
+  *Cancelling a request*), unless a write has already been sent: then the
+  cancel is ignored, and the client ends the wait by declining the prompt.
+  An answer sent after the wait has ended answers nothing, and the next
+  request that needs the password asks again.
+* A prompt can come after a reply was sent, to keep its copy or to mark the
+  original. Declining it leaves `mail.reply.execute` with a result, never
+  an error: that step's `error` has `password_declined` as its
+  `fields.met`. Declining the copy's prompt can bring another, for the mark.
 * The client is holding the user's password. Never log it.
 
 ## Cancelling a request

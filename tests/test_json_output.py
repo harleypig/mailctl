@@ -1336,8 +1336,33 @@ def test_every_step_kind_a_provider_reports_has_a_document_word():
     )
 
 
+# Written out, not read from ``send.NOT_TAKEN``, or a code dropped there would
+# take its own case with it.
+NOTHING_WAS_SENT = (
+    "auth_failed",
+    "connection_failed",
+    "credentials_not_utf8",
+    "login_method_missing",
+    "message_unsafe",
+    "no_password",
+    "password_declined",
+    "prompt_input_full",
+    "recipients_refused",
+    "send_refused",
+    "sender_refused",
+    "tls_failed",
+)
+
+
 # ----------------------------------------------------------------------------
-@pytest.mark.parametrize("code", sorted(send.NOT_TAKEN))
+def test_the_codes_that_prove_nothing_was_sent_are_these():
+    """Red if one is added without a case below, where each is
+    known to come before the message goes."""
+    assert set(NOTHING_WAS_SENT) == send.NOT_TAKEN
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("code", NOTHING_WAS_SENT)
 def test_a_code_met_before_the_message_went_says_nothing_was_sent(code):
     """The send had begun, so only the code tells. Red if one of them reads
     as a reply that may have been sent."""

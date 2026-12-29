@@ -6511,6 +6511,48 @@ def test_a_prompted_password_refused_after_the_send_is_asked_for_again(start):
 
 
 # ----------------------------------------------------------------------------
+def test_a_prompt_after_the_send_is_ended_by_declining_not_by_a_cancel(start):
+    """The second reply's copy has to log in again, and asks. The reply has
+    gone, so the cancel is ignored; declining ends the wait. Red if the
+    answer is that of a cancelled request, or any error."""
+    client = start(configured=False, **REPLYING)
+    client.answer = {"result": {"password": PASSWORD}}
+    client.request("initialize")
+    first, second = (reply_plan(client)["plan_id"] for _ in range(2))
+
+    change(client, write_drops="append", refuses=["mail"])
+    client.request("mail.reply.execute", {"plan_id": first})
+    change(client, refuses=[])
+
+    sending = post(client, "mail.reply.execute", {"plan_id": second})
+
+    assert client.receive()["params"]["document"]["event"]["kind"] == (
+        "message_sent"
+    )
+
+    prompt = client.receive()
+
+    assert prompt["method"] == "credentials.prompt"
+
+    cancel(client, sending)
+    declined = {"error": {"code": 1, "message": "no"}}
+    client.answer = declined
+    client.send({"jsonrpc": "2.0", "id": prompt["id"], **declined})
+    result = client.until(sending)["result"]["result"]
+
+    assert result["sent"] is True
+    assert result["copy"]["kept"] is False
+    assert result["copy"]["error"]["code"] == "copy_not_kept"
+    assert result["answered"]["marked"] is False
+    assert result["answered"]["error"]["code"] == "answered_failed"
+
+    for part in ("copy", "answered"):
+        assert result[part]["error"]["fields"] == {"met": "password_declined"}
+
+    assert len(client.read_state()["smtp_sent"]) == 2
+
+
+# ----------------------------------------------------------------------------
 def test_mail_view_says_which_address_the_message_was_sent_to(start):
     """Red if a client cannot tell an alias from the mailbox's own address,
     or a header's word from a fallback."""
