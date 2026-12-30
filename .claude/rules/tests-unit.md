@@ -153,6 +153,15 @@ docstring. Read the file before adding to it.
   snapshots hold what the command shows, says, and exits with.
   `test_providers.py` holds that the help lists neither `mail send` nor `mail
   reply` where the provider cannot send.
+- **Drafts** (`test_utilities_drafts.py` and the `mail-draft-*` snapshots,
+  [#543 - drafts][i543]) — the utility, the four commands, and the API's
+  methods, over one double that keeps folders of messages and logs each write
+  in order. What it holds is [package.md](package.md) *Drafts*: the earlier
+  copy untouched by any save that fails; the draft left for each reason it can
+  stay, and said to be, on both interfaces; one send from two plans of one
+  draft; nothing sent that lacks a part of the draft; and a hostile draft
+  adding no header and shown escaped. `test_imap.py` holds that
+  `remove_message` never sends a plain `EXPUNGE`.
 - **Who mail is from, and was sent to** (`test_utilities_identities.py`) — the
   address a message was sent to, read from headers shaped as MXroute's are,
   and an address the sender planted in the host's own `Received` line, through
@@ -299,6 +308,7 @@ nothing. A new guard needs one too.
 [adr7]: ../../adr/0007-interfaces-utilities-session-provider-layering.md
 [adr6]: ../../adr/0006-two-layer-component-and-provider-architecture.md
 [i641]: https://github.com/harleypig/mailctl/issues/641
+[i543]: https://github.com/harleypig/mailctl/issues/543
 [i599]: https://github.com/harleypig/mailctl/issues/599
 [i693]: https://github.com/harleypig/mailctl/issues/693
 [i694]: https://github.com/harleypig/mailctl/issues/694

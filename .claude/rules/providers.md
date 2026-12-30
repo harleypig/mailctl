@@ -38,12 +38,12 @@ parsed script becomes `Rule` values.
   loop unless the protocol does, and it builds and validates nothing: it
   tries to store what it is handed and reports success, or raises
   `MailctlError` with the server's answer. There is one exception. A write to
-  messages by UID (`apply_mail`, `copy_messages`, `add_flags`, `remove_flags`)
-  that is given a UIDVALIDITY opens the folder afresh for each batch, and
-  refuses the batch unless the folder still reports that value. The utilities
-  cannot make this check, because only the selection the write goes out on can
-  show it. `tests/test_layer_purity.py` also holds a transport's modules to
-  importing no building helper and no utility.
+  messages by UID (`apply_mail`, `copy_messages`, `add_flags`, `remove_flags`,
+  `remove_message`) that is given a UIDVALIDITY opens the folder afresh for
+  each batch, and refuses the batch unless the folder still reports that
+  value. The utilities cannot make this check, because only the selection the
+  write goes out on can show it. `tests/test_layer_purity.py` also holds a
+  transport's modules to importing no building helper and no utility.
 
 **Every transport operation is classified**, once, on the `Transport`
 interface in `base.py`: which half it uses (`rules`, `mail`, or `send`) and
@@ -55,6 +55,12 @@ on rules, `mail_noop`, an IMAP `NOOP`, on mail, and `send_noop`, an SMTP
 answer cached at login, which is why neither capability read serves and the
 mail half has `mail_noop`. The session reads that classification and never
 asks which provider it has.
+
+**`Transport.remove_message` removes one message and no other, or refuses**
+([#543 - drafts][i543]), coded `remove_unsupported`, with nothing changed: a
+message another client has marked as deleted is never taken with it.
+`Dialect.removes_one_message` says from the mail half's capabilities whether
+it can, so a utility knows before it plans; for `mxroute` that is `UIDPLUS`.
 
 **The session is lazy, and what it does around each call it reads from the
 classification** (`engine.Session`):
@@ -236,8 +242,9 @@ ahead, and what that bound does to a cancel and a password prompt, is
   disable` and `filter enable`; without `rename`, `filter rename`; without
   `extensions`, `--disable-extension`; without `raw_query`, `mail search`'s
   `--raw`; without `mark`, `mail mark`; without `folder_counts`, `folder
-  list`'s `--counts`;
-  without `uidvalidity`, `--uidvalidity`; without `folder_visibility`,
+  list`'s `--counts`; without `send`, `mail send`, `mail reply`, and all of
+  `mail draft`; without `uidvalidity`, `--uidvalidity`; without
+  `folder_visibility`,
   `folder subscribe`, `folder unsubscribe`, and `--no-subscribe`, and a
   folder is created and renamed with no subscription step and listed with
   no subscription wording. The connection flags (`--host`,
@@ -451,6 +458,7 @@ refreshing the baseline is an explicit command that shows the diff and asks.
 [i531]: https://github.com/harleypig/mailctl/issues/531
 [i533]: https://github.com/harleypig/mailctl/issues/533
 [i535]: https://github.com/harleypig/mailctl/issues/535
+[i543]: https://github.com/harleypig/mailctl/issues/543
 [i584]: https://github.com/harleypig/mailctl/issues/584
 [i609]: https://github.com/harleypig/mailctl/issues/609
 [i690]: https://github.com/harleypig/mailctl/issues/690

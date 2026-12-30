@@ -140,7 +140,8 @@ sends one new message, once** ([#541 - the send command][i541]). Each shows
 the whole message, asks, sends, and keeps a copy; a reply also marks the
 original as answered. `--json` prints the plan, so it needs `--dry-run`. Both
 run through `send_once` in `cli.py`, so what follows holds for both except
-where it names one.
+where it names one. `mail draft send` runs through it too: what is said here
+of the exit status, `args.sending`, and the host's cautions holds for it.
 
 - **`mail send` takes its recipients from `--to`, `--cc`, and `--bcc`**, each
   repeatable, and each value one address or several separated by commas or
@@ -196,8 +197,8 @@ where it names one.
 - **The exit status says whether the message went**, because a script that
   repeats a failure would send it twice.
   - 0 is a message sent, a dry run, or a no at the question; a copy not kept,
-    a mark not made, or a report that could not be printed is a warning, still
-    0.
+    a mark not made, a draft still there, or a report that could not be
+    printed is a warning, still 0.
   - 1 is a failure with nothing sent, and its text says so.
   - 2 is a command line refused before anything ran.
   - 5 (`SEND_UNKNOWN`) is a message that was, or may have been, sent by a
@@ -207,8 +208,9 @@ where it names one.
 - **`args.sending` holds how far the send has got**, and `main` words every
   failure and interrupt from it: `NOTHING_SENT` from the parser's defaults,
   `MAYBE_SENT` just before the send, then the value `on_accepted` sets, then
-  `SENT`. `on_accepted` sets `SENT_REST_UNKNOWN` for a reply, and
-  `SENT_COPY_UNKNOWN` for a new message, which has no original to mark.
+  `SENT`. `on_accepted` sets `SENT_REST_UNKNOWN` for a reply,
+  `SENT_COPY_UNKNOWN` for a new message, which has no original to mark, and
+  `SENT_DRAFT_UNKNOWN` for a draft.
   Between `NOTHING_SENT` and `MAYBE_SENT`, stdout is flushed, so that output
   that cannot be written stops the run while nothing has gone. At `MAYBE_SENT`
   only a code in `NOT_TAKEN`, in `utilities/send.py`, exits 1. Add a code
@@ -216,7 +218,7 @@ where it names one.
   `send_once` sets every value after the default, so a new command that sends
   goes through it.
 - **Both interfaces say in the same words whether the message went.** The
-  five values of `args.sending` are in `json_output.py`, with `send_failure`,
+  values of `args.sending` are in `json_output.py`, with `send_failure`,
   which words an error from the one that applies. So `NOT_TAKEN` also decides
   the API's `data.sent` ([api.md](api.md) *Sending over the API*).
 - **What the host's documentation says against an address is a warning, never
@@ -231,6 +233,38 @@ where it names one.
   checked again. No error quotes the value of `--text`, or an invalid
   `--from`, `--to`, `--cc`, or `--bcc`, since any of them may be a misplaced
   password.
+
+**`mail draft save`, `show`, `send`, and `discard` keep a message to finish
+later** ([#543 - drafts][i543]). There is no `list`: `mail search --folder`
+with the drafts folder lists them. When a stored draft is removed, and what
+one may hold, is [package.md](package.md) *Drafts*.
+
+- **`save` asks nothing, and takes no `--yes`.** `send` and `discard` show the
+  whole draft and ask. `discard` deletes for good, whatever the draft holds.
+- **Each option of `save` may be left out**, but a draft with no text, no
+  subject, and nobody to go to is refused, `draft_empty`. So is an account
+  with no folder known to be for drafts, `no_drafts_folder`; none is made.
+- **`--replace UID` saves over an earlier draft**, and an option not given
+  keeps what that one has. `--subject ''` and an empty `--text` clear those
+  two. An empty `--to`, `--cc`, `--bcc`, or `--header` is refused, as in
+  `mail send`, so the CLI cannot clear the people or the added headers; the
+  API can.
+- **`--answers UID` saves a reply to that message of `--folder`**, to its
+  sender and with its subject unless told otherwise, and quotes nothing. It
+  and `--replace` cannot go together.
+- **`send` sends what is stored**, so it takes no option that changes the
+  message.
+- **A draft that is, or may be, still there after its send is a warning on
+  stderr**, under `--yes` too, and the exit is 0. It says that the message was
+  sent and not to send the draft again. The words for each reason are
+  `json_output.DRAFT_KEPT`, and `json_output.draft_left` makes the warning
+  from them for both interfaces. With no sent folder, the review also says
+  that a second send could not be caught.
+- **A From address that only the draft names is cautioned about, never
+  refused**, under `--yes` too: another program, or anybody who can write to
+  the folder, may have put it there.
+- **`save` and `discard` say on an interrupt what may have been done**, from
+  `args.interrupted`, which each sets just before it writes.
 
 **`folder rename` reports what it could not finish, and exits non-zero.** A
 subscription change that fails is reported and the next one tried. After a
@@ -302,6 +336,7 @@ stands, exit 2's usage block and error line end with a coded JSON line
 [i538]: https://github.com/harleypig/mailctl/issues/538
 [i540]: https://github.com/harleypig/mailctl/issues/540
 [i541]: https://github.com/harleypig/mailctl/issues/541
+[i543]: https://github.com/harleypig/mailctl/issues/543
 [i547]: https://github.com/harleypig/mailctl/issues/547
 [i548]: https://github.com/harleypig/mailctl/issues/548
 [i204]: https://github.com/harleypig/mailctl/issues/204

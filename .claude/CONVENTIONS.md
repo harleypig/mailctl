@@ -18,7 +18,7 @@ when it is not in this file.
 
 | Section | Home | Loads for |
 |---|---|---|
-| *Layout*, *The old name*, and the layering detail (*Three kinds of operation*, *Interfaces call only utilities*, *Nothing below the front-end writes*, *A core message names no front-end's flag*) | [rules/package.md](rules/package.md) | `mailctl/**`, `clients/**` |
+| *Layout*, *Drafts*, *The old name*, and the layering detail (*Three kinds of operation*, *Interfaces call only utilities*, *Nothing below the front-end writes*, *A core message names no front-end's flag*) | [rules/package.md](rules/package.md) | `mailctl/**`, `clients/**` |
 | The API's paragraphs (*The API is the second interface*, *Across the API the plan stays*, *An API method is named by its command path*) | [rules/api.md](rules/api.md) | `mailctl/api/**`, `mailctl/json_output.py`, `clients/**` |
 | *The command surface* in full | [rules/command-surface.md](rules/command-surface.md) | `mailctl/cli.py`, `mailctl/json_output.py`, `mailctl/criteria.py`, `mailctl/api/**`, CLI tests and snapshots, `docs/**` |
 | *Providers*, *The protocols*, *Confidence*, *Providers are probed and read*, *Discover, don't hardcode* | [rules/providers.md](rules/providers.md) | `mailctl/providers/**`, `mailctl/components/**`, `mailctl/engine.py`, `mailctl/config.py` |
@@ -61,8 +61,8 @@ surface*); on a timer, cron or a systemd timer runs `filter apply`.
 
 **Reading is partly built**: `mail search` and `mail view` read messages,
 and `filter add --like` builds a filter from one. **Replying and sending a
-new message are built in every interface.** Drafts are designed
-([#486][i486]), not built.
+new message are built in every interface.** Drafts are built in the CLI and
+the API, not yet in the TUI (#544 - TUI drafts).
 
 Distribution name and package are both `mailctl`; the console entry point is
 `mailctl = "mailctl.cli:main"`. The package is on no package index; **a
@@ -219,8 +219,8 @@ is a gap in the others, not a design choice.
 utility: a TUI stepping through a folder calls it, and the one-shot CLI
 does not expose it. What is left out is left out for the medium, never
 because the work was built into one front-end. The CLI is the one
-front-end that offers every operation today, so today this means the CLI
-exposes every utility operation that fits a command line.
+front-end that offers every operation today, and it goes on exposing every
+utility operation that fits a command line.
 
 **The CLI comes first, and it is the baseline.** The operator, 2026-09-28:
 
@@ -231,9 +231,7 @@ exposes every utility operation that fits a command line.
 
 So the order is **CLI, then TUI, then GUI and web**. The CLI is the
 automation surface, and it is built first; a later front-end is built on
-what the CLI already exposes, never backfilled into it. Read with the
-paragraph above, this is why the CLI exposing every utility operation that
-fits it is the standing state rather than a stopgap.
+what the CLI already exposes, never backfilled into it.
 
 **Per-folder retention is the shape of automation this means**
 ([ICEBOX.md][icebox-retention] › *Per-folder retention — expire mail after N
@@ -267,7 +265,7 @@ classification (*Providers*) already names each operation's kind;
 better."* The groups, in the order the top-level help lists them:
 
 ```text
-mailctl mail      search · view · send · reply · mark · move · delete · senders
+mailctl mail      search · view · send · reply · draft save|show|send|discard · mark · move · delete · senders
 mailctl folder    list · create · rename · subscribe · unsubscribe
 mailctl filter    list · add · apply · remove · move · extend · rename · enable · disable · optimize
 mailctl filterset list · show · backup · backups · restore · activate · deactivate
