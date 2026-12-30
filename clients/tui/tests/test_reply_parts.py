@@ -7,7 +7,7 @@ import pytest
 from conftest import SIZE, digest, reach, settle
 from mailctl_tui.app import PasswordScreen
 from mailctl_tui.client import ApiError, ApiGone
-from mailctl_tui.reply import Outcome, Past, earlier_words, judge
+from mailctl_tui.reply import Outcome, Past, judge
 from mailctl_tui.text import block, every_mark, one_line
 from reply_support import (
     ANN,
@@ -70,15 +70,15 @@ def test_the_outcomes_in_their_order(answer, handed_over, outcome):
 def test_a_try_not_sent_clears_nothing_before_it():
     """5.8. Break: let any outcome replace what is remembered."""
     past = Past()
-    past.note(Outcome.MAYBE, False, "09:00")
-    past.note(Outcome.NOT_SENT, False, "09:05")
+    past.note(Outcome.MAYBE, False, "09:00", [])
+    past.note(Outcome.NOT_SENT, False, "09:05", [])
     assert past.unsent
-    assert "09:00" in earlier_words(past)[0]
-    past.note(Outcome.SENT, True, "09:10")
-    assert earlier_words(past) == []
+    assert "09:00" in past.earlier()[0]
+    past.note(Outcome.SENT, True, "09:10", [])
+    assert past.earlier() == []
     assert not past.unsent
-    past.note(Outcome.SENT, False, "09:15")
-    assert "09:15" in earlier_words(past)[0]
+    past.note(Outcome.SENT, False, "09:15", [])
+    assert "09:15" in past.earlier()[0]
 
 
 # ----------------------------------------------------------------------------
@@ -170,18 +170,18 @@ async def test_the_senders_name_is_not_in_to(scene):
 
 # ----------------------------------------------------------------------------
 def test_the_readme_lists_every_key_of_a_reply():
-    """Check 81. Break: take a row out of its tables."""
+    """Check 81, and the key of a new message (#542). Break: take a row out
+    of its tables."""
     readme = Path(__file__).parents[1] / "README.md"
     text = readme.read_text(encoding="utf-8")
     assert "sends no mail" not in " ".join(text.split())
-    form, _, rest = text.partition("### The reply form")[2].partition(
-        "### Checking a reply"
-    )
+    _, _, rest = text.partition("### The form of a new message or a reply")
+    form, _, rest = rest.partition("### Checking a message or a reply")
     reviewed, _, _ = rest.partition("### Filters")
     mail = text.partition("### Mail\n")[2].partition("### ")[0]
 
     for place, keys in (
-        (mail, ("r", "R", "A")),
+        (mail, ("c", "r", "R", "A")),
         (form, ("Ctrl+S", "Ctrl+E", "Tab", "Shift+Tab", "Enter", "Escape")),
         (reviewed, ("y", "Y", "Escape", "p", "f", "c", "Enter")),
     ):

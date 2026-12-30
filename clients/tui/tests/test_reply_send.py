@@ -3,6 +3,7 @@ against the stub (#540 - reply). The numbers are the acceptance checks of
 ``clients/tui/design/reply.md``."""
 
 import asyncio
+import re
 from typing import Any
 
 import pytest
@@ -919,7 +920,7 @@ async def test_what_has_gone_is_not_stopped(scene, monkeypatch):
         await settle(pilot, lambda: title(screen) == "Reply sent")
         await pilot.press("escape")
         await pilot.pause()
-        assert "the reply has gone" in screen.note_words
+        assert "the reply was sent" in screen.note_words
         assert "$/cancelRequest" not in scene.seen()["methods"]
         now[0] += 7
         await settle(pilot, lambda: "7 s" in words(screen, "review-rows"))
@@ -1323,8 +1324,13 @@ async def test_quitting_tells_of_the_earlier_try(scene):
         await settle(pilot, lambda: not app.is_running)
 
     first, second, blank, *_ = app.last_words.splitlines()
-    assert first == "Your reply was not sent."
-    assert "may have been sent" in second
+    assert first == (
+        "Your reply may have been sent. Ask the recipient before you send it "
+        "again."
+    )
+    assert re.fullmatch(
+        r"An earlier reply, at \d\d:\d\d, may have been sent\.", second
+    )
     assert blank == ""
 
 

@@ -1042,6 +1042,7 @@ class Framed(Gated):
         retry_key: str = "",
         once: bool = False,
         first: str = "",
+        change: bool = False,
     ) -> None:
         """A request that failed where only the user can go on: said in
         full in a popup over the screen, and ``short`` left on the status
@@ -1052,7 +1053,9 @@ class Framed(Gated):
         before pressing ``again``; ``retry_key``, the key the status
         line names after a failed connection where ``then`` has the
         popup's words; ``once``, no popup where one has said that the
-        connection failed and nothing has been read since (#599)."""
+        connection failed and nothing has been read since (#599);
+        ``change``, that mail or a folder was to be changed, so that the
+        popup is never lost unseen (#542)."""
         self.mailctl.failed(
             self,
             exc,
@@ -1065,6 +1068,7 @@ class Framed(Gated):
             retry_key=retry_key,
             once=once,
             first=first,
+            change=change,
         )
 
     # ------------------------------------------------------------------------

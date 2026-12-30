@@ -13,13 +13,14 @@ server holds one of the words, so a hit is the TUI's own.
 
 import copy
 import re
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 from check_documents import CHECKED, LOST, TESTED, document
 from conftest import CAPABILITIES, FILTERS, SIZE, digest, reach, settle
-from mailctl_tui import render, replysend
+from mailctl_tui import render
 from mailctl_tui.about import AboutScreen
 from mailctl_tui.account import AccountScreen
 from mailctl_tui.app import PasswordScreen, StoppedScreen
@@ -68,6 +69,7 @@ from mailctl_tui.remove import (
     MoveScreen,
     Scope,
 )
+from mailctl_tui.reply import REPLY
 from mailctl_tui.replyform import DiscardScreen, ReplyScreen
 from mailctl_tui.replysend import QuitScreen
 from mailctl_tui.screens import MailScreen, PlanScreen
@@ -740,7 +742,11 @@ async def test_no_word_of_a_reply_is_a_providers(scene, monkeypatch):
     seen = await collect_replies(scene)
     said = {name: provider_words(texts) for name, texts in seen.items()}
     assert {name: each for name, each in said.items() if each} == {}
-    monkeypatch.setattr(replysend, "KEPT", "Kept, as Roundcube does.")
+    monkeypatch.setattr(
+        ReplyScreen,
+        "KIND",
+        replace(REPLY, kept="Kept, as Roundcube does."),
+    )
     seen = await collect_replies(scene)
     assert provider_words(seen["reply outcome 0"])
 

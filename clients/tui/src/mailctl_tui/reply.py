@@ -1,5 +1,6 @@
 """What a reply holds and what is said of it, apart from the screens that
-show it (:mod:`.replyform`, :mod:`.replysend`) (#540 - reply in the TUI).
+show it (:mod:`.replyform`, :mod:`.replysend`) (#540 - reply in the TUI);
+and of a new message, where that is the same (:mod:`.newmessage`).
 
 The design is ``clients/tui/design/reply.md``, and the numbers of the
 cautions below are its. mailctl decides who a reply goes to and what is
@@ -21,17 +22,19 @@ from .render import error_code, fold
 from .text import every_mark, one_line
 
 __all__ = [
+    "REPLY",
     "Caution",
     "Copies",
     "Draft",
+    "Kind",
     "Outcome",
     "Past",
     "Sheet",
     "account_rows",
     "addresses",
     "alias_hint",
+    "as_field",
     "count_words",
-    "earlier_words",
     "first_to",
     "form_rows",
     "from_hint",
@@ -50,6 +53,7 @@ __all__ = [
     "same_people",
     "same_text",
     "tidied",
+    "to_correct",
     "typed_in",
     "who",
     "with_send_as",
@@ -72,6 +76,110 @@ NOT_PLAIN = re.compile(r'["()<>\\]')
 
 # The fewest columns a name is shown in, beside its address.
 NAME_LEAST = 8
+
+
+@dataclass(frozen=True)
+class Kind:
+    """A reply or a new message: the methods that send it, and the words
+    said of it where the two differ."""
+
+    plan: str
+    execute: str
+    # Of the form.
+    preparing: str
+    discard: str
+    discard_maybe: str
+    discard_unsent: str
+    # Of the review.
+    asks: str
+    send: str
+    no_copy: str
+    needs_shift: str
+    # While it goes, and once it has.
+    sending: str
+    stopping: str
+    sent: str
+    cannot_stop: str
+    not_sent: str
+    maybe: str
+    # Under an outcome.
+    kept: str
+    if_they_have: str
+    quit_prints: str
+    ask_first: str
+    ask_before: str
+    goes_back: str
+    # Once an outcome is left.
+    unfinished: str
+    not_now: str
+    # The questions, the stopped screen and the password prompt.
+    quit_sending: str
+    quit_sent: str
+    quit_unsent: str
+    quit_maybe: str
+    stands: str
+    prompt_unsent: str
+    prompt_sent: str
+    # Printed on quitting.
+    printed_maybe: str
+    printed_no_copy: str
+    # The file of the user's own editor, and its directory's first letters.
+    file: str
+    folder: str
+    # Whether there is an original to mark answered; and whether the user
+    # writes the subject.
+    marks: bool = False
+    has_subject: bool = False
+
+
+REPLY = Kind(
+    plan="mail.reply.plan",
+    execute="mail.reply.execute",
+    preparing="Review the reply",
+    discard="Discard this reply?",
+    discard_maybe="A reply may have been sent. This text may be the only "
+    "record of it.",
+    discard_unsent="Your reply was not sent. Its text is lost if you "
+    "discard it.",
+    asks="Send this reply?",
+    send="Send reply",
+    no_copy="There will be no copy of this reply once it is sent.",
+    needs_shift="an earlier reply may have been sent; Y sends anyway.",
+    sending="Sending your reply",
+    stopping="Trying to stop the reply",
+    sent="Reply sent",
+    cannot_stop="the reply was sent; it can't be stopped.",
+    not_sent="Reply not sent",
+    maybe="Your reply may have been sent",
+    kept="Your text is kept while this reply is open.",
+    if_they_have="If the recipient has it, discard this reply. If not, "
+    "send it again from the form.",
+    quit_prints="Quitting prints your text in the terminal.",
+    ask_first="Ask {} first.",
+    ask_before="Ask the recipient before you send again.",
+    goes_back="Enter goes back to the message.",
+    unfinished="Sent, but not all was done: don't send it again.",
+    not_now="Not sent now, but an earlier reply may have been sent.",
+    quit_sending="Your reply is being sent. If you quit now, you may never "
+    "know whether it was sent.",
+    quit_sent="The reply was sent, but its copy may not be kept if you quit "
+    "now.",
+    quit_unsent="Your reply was not sent. Quitting prints its text in the "
+    "terminal.",
+    quit_maybe="Your reply may have been sent. Quitting prints its text in "
+    "the terminal.",
+    stands="Your reply is still open, and its text is kept until you quit.",
+    prompt_unsent="The reply is not sent yet. Sending it needs the password.",
+    prompt_sent="Reply sent. The password is only to keep a copy and mark "
+    "the original.",
+    printed_maybe="Your reply may have been sent. Ask the recipient before "
+    "you send it again.",
+    printed_no_copy="Your reply was sent. A copy may not have been kept, so "
+    "here is its text:",
+    file="reply.txt",
+    folder="mailctl-reply-",
+    marks=True,
+)
 
 
 # ----------------------------------------------------------------------------
@@ -142,6 +250,15 @@ def tidied(field: str) -> str:
     """A field as it is sent: as typed, less what its end holds that
     separates nothing."""
     return field.strip().rstrip(",; \t")
+
+
+# ----------------------------------------------------------------------------
+def as_field(field: str) -> list[str]:
+    """To or Cc as a plan is asked with it: never ``[""]``, an address that
+    can't be read."""
+    kept = tidied(field)
+
+    return [kept] if kept else []
 
 
 # ----------------------------------------------------------------------------
@@ -365,10 +482,6 @@ def plan_params(
     """What ``mail.reply.plan`` is asked, ``to`` None where the user has
     not changed it. ``to_all`` goes with neither ``to`` nor ``cc``: mailctl
     would drop whoever only its Reply-To or From names."""
-
-    def field(value: str) -> list[str]:
-        return [tidied(value)] if tidied(value) else []
-
     params: dict[str, Any] = {
         "uid": start.get("uid"),
         "folder": start.get("folder"),
@@ -379,17 +492,17 @@ def plan_params(
     }
 
     if to is not None:
-        params["to"] = field(to)
+        params["to"] = as_field(to)
 
     if ticked:
         if to is None and cc_untouched:
             params["to_all"] = True
 
         else:
-            params["cc"] = field(cc)
+            params["cc"] = as_field(cc)
 
-    elif field(cc):
-        params["cc"] = field(cc)
+    elif as_field(cc):
+        params["cc"] = as_field(cc)
 
     else:
         params["to_all"] = False
@@ -541,7 +654,7 @@ def account_rows(sending: dict, width: int) -> str:
             [
                 *fold(one_line(str(error.get("message") or "")), width, ""),
                 *fold(
-                    "No reply can be written until the setting is corrected "
+                    "No mail can be written until the setting is corrected "
                     "and the TUI started again.",
                     width,
                     "",
@@ -898,10 +1011,27 @@ class Rows:
     to: tuple[Caution, ...] = ()
     cc: tuple[Caution, ...] = ()
     copy: tuple[Caution, ...] = ()
+    subject: tuple[Caution, ...] = ()
 
 
 # ----------------------------------------------------------------------------
-def review_rows(plan: dict, draft: Draft) -> Rows:
+def to_correct(rows: Rows) -> str:
+    """The field that Escape goes to from a review: the first whose caution
+    says that Escape goes back to it; empty where none does."""
+    for field, cautions in (
+        ("subject", rows.subject),
+        ("from", rows.sender),
+        ("to", rows.to),
+        ("cc", rows.cc),
+    ):
+        if any("Esc goes back to" in each.words for each in cautions):
+            return field
+
+    return ""
+
+
+# ----------------------------------------------------------------------------
+def review_rows(plan: dict, draft: Draft, kind: Kind = REPLY) -> Rows:
     """What a review cautions, from the plan; and for a Cc the form gave,
     from how the reply began, since a plan says nothing of a field it was
     given."""
@@ -992,8 +1122,14 @@ def review_rows(plan: dict, draft: Draft) -> Rows:
         tuple(sender),
         tuple(under_to),
         tuple(under_cc),
-        (Caution(8, "There will be no copy of this reply once it is sent."),)
-        if reason is not None
+        (Caution(8, kind.no_copy),) if reason is not None else (),
+        (
+            Caution(
+                12,
+                "This message has no subject. Esc goes back to add one.",
+            ),
+        )
+        if kind.has_subject and not plan.get("subject")
         else (),
     )
 
@@ -1087,6 +1223,12 @@ class Outcome(Enum):
     NOT_SENT = "not sent"
     MAYBE = "may have been sent"
 
+    # ------------------------------------------------------------------------
+    @property
+    def went(self) -> bool:
+        """Whether it is known to have been sent."""
+        return self in (Outcome.SENT, Outcome.SENT_REST_UNKNOWN)
+
 
 # ----------------------------------------------------------------------------
 def judge(answer: object, handed_over: bool) -> Outcome:
@@ -1132,9 +1274,12 @@ class Past:
     unsent: bool = False
 
     # ------------------------------------------------------------------------
-    def note(self, outcome: Outcome, marked: bool, now: str) -> None:
+    def note(
+        self, outcome: Outcome, marked: bool, now: str, to: list[str]
+    ) -> None:
         """Remember ``outcome``; ``marked`` says whether nothing is owed
-        about the original's mark."""
+        about the original's mark. Whom it was ``to`` is not kept: the
+        original says who that is."""
         self.unsent = outcome is Outcome.NOT_SENT
 
         if outcome is Outcome.MAYBE:
@@ -1144,16 +1289,23 @@ class Past:
             self.maybe = ""
             self.sent = "" if marked else now
 
+    # ------------------------------------------------------------------------
+    def earlier(self) -> list[str]:
+        """What is still so of the replies before this try."""
+        words = []
 
-# ----------------------------------------------------------------------------
-def earlier_words(past: Past) -> list[str]:
-    """What is still so of the replies before this try."""
-    words = []
+        if self.maybe:
+            words.append(
+                f"An earlier reply, at {self.maybe}, may have been sent."
+            )
 
-    if past.maybe:
-        words.append(f"An earlier reply, at {past.maybe}, may have been sent.")
+        if self.sent:
+            words.append(f"A reply was already sent, at {self.sent}.")
 
-    if past.sent:
-        words.append(f"A reply was already sent, at {past.sent}.")
+        return words
 
-    return words
+    # ------------------------------------------------------------------------
+    def whole(self) -> list[tuple[str, list[str]]]:
+        """Each list of people that :meth:`earlier` names in part, and its
+        heading: none, for a reply's names nobody."""
+        return []

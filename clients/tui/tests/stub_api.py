@@ -125,7 +125,11 @@ they came and are not answered, as the API answers none.
   ``data`` has one and ``code`` for the JSON-RPC code; and
   ``{"result": {"copy": …, "answered": …}}``, what differs from a result with
   nothing wrong, which ends a list that nothing else has. Without
-  ``reply`` the three are unknown methods, as in an older API.
+  ``reply`` the three are unknown methods, as in an older API;
+- ``send_plan``: what differs in the plan ``mail.send.plan`` works out from
+  ``account.sending`` and from what was asked; ``sends`` is what each
+  ``mail.send.execute`` does, as a reply's. Without ``account.sending`` the
+  two are unknown methods.
 
 What happened is written back to the file under ``seen``: the methods
 called, each request's parameters by method, and whether a password was
@@ -985,6 +989,7 @@ def main() -> int:
     changes_planned: dict[str, tuple[dict, int]] = {}
     folder_plans: dict[str, dict] = {}
     reply_plans: dict[str, dict] = {}
+    sending = (scene.get("account") or {}).get("sending")
     replies = 0
 
     for name, flag in (
@@ -1429,8 +1434,16 @@ def main() -> int:
         elif method == stub_reply.START and "reply" in scene:
             result = {"version": 2, "reply": scene["reply"]}
 
-        elif method == stub_reply.PLAN and "reply" in scene:
-            document = stub_reply.plan(ident, scene["reply"], scene, params)
+        elif (method == stub_reply.PLAN and "reply" in scene) or (
+            method == stub_reply.SEND_PLAN and sending is not None
+        ):
+            document = (
+                stub_reply.plan(ident, scene["reply"], scene, params)
+                if method == stub_reply.PLAN
+                else stub_reply.send_plan(
+                    ident, (sending or {})["addresses"], scene, params
+                )
+            )
 
             if "error" in document:
                 send(document)
@@ -1438,12 +1451,14 @@ def main() -> int:
                 continue
 
             replies += 1
-            plan_id = f"reply-{replies}"
+            plan_id = f"mail-{replies}"
             plans.add(plan_id)
             reply_plans[plan_id] = document
             result = {"plan_id": plan_id, "document": document}
 
-        elif method == stub_reply.EXECUTE and "reply" in scene:
+        elif (method == stub_reply.EXECUTE and "reply" in scene) or (
+            method == stub_reply.SEND_EXECUTE and sending is not None
+        ):
             if params.get("plan_id") not in plans:
                 send(refusal(ident, "no plan with that id", "plan_unknown"))
 

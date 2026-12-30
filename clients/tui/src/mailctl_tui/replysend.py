@@ -1,9 +1,9 @@
-"""A reply before it goes, while it goes, and what became of it (#540 -
-reply in the TUI).
+"""A reply or a new message before it goes, while it goes, and what became
+of it (#540 - reply in the TUI, #542 - a new message).
 
 One screen in three states. The review shows the whole message from
 mailctl's plan; ``y`` sends it, once; and the outcome says whether it went.
-A reply sent twice, or taken for sent when it was not, cannot be put right
+Mail sent twice, or taken for sent when it was not, cannot be put right
 from here, so the first answer to the one request is the only one that
 counts, and one this does not understand means that it may have gone.
 """
@@ -30,20 +30,22 @@ from .frame import Framed
 from .offer import QUIT_ASK, REPLY_REVIEW, bindings
 from .popup import Popup
 from .render import error_code, error_message
-from .reply import Caution, Draft, Outcome, Past, Sheet
+from .reply import Caution, Draft, Kind, Outcome, Past, Sheet
 from .replybox import Shutter
 from .scroll import ScrollPane
 from .text import block, one_line
 from .wait import Stopped, Wait
 
 if TYPE_CHECKING:
-    from .replyform import ReplyScreen
+    from .newmessage import Tries
+    from .replyform import WriteScreen
 
 __all__ = [
     "Left",
     "QuitScreen",
     "ReviewScreen",
     "Sending",
+    "Tried",
     "exit_text",
 ]
 
@@ -64,17 +66,23 @@ SENDING_LONG = (
     "message. The other sections open meanwhile, but what you ask for there "
     "waits for this."
 )
-KEPT = "Your text is kept while this reply is open."
 CHECK = (
     "c checks the connection. It does not try the server that sends mail, so "
     "sending can still fail when it finds nothing wrong."
 )
-QUIT_PRINTS = (
-    "Correct the password setting, quit, and start the TUI again. Quitting "
-    "prints your text in the terminal."
+CORRECT_PASSWORD = (
+    "Correct the password setting, quit, and start the TUI again."
 )
 UNKNOWN_COPY = "Nobody can say whether a copy was kept."
 UNKNOWN_MARK = "Nobody can say whether the original was marked answered."
+
+
+@dataclass(frozen=True)
+class Tried:
+    """The last try from a form: its ``plan``, and what was asked for it."""
+
+    plan: dict
+    params: dict
 
 
 @dataclass(frozen=True)
@@ -82,7 +90,9 @@ class Left:
     """What the form is told as the review, or an outcome, is left:
     ``tried``, what became of a send; ``sent``, that there is no way back to
     the form; ``refused``, the addresses to correct, or ``fix_from``, the
-    one it is from; ``refusal``, why a fresh plan was not made."""
+    one it is from; ``refusal``, why a fresh plan was not made;
+    ``reviewed``, that no send was asked for, and ``correct``, the field
+    whose caution on the review says that Escape goes to it."""
 
     tried: Outcome | None = None
     sent: bool = False
@@ -91,6 +101,8 @@ class Left:
     refused: tuple[str, ...] = ()
     fix_from: bool = False
     refusal: ApiError | ApiGone | None = None
+    reviewed: bool = False
+    correct: str = ""
 
 
 # ############################################################################
@@ -99,23 +111,26 @@ class Left:
 
 
 class Sending:
-    """The one request that sends a reply: what is known of it as it goes,
+    """The one request that sends the mail: what is known of it as it goes,
     and its first answer, which decides the outcome.
 
     The app holds it, not the screen: going to another section, or quitting,
-    does not take it from whoever has to say whether the reply went."""
+    does not take it from whoever has to say whether the mail went."""
 
     # ------------------------------------------------------------------------
-    def __init__(self, plan_id: str, plan: dict, past: Past):
+    def __init__(
+        self, plan_id: str, plan: dict, past: Past | Tries, kind: Kind
+    ):
         self.plan_id = plan_id
         self.plan = plan
         self.past = past
+        self.kind = kind
         # What was still so before this try, which it may change.
-        self.earlier = reply.earlier_words(past)
+        self.earlier = past.earlier()
         self.since = clock()
         self.call: Call | None = None
         self.stopping = False
-        # mailctl said that the reply was sent (``message_sent``).
+        # mailctl said that the mail was sent (``message_sent``).
         self.handed_over = False
         self.answer: Any = None
         self.outcome: Outcome | None = None
@@ -152,7 +167,11 @@ class Sending:
 
     # ------------------------------------------------------------------------
     def settled(self, name: str, done: str) -> bool:
-        """Whether this part owes nothing: done, or never planned."""
+        """Whether this part owes nothing: done, or never planned, as a
+        new message has no original to mark."""
+        if name == "answered" and not self.kind.marks:
+            return True
+
         return (
             self.part(name).get(done) is True
             or self.left_out(name) is not None
@@ -203,6 +222,7 @@ class Sending:
             self.outcome,
             self.settled("answered", "marked"),
             datetime.now().strftime("%H:%M"),
+            reply.addresses(self.plan.get("to")),
         )
 
         return self.outcome
@@ -210,8 +230,8 @@ class Sending:
     # ------------------------------------------------------------------------
     @property
     def went(self) -> bool:
-        """Whether the reply is known to have been sent."""
-        return self.outcome in (Outcome.SENT, Outcome.SENT_REST_UNKNOWN)
+        """Whether the mail is known to have been sent."""
+        return self.outcome is not None and self.outcome.went
 
     # ------------------------------------------------------------------------
     def login_refused(self) -> str:
@@ -240,25 +260,23 @@ class Sending:
     def in_a_line(self) -> str:
         """The outcome in a few words, for another section."""
         return {
-            Outcome.NOT_SENT: "Reply not sent",
-            Outcome.MAYBE: "Your reply may have been sent",
-        }.get(self.outcome or Outcome.MAYBE, "Reply sent")
+            Outcome.NOT_SENT: self.kind.not_sent,
+            Outcome.MAYBE: self.kind.maybe,
+        }.get(self.outcome or Outcome.MAYBE, self.kind.sent)
 
     # ------------------------------------------------------------------------
     def afterwards(self) -> str:
         """What the row says once the outcome is left; nothing, where it
         left nothing to look out for."""
         if self.unfinished():
-            return "Sent, but not all was done: don't send it again."
+            return self.kind.unfinished
 
         if self.outcome is Outcome.MAYBE:
-            return (
-                "May have been sent: ask the recipient before sending again."
-            )
+            return "May have been sent: ask the recipient before you resend."
 
         if self.outcome is Outcome.NOT_SENT and self.earlier:
             return (
-                "Not sent now, but an earlier reply may have been sent."
+                self.kind.not_now
                 if self.past.maybe
                 else "Not sent now, but an earlier reply was sent."
             )
@@ -268,18 +286,26 @@ class Sending:
 
 # ----------------------------------------------------------------------------
 def exit_text(
-    outcome: Outcome, past: Past, sending: Sending | None, written: str
+    outcome: Outcome,
+    past: Past,
+    sending: Sending | None,
+    written: str,
+    tried: bool,
 ) -> str:
     """What quitting prints of a reply: whether it went, what is still so
-    of one before it, and the text where quitting would lose it."""
+    of one before it, and the text where quitting would lose it. As in the
+    question before it, one that may have gone is told of first, but where
+    this one was never ``tried``."""
     if outcome is Outcome.NOT_SENT:
-        lines = ["Your reply was not sent.", *reply.earlier_words(past)]
+        lines = [
+            reply.REPLY.printed_maybe
+            if tried and past.maybe
+            else "Your reply was not sent.",
+            *past.earlier(),
+        ]
 
     elif outcome is Outcome.MAYBE:
-        lines = [
-            "Your reply may have been sent. Ask the recipient before you "
-            "send it again."
-        ]
+        lines = [reply.REPLY.printed_maybe]
 
     else:
         lines = ["Your reply was sent."]
@@ -289,10 +315,7 @@ def exit_text(
             written = str(sending.plan.get("body") or "")
 
         if written:
-            lines = [
-                "Your reply was sent. A copy may not have been kept, so here "
-                "is its text:"
-            ]
+            lines = [reply.REPLY.printed_no_copy]
 
     if written:
         lines += ["", block(written).rstrip("\n")]
@@ -301,8 +324,9 @@ def exit_text(
 
 
 class QuitScreen(Popup):
-    """Asked before quitting loses a reply, or whether it went: only ``y``
-    quits. One ``about_sending`` closes by itself once that is known."""
+    """Asked before quitting loses what is written, or whether it went:
+    only ``y`` quits. One ``about_sending`` closes by itself once that is
+    known."""
 
     SCREEN = QUIT_ASK
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(QUIT_ASK)]
@@ -369,8 +393,10 @@ class ReviewScreen(Framed):
         border-top: solid $primary;
         padding: 0 1;
     }
-    /* As on the form (ReplyScreen). */
+    /* As on the form (WriteScreen); and as wide as its words, so that three
+       of them are whole at 60 columns. */
     ReviewScreen #review-actions Button {
+        min-width: 0;
         margin-right: 2;
         border: none !important;
     }
@@ -385,7 +411,7 @@ class ReviewScreen(Framed):
     }
     """
 
-    # The states, in the order a reply goes through them.
+    # The states, in the order the mail goes through them.
     REVIEW, SENDING, OVER = "review", "sending", "over"
 
     # More people than this in To or Cc are listed whole further down.
@@ -395,21 +421,22 @@ class ReviewScreen(Framed):
     BUTTONS: ClassVar[tuple[tuple[str, str], ...]] = (
         ("back", "Back  Esc"),
         ("try_to_stop", "Try to stop  Esc"),
-        ("send", "Send reply  y"),
-        ("again", "Review it and send again  p"),
+        ("send", "Send  y"),
+        ("again", "Review  p"),
         ("fix", "Change the address  f"),
         ("check", "Check the connection  c"),
     )
 
     # ------------------------------------------------------------------------
     def __init__(
-        self, plan_id: str, document: dict, draft: Draft, form: ReplyScreen
+        self, plan_id: str, document: dict, draft: Draft, form: WriteScreen
     ):
         super().__init__()
         self.plan_id = plan_id
         self.plan: dict = document.get("plan") or {}
         self.draft = draft
         self.form = form
+        self.kind = form.KIND
         self.past = form.past
         self.state = self.REVIEW
         # Whether the review has been on the screen: a y typed ahead of it
@@ -530,7 +557,7 @@ class ReviewScreen(Framed):
         if self.state == self.REVIEW:
             key = "Y" if self.past.maybe else "y"
             labels["send"] = (
-                f"Send anyway  {key}" if self.marks else f"Send reply  {key}"
+                f"{'Send anyway' if self.marks else self.kind.send}  {key}"
             )
 
             return {name: labels[name] for name in ("back", "send")}
@@ -560,8 +587,11 @@ class ReviewScreen(Framed):
             return
 
         if self.state == self.OVER:
-            back = "to the message" if self.went else "to the form"
-            self.show_prompt(f"Enter goes back {back}.")
+            self.show_prompt(
+                self.kind.goes_back
+                if self.went
+                else "Enter goes back to the form."
+            )
 
             return
 
@@ -585,7 +615,7 @@ class ReviewScreen(Framed):
     # ------------------------------------------------------------------------
     @property
     def went(self) -> bool:
-        """Whether the reply is known to have been sent."""
+        """Whether the mail is known to have been sent."""
         return self.sending is not None and self.sending.went
 
     # ------------------------------------------------------------------------
@@ -607,15 +637,17 @@ class ReviewScreen(Framed):
     # ------------------------------------------------------------------------
     def review_rows(self, sheet: Sheet) -> str:
         """The whole of what would go, each caution under its row."""
-        rows = reply.review_rows(self.plan, self.draft)
+        rows = reply.review_rows(self.plan, self.draft, self.kind)
         source = self.source()
 
         to = reply.addresses(self.people("to"))
         asked = one_line(to[0]) if len(to) == 1 else "the recipients"
 
-        for words in reply.earlier_words(self.past):
+        for words in self.past.earlier():
             sheet.warn(
-                f"{words} Ask {asked} first." if "may have" in words else words
+                f"{words} {self.kind.ask_first.format(asked)}"
+                if "may have" in words
+                else words
             )
 
         sheet.words("From", one_line(str(source.get("address") or "")))
@@ -659,7 +691,8 @@ class ReviewScreen(Framed):
         cautioned(rows.to)
         self.people_rows(sheet, "Cc", "cc")
         cautioned(under_cc)
-        sheet.words("Subject", one_line(str(self.plan.get("subject") or "")))
+        self.subject_row(sheet)
+        cautioned(rows.subject)
         copy = self.plan.get("copy") or {}
         sheet.words(
             "Copy",
@@ -668,20 +701,36 @@ class ReviewScreen(Framed):
             else reply.not_kept(copy.get("reason")),
         )
         cautioned(rows.copy)
-        reason = (self.plan.get("answered") or {}).get("reason")
-        sheet.words(
-            "Answered",
-            "The original will be marked answered"
-            if reason is None
-            else reply.not_marked(reason),
-        )
+
+        if self.kind.marks:
+            reason = (self.plan.get("answered") or {}).get("reason")
+            sheet.words(
+                "Answered",
+                "The original will be marked answered"
+                if reason is None
+                else reply.not_marked(reason),
+            )
+
         self.whole_lists(sheet)
 
-        return "Send this reply?"
+        for heading, tried in self.past.whole():
+            sheet.lines.append("")
+            sheet.say(heading)
+            sheet.people("", [{"address": each} for each in tried])
+
+        return self.kind.asks
+
+    # ------------------------------------------------------------------------
+    def subject_row(self, sheet: Sheet) -> None:
+        subject = one_line(str(self.plan.get("subject") or ""))
+        sheet.words(
+            "Subject",
+            subject or ("None" if self.kind.has_subject else ""),
+        )
 
     # ------------------------------------------------------------------------
     def host_words(self) -> list[str]:
-        """Once the host refused the address the reply is from, what it
+        """Once the host refused the address the mail is from, what it
         documents against it, and where."""
         source = self.source()
         link = one_line(str(source.get("reference") or ""))
@@ -736,7 +785,7 @@ class ReviewScreen(Framed):
         sheet.words("From", one_line(str(self.source().get("address") or "")))
         self.people_rows(sheet, "To", "to")
         self.people_rows(sheet, "Cc", "cc")
-        sheet.words("Subject", one_line(str(self.plan.get("subject") or "")))
+        self.subject_row(sheet)
         self.whole_lists(sheet)
 
     # ------------------------------------------------------------------------
@@ -745,7 +794,7 @@ class ReviewScreen(Framed):
         elapsed = int(clock() - sending.since) if sending is not None else 0
 
         if sending is not None and sending.handed_over:
-            title = "Reply sent"
+            title = self.kind.sent
             doing = (
                 "Keeping the copy"
                 if (self.plan.get("copy") or {}).get("reason") is None
@@ -755,9 +804,9 @@ class ReviewScreen(Framed):
         else:
             title = "Sending"
             doing = (
-                "Trying to stop the reply"
+                self.kind.stopping
                 if sending is not None and sending.stopping
-                else "Sending your reply"
+                else self.kind.sending
             )
 
         sheet.say(f"{doing} ... {elapsed} s")
@@ -805,11 +854,14 @@ class ReviewScreen(Framed):
         if sending.outcome is Outcome.SENT_REST_UNKNOWN:
             sheet.words("Copy", "Not known")
             sheet.caution(Caution(0, UNKNOWN_COPY))
-            sheet.words("Answered", "Not known")
-            sheet.caution(Caution(0, UNKNOWN_MARK))
+
+            if self.kind.marks:
+                sheet.words("Answered", "Not known")
+                sheet.caution(Caution(0, UNKNOWN_MARK))
+
             self.said(sheet, sending.answer)
 
-            return "Reply sent"
+            return self.kind.sent
 
         copy = sending.part("copy")
         only = "This text is the only copy. It is lost when you leave."
@@ -838,6 +890,13 @@ class ReviewScreen(Framed):
                 )
             )
 
+        if self.kind.marks:
+            self.answered_rows(sheet, sending)
+
+        return self.kind.sent
+
+    # ------------------------------------------------------------------------
+    def answered_rows(self, sheet: Sheet, sending: Sending) -> None:
         answered = sending.part("answered")
         why = self.why_failed(answered)
 
@@ -857,8 +916,6 @@ class ReviewScreen(Framed):
         else:
             sheet.words("Answered", "Not known")
             sheet.caution(Caution(0, f"{UNKNOWN_MARK}{why}"))
-
-        return "Reply sent"
 
     # ------------------------------------------------------------------------
     @staticmethod
@@ -881,7 +938,7 @@ class ReviewScreen(Framed):
 
             for words in sending.earlier:
                 sheet.warn(
-                    f"{words} Ask the recipient before you send again."
+                    f"{words} {self.kind.ask_before}"
                     if "may have" in words
                     else words
                 )
@@ -893,7 +950,7 @@ class ReviewScreen(Framed):
             for words in self.host_words():
                 sheet.say(words)
 
-        sheet.say(KEPT)
+        sheet.say(self.kind.kept)
 
         if code in retry.PASSWORD_CODES:
             if self.mailctl.asked_password or code == "password_declined":
@@ -903,7 +960,7 @@ class ReviewScreen(Framed):
                 )
 
             else:
-                sheet.say(QUIT_PRINTS)
+                sheet.say(f"{CORRECT_PASSWORD} {self.kind.quit_prints}")
 
         else:
             sheet.say("p opens the review; you send from there.")
@@ -931,15 +988,12 @@ class ReviewScreen(Framed):
         for words in sending.earlier:
             sheet.warn(words)
 
-        sheet.say(
-            "If they have it, discard this reply. If not, send it again from "
-            "the form."
-        )
-        sheet.say(KEPT)
+        sheet.say(self.kind.if_they_have)
+        sheet.say(self.kind.kept)
         sheet.say("Esc goes back to the form.")
         self.said(sheet, sending.answer)
 
-        return "Your reply may have been sent"
+        return self.kind.maybe
 
     # ########################################################################
     # Commands
@@ -1014,19 +1068,19 @@ class ReviewScreen(Framed):
         if action == "back" and self.state == self.OVER and self.went:
             return "Done"
 
-        if action == "send" and self.marks:
-            return "Send anyway"
+        if action == "send":
+            return "Send anyway" if self.marks else self.kind.send
 
         return ""
 
     # ------------------------------------------------------------------------
     def why(self, action: str) -> str | None:
         if action == "send":
-            return "an earlier reply may have been sent; Y sends anyway."
+            return self.kind.needs_shift
 
         if action == "try_to_stop":
             if self.sending is not None and self.sending.handed_over:
-                return "the reply has gone; it can't be stopped."
+                return self.kind.cannot_stop
 
             return "already trying to stop it."
 
@@ -1050,8 +1104,9 @@ class ReviewScreen(Framed):
     # ------------------------------------------------------------------------
     def action_send(self) -> None:
         self.state = self.SENDING
-        self.sending = Sending(self.plan_id, self.plan, self.past)
-        self.mailctl.send_reply(self.sending, self)
+        self.sending = Sending(self.plan_id, self.plan, self.past, self.kind)
+        self.form.last = Tried(self.plan, self.draft.params)
+        self.mailctl.send_mail(self.sending, self)
         self.ticking = self.set_interval(0.5, self.draw)
         self.draw(top=True)
         self.refresh_bindings()
@@ -1069,13 +1124,13 @@ class ReviewScreen(Framed):
 
     # ------------------------------------------------------------------------
     def handed_over(self) -> None:
-        """mailctl said that the reply was sent."""
+        """mailctl said that the mail was sent."""
         self.draw()
         self.refresh_bindings()
 
     # ------------------------------------------------------------------------
     def ended(self) -> None:
-        """The send has its answer: show what became of the reply, taking
+        """The send has its answer: show what became of the mail, taking
         no key until it has been seen a moment."""
         assert self.sending is not None
 
@@ -1117,14 +1172,21 @@ class ReviewScreen(Framed):
     def action_back(self) -> None:
         if self.state == self.REVIEW:
             self.discarding(self.plan_id)
-            self.dismiss(None)
+            self.dismiss(
+                Left(
+                    reviewed=True,
+                    correct=reply.to_correct(
+                        reply.review_rows(self.plan, self.draft, self.kind)
+                    ),
+                )
+            )
 
         elif self.state == self.OVER:
             self.leave_outcome()
 
     # ------------------------------------------------------------------------
     def leave_outcome(self, **how: Any) -> None:
-        """Back to the form, or past it to the message once sent."""
+        """Back to the form, or past it to Mail once sent."""
         sending = self.sending
         assert sending is not None
         self.mailctl.sending = None
@@ -1160,10 +1222,10 @@ class ReviewScreen(Framed):
     # ------------------------------------------------------------------------
     @work(exclusive=True, group="again")
     async def plan_again(self) -> None:
-        """A fresh plan of the same reply, reviewed as the first was."""
+        """A fresh plan of the same mail, reviewed as the first was."""
         try:
             made = await self.ask(
-                "mail.reply.plan",
+                self.kind.plan,
                 self.draft.params,
                 doing="Preparing the review",
             )

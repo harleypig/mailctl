@@ -71,6 +71,7 @@ from .matches import (
     row_css,
     value_in,
 )
+from .newmessage import MessageScreen
 from .offer import (
     ADD,
     LIST_KEYS,
@@ -1123,9 +1124,9 @@ class MailScreen(Framed):
         if action == "every_header":
             return self.highlighted_key() is not None and not self.raw
 
-        if action == "find":
-            # The filter form about to open would land on the search form,
-            # and so would what a delete asks.
+        if action in ("find", "new_message"):
+            # Something else may be about to open, and would cover the form:
+            # the filter form, or a delete's question.
             return not self.removing and not any(
                 worker.group == "like" and not worker.is_finished
                 for worker in self.workers
@@ -1213,7 +1214,10 @@ class MailScreen(Framed):
 
             return "the raw source is shown; u leaves it."
 
-        if self.busy:
+        if action == "new_message" and self.removing:
+            return "mail or a folder is changing; try again when it's done."
+
+        if self.busy or action == "new_message":
             return self.waiting_words()
 
         if action == "back":
@@ -3754,7 +3758,12 @@ class MailScreen(Framed):
             )
 
         except (ApiError, ApiGone) as exc:
-            self.failed(exc, heading(action), "Couldn't create the folder")
+            self.failed(
+                exc,
+                heading(action),
+                "Couldn't create the folder",
+                change=True,
+            )
 
             if isinstance(exc, ApiError):
                 # A password not given has no popup to say so.
@@ -3852,6 +3861,7 @@ class MailScreen(Framed):
             then,
             first=first,
             also="The folder was created." if created else "",
+            change=True,
         )
 
         if not may_read:
@@ -4138,6 +4148,7 @@ class MailScreen(Framed):
                 exc,
                 folders.heading(action),
                 f"Couldn't {'rename' if old else 'create'} it",
+                change=True,
             )
 
             if agreed and not isinstance(exc, ApiGone):
@@ -4329,6 +4340,7 @@ class MailScreen(Framed):
                 f"{'Show' if show else 'Hide'} in webmail",
                 f"Couldn't {'show' if show else 'hide'} it in webmail",
                 key_words(command(MAIL, "screen.toggle_webmail").key or ""),
+                change=True,
             )
 
             if changing and not isinstance(exc, ApiGone):
@@ -4479,8 +4491,42 @@ class MailScreen(Framed):
             )
 
     # ------------------------------------------------------------------------
+    def action_new_message(self) -> None:
+        """The form of a new message, filled in from what ``initialize``
+        said (#542 - a new message). What Mail reads meanwhile stops, as on
+        going to another section, and is read on coming back."""
+        sending = self.mailctl.send_from
+
+        if not isinstance(sending, dict):
+            self.show_status(
+                "This mailctl is too old to write mail. Update mailctl.",
+                attention=True,
+            )
+
+            return
+
+        if isinstance(error := sending.get("error"), dict):
+            self.failed(
+                ApiError(1, str(error.get("message") or ""), {"error": error}),
+                "New message",
+                "Couldn't start the message",
+                then="No message can be written until mailctl's send_as "
+                "setting is corrected. mailctl reads it as it starts, so "
+                "correct it, then quit and start the TUI again.",
+            )
+
+            return
+
+        if self.opening or self.follow_timer is not None:
+            self.stop_reading()
+
+        Gated.leave(self)
+        self.app.push_screen(MessageScreen(sending), self.reply_closed)
+
+    # ------------------------------------------------------------------------
     def reply_closed(self, closed: Closed | None) -> None:
-        """Back from a reply: what it changed, or why none was started."""
+        """Back from a reply or a new message: what it changed, or why none
+        was started."""
         if closed is None:
             return
 

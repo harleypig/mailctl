@@ -237,7 +237,7 @@ def test_every_tip_is_58_columns_at_most_and_the_times_are_the_designs():
     # Section 6's tables: every list, and how many tips it has.
     assert {name: len(each) for name, each in LISTS.items()} == {
         "general": 8,
-        "mail": 7,
+        "mail": 8,
         "mail-tree": 3,
         "mail-list": 12,
         "mail-message": 5,
@@ -794,7 +794,7 @@ async def test_with_the_tree_hidden_no_tip_is_about_it(mail, clock):
         hidden = {
             *words("mail-tree"),
             words("mail")[0],
-            *words("mail")[5:],
+            *words("mail")[6:],
         }
 
         assert len(hidden) == 6
@@ -963,7 +963,7 @@ def test_a_state_whose_tip_is_the_screens_waits_for_the_screens_list():
     taken.turn = Turns.PANE
     seen, last = [], None
 
-    for _ in range(3 * 8):
+    for _ in range(3 * 9):
         last = taken.take(here, last)
         assert last is not None
         seen.append(last.text())
@@ -972,9 +972,9 @@ def test_a_state_whose_tip_is_the_screens_waits_for_the_screens_list():
 
     assert seen[0] == mails[1]
     # Mail's own turns pass over it, and then begin again.
-    assert seen[1::3][:6] == [mails[0], *mails[2:]]
-    assert mails[1] not in seen[1 : 1 + 3 * 5 + 1]
-    assert mails[1] in seen[1 + 3 * 5 + 1 :]
+    assert seen[1::3][:7] == [mails[0], *mails[2:]]
+    assert mails[1] not in seen[1 : 1 + 3 * 6 + 1]
+    assert mails[1] in seen[1 + 3 * 6 + 1 :]
 
 
 # ----------------------------------------------------------------------------

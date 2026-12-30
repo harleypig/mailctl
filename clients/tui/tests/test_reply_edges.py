@@ -231,7 +231,7 @@ async def test_what_follows_a_maybe_is_said(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         shown = words(await sent(pilot, app), "review-rows")
-        assert "If they have it, discard this reply." in shown
+        assert "If the recipient has it, discard this reply." in shown
         assert "send it again from the form" in shown
         assert "until you quit" not in shown
 
@@ -729,6 +729,33 @@ async def test_the_box_ticked_stays_on_the_screen(scene, size, given):
 
 
 # ----------------------------------------------------------------------------
+async def test_the_text_is_drawn_on_coming_back_from_a_resized_review(scene):
+    """With no caution to go to, Escape goes back to the text. Going to it,
+    the form's return to the front, and its new size each bring it into
+    sight. Break: all three."""
+    replying(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        form = await form_open(pilot, app)
+        # Longer than the box is at the smaller size.
+        await write(pilot, app, "a line\n" * 12)
+        await pilot.press(*"zebra")
+        await review(pilot, app)
+        assert "!" not in words(app.screen, "review-rows")
+        await pilot.resize_terminal(60, 12)
+        await pilot.pause()
+        await pilot.press("escape")
+        await reach(pilot, app, ReplyScreen)
+        await pilot.pause(0.2)
+        box = form.query_one(ReplyText)
+        assert form.focused is box
+        assert "zebra" in drawn(app)
+        assert seen_of(app, box).height >= 3
+        assert seen_of(app, box).contains_point(box.cursor_screen_offset)
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("size", "given"),
     [((60, 20), LEFT_OUT), ((60, 20), CROWDED[1][1]), CROWDED[1]],
@@ -779,6 +806,15 @@ async def test_the_cursor_is_drawn_on_coming_back(
         await reach(pilot, app, ReplyScreen)
         await pilot.pause(0.2)
         box = form.query_one(ReplyText)
+
+        if way == "resized":
+            # A caution under one says that Escape goes back to it.
+            field = form.query_one("#cc" if given is LEFT_OUT else "#to")
+            assert form.focused is field
+            assert seen_of(app, field).height == 1
+
+            return
+
         assert form.focused is box
         assert "zebra" in drawn(app)
         assert seen_of(app, box).height >= 3
@@ -788,6 +824,33 @@ async def test_the_cursor_is_drawn_on_coming_back(
             shown = " ".join(drawn(app).split())
             assert "! The message you are answering is gone" in shown
             assert "in the terminal." in shown
+
+
+# ----------------------------------------------------------------------------
+async def test_the_form_follows_the_focus_and_not_the_part_that_lost_it(scene):
+    """Each part is told of the focus on its own, later than the screen, so
+    under load the text took the form back from the field Escape had gone to
+    (#542). Break: ask the part whether it has the focus."""
+    replying(scene, start(**CROWDED[1][1]))
+    app: Any = scene.app()
+
+    async with app.run_test(size=(60, 20)) as pilot:
+        form = await form_open(pilot, app, "R")
+        text, field = form.query_one(ReplyText), form.query_one("#to")
+        await settle(pilot, lambda: seen_of(app, text).height >= 3)
+        await pilot.pause()
+        assert seen_of(app, field).height == 0
+        form.set_focus(field, scroll_visible=False)
+        was = form.query_one("#reply-fields").scroll_y
+        form.query_one("#reply-fields").scroll_to(
+            y=0, animate=False, immediate=True
+        )
+        text.sight._scroll()
+        assert form.query_one("#reply-fields").scroll_y == 0 < was
+        form.query_one("#reply-fields").scroll_to(
+            y=was, animate=False, immediate=True
+        )
+        await settle(pilot, lambda: seen_of(app, field).height == 1)
 
 
 # ----------------------------------------------------------------------------

@@ -487,6 +487,17 @@ COMMANDS: tuple[Command, ...] = (
         menu="Message",
         checked="message_flagged",
     ),
+    # Mail of the user's own, from anywhere in Mail (#542 - a new message).
+    Command(
+        MAIL,
+        "c",
+        "new_message",
+        "New message...",
+        requires="send",
+        path="mail send",
+        menu="Message",
+        group=1,
+    ),
     # An answer to the message shown (#540 - reply). The last names the
     # address it goes from (``Gated.described``).
     Command(
@@ -820,8 +831,8 @@ COMMANDS: tuple[Command, ...] = (
     # Where the failure can mean a server is not answering (#527).
     Command(ERROR, "c", "check", "Check the connection"),
     *scroll_keys(ERROR),
-    # A reply being written (#540 - reply). F10 opens the menu from inside
-    # its text, where ? is a letter.
+    # A reply or a new message being written (#540 - reply). F10 opens the
+    # menu from inside its text, where ? is a letter.
     Command(REPLY, "ctrl+s", "review", "Review...", menu="Message"),
     Command(REPLY, "ctrl+e", "edit", "Edit in your editor", menu="Message"),
     # The text box's own key too; how the quoted original is dropped.
@@ -835,10 +846,10 @@ COMMANDS: tuple[Command, ...] = (
     ),
     Command(REPLY, "escape", "stop", "Stop", menu="Message", group=1),
     Command(REPLY, "escape", "back", "Cancel", menu="Message", group=1),
-    # The whole reply before it goes, then what became of it. Sending is in
+    # The whole of it before it goes, then what became of it. Sending is in
     # no menu and not in the command list, where Enter would do it; Y is
-    # for a reply that may already have been sent once.
-    Command(REPLY_REVIEW, "y", "send", "Send reply", key_only=True),
+    # for one that may already have been sent once.
+    Command(REPLY_REVIEW, "y", "send", "Send", key_only=True),
     Command(REPLY_REVIEW, "Y", "send_again", "Send anyway", key_only=True),
     Command(
         REPLY_REVIEW,
