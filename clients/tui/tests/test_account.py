@@ -20,7 +20,7 @@ from mailctl_tui.screens import MailScreen
 from mailctl_tui.scroll import AlertLog
 from mailctl_tui.settings import SaveSettingsScreen
 from test_checks import keys
-from test_mark_read import SECOND, mail_of, ready
+from test_mark_read import SECOND, THIRD, answered, mail_of, marks, ready
 from test_menus import FOLDERS, open_menu, screen_text
 from test_reload import on_message
 from textual import events
@@ -453,9 +453,10 @@ async def test_a_choice_is_in_force_for_the_next_message(scene):
         await pilot.press("down")
         await on_message(pilot, app, SECOND)
         await pilot.press("enter")
-        await pilot.pause(0.3)
+        await settle(pilot, lambda: app.screen.open_seen)
+        await answered(pilot, app)
 
-        assert scene.params("mail.mark.plan") == []
+        assert marks(scene) == []
 
         await pilot.press("3")
         await reach(pilot, app, AccountScreen)
@@ -463,9 +464,15 @@ async def test_a_choice_is_in_force_for_the_next_message(scene):
 
         assert kept(app) == "At once. Kept for next time."
 
-        # The message is still open, so another is opened from it.
-        await pilot.press("1", "right")
-        await settle(pilot, lambda: len(scene.params("mail.mark.plan")) == 1)
+        # Coming back opens the message again, which marks it; Right then
+        # opens the next, which marks that one too.
+        await pilot.press("1")
+        await settle(pilot, lambda: marks(scene) == [(SECOND, True)])
+        await pilot.press("right")
+        await settle(
+            pilot,
+            lambda: marks(scene) == [(SECOND, True), (THIRD, True)],
+        )
 
 
 # ----------------------------------------------------------------------------
