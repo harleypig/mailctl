@@ -650,12 +650,24 @@ class ReviewScreen(Framed):
         if self.unseen and self.app.screen is self:
             self.now_seen()
 
+    # ------------------------------------------------------------------------
+    @property
+    def removed(self) -> bool:
+        """Whether the review was closed: a timer, or what was to run after
+        a refresh, can still come then, and finds no widget. It is asked of
+        Mail's screens, since a send goes on under another section."""
+        # App.screen_stack is that of the section shown.
+        return self not in self.app._screen_stacks.get(self.SECTION, [])
+
     # ########################################################################
     # What it shows
     # ########################################################################
 
     # ------------------------------------------------------------------------
     def draw(self, top: bool = False) -> None:
+        if self.removed:
+            return
+
         # The body's padding and its scroll bar.
         sheet = Sheet(self.size.width - 4)
         title = {
@@ -719,6 +731,9 @@ class ReviewScreen(Framed):
     def count_marks(self, *_args: object) -> None:
         """The tip row: how many rows to check, and how many are further
         down than the screen shows."""
+        if self.removed:
+            return
+
         if self.state == self.SENDING:
             stops = self.check_action("try_to_stop", ()) is True
             self.show_prompt("Esc tries to stop it." if stops else "")
@@ -1446,6 +1461,9 @@ class ReviewScreen(Framed):
 
     # ------------------------------------------------------------------------
     def rested(self) -> None:
+        if self.removed:
+            return
+
         self.fresh = False
         self.query_one("#review-actions").disabled = False
         self.query_one("#review-pane").focus(scroll_visible=False)

@@ -1021,6 +1021,13 @@ async def test_a_reply_whose_original_is_gone(scene, by):
             await pilot.press("y")
             await over(pilot, app)
             assert SEND in scene.seen()["methods"]
+            # There is no message to go back to.
+            await settle(
+                pilot,
+                lambda: app.screen.prompt_words == "Enter goes back to Mail.",
+            )
+            await pilot.press("enter")
+            await reach(pilot, app, MailScreen)
 
     params = scene.params(SAVE_PLAN)[1]
     assert not {"answers", "folder", "uidvalidity"} & params.keys()

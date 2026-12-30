@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any
 
 import pytest
-from conftest import SIZE, awake, digest, reach, settle
+from conftest import SIZE, awake, digest, reach, rested, settle
 from mailctl_tui import replysend, retry
 from mailctl_tui.app import PasswordScreen, StoppedScreen
 from mailctl_tui.checks import ConnectionCheck
@@ -496,7 +496,7 @@ async def test_not_sent(scene):
         await pilot.press("p")
         await settle(
             pilot,
-            lambda: screen.state == ReviewScreen.REVIEW and not screen.rests,
+            lambda: screen.state == ReviewScreen.REVIEW and rested(screen),
         )
         assert len(scene.params(PLAN)) == 2
         assert scene.params(PLAN)[0] == scene.params(PLAN)[1]

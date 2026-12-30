@@ -30,7 +30,12 @@ from draft_support import (
     under_title,
 )
 from mailctl_tui import tips
-from mailctl_tui.draftask import DeleteDraftScreen, WithoutScreen
+from mailctl_tui.draftask import (
+    DeleteDraftScreen,
+    DeleteTooScreen,
+    KeepScreen,
+    WithoutScreen,
+)
 from mailctl_tui.draftform import DraftScreen
 from mailctl_tui.folders import FolderNameScreen
 from mailctl_tui.frame import MenuList, MenuScreen
@@ -805,7 +810,8 @@ async def test_a_list_not_read_again_forgets_the_draft(scene):
 
 
 # ----------------------------------------------------------------------------
-async def test_opening_a_draft_says_where_the_highlight_is(scene):
+@pytest.mark.parametrize("by", ["escape", "d, k"])
+async def test_opening_a_draft_says_where_the_highlight_is(scene, by):
     """DR95. Break: go on holding back the keys after the user has had that
     draft's form open."""
     drafting(scene)
@@ -821,7 +827,18 @@ async def test_opening_a_draft_says_where_the_highlight_is(scene):
         await pilot.press("e")
         await reach(pilot, app, DraftScreen)
         await settle(pilot, lambda: app.screen.filled)
-        await pilot.press("escape")
+
+        if by == "d, k":
+            await type_more(pilot, app, "x")
+            await pilot.press("escape")
+            await question_up(pilot, app, KeepScreen)
+            await pilot.press("d")
+            await question_up(pilot, app, DeleteTooScreen)
+            await pilot.press("k")
+
+        else:
+            await pilot.press("escape")
+
         await reach(pilot, app, MailScreen)
         await pilot.press("D")
         await question_up(pilot, app, DeleteDraftScreen)

@@ -484,13 +484,28 @@ async def reach(pilot, app, screen_class: type) -> None:
 
 
 # ----------------------------------------------------------------------------
+def rested(screen) -> bool:
+    """Whether ``screen`` takes keys, and a review says so: it is drawn again
+    a moment after its second, which takes away a note put there between."""
+    if screen.rest is None:
+        return True
+
+    if not screen.rest.over:
+        return False
+
+    return not hasattr(screen, "looking") or (
+        screen.looking is None
+        and bool(screen.prompt_words)
+        and "a second" not in screen.prompt_words
+    )
+
+
+# ----------------------------------------------------------------------------
 async def awake(pilot, app, screen_class: type) -> None:
     """:func:`reach`, and then the second gone by in which it takes no key
     (#544 - drafts)."""
     await reach(pilot, app, screen_class)
-    await settle(
-        pilot, lambda: app.screen.rest is None or app.screen.rest.over
-    )
+    await settle(pilot, lambda: rested(app.screen))
 
 
 # ----------------------------------------------------------------------------

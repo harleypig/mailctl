@@ -16,12 +16,14 @@ from draft_support import (
     type_more,
     written,
 )
+from mailctl_tui import draftask
 from mailctl_tui.app import PasswordScreen, StoppedScreen
 from mailctl_tui.draftask import KeepScreen, WithoutScreen
 from mailctl_tui.newmessage import MessageScreen
 from mailctl_tui.pause import NEEDS_YOU
+from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.replysend import QuitScreen, ReviewScreen
-from reply_support import form_open, over, question_up, title
+from reply_support import form_open, over, question_up, title, words
 from test_draft_leave import SECRET, Typist
 from test_message_leaving import ends
 from test_reply_send import MAYBE, NOT_SENT
@@ -205,14 +207,14 @@ async def test_words_typed_on_send_nothing(scene, monkeypatch, kind, pasted):
         await pilot.press("ctrl+s")
         await reach(pilot, app, ReviewScreen)
         await settle(pilot, lambda: app.screen.drawn)
-        words = "thank you very much, quite so"
+        typed = "thank you very much, quite so"
 
         if pasted:
-            app.post_message(events.Paste(words))
+            app.post_message(events.Paste(typed))
             await pilot.pause()
 
         else:
-            await typist.types(pilot, words)
+            await typist.types(pilot, typed)
 
         await pilot.press("enter")
         assert isinstance(app.screen, ReviewScreen)
@@ -277,6 +279,118 @@ async def test_what_a_review_takes_at_once(scene, monkeypatch, key):
         await over(pilot, app)
 
     assert len(executes(scene)) == 1
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("key", ["enter", "backspace", "delete"])
+async def test_keys_of_writing_begin_the_second_again(scene, monkeypatch, key):
+    """DR88 and DR89. Break: count letters alone as typing, and "so", Enter,
+    "y" sends."""
+    drafting(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await written(pilot, app)
+        typist = Typist(app, monkeypatch)
+        await pilot.press("ctrl+s")
+        await reach(pilot, app, ReviewScreen)
+        await settle(pilot, lambda: "works in a second" in prompt(app))
+        typist.now += 0.9
+        await pilot.press(key)
+        await settle(pilot, lambda: "Not sent yet. Wait" in prompt(app))
+        typist.now += 0.2
+        await pilot.press("y")
+        await pilot.pause()
+        assert app.screen.state == ReviewScreen.REVIEW
+        assert "Not sent yet. Wait" in prompt(app)
+
+    assert executes(scene) == []
+
+
+# ----------------------------------------------------------------------------
+async def test_a_review_first_drawn_under_another_screen(scene, monkeypatch):
+    """DR88. Break: begin the second only where the review is in front as it
+    is drawn, and it never ends."""
+    drafting(scene)
+    app: Any = scene.app()
+    real = ReviewScreen.show_review
+
+    def covered(self) -> None:
+        real(self)
+        self.app.push_screen(ErrorScreen("In front", "Of the review."))
+
+    monkeypatch.setattr(ReviewScreen, "show_review", covered)
+
+    async with app.run_test(size=SIZE) as pilot:
+        await written(pilot, app)
+        typist = Typist(app, monkeypatch)
+        await pilot.press("ctrl+s")
+        await reach(pilot, app, ErrorScreen)
+        review = app.screen_stack[-2]
+        assert isinstance(review, ReviewScreen)
+        await settle(pilot, lambda: review.drawn)
+        await typist.rests(pilot, 5)
+        assert review.rests
+        await pilot.press("escape")
+        await settle(pilot, lambda: "works in a second" in prompt(app))
+        await typist.rests(pilot, 1.1)
+        await settle(pilot, lambda: not dimmed(app))
+        await pilot.press("y")
+        await over(pilot, app)
+
+    assert executes(scene) == [SENDS["message"]]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("late", ["count_marks", "draw", "now_drawn", "look"])
+async def test_what_comes_late_to_a_closed_review(scene, late):
+    """Textual runs what waits for a refresh on whichever screen is up by
+    then. Break: look for the review's widgets once they are gone, which ends
+    the TUI and loses the text."""
+    drafting(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        # Not marked as a draft, so its review has a caution to count.
+        form = await draft_open(pilot, app, 17)
+        await pilot.press("ctrl+s")
+        await reach(pilot, app, ReviewScreen)
+        review = app.screen
+        await settle(pilot, lambda: review.drawn)
+        assert review.marks
+        await pilot.press("escape")
+        await settle(
+            pilot, lambda: app.screen is form and not review.is_attached
+        )
+        review.rest.ended = True
+        app.call_later(getattr(review, late))
+        await pilot.pause()
+        await type_more(pilot, app, "x")
+        assert form.written.endswith("x")
+
+
+# ----------------------------------------------------------------------------
+async def test_a_send_that_ends_under_another_section(scene):
+    """Break: take a review that is not on the stack of the section shown for
+    a closed one, and leave it saying that Esc tries to stop the send."""
+    drafting(scene, sends=[["hold", "sent"]])
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await written(pilot, app)
+        await pilot.press("ctrl+s")
+        await awake(pilot, app, ReviewScreen)
+        review = app.screen
+        await pilot.press("y")
+        await settle(pilot, lambda: "tries to stop" in review.prompt_words)
+        await app.run_action("section('filters')")
+        await settle(pilot, lambda: app.current_mode == "filters")
+        scene.release()
+        await settle(
+            pilot,
+            lambda: review.prompt_words == "Enter goes back to Mail.",
+        )
+        assert title(review) == "Message sent"
 
 
 # ----------------------------------------------------------------------------
@@ -417,6 +531,30 @@ async def test_mailctl_stopping_at_the_password_prompt(scene, monkeypatch, at):
     assert not leaked
 
 
+# ----------------------------------------------------------------------------
+async def test_the_stopped_screen_counts_what_was_typed_last(
+    scene, monkeypatch
+):
+    """DR91 and 5.12. Break: say that what is typed while that screen waits is
+    saved as a draft."""
+    drafting(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await draft_open(pilot, app)
+        typist = Typist(app, monkeypatch)
+        await pilot.press("left")
+        app.client._process.kill()
+        await settle(pilot, lambda: app.pause.holding, tries=400)
+        await typist.types(pilot, "more")
+        await typist.rests(pilot, 1.1)
+        await reach(pilot, app, StoppedScreen)
+        assert words(app.screen, "stands") == (
+            "Your message is still open, and what you wrote is kept until "
+            "you quit."
+        )
+
+
 # ############################################################################
 # The questions
 # ############################################################################
@@ -462,6 +600,45 @@ async def test_a_plain_q_asks_and_then_waits(scene, monkeypatch, where):
         await settle(pilot, lambda: app.screen.rest.over)
         await pilot.press("d")
         await ends(pilot, app)
+
+
+# ----------------------------------------------------------------------------
+async def test_asked_again_over_the_stopped_screen(scene, monkeypatch):
+    """4.4. Break: ask with the half second of a question that Ctrl+Q opened,
+    under somebody whose q was a letter."""
+    drafting(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await written(pilot, app)
+        await pilot.press("ctrl+s")
+        await awake(pilot, app, ReviewScreen)
+        typist = Typist(app, monkeypatch)
+        # Not by the half second, which would hide it.
+        monkeypatch.setattr(draftask, "QUESTION_REST", 0)
+        await pilot.press("q")
+        await reach(pilot, app, QuitScreen)
+        first = app.screen
+        app.client._process.kill()
+        await settle(pilot, lambda: app.pause.holding, tries=400)
+        await typist.rests(pilot, 1.1)
+        await settle(
+            pilot,
+            lambda: (
+                isinstance(app.screen, QuitScreen) and app.screen is not first
+            ),
+        )
+        asked = app.screen
+        assert app.screen_stack[-2] is app.stopped
+        await pilot.press("d")
+        await pilot.pause()
+        assert app.is_running and app.screen is asked
+        await typist.rests(pilot, 1.1)
+        await settle(pilot, lambda: asked.rest.over)
+        await pilot.press("d")
+        await ends(pilot, app)
+
+    assert "Hello Ann" in app.last_words
 
 
 # ----------------------------------------------------------------------------

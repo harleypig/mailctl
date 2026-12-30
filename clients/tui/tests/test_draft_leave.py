@@ -569,6 +569,28 @@ async def test_a_question_takes_no_key_at_first(
 
 
 # ----------------------------------------------------------------------------
+async def test_the_question_on_a_send_takes_a_key_at_once(scene, monkeypatch):
+    """DR80's end. Break: make it rest as the others do."""
+    from mailctl_tui import client
+
+    monkeypatch.setattr(client, "CLOSE_WRITE", 0.2)
+    # So long that only a question that does not rest can take the key.
+    monkeypatch.setattr(draftask, "QUESTION_REST", 3600)
+    drafting(scene, sends=[["hold"]], hold_deaf=True)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await draft_open(pilot, app)
+        await reviewing(pilot, app)
+        await pilot.press("y")
+        await settle(pilot, lambda: scene.seen().get("held") == SEND)
+        await pilot.press("ctrl+q")
+        await reach(pilot, app, QuitScreen)
+        type_fast(app, "y")
+        await ends(pilot, app)
+
+
+# ----------------------------------------------------------------------------
 async def test_the_question_on_a_file_takes_no_key_at_first(scene):
     """DR80, ``y`` on 4.11."""
     drafting(scene)
@@ -954,6 +976,70 @@ async def test_what_is_printed_of_to_and_cc(scene, case, note, to):
     assert any(each.startswith("To: ") for each in said) is to
     assert not [each for each in said if each.startswith("Cc: ")]
     assert "Hello Ann" in app.last_words
+
+
+# ----------------------------------------------------------------------------
+async def test_a_review_of_the_draft_as_stored_is_a_check(scene):
+    """DR96. Break: keep what the last save's plan read, and print a To that
+    the user took back."""
+    drafting(
+        scene, failures={SAVE: [{**failure("append_failed"), "until": 1}]}
+    )
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        form = await draft_open(pilot, app)
+        before = value(form, "to")
+        await put(pilot, app, "to", "bo@shop.example")
+        await pilot.press("ctrl+d")
+        await awake(pilot, app, ErrorScreen)
+        await pilot.press("escape")
+        await settle(pilot, lambda: app.screen is form)
+        await put(pilot, app, "to", before)
+        await reviewing(pilot, app)
+        await pilot.press("escape")
+        await settle(pilot, lambda: app.screen is form)
+        await type_more(pilot, app, "x")
+        await pilot.press("ctrl+q")
+        await question_up(pilot, app, QuitScreen)
+        await pilot.press("d")
+        await ends(pilot, app)
+
+    assert len(scene.params(SAVE)) == 1
+    assert CHANGED not in app.last_words
+    assert "To: ann@shop.example" in app.last_words
+    assert "bo@shop.example" not in app.last_words
+
+
+# ----------------------------------------------------------------------------
+async def test_a_reply_saved_and_then_changed_prints_its_text_alone(scene):
+    """DR96, on a reply. Break: print To, where a password may be typed."""
+    typed = "hunter2"
+    drafting(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        form = await form_open(pilot, app)
+        await type_more(pilot, app, "Mine")
+        await saved(pilot, app)
+        await type_more(pilot, app, "Again")
+        await put(pilot, app, "to", typed)
+        await pilot.press("ctrl+d")
+        await settle(pilot, lambda: form.note_words.startswith("Not saved:"))
+        await pilot.press("ctrl+q")
+        await question_up(pilot, app, QuitScreen)
+        await pilot.press("d")
+        await ends(pilot, app)
+
+    said = app.last_words
+    leaked = typed in said
+    assert not leaked
+    assert "Mine" in said and "Again" in said
+    assert not [
+        each
+        for each in said.splitlines()
+        if each.startswith(("To: ", "Cc: ")) or each in (CHANGED, NEVER)
+    ]
 
 
 # ----------------------------------------------------------------------------

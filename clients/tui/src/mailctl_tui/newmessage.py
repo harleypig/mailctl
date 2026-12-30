@@ -18,7 +18,7 @@ from textual.containers import Horizontal
 from textual.widgets import Select, Static
 
 from . import reply
-from .drafting import SAVE_FIRST
+from .drafting import BACK_TO_MAIL, SAVE_FIRST
 from .drafts import Tries
 from .reply import Draft, Kind
 from .replyform import (
@@ -59,7 +59,7 @@ MESSAGE = Kind(
     quit_prints="Quitting prints your message in the terminal.",
     ask_first="Ask them first.",
     ask_before="Ask them before you send again.",
-    goes_back="Enter goes back to Mail.",
+    goes_back=BACK_TO_MAIL,
     unfinished="Sent; a copy may not have been kept. Don't send it again.",
     not_now="Not sent now, but it may have been sent earlier.",
     quit_sending="Your message is being sent. If you quit now, you may "

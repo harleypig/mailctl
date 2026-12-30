@@ -77,6 +77,7 @@ ORIGINAL_GONE = (
     "draft, which you can then send. It will answer no message."
 )
 ANSWERS_NONE = "This answers no message: the one you were answering is gone."
+BACK_TO_MAIL = "Enter goes back to Mail."
 SAVE_FIRST = "the original is gone. Ctrl+D first, then send."
 
 UNEXPECTED = -32603
@@ -317,6 +318,10 @@ class Drafting(Framed):
 
         if self.unsaved():
             kind = replace(kind, stands=self.KIND.stands)
+
+        if self.answers_none:
+            # There is no message to go back to.
+            kind = replace(kind, goes_back=BACK_TO_MAIL)
 
         return kind
 

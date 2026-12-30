@@ -2134,18 +2134,21 @@ class MailctlApp(App[None]):
                 self.retries.end(wait, Stopped())
 
         self.owed = [owed for owed in self.owed if owed.change]
+        form = self.open_form()
+        saving = form is not None and form.saving is not None
         self.stopped = StoppedScreen(
-            cause, list(self.client.stderr), self.form_stands()
+            cause, list(self.client.stderr), self.cut_off(saving)
         )
-        self.open_stopped(self.stopped)
+        self.open_stopped(self.stopped, saving)
 
     # ------------------------------------------------------------------------
     @work(group="stopped-screen")
-    async def open_stopped(self, stopped: StoppedScreen) -> None:
+    async def open_stopped(self, stopped: StoppedScreen, saving: bool) -> None:
         """The screen that says so, once nobody types where a form is open;
         at once over a password prompt, whose letters it must take. Either
         way it rests first. A question about quitting is asked again over
-        it, since nothing can be saved now."""
+        it, since nothing can be saved now. ``saving``, whether mailctl
+        stopped during a save."""
         prompted = isinstance(self.screen, PasswordScreen)
         rests = prompted or self.open_form() is not None
 
@@ -2162,6 +2165,11 @@ class MailctlApp(App[None]):
         if asked is not None:
             asked.dismiss(None)
 
+        # Not before: what was typed during the wait is not in the draft.
+        stopped.stands = " ".join(
+            each for each in (stopped.stands, self.form_stands(saving)) if each
+        )
+
         if rests:
             self.rest_on(stopped)
 
@@ -2172,26 +2180,29 @@ class MailctlApp(App[None]):
             await self.ask_to_quit(asked.rest is not None)
 
     # ------------------------------------------------------------------------
-    def form_stands(self) -> str:
-        """What mailctl stopping means for the mail open: whether one
-        being sent went, and that it is kept where it did not."""
-        form = self.open_form()
+    def cut_off(self, saving: bool) -> str:
+        """What became of the save or the send that mailctl stopped
+        during."""
+        if saving:
+            return "The draft may not have been saved."
 
-        if form is None:
+        if self.open_form() is None or self.sending is None:
             return ""
 
-        kept = form.kind.stands
-
-        if form.saving is not None:
-            return f"The draft may not have been saved. {form.KIND.stands}"
-
-        if self.sending is None:
-            return kept
-
         self.sending.end()
-        became = f"{self.sending.in_a_line()}."
 
-        return became if self.sending.went else f"{became} {kept}"
+        return f"{self.sending.in_a_line()}."
+
+    # ------------------------------------------------------------------------
+    def form_stands(self, saving: bool) -> str:
+        """Where the mail open is kept, as it stands now; nothing, where
+        none is, or it was sent."""
+        form = self.open_form()
+
+        if form is None or (self.sending is not None and self.sending.went):
+            return ""
+
+        return (form.KIND if saving else form.kind).stands
 
     # ------------------------------------------------------------------------
     def send_mail(self, sending: Sending, screen: ReviewScreen) -> None:

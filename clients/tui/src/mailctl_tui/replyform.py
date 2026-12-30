@@ -766,7 +766,7 @@ class WriteScreen(Drafting):
             return STILL_SAVING
 
         if action == "delete_draft":
-            return "nothing is stored yet."
+            return "nothing is saved yet."
 
         if action == "review":
             missing = self.missing()

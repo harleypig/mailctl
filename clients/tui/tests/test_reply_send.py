@@ -7,7 +7,7 @@ import re
 from typing import Any
 
 import pytest
-from conftest import SIZE, awake, digest, reach, settle
+from conftest import SIZE, awake, digest, reach, rested, settle
 from mailctl_tui import replysend, retry
 from mailctl_tui.account import AccountScreen
 from mailctl_tui.app import PasswordScreen, StoppedScreen
@@ -622,7 +622,7 @@ async def test_p_plans_again_and_sends_nothing(scene):
         await pilot.press("p")
         await settle(
             pilot,
-            lambda: screen.state == ReviewScreen.REVIEW and not screen.rests,
+            lambda: screen.state == ReviewScreen.REVIEW and rested(screen),
         )
         first, second = scene.params(PLAN)
         assert first == second
@@ -796,7 +796,7 @@ async def test_after_a_maybe_only_capital_y_sends(scene):
         await pilot.press("p")
         await settle(
             pilot,
-            lambda: screen.state == ReviewScreen.REVIEW and not screen.rests,
+            lambda: screen.state == ReviewScreen.REVIEW and rested(screen),
         )
         await pilot.press("y")
         await pilot.pause()
@@ -963,7 +963,7 @@ async def test_the_password_asked_for_before_it_goes(scene, monkeypatch):
         await pilot.press("p")
         await settle(
             pilot,
-            lambda: screen.state == ReviewScreen.REVIEW and not screen.rests,
+            lambda: screen.state == ReviewScreen.REVIEW and rested(screen),
         )
         await pilot.press("y")
         await reach(pilot, app, PasswordScreen)
