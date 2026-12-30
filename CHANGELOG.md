@@ -83,8 +83,8 @@ FEATURES:
     folder, and where the draft may have been sent already;
   * a review takes `y` only once nothing was typed for a second, so the end of
     a word you were typing sends nothing;
-  * after a plain `q`, the question about quitting waits for the same second.
-    `Ctrl+Q` still asks as before;
+  * the question that a plain `q` opens takes no key but Escape until the
+    same second has passed. After `Ctrl+Q` it is the half second;
   * a reply whose original is gone can be saved as a draft and sent, as a
     message that answers none;
   * `Ctrl+D` no longer deletes the next character in the form of a message or

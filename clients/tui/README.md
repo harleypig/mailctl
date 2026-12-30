@@ -191,9 +191,9 @@ A draft opens in the same form.
 | When | Key | Does |
 |------|-----|------|
 | Before it is sent | `y` | Sends it, once nothing was typed for a second |
-| Before it is sent | `Y` | Sends it when an earlier try may have been sent |
+| Before it is sent | `Y` | The same, when an earlier try may have been sent; it waits for that second too |
 | Before it is sent | `Escape` | Goes back to the form, sending nothing |
-| While it is sent | `Escape` | Tries to stop it |
+| While it is being sent | `Escape` | Tries to stop it |
 | Not sent | `p` | Opens the review again, to check it and send it |
 | Not sent | `f` | Goes to the address that was refused |
 | Not sent | `c` | Checks the connection, where that failed |
@@ -327,7 +327,9 @@ A draft opens in the same form.
 | mailctl stopped | `Ctrl+R` | Starts mailctl again |
 
 A question about what you wrote takes no key for its first half second, so
-that a letter typed right after `Escape` answers nothing.
+that a letter typed right after `Escape` answers nothing. "Save without this",
+and the question that a plain `q` opens, take none but `Escape` until you have
+typed nothing for a second.
 
 An error, a check, About, and the question before a folder changes also
 scroll with `Up`, `Down`, `PgUp`, `PgDn`, `Home` and `End`.
