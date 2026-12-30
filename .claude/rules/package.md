@@ -386,19 +386,21 @@ layer may call.
     `WriteScreen` is built on): saving, and leaving the form. Once a form is
     stored, a later save sends only what changed, so that mailctl keeps the
     rest.
-  - `drafts.py` — what the TUI remembers of a draft until it ends, because the
-    stored copy cannot say it (`Memory`): the tries that may have been sent
-    (`Tries`), what a save left out, and which other copies may be in the
-    folder. The words said of these are here too.
-  - `draftask.py` — the questions asked before what is written, or a stored
-    draft, is let go of, and before a save leaves something out.
+  - `drafts.py` — what the TUI remembers of a draft until the TUI ends,
+    because the stored copy cannot hold it (`Memory`): the tries that may have
+    been sent (`Tries`), what a save left out, and which other copies may be
+    in the folder. The words said of these are here too.
+  - `draftask.py` — the questions asked before discarding what is written or
+    deleting a stored draft, and before a save leaves something out.
   - `pause.py` — keeping a key meant for the text from answering a screen
     that opens under somebody typing. `Pause` holds the screen back until no
-    key has come for a second; `Rest` then has it take none until it has
-    stood a second without one. A review rests too (`ReviewRest`), since the
-    `y` of a word would send the message. A new screen that can open by itself
-    over a form needs both, which are the app's `wait_for_pause` and
-    `rest_on`.
+    key has come for a second. `Rest` then makes the open screen ignore keys
+    until a second has passed with none pressed; only `Ctrl+Q`, `Ctrl+C`, and
+    any key named to `rest_on` get through. A review rests too
+    (`ReviewRest`), ignoring only the keys somebody writing would press,
+    since the `y` of a word would send the message. A new screen that can
+    open by itself over a form needs both: the code that opens it calls the
+    app's `wait_for_pause` first, and `rest_on` with the new screen.
   - `replybox.py` — the text box and the one-line fields, what drops the
     keys pressed while a screen waits, and `InSight`, which keeps the part
     with the focus on the screen.
@@ -409,8 +411,8 @@ layer may call.
   So a change to a shared part changes all three; put what differs in `Kind`
   or in the subclass. The design specs are `clients/tui/design/reply.md` and,
   beside it, `new-message.md` and `drafts.md`. For a new message,
-  `new-message.md` wins over `reply.md`; `drafts.md` wins over both, and
-  `docs/API.md` over all three.
+  `new-message.md` wins over `reply.md`. Where `drafts.md` differs from
+  either, it wins, and `docs/API.md` wins over all three.
 
 The split is deliberate: the **offline** logic (criteria translation, Sieve
 generation, folder-name normalization, script merging) is exercisable with no

@@ -160,8 +160,8 @@ checking nothing.
   it, and editing and renaming one. The stub's plan is the scene's, not
   worked out from the form, so a path that saves checks what the form sent
   as well as what the screen says.
-- **Replying** ([#540 - TUI reply][i540]) — six files. A check number in
-  one is an acceptance check of the design spec,
+- **Replying** ([#540 - TUI reply][i540]). A check number in one of these
+  files is an acceptance check of the design spec,
   `clients/tui/design/reply.md`, and a number such as 5.8 is a section of it.
   - `test_reply_form.py` — the form: replying named only where it is offered,
     From and its hints, who moves between To and Cc, what the plan is asked,
@@ -212,19 +212,19 @@ checking nothing.
   to `mail.send.plan` from the scene's `account.sending` and what was asked,
   and the scene's `send_plan` overrides any part of it. `sends` says what
   each `mail.send.execute` does, as for a reply.
-- **Drafts** ([#544 - TUI drafts][i544]) — six files. A check number such as
-  DR12 is an acceptance check of `clients/tui/design/drafts.md`, section 8.
+- **Drafts** ([#544 - TUI drafts][i544]). A check number such as DR12 is an
+  acceptance check of `clients/tui/design/drafts.md`, section 8.
   - `test_draft_save.py` — `Ctrl+D`: only what changed sent, typing on during
     a save, what became of the earlier copy, what a save would leave out asked
     about first, a draft or an answered message found gone, and each way a
     save fails.
   - `test_draft_leave.py` — Escape and quitting: kept, discarded, or deleted;
     a save that fails on the way out keeping the form; what quitting prints,
-    To and Cc never as typed; and the prompts and popups that wait for a pause
-    in the typing.
+    which never gives To and Cc as typed; and the prompts and popups that wait
+    for a pause in the typing.
   - `test_draft_rest.py` — what the next keys do on a screen that opened under
     somebody typing: the review, the stopped screen, the quit question, and
-    the one on a file left out.
+    the question about a file left out.
   - `test_draft_list.py` — drafts in Mail: the commands the folder for drafts
     offers, a draft opened and deleted, the highlight after the form closes,
     and a mailctl too old to know drafts.
@@ -235,18 +235,20 @@ checking nothing.
     listing every key of a draft, and a draft through the real API.
 
   `draft_support.py` holds the folder for drafts and the steps to a form, a
-  save, and a question. `stub_draft.py` is the stub API's part: a scene has
-  drafts where it has `drafts`, and without it the stub refuses the methods as
-  an older mailctl does. `draft_child.py` is the real API over a mailbox held
-  in memory whose folder for drafts changes as it is saved to.
+  save, and a question. `stub_draft.py` is the stub API's part: a scene
+  supports drafts when it sets `drafts`; without that, the stub refuses the
+  draft methods, as an older mailctl does. `draft_child.py` is the real API
+  over a mailbox held in memory whose folder for drafts changes as it is saved
+  to.
 
 **Every other file is one subject, most against the stub.** Its docstring says
 what it holds and which design's checks its tests number; read it before
 adding to it. Some checks cover every place through a list kept by hand, so
 add each new place to its list: a screen or popup to what `test_wording.py`
-visits, or `collect` in `test_draft_everywhere.py` for one of drafts; anything
-that scrolls to `PLACES` in `test_quick_places.py`; and a list searched by
-typing to `LISTS` in `test_no_match.py`.
+visits, or, if it belongs to drafts, to `collect` in
+`test_draft_everywhere.py`; anything that scrolls to `PLACES` in
+`test_quick_places.py`; and a list searched by typing to `LISTS` in
+`test_no_match.py`.
 
 Add a new file to its row.
 
