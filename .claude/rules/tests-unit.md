@@ -123,6 +123,14 @@ docstring. Read the file before adding to it.
   names, and are never left out. The cases of a reply to all whose `to` was
   changed hold that nobody in the original's To or Cc but the user is lost,
   and that nobody who was in neither is added.
+- **Bcc and added headers** ([#785 - Bcc and added headers][i785]), in
+  `test_utilities_compose.py` too. Whom Bcc names is in the copy and nowhere
+  in the bytes sent. An added header reads back whole, and one that is refused
+  is never quoted. The reserved names are written out in the test on purpose:
+  if the test read them from `RESERVED_HEADERS`, a name deleted there would go
+  unnoticed. Another test holds that every header mailctl writes is reserved.
+  `test_cli_reply.py` holds that a refused header exits 2 before anything
+  runs.
 - **Replying** (`test_utilities_reply.py`, `test_cli_reply.py`, and the
   `mail-reply-*` snapshots) — the plan: who the reply is from, what is
   refused, and nothing sent. A start agrees with the plan made after it, and
@@ -297,3 +305,4 @@ nothing. A new guard needs one too.
 [i704]: https://github.com/harleypig/mailctl/issues/704
 [i758]: https://github.com/harleypig/mailctl/issues/758
 [i762]: https://github.com/harleypig/mailctl/issues/762
+[i785]: https://github.com/harleypig/mailctl/issues/785
