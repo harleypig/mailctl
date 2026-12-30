@@ -416,6 +416,37 @@ async def test_deleting_one_for_good(scene):
 
 
 # ----------------------------------------------------------------------------
+async def test_a_key_on_the_draft_just_saved_acts_at_once(scene):
+    """DR63, and step 8 of the note. The list read again puts the highlight
+    on the draft the user has just left. Break: hold the key back, as on a
+    message the user may not have looked at (#591 - a moved highlight)."""
+    drafting(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        screen = await listed(pilot, app, 15)
+        form = await message_open(pilot, app)
+        await pilot.press(
+            *"ann@shop.example", "tab", "tab", *"Second", "tab", *"words"
+        )
+        await saved(pilot, app)
+        uid = form.stored.key[2]
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
+        await settle(
+            pilot,
+            lambda: (
+                screen.highlighted_key() == form.stored.key
+                and screen.message.get("uid") == uid
+                and not screen.busy
+            ),
+        )
+        await pilot.press("D")
+        await question_up(pilot, app, DeleteDraftScreen)
+        assert "Second" in drawn(app)
+
+
+# ----------------------------------------------------------------------------
 async def test_a_server_that_cant_delete_one(scene):
     """DR50."""
     drafting(

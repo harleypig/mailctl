@@ -2094,9 +2094,11 @@ class MailScreen(Framed):
         top = kept_top(table, row) if place else 0
 
         # The draft just saved, whose number is new.
+        just_saved = False
+
         for number, item in enumerate(listing.get("messages", [])):
             if place and item.get("uid") == self.wants_row:
-                row, still_listed = number, True
+                row, still_listed, just_saved = number, True, True
 
         self.wants_row = None
         self.listing = listing
@@ -2131,7 +2133,8 @@ class MailScreen(Framed):
         table.move_cursor(row=row)
         now_on = self.highlighted_key()
 
-        if not again:
+        # The user has just left the form of that draft, so has seen it.
+        if not again or just_saved:
             self.moved_to = None
 
         elif was_on is not None and now_on != was_on:
