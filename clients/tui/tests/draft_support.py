@@ -136,6 +136,15 @@ def calls(scene, method: str) -> list[dict]:
 
 
 # ----------------------------------------------------------------------------
+def cancels(scene) -> int:
+    """How often mailctl was asked to stop something since the first save
+    was planned. Opening the form may have stopped a list still read."""
+    methods = scene.seen()["methods"]
+
+    return methods[methods.index(SAVE_PLAN) :].count("$/cancelRequest")
+
+
+# ----------------------------------------------------------------------------
 def held(scene) -> dict[int, dict]:
     """What the folder holds, by UID, once anything was done to it."""
     return {each["uid"]: each for each in scene.seen()["drafts"]}

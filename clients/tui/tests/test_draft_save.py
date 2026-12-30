@@ -15,6 +15,7 @@ from draft_support import (
     SAVE_PLAN,
     SEND,
     SEND_PLAN,
+    cancels,
     change,
     draft_open,
     drafting,
@@ -232,7 +233,7 @@ async def test_escape_during_a_save(scene):
         await saved(pilot, app)
 
     assert scene.params(SAVE_PLAN)[1]["replaces"] == 21
-    assert len(scene.params("$/cancelRequest")) == 1
+    assert cancels(scene) == 1
 
 
 # ----------------------------------------------------------------------------
@@ -603,22 +604,24 @@ async def test_a_mailctl_too_old_to_save(scene):
 
 
 # ----------------------------------------------------------------------------
-async def test_a_save_goes_on_in_another_section(scene):
-    """DR64. Break: stop it on leaving Mail, as a plan is."""
-    drafting(scene, hold=SAVE)
+@pytest.mark.parametrize("stage", [SAVE_PLAN, SAVE])
+async def test_a_save_goes_on_in_another_section(scene, stage):
+    """DR64. Break: stop it on leaving Mail, as another
+    plan is."""
+    drafting(scene, hold=stage)
     app: Any = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
         form = await written(pilot, app)
         await pilot.press("ctrl+d")
-        await settle(pilot, lambda: scene.seen().get("held") == SAVE)
+        await settle(pilot, lambda: scene.seen().get("held") == stage)
         await app.run_action("section('filters')")
         await reach(pilot, app, FiltersScreen)
         scene.release()
         await settle(pilot, lambda: form.saving is None)
         await settle(pilot, lambda: "Draft saved in Drafts." in flat(app))
 
-    assert "$/cancelRequest" not in scene.seen()["methods"]
+    assert cancels(scene) == 0
 
 
 # ----------------------------------------------------------------------------
