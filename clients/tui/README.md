@@ -154,13 +154,14 @@ stays; a second leaves the search.
 
 ### Mail, in the drafts folder
 
-In the list or the message, instead of what they do elsewhere:
+In the list or the message, these keys do this instead of what they do
+elsewhere:
 
 | Key | Does |
 |-----|------|
 | `e` | Opens the draft, to go on writing it |
 | `D`, `Shift+Delete` | Deletes the draft for good; asks first |
-| `r`, `R`, `A` | Nothing on a draft, which `e` opens |
+| `r`, `R`, `A` | Do nothing on a draft; `e` opens it |
 
 ### Mail, in the message
 
@@ -189,7 +190,7 @@ A draft opens in the same form.
 
 | When | Key | Does |
 |------|-----|------|
-| Before it is sent | `y` | Sends it |
+| Before it is sent | `y` | Sends it, once nothing was typed for a second |
 | Before it is sent | `Y` | Sends it when an earlier try may have been sent |
 | Before it is sent | `Escape` | Goes back to the form, sending nothing |
 | While it is sent | `Escape` | Tries to stop it |
@@ -306,14 +307,14 @@ A draft opens in the same form.
 | Keep this message, Keep this reply | `s` | Saves it as a draft |
 | Keep this message, Keep this reply | `d` | Discards it |
 | Keep this message, Keep this reply | `Enter`, `n` | Goes on writing |
-| Delete the draft too | `k` | Keeps the stored draft |
+| Delete the draft too | `k` | Keeps the saved draft, without the last changes |
 | Delete the draft too, Delete this draft | `Y` | Deletes the draft for good |
 | Delete the draft too, Delete this draft | `Enter`, `n` | Closes it, deleting nothing |
 | Save without this | `y` | Saves the draft without what mailctl can't keep |
 | Save without this | `Enter`, `n` | Goes on writing, saving nothing |
 | Quitting with something written | `s` | Saves it as a draft, then quits |
 | Quitting with something written | `d` | Quits without saving |
-| Quitting while a message or a reply is sent | `y` | Quits |
+| Quitting while a message or a reply is being sent | `y` | Quits |
 | Use the empty text | `y` | Empties the text, as your editor left it |
 | Over the limit | `l` | Raises the limit for this run |
 | Save settings to file | `y` | Saves them, as `Enter` does |

@@ -69,8 +69,9 @@ FEATURES:
   See *Writing a new message* in [docs/TUI.md][tui].
 * **Drafts in the terminal UI** ([#544]). `Ctrl+D` saves a new message or a
   reply in your drafts folder, and saving again replaces it. In that folder a
-  draft is marked `d`, `e` opens it to go on writing, `Ctrl+S` sends it, and
-  `D` deletes it for good. With it come:
+  draft is marked `d`, `e` opens it to go on writing, `Ctrl+S` shows it to
+  check before `y` sends it, and `D` deletes it for good. With it come these,
+  which change replies and new messages too:
   * Escape on something you wrote asks "Keep this message?", and quitting
     asks too. `s` saves it as a draft, and `d` throws it away; `y` does
     neither now;
@@ -80,8 +81,14 @@ FEATURES:
     keep, and asks before it saves without a file;
   * the form and the review warn where another copy may still be in the
     folder, and where the draft may have been sent already;
-  * `Ctrl+D` no longer deletes the next character in this form. `Delete`
-    does.
+  * a review takes `y` only once nothing was typed for a second, so the end of
+    a word you were typing sends nothing;
+  * after a plain `q`, the question about quitting waits for the same second.
+    `Ctrl+Q` still asks as before;
+  * a reply whose original is gone can be saved as a draft and sent, as a
+    message that answers none;
+  * `Ctrl+D` no longer deletes the next character in the form of a message or
+    a reply. `Delete` does.
 
   See *Drafts* in [docs/TUI.md][tui].
 * **The API says how a reply would begin, for a form to start from:

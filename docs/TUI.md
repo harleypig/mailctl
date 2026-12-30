@@ -118,7 +118,8 @@ you are in a message they open the message they go to.
 * **See the raw source** (`u`), and `u` again to leave it.
 
 The first column of the list says `u` for unread, `r` for read, or `d` for a
-[draft](#drafts), then `f` if the message is flagged. An attachment is named, never saved.
+[draft](#drafts), then `f` if the message is flagged. An attachment is named,
+never saved.
 
 ### Listing more
 
@@ -235,9 +236,10 @@ things:
 * **After a try that may have been sent**, the form and the review name whom
   that try was to, even if you have changed To since. Ask them before you send
   again.
-* **If you quit after a message that was not sent, or may have been**, the TUI
-  prints its To, Cc and Subject in the terminal as well as its text. To and Cc
-  are those of the last try; a line says so if you have changed them since.
+* **If you quit after a message that was not sent, or may have been**, and is
+  not saved as a draft, the TUI prints its To, Cc and Subject in the terminal
+  as well as its text. To and Cc are as mailctl last checked them; a line says
+  so if you have changed them since, or if mailctl never checked them.
 
 ### Replying
 
@@ -281,6 +283,10 @@ it, and every line of the text. Anything to check first is marked `!`. `y`
 sends the reply; Escape goes back to change it. Nothing is sent without
 `y`.
 
+**The review takes `y` only once you have typed nothing for a second**, so that
+a word you were still typing sends nothing. That holds for a message and a
+draft too. The bottom line says when `y` works. Escape works at once.
+
 **Then it says what became of the reply:**
 
 * **Sent.** It also says whether a copy was kept and the original marked as
@@ -300,27 +306,40 @@ something that is not saved. You can save it as a [draft](#drafts), throw it
 away, or go on writing.
 
 **Quitting can print what you wrote in the terminal**, so you can keep it. It
-does so after a message that was not sent, or may have been, and is not saved
-as a draft; for a reply that can't be sent because the message it answers is
-gone; and where a draft could not be saved, or may not have been. If you save
-and quit, it prints one line that names your drafts folder.
+does so for:
+
+* a message or a reply that was not sent, or may have been, unless it is saved
+  as a draft;
+* a reply that can't be sent because the message it answers is gone, unless you
+  have saved it as a draft since;
+* a draft that could not be saved, or may not have been.
+
+If you save and quit, it prints one line that names your drafts folder.
+
+**Pressing `q` on a review asks before it quits**, and the question then takes
+no key until you have typed nothing for a second. Escape closes it at once.
+
+**If the message you are answering is gone**, the reply can't be sent as an
+answer. `Ctrl+D` saves it as a draft, which you can then send. It answers no
+message, and none is marked as answered.
 
 ### Drafts
 
 **`Ctrl+D` saves what you are writing** in your drafts folder, where your other
 mail programs find it too. The form stays open. Its top row says when it was
 saved, and whether you have changed it since. Saving again replaces the draft,
-so there is one.
+so there is only one.
 
 **To go on with a draft**, open the drafts folder, where a draft is marked
-`d`, and press `e`. `Ctrl+S` sends it as anywhere else: mailctl saves what
-you changed, shows the whole message, and takes the draft out of the folder
-once it is sent.
+`d`, and press `e`. `Ctrl+S` works as in any message: mailctl saves what you
+changed and shows the whole message, and `y` sends it. Once it is sent, mailctl
+takes the draft out of the folder.
 
 **To throw one away**, press `D` in the list, then a capital `Y`. It is gone
 for good. `Delete` moves it to the trash folder instead. From the open form,
-use "Delete this draft..." in the Message menu, or press Escape, `d`, `Y` after
-a change.
+use "Delete this draft..." in the Message menu. If you have changed it, Escape,
+then `d`, then a capital `Y` does the same. `k` in place of the `Y` keeps the
+draft as it was last saved, without your changes since.
 
 **Some things in a draft can't be changed here**: a Bcc and any added headers
 are shown, kept, and sent. To drop one, copy the text into a new message, or
@@ -328,24 +347,26 @@ use the program that wrote the draft. If you change To or Cc, the names beside
 the addresses in that field are lost.
 
 **A draft from another program may hold more than mailctl can keep**: attached
-files, formatting, or an address it can't read. The form says what.
+files, formatting, or an address mailctl can't read. The form says what.
 
-* A draft with only formatting is sent as plain text.
+* A draft with only formatting is sent as plain text, and the draft stays in
+  the folder. Delete it once the message is sent.
 * One with a file can't be sent from here as it is. `Ctrl+D` asks, then saves
   a new draft without the file and leaves the first one where it was.
-* The TUI remembers what a draft was saved without, and says so on the form
-  and on the review, only until you quit.
+* Until you quit, the TUI remembers what a draft was saved without, and says so
+  on the form and on the review.
 
-**A `!` line about another copy means that a draft is still there that should
-not be sent.** Your mail server would not remove it, or never answered. Open
-the drafts folder and delete the one you do not need. After sending, "the
-draft is still there" means the same: the message went, so delete the draft
-and do not send it again.
+**A `!` line about another copy means that another draft of this message is, or
+may be, in the folder.** Don't send that one. It is there because your mail
+server did not remove it, or because it holds something mailctl can't keep,
+such as a file. Look in the drafts folder, and delete it if you do not need
+what it holds. After sending, "the draft is still there" means that the message
+went: delete the draft, and do not send it again.
 
-**If a draft is gone when you save or send it**, it was sent or deleted in
-another program. Your text is still on the form, and `Ctrl+D` saves it as a
-new draft. The review then asks for a capital `Y`, because it may have been
-sent already.
+**If a draft is gone when you save or send it**, it may have been sent or
+deleted in another program. Your text is still on the form, and `Ctrl+D` saves
+it as a new draft. The review then asks for a capital `Y`, because it may have
+been sent already.
 
 **If mailctl needs you while you type**, such as for the password, it waits
 until you have stopped for a second, and the bottom line says so.
