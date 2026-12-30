@@ -139,6 +139,9 @@ FEATURES:
 
 BUG FIXES:
 
+* **Opening Find in the terminal UI no longer ends it now and then**
+  ([#544]). It did where the message shown finished loading at the moment
+  the search form opened.
 * **In the API, cancelling a request while it waits for the password now
   always stops it** ([#539]). Where the login was for the request's first
   change, such as making a folder, the cancel was ignored, and the change was
