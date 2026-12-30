@@ -113,7 +113,9 @@ An outcome takes no key but the quit keys for its first second, as the reply.
 
 As the reply (`reply.md` 2.5 and 5.7), for a changed new message as for a
 changed reply: `Ctrl+Q` and `Ctrl+C` everywhere, `q` outside a text field, and
-from any section. Only `y` quits. What the terminal shows afterwards is 5.6.
+from any section. `d` quits, and `s` saves a draft first; `y` quits only while
+a send is under way (#544 - drafts). What the terminal shows afterwards is
+5.6.
 
 ### 2.5 First run and empty states
 
@@ -1201,15 +1203,17 @@ Hello Ann,
 ...
 ```
 
-- To and Cc are those of the last plan mailctl answered, of a try or of a save
-  as a draft (#544 - drafts), so only what mailctl could read as addresses is
-  printed. What stands in the fields now may be a password
-  typed in the wrong place, and is not printed.
+- To and Cc are those of the last plan that gave a result, of a try or of a
+  save as a draft (#544 - drafts), so only what mailctl could read as
+  addresses is printed. What stands in the fields now may be a password typed
+  in the wrong place, and is not printed.
 - **Where To or Cc on the form is no longer what that plan was asked with**,
-  one line above "To:" says that these are the last addresses mailctl read,
-  and that changes to them since are not shown (7.7). It never says what the
-  change was. Where mailctl never read any, another line says that instead
-  ([drafts.md][drafts] 5.9).
+  one line above "To:" says that they are as mailctl last checked them, and
+  that later changes are not shown (7.7). It never says what the change was.
+  Where no plan ever gave a result, another line says that what was typed is
+  not printed ([drafts.md][drafts] 5.9).
+- A draft opened with `e` prints its Bcc and added headers too, after Cc
+  ([drafts.md][drafts] 5.9, #544 - drafts).
 - Subject and the text are the form's, or the plan's for a message that was
   sent. An empty Cc or Subject has no line.
 - All of it is made safe as on screen.
@@ -1463,7 +1467,8 @@ The last line is the reply's.
 | may have been sent | `Your message may have been sent. Ask the recipient before you send it again.` | 78 |
 | each try that may have gone | `The try at {14:02} may have reached {address}.`, with more in To as in 7.3 | folds |
 | a change of Mail's that failed | the popup's short words, a colon, then its first line | folds |
-| above `To:`, where To or Cc was changed since | `The last addresses mailctl read. Changes to them since are not shown.` (#544 - drafts) | 78 |
+| above `To:`, where To or Cc was changed since | `To and Cc as mailctl last checked them. Later changes are not shown.` (#544 - drafts) | 78 |
+| in place of `To:` and `Cc:`, where something stands there and no plan gave a result | `What you typed in To and Cc is not printed: mailctl never checked it.` (#544 - drafts) | 78 |
 | the message | a `To:`, a `Cc:` and a `Subject:` line, a blank line, then the text | |
 
 The editor's file is `message.txt`, in a directory whose name starts with
@@ -1651,14 +1656,17 @@ event, a hold, a prompt, dying, each error, and what differs in the result.
   to Mail (#544 - drafts), and the log has no execute.
 - **N45.** With a changed form, `Ctrl+Q` on the form, `Ctrl+C` on the review,
   `q` on Filters and `q` on the stopped screen each ask, and only `d` quits,
-  or `s` once it is saved (#544 - drafts).
+  or `s` once it is saved (#544 - drafts). `q` and `Ctrl+R` on that screen are
+  pressed after its first second, here and in every other check, and `d` a
+  second after the `q`.
   With nothing changed, each quits at once. `q`, `c`, `1` and `?` typed in To,
   Cc, Subject and the text are text.
 - **N46.** Quitting from "Not sent", and from the form after it: the terminal
   shows the line, To, Cc, Subject and the text. After a To that the plan took
   was changed to `hunter2`, that word is not printed. After N33 the line says
-  "may have been sent". To corrected after the try: the addresses mailctl read
-  last, with the one line above them that says so. To as it was: no such line.
+  "may have been sent". To corrected after the try: the addresses of the last
+  plan that gave a result, with the one line above them that says so. To as it
+  was: no such line.
   From "Message sent" with a copy kept, the line alone; with none, the message
   too. From a form never tried, nothing, except in the three cases of
   [drafts.md][drafts] 5.9 (#544 - drafts).
@@ -1796,7 +1804,8 @@ the operator's to run, writing to an address of their own.
 3. Press Escape. **Success:** the cursor is in Subject. Type "Test from
    mailctl", then `Ctrl+S`. The `!` is gone, and the button reads "Send
    message y".
-4. Press `y`. **Success:** "Message sent", with "Kept in" and the folder's
+4. Once the last line says that `y` sends, a second after the review opened,
+   press `y`. **Success:** "Message sent", with "Kept in" and the folder's
    name. Enter goes back to Mail with the focus in the folders. The message is
    in that folder after `Ctrl+R`, once, and arrives once.
 5. **What failure looks like.** Press `c`, type `nobody` in To and a word in

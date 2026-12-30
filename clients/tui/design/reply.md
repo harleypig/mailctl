@@ -92,9 +92,12 @@ words over the message. Two refusals say more:
 **An error popup of Mail's own waits until the form is closed** (B-7), and
 opens over Mail then. A mark may still be on its way as the form opens, and
 its popup would take the keys being typed. The review and the outcomes stand
-on the form, so it waits for them too. The password prompt and the "mailctl
-stopped" screen do not wait. If a delete, a move or a change to a folder
-failed and the user quits before its popup was shown, its words are printed.
+on the form, so it waits for them too. The password prompt does not wait for
+the form to close, nor does the "mailctl stopped" screen; but that screen
+waits until nobody has typed for a second, and so does the prompt during a
+save as a draft ([drafts.md][drafts] 5.1, #544 - drafts). If a delete, a move
+or a change to a folder failed and the user quits before its popup was shown,
+its words are printed.
 
 ### 2.2 Reply to all (`R`)
 
@@ -144,8 +147,9 @@ and `?` opens the key map, as on the filter form.
 
 **Every way of quitting asks first while a changed reply is open**, even
 from Filters or Account, and `q` on the "mailctl stopped" screen too. **In
-the question only `y` quits.** Pressing `Ctrl+Q` or `Ctrl+C` again does
-nothing. Escape, `n` and Enter close it.
+the question `d` quits, and `s` saves a draft first** ([drafts.md][drafts]
+4.10, #544 - drafts); `y` quits only while a send is under way. Pressing
+`Ctrl+Q` or `Ctrl+C` again does nothing. Escape, `n` and Enter close it.
 
 After a quit the TUI may owe the user a line and their text (5.7).
 
@@ -976,7 +980,9 @@ was answered.
 
 The built "mailctl stopped" screen opens over whatever is up. With a reply
 open it also says that the text is kept until the user quits, and during a
-send it gives the outcome by 5.6. After `Ctrl+R`:
+send it gives the outcome by 5.6. Then it also waits until nobody has typed
+for a second, and takes no key but `Ctrl+Q` and `Ctrl+C` for its first second
+([drafts.md][drafts] 5.1, #544 - drafts). After `Ctrl+R`:
 
 - a form is as it was, its text and fields kept. One still opening closes to
   the message;
@@ -1573,8 +1579,11 @@ On a pseudo-terminal, with small scripts as the editor.
 56. With a changed form, `Ctrl+Q` on the form, `Ctrl+C` on the review, `q` on
     Filters, `q` on the form's tick box, and `q` on the stopped screen each
     ask. In the question `Ctrl+Q`, `Ctrl+C` and `q`, five times each, do not
-    quit; `d` does (#544 - drafts), but not in its first half second. With
-    nothing changed each quits at once.
+    quit; `d` does (#544 - drafts), but not in its first half second, nor,
+    where plain `q` opened it, before a second without a key. `q` on the
+    stopped screen is pressed after that screen's own second, here and in
+    every other check, and so is `Ctrl+R`. With nothing changed each quits at
+    once.
 57. `q`, `1` and `?` typed in the text, To and Cc are text.
 58. `Ctrl+Q` with the execute held asks, and pressed again does nothing.
     With the question up and the execute released, the question closes and
