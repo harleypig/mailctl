@@ -111,8 +111,13 @@ class InSight:
     def laid_out(self, _screen: Screen) -> None:
         """Once the rows are where they will be: asked for with the change
         that moves them, a scroll can go by where they were. A scroll of the
-        user's own moves nothing, and is left alone."""
-        place = (self.part.virtual_region, self.part.container_size)
+        user's own moves nothing, and is left alone. The screen counts too:
+        with the form taller than it, only its own size changes."""
+        place = (
+            self.part.virtual_region,
+            self.part.container_size,
+            self.part.screen.size,
+        )
 
         if place != self.place:
             self.place = place
@@ -152,6 +157,8 @@ class MailField(Input):
         super().__init__(held_in_field(value), select_on_focus=False, **kwargs)
         self.between = between
         self.sight = InSight(self)
+        # Ctrl+E is the form's here too, as in the text box.
+        self._bindings.key_to_bindings.pop("ctrl+e", None)
 
     # ------------------------------------------------------------------------
     @property

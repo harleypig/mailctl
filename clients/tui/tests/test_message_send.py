@@ -50,6 +50,9 @@ from textual.widgets import Select
 
 SECRET = "stub-Pa55-542"
 NO_COPY = part("copy", "kept", False)
+# Counted from the review on: opening the form stops a read of Mail's, where
+# one is still under way.
+STOP = "$/cancelRequest"
 SIZES = pytest.mark.parametrize("size", [(80, 24), (60, 20)])
 
 
@@ -299,6 +302,28 @@ async def test_a_y_typed_ahead_of_the_review_sends_nothing(scene):
 
 
 # ----------------------------------------------------------------------------
+async def test_a_y_before_the_review_is_drawn_sends_nothing(
+    scene, monkeypatch
+):
+    """N28. Break: offer the send before the review has been on the
+    screen."""
+    monkeypatch.setattr(ReviewScreen, "now_drawn", lambda _self: None)
+    messaging(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await message_open(pilot, app)
+        await fill_in(pilot, app)
+        await pilot.press("ctrl+s")
+        await reach(pilot, app, ReviewScreen)
+        await pilot.press("y")
+        await pilot.pause(0.2)
+        assert app.screen.state == ReviewScreen.REVIEW
+
+    assert executes(scene) == 0
+
+
+# ----------------------------------------------------------------------------
 async def test_escape_discards_the_plan(scene):
     """N29."""
     messaging(scene)
@@ -499,7 +524,7 @@ async def test_it_may_have_been_sent(scene, steps):
 
         screen = await over(pilot, app)
         assert title(screen) == "Your message may have been sent"
-        assert "If they have it, discard this message." in said(app)
+        assert "If the recipient has it, discard this message." in said(app)
         assert buttons(app) == ["Back  Esc"]
         await pilot.press("p", "y")
         await pilot.pause()
@@ -796,21 +821,20 @@ async def test_escape_tries_to_stop(scene, answered):
 
     async with app.run_test(size=SIZE) as pilot:
         screen = await message_reviewed(pilot, app)
+        before = len(scene.seen()["methods"])
         await pilot.press("y")
         await settle(pilot, lambda: scene.seen().get("held") == EXECUTE)
         assert title(screen) == "Sending"
         assert "Sending your message" in said(app)
         type_fast(app, "escape", "escape")
-        await settle(
-            pilot, lambda: "$/cancelRequest" in scene.seen()["methods"]
-        )
+        await settle(pilot, lambda: STOP in scene.seen()["methods"][before:])
 
         if answered == "result":
             assert "Trying to stop the message" in said(app)
             scene.release()
 
         await over(pilot, app)
-        assert scene.seen()["methods"].count("$/cancelRequest") == 1
+        assert scene.seen()["methods"][before:].count(STOP) == 1
         assert title(screen) == (
             "Not sent" if answered == "cancelled" else "Message sent"
         )
@@ -829,6 +853,7 @@ async def test_what_was_sent_is_not_stopped(scene, monkeypatch):
 
     async with app.run_test(size=SIZE) as pilot:
         screen = await message_reviewed(pilot, app)
+        before = len(scene.seen()["methods"])
         await pilot.press("y")
         await settle(pilot, lambda: title(screen) == "Message sent")
         await pilot.press("escape")
@@ -836,7 +861,7 @@ async def test_what_was_sent_is_not_stopped(scene, monkeypatch):
         assert "the message was sent; it can't be stopped." in (
             screen.note_words
         )
-        assert "$/cancelRequest" not in scene.seen()["methods"]
+        assert STOP not in scene.seen()["methods"][before:]
         now[0] += 7
         await settle(pilot, lambda: "7 s" in said(app))
         assert "normal" not in said(app)
@@ -922,6 +947,7 @@ async def test_the_send_goes_on_in_another_section(scene, steps, says):
 
     async with app.run_test(size=SIZE) as pilot:
         screen = await message_reviewed(pilot, app)
+        before = len(scene.seen()["methods"])
         await pilot.press("y")
         await settle(pilot, lambda: scene.seen().get("held") == EXECUTE)
         await app.run_action("section('filters')")
@@ -933,7 +959,7 @@ async def test_the_send_goes_on_in_another_section(scene, steps, says):
                 f"{says}; Mail has the rest." in drawn(app).split("\n")[-1]
             ),
         )
-        assert "$/cancelRequest" not in scene.seen()["methods"]
+        assert STOP not in scene.seen()["methods"][before:]
         await app.run_action("section('mail')")
         await settle(pilot, lambda: app.screen is screen)
         await over(pilot, app)

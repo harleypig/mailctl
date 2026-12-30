@@ -150,7 +150,7 @@ def send_plan(ident: object, listed: list, scene: dict, params: dict) -> dict:
 
     choices = {
         each["address"].casefold(): {
-            "configured": not each["own"],
+            "configured": True,
             **each,
             "header": None,
         }

@@ -3,6 +3,7 @@ against the stub (#540 - reply). The numbers are the acceptance checks of
 ``clients/tui/design/reply.md``."""
 
 import asyncio
+import re
 from typing import Any
 
 import pytest
@@ -1323,8 +1324,13 @@ async def test_quitting_tells_of_the_earlier_try(scene):
         await settle(pilot, lambda: not app.is_running)
 
     first, second, blank, *_ = app.last_words.splitlines()
-    assert first == "Your reply was not sent."
-    assert "may have been sent" in second
+    assert first == (
+        "Your reply may have been sent. Ask the recipient before you send it "
+        "again."
+    )
+    assert re.fullmatch(
+        r"An earlier reply, at \d\d:\d\d, may have been sent\.", second
+    )
     assert blank == ""
 
 

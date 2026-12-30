@@ -80,8 +80,8 @@ NAME_LEAST = 8
 
 @dataclass(frozen=True)
 class Kind:
-    """What sends one kind of mail, and the words that differ between a
-    reply and a new message; what is not here is worded alike for both."""
+    """A reply or a new message: the methods that send it, and the words
+    said of it where the two differ."""
 
     plan: str
     execute: str
@@ -152,8 +152,8 @@ REPLY = Kind(
     not_sent="Reply not sent",
     maybe="Your reply may have been sent",
     kept="Your text is kept while this reply is open.",
-    if_they_have="If they have it, discard this reply. If not, send it "
-    "again from the form.",
+    if_they_have="If the recipient has it, discard this reply. If not, "
+    "send it again from the form.",
     quit_prints="Quitting prints your text in the terminal.",
     ask_first="Ask {} first.",
     ask_before="Ask the recipient before you send again.",
@@ -1222,6 +1222,12 @@ class Outcome(Enum):
     SENT_REST_UNKNOWN = "sent, the rest unknown"
     NOT_SENT = "not sent"
     MAYBE = "may have been sent"
+
+    # ------------------------------------------------------------------------
+    @property
+    def went(self) -> bool:
+        """Whether it is known to have been sent."""
+        return self in (Outcome.SENT, Outcome.SENT_REST_UNKNOWN)
 
 
 # ----------------------------------------------------------------------------

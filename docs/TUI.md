@@ -1,8 +1,8 @@
 # TUI
 
 `mailctl-tui` is a terminal UI for mailctl: in it you read, sort, write and
-reply to your mail, and manage your filters. It starts `mailctl-api` and shows only
-what that returns. It is a package of its own, in `clients/tui/`, so
+reply to your mail, and manage your filters. It starts `mailctl-api` and shows
+only what that returns. It is a package of its own, in `clients/tui/`, so
 installing mailctl never pulls in its terminal library; why it is built this
 way is [ADR 0009][adr9].
 
@@ -228,8 +228,9 @@ by itself. Cc and Subject may stay empty. The review points out an empty
 subject, and Escape there takes you to it.
 
 `Ctrl+S` shows the whole message to check, `y` sends it, and then the TUI says
-what became of it. From, your own editor, the review and what follows a send
-are the same as for a reply, [below](#replying). Two things differ:
+what became of it. Choosing From, using your own editor, the review and what
+follows a send work as they do for a reply, [below](#replying), but for two
+things:
 
 * **After a try that may have been sent**, the form and the review name whom
   that try was to, even if you have changed To since. Ask them before you send
@@ -283,7 +284,7 @@ sends the reply; Escape goes back to change it. Nothing is sent without
 **Then it says what became of the reply:**
 
 * **Sent.** It also says whether a copy was kept and the original marked as
-  answered. If either failed, the reply has still gone: do not send it again.
+  answered. If either failed, the reply was still sent: do not send it again.
 * **Not sent.** This try sent nothing to anybody. Your text is kept while the
   reply is open. `p` opens the review again, to check the reply and send it,
   and `f` goes to an address that was refused.
@@ -291,14 +292,13 @@ sends the reply; Escape goes back to change it. Nothing is sent without
   they have it, discard the reply. If not, send it again from the form; the
   review then asks for a capital `Y`.
 
-Escape while a message or a reply is being sent tries to stop it; once it was
-sent, it cannot be stopped.
+Escape while a message or a reply is being sent tries to stop it. Once it has
+been sent, it cannot be stopped.
 
 **A message or a reply you are writing is not saved anywhere.** Leaving it or
 quitting asks first. If you quit after one that was not sent, or may have
-been, the TUI prints its text in the terminal, so you can keep it. It does the
-same if the message you are answering is gone, since that reply cannot be
-sent.
+been, the TUI prints its text in the terminal, so you can keep it. It also
+prints a reply that can't be sent because the message it answers is gone.
 
 ## Filters
 

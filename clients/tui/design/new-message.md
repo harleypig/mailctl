@@ -9,7 +9,7 @@ with the reply as merged (#784).
 says "as the reply", it means the built code and, for the reasons, the section
 of `reply.md` named beside it. Where the two specs differ, this one wins for a
 new message. `docs/API.md` *Sending a new message* is the contract, and wins
-over both.
+over both. **"As built" and "today" mean the TUI before #542** (`48c4fb9`).
 
 **Words are exact.** Section 7 lists every string that is new or changed. The
 writer may improve one, but not past its length, and not away from what it
@@ -79,14 +79,21 @@ app keeps a popup back in this way already, while a menu is open.
 
 Two things do come over the form, because they can't wait: the password
 prompt, where that mark needs it, and the screen that says mailctl stopped.
-The form is whole after both. Quitting from the form ends the TUI without the
-popup having been shown.
+The form is whole after both.
+
+**What waits is not lost where it matters.** A delete, a move or a change to a
+folder that failed left mail or folders other than the user thinks. So its
+popup is shown when the form closes, also where mailctl stopped meanwhile, and
+if the user quits first its words are printed (5.6). A read or a mark that
+failed is shown when the form closes too, but it is not printed, and it goes
+when mailctl stops. `c` waits for a change, so such a popup seldom stands
+behind the form; one that waits for a menu to close is printed the same way.
 
 ### 2.3 Backing out
 
 "Changed" means that To, Cc, Subject or the text holds anything but blanks.
-Nor is choosing another address in From's list a change. An address typed
-under "Another address..." is one.
+Choosing another address in From's list is not a change. Typing one under
+"Another address..." is.
 
 | Where | Key | What happens |
 |---|---|---|
@@ -333,8 +340,8 @@ The same three at 60x20:
   is longer than its field scrolls in it; the review folds it whole.
 - **There is no "Reply to all"** and no row in its place.
 - **The text box** takes the rows that are left, never fewer than three. Under
-  that the rows scroll and the buttons stay. The control with the focus stays
-  on the screen, whichever it is.
+  that the rows scroll and the buttons stay. Whatever has the focus stays on
+  the screen, also when the terminal gets lower.
 - **Where a Bcc row goes when #785 lands:** between Cc and Subject, on the
   form, the review and the outcomes.
 
@@ -854,7 +861,8 @@ the message:
  Your message may have been sent
  ! Ask the recipient before you send it again. No copy is in the folder for
    sent mail, and that says nothing about whether it went.
- If they have it, discard this message. If not, send it again from the form.
+ If the recipient has it, discard this message. If not, send it again from
+ the form.
  What you wrote is kept while this message is open.
  Esc goes back to the form.
  mailctl said: the connection was lost before the server answered.
@@ -882,8 +890,8 @@ the message:
  ! Ask the recipient before you send it again. No copy is
    in the folder for sent mail, and that says nothing
    about whether it went.
- If they have it, discard this message. If not, send it
- again from the form.
+ If the recipient has it, discard this message. If not,
+ send it again from the form.
  What you wrote is kept while this message is open.
  Esc goes back to the form.
  mailctl said: the connection was lost before the server
@@ -1133,8 +1141,8 @@ alone.
 - Once a message is sent, its form is gone, so there is nothing to come back
   to and no "already sent" line. "Sent" with a `!` leaves a line on Mail's
   status line: that a copy may not have been kept, and not to send it again.
-  It says that it is the copy, since here nothing else can have failed, and
-  "not all was done" could mean that somebody did not get it.
+  It names the copy, the only thing that can have failed here. The reply's
+  "not all was done" could be read as somebody not getting the message.
 - `c` pressed after a message was discarded opens an empty form that
   remembers nothing. It is another message.
 
@@ -1165,6 +1173,11 @@ What the TUI prints once the terminal is back:
 | sent, no copy kept or not known | the line, then the message |
 | not sent, and no earlier try may have gone | the line, then the message |
 | any try may have gone | the line for "may have been sent", a line for each such try, then the message |
+| the outcome was left and the form has not closed yet | as sent, copy kept |
+
+**Above all of it stand Mail's changes that failed** and were not shown yet
+(2.2), a line each and then a blank one. The message comes last, so its text
+can be copied whole.
 
 **"The message" is more than its text here.** The user typed the rest too, and
 nothing else holds it:
@@ -1185,7 +1198,8 @@ Hello Ann,
   typed in the wrong place, and is not printed.
 - **Where To or Cc on the form is no longer what that try was asked with**,
   one line above "To:" says that these are the last try's addresses, and that
-  later changes are not shown (7.7). It never says what the change was.
+  changes to them since are not shown (7.7). It never says what the change
+  was.
 - Subject and the text are the form's, or the plan's for a message that was
   sent. An empty Cc or Subject has no line.
 - All of it is made safe as on screen.
@@ -1309,7 +1323,10 @@ with it, in the same pull request.
 | B-4 | pasted lines are all taken in To, Cc and "Another address..." (5.2) | the reply's form | 5.2; a new check, as N57 and N59 |
 | B-5 | Escape on the review goes to the first field, of From, To and Cc, whose caution says "Esc goes back to"; else to the part that had the focus last | the reply's form | 2.4; check 33; a new check, as N27, with a caution under To and one under Cc |
 | B-6 | the quit and discard questions go by any try that may have gone, before the last one | the reply's questions | 5.7 and 4.4; checks 54 and 58; a new check, as N61 |
-| B-7 | an error popup of Mail's waits until the form is closed (2.2) | the reply's form, review and outcomes | 2.1; a new check, as N62 |
+| B-7 | an error popup of Mail's waits until the form is closed; one of a change that failed is printed on quitting (2.2) | the reply's form, review and outcomes | 2.1; new checks, as N62 and N75 |
+| B-8 | `Ctrl+E` opens the editor from To, Cc and "Another address..." too, where it went to the end of the line | the reply's form | 4.9; a new check, as N76 |
+| B-9 | what quitting prints opens with "may have been sent" where the question did | the reply | 5.7; checks 59, 85 and 94 |
+| B-10 | some words, below | the reply's review, outcome and status lines | 4.5; 4.9 |
 
 B-5 on the reply takes in every caution whose words say "Esc goes back to":
 under From, To or Cc, in that order, the first that has one gets the focus.
@@ -1319,6 +1336,15 @@ promise.
 B-6 keeps the reply's words: "Your reply may have been sent. Quitting prints
 its text in the terminal." and "A reply may have been sent. This text may be
 the only record of it."
+
+B-10, the words that are now the same for both or fit their row:
+
+- `y` where `Y` is needed: "y Send: an earlier reply may have been sent; Y
+  sends anyway.", where the command was named "Send reply";
+- under "may have been sent": "If the recipient has it, discard this reply.",
+  where it was "If they have it";
+- the form's status line after it: "May have been sent: ask the recipient
+  before you resend.", where the last words were cut off at 60 columns.
 
 ## 7. Words
 
@@ -1332,7 +1358,7 @@ where it must be whole. A string not listed here is the reply's, unchanged.
 |---|---|---|
 | menu, `?`, `Ctrl+P` | `New message...` | 40 |
 | tip | `Tip: c writes a new message.` | 58 |
-| status, while Mail changes something | `c: mail or a folder is being changed; try again after.` | 58 |
+| status, while Mail changes something | `c: mail or a folder is changing; try again when it's done.` | 58 |
 | status, the filter form about to open | `c: waiting for mailctl; Esc stops it.` (the reply's) | 58 |
 | status, an older mailctl | `This mailctl is too old to write mail. Update mailctl.` | 58 |
 
@@ -1381,10 +1407,12 @@ mail can be written until the setting is corrected and the TUI started again.`
 | title | `Your message may have been sent` | 40 |
 | not sent | `What you wrote is kept while this message is open.` | 56 |
 | not sent, earlier try | the line of 7.3, then `Ask them before you send again.` | folds |
-| may have been sent | `If they have it, discard this message. If not, send it again from the form.` | 2 rows of 56 |
+| may have been sent | `If the recipient has it, discard this message. If not, send it again from the form.` | 2 rows of 56 |
+| not sent, the password from a setting | the reply's line on correcting it, then `Quitting prints your message in the terminal.` | 3 rows of 56 |
 | tip row, sent | `Enter goes back to Mail.` | 58 |
 | button, `p` | `Review  p` | 16 |
 | Mail's status, left with a `!` | `Sent; a copy may not have been kept. Don't send it again.` | 58 |
+| form's status, may have been sent | `May have been sent: ask the recipient before you resend.` | 58 |
 | form's status, not sent after an earlier try | `Not sent now, but it may have been sent earlier.` | 58 |
 | status in another section | `Message sent`, `Message not sent` or `Your message may have been sent`, then `; Mail has the rest.` | 58 |
 
@@ -1422,8 +1450,9 @@ The last line is the reply's.
 | sent, no copy or not known | `Your message was sent. A copy may not have been kept, so here it is:` | 78 |
 | not sent | `Your message was not sent.` | 78 |
 | may have been sent | `Your message may have been sent. Ask the recipient before you send it again.` | 78 |
-| earlier tries | the line of 7.3, one each | folds |
-| above `To:`, where To or Cc was changed since | `These are the addresses of the last try. Later changes are not shown.` | 78 |
+| each try that may have gone | `The try at {14:02} may have reached {address}.`, with more in To as in 7.3 | folds |
+| a change of Mail's that failed | the popup's short words, a colon, then its first line | folds |
+| above `To:`, where To or Cc was changed since | `These are the addresses of the last try. Changes to them since are not shown.` | 78 |
 | the message | a `To:`, a `Cc:` and a `Subject:` line, a blank line, then the text | |
 
 The editor's file is `message.txt`, in a directory whose name starts with
@@ -1713,6 +1742,23 @@ event, a hold, a prompt, dying, each error, and what differs in the result.
   Mail and in another section; and what quitting prints. A planted "reply" on
   each kind turns the check red.
 
+### Added after the review of the build
+
+- **N75.** With the form open, a delete told to have failed part way, and a
+  mark refused: no popup. Quitting, from the form and from "Not sent", prints
+  the delete's words first and never the mark's. The same words refused of
+  both are printed once, as the delete's. mailctl stopping meanwhile and
+  started again: the delete's popup opens as the form closes, the mark's does
+  not. A delete that fails while a menu is open, then `Ctrl+Q`: printed.
+- **N76.** `Ctrl+E` in To, Cc, Subject and "Another address..." opens the
+  editor, and `End` still goes to the end of the line. On a reply too.
+- **N77.** At 60 columns, with the form taller than the screen and the focus
+  in Subject: the terminal made lower keeps Subject on screen. The same for
+  "Reply to all" on a reply.
+- **N78.** An outcome left while a popup has just come over the form, then
+  `Ctrl+Q`: it quits without asking, and prints that the message was sent. The
+  same for a reply.
+
 ### By hand
 
 The note that #542's *Done when* asks for. Whoever ships the change runs it
@@ -1842,8 +1888,7 @@ None.
 
 ## 13. Where the build differs
 
-Built as designed, but for these. Where this file says "today", "as built" or
-"at present", it means the TUI before #542 (`48c4fb9`).
+Built as designed, but for these.
 
 - **A refused key's line on the status line names its command too**, where it
   fits: "Ctrl+S Review...: nobody is in To.", and "y Send: it may have been
@@ -1852,8 +1897,9 @@ Built as designed, but for these. Where this file says "today", "as built" or
   The reason after the colon is as in 7.
 - **Escape on the form asks first after any try**, even with every field
   emptied since: the form then holds the only word of whom that try was to.
-- **A tab in To, Cc, Subject or "Another address..." is drawn as a blank**, not
-  as a stand-in, as the review draws it. It is kept as typed.
+- **A tab in To, Cc, Subject or "Another address..." is drawn as a blank**,
+  not as a stand-in, as the review draws it. It is kept as typed.
 - **N62 is tested by two routes.** mailctl answers one request at a time, so a
-  mark that is held also holds the plan and a reply's start. With the review up,
-  and on a reply, the test hands Mail the refusal itself.
+  mark that is held also holds the plan and a reply's start. With the review
+  up, and on a reply, the test hands Mail the refusal itself. N75 does so for
+  the delete too, since `c` waits for one.

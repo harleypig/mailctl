@@ -277,9 +277,8 @@ def from_choices(given: dict) -> list[dict]:
 
 
 class WriteScreen(Framed):
-    """The form that a reply and a new message are both written on: what
-    the two have alike. What differs is each one's own, and what cannot be
-    left out raises here."""
+    """What a reply's form and a new message's have in common. Each adds
+    its own; a method that each must have raises here."""
 
     KIND: ClassVar[Kind]
     # Why nothing can be done yet.
@@ -1218,14 +1217,15 @@ class ReplyScreen(WriteScreen):
     # ------------------------------------------------------------------------
     def printed(self, sending: Sending | None) -> str:
         outcome = sending.end() if sending is not None else self.tried
+        tried = outcome is not None
 
-        if outcome is None and self.gone and self.changed():
+        if not tried and self.gone and self.changed():
             outcome = Outcome.NOT_SENT
 
         if outcome is None:
             return ""
 
-        return exit_text(outcome, self.past, sending, self.written)
+        return exit_text(outcome, self.past, sending, self.written, tried)
 
     # ########################################################################
     # What it shows of that

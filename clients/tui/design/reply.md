@@ -39,10 +39,10 @@ The acceptance checks test what a slot must say, not the sample.
   the quoted original is dropped.
 
 **Changed with #542.** A new message is written on this same form
-([new-message.md](new-message.md)). Its section 6.5 lists seven changes to
-what is described here, B-1 to B-7; each is worked in below and named where it
-stands. "The reply has gone" is also worded "the reply was sent" now, since
-"gone" can read as lost.
+([new-message.md](new-message.md)). Its section 6.5 lists the changes to what
+is described here, B-1 to B-10. Each is worked in below and named where it
+stands. "The reply was sent" also replaces "the reply has gone", since "gone"
+can read as lost.
 
 ## 1. Who and what for
 
@@ -91,7 +91,8 @@ words over the message. Two refusals say more:
 opens over Mail then. A mark may still be on its way as the form opens, and
 its popup would take the keys being typed. The review and the outcomes stand
 on the form, so it waits for them too. The password prompt and the "mailctl
-stopped" screen do not wait.
+stopped" screen do not wait. If a delete, a move or a change to a folder
+failed and the user quits before its popup was shown, its words are printed.
 
 ### 2.2 Reply to all (`R`)
 
@@ -412,7 +413,8 @@ and the message stay under them, so the user can read what went.
  Your reply may have been sent
  ! Ask the recipient before you send it again. No copy is in Sent, and
    that says nothing about whether it went.
- If they have it, discard this reply. If not, send it again from the form.
+ If the recipient has it, discard this reply. If not, send it again from the
+ form.
  Your text is kept while the reply is open.
  mailctl said: (its words)
 ```
@@ -420,6 +422,11 @@ and the message stay under them, so the user can read what went.
 **What to do next stands above mailctl's own words**, which can be long. The
 outcome scrolls to the top, so its title and next step are on screen without
 scrolling at 60x20.
+
+**Two lines are worded anew** (B-10): "If the recipient has it", above, and
+the form's status line afterwards, "May have been sent: ask the recipient
+before you resend.", which is whole at 60 columns. Where `Y` is needed, `y`
+says "y Send: an earlier reply may have been sent; Y sends anyway."
 
 **The buttons are whole at 60x20** (B-1): each is as wide as its words, and
 the one for `p` reads "Review  p". Three of them stand beside each other where
@@ -513,9 +520,8 @@ columns what the host says goes on the next row. What it says comes from
 `documented`, in the words of the hint under From. Where `error` is not null
 its `message` stands in place of the list, with a line saying that no mail
 can be written until the setting is corrected and the TUI started again (B-3).
-With
-no address and no error it says that none is known. `sending` is filled even
-where `send` is false, so the group goes by `capabilities.send`, never by
+With no address and no error it says that none is known. `sending` is filled
+even where `send` is false, so the group goes by `capabilities.send`, never by
 whether there are addresses. Where an older mailctl sends no `sending`, there
 is no group.
 
@@ -527,7 +533,7 @@ is no group.
 | | `R` | Reply to all |
 | | `A` | Reply as the recipient, where offered |
 | Form | `Ctrl+S` | Review |
-| | `Ctrl+E` | Edit in your own editor |
+| | `Ctrl+E` | Edit in your own editor, from To, Cc and "Another address..." too (B-8) |
 | | `F7` | Select all the text |
 | | `Tab`, `Shift+Tab` | Next, previous part |
 | | `Enter` | In To or Cc the next part; in the text a new line |
@@ -548,8 +554,8 @@ Tab goes From, To, Cc, Reply to all, the text, Review, Cancel. The form
 opens in the text.
 
 `Ctrl+E` and `Ctrl+S` must win over the text box's own keys. The box uses
-`Ctrl+E` for the end of the line; `End` still does that. `Ctrl+D` is the box's
-own too, deleting the next character, and stays so.
+`Ctrl+E` for the end of the line, as To and Cc do; `End` still does that.
+`Ctrl+D` is the box's own too, deleting the next character, and stays so.
 
 ## 5. Interaction model
 
@@ -912,9 +918,11 @@ then what to do; then mailctl's own words.
   mailctl has ended, so an answer or a `message_sent` that arrives while it is
   closing counts. The TUI waits up to 5 seconds for a change today, and then
   ends mailctl; that end is "may have been sent" with no `message_sent`.
-- **The line tells of the earlier try too** where 5.8 still remembers one:
-  "not sent" is then followed by the words that an earlier reply may have been
-  sent, or was, and when.
+- **The line tells of the earlier try too** where 5.8 still remembers one.
+  After a try from this form, one that may have gone comes first, as in the
+  question (B-9): the line is then "may have been sent", followed by the words
+  that an earlier reply may have been sent, and when. "Not sent" is followed
+  by when a reply was already sent, where one was.
 - **It prints the text too, under that line**, where quitting would lose it:
   - the outcome was "not sent" or "may have been sent", whether the user
     quits from there, from the form after it, or during the send;
@@ -1561,9 +1569,9 @@ On a pseudo-terminal, with small scripts as the editor.
 59. **[v4]** Quitting from "not sent", from "may have been sent", from the
     form after each, and from "sent" with no copy kept: the terminal then
     shows the line and the whole text under it, with control characters
-    escaped. Where an earlier try may have been sent, the line for "not sent"
-    is followed by one that says so. From "sent" with a copy kept, and from a
-    form never sent from, no text.
+    escaped. Where an earlier try may have been sent, the line says "may have
+    been sent" after "not sent" too, and one that says when follows (B-9).
+    From "sent" with a copy kept, and from a form never sent from, no text.
 60. The execute held, Filters opened from the Go menu, then released: the
     status line on Filters says how it ended, and Mail shows the outcome.
 
@@ -1669,8 +1677,8 @@ On a pseudo-terminal, with small scripts as the editor.
     outcome says that this try sent nothing and that the earlier reply may
     have been sent, and when, and nowhere that nothing went to anybody. `p`
     leads to a review with caution 1 and `Y`, where `y` sends nothing. So do
-    the form left and `r` pressed again. Quitting from the outcome prints both
-    lines and the text.
+    the form left and `r` pressed again. Quitting from the outcome prints "may
+    have been sent", then when, then the text.
 86. **[v4]** As 85, starting from a result with `marked` null and then
     `data.sent` false: the outcome and the reopened form still say that a
     reply was already sent, and when. The review sends with `y`.
@@ -1699,9 +1707,14 @@ Each is a check of [new-message.md](new-message.md), run on a reply too.
     caution under Cc alone: the focus is in that field.
 94. (N61, B-6) After a try that may have gone and one that was not sent, the
     quit and discard questions say "may have been sent", and neither says "was
-    not sent".
+    not sent". Nor does what quitting prints (B-9).
 95. (N62, B-7) A mark refused while the form is open: no popup, and keys typed
     go on into the form. It opens over Mail once the form is closed.
+96. (N76, B-8) `Ctrl+E` in To, Cc and "Another address..." opens the editor.
+97. (N77) With the form taller than the screen and the focus on "Reply to
+    all", the terminal made lower keeps it on screen.
+98. (N78) An outcome left while a popup has just come over the form, then
+    `Ctrl+Q`: it quits without asking, and prints that the reply was sent.
 
 By hand, once, for #540's done-condition: a reply as an alias on the
 mailbox's own domain, sent from the TUI against the real account and

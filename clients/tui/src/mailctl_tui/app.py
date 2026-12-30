@@ -336,12 +336,15 @@ class Owed:
     closes. ``screen`` is the one whose request failed; the first read of
     the filters has none. If the request was a ``read``, the popup is
     dropped when the user leaves the section, and ``redo``, where there is
-    one, starts the read again when they come back."""
+    one, starts the read again when they come back. ``change``, where the
+    request was to change mail or a folder, is what quitting prints of it;
+    a mark's is not printed."""
 
     popup: ErrorScreen
     screen: Gated | None
     read: bool = False
     redo: Callable[[], object] | None = None
+    change: str = ""
 
 
 class MailctlApp(App[None]):
@@ -881,6 +884,7 @@ class MailctlApp(App[None]):
         retry_key: str = "",
         once: bool = False,
         first: str = "",
+        change: bool = False,
     ) -> None:
         """A request of ``screen``'s that failed, after any retries: in a
         popup, and short on its status line. The API ended, and its own
@@ -935,6 +939,7 @@ class MailctlApp(App[None]):
             once=once,
             screen=screen,
             first=first,
+            change=change,
         )
 
     # ------------------------------------------------------------------------
@@ -949,6 +954,7 @@ class MailctlApp(App[None]):
         once: bool = False,
         screen: Gated | None = None,
         first: str = "",
+        change: bool = False,
     ) -> None:
         """The error popup, over the screen up now, ``then`` in place of
         the key that tries ``again``, ``also`` after either, and ``first``
@@ -960,7 +966,8 @@ class MailctlApp(App[None]):
         the one whose request failed, which may be a popup itself, as Find
         is (#639). Something else open, a menu say, is left alone, and the
         popup opens once it closes: it may come long after the key that
-        asked (#599)."""
+        asked (#599). One of a ``change`` takes the place of any other that
+        waits and says the same."""
         if retry.same_password(exc):
             then = ""
 
@@ -969,6 +976,13 @@ class MailctlApp(App[None]):
         up = [
             each for each in self.screen_stack if isinstance(each, ErrorScreen)
         ]
+
+        if change:
+            self.owed = [
+                owed
+                for owed in self.owed
+                if owed.change or owed.popup.lines[0][1] != why
+            ]
 
         if any(
             popup.lines[0][1] == why
@@ -1013,10 +1027,11 @@ class MailctlApp(App[None]):
             self.open_error(popup)
 
         else:
+            words = f"{short}: {why}" if change else ""
             self.owed.append(
-                Owed(popup, screen, exc.read, exc.redo)
+                Owed(popup, screen, exc.read, exc.redo, words)
                 if isinstance(exc, ApiError)
-                else Owed(popup, screen)
+                else Owed(popup, screen, change=words)
             )
 
     # ------------------------------------------------------------------------
@@ -1759,8 +1774,9 @@ class MailctlApp(App[None]):
 
     # ------------------------------------------------------------------------
     async def action_quit(self) -> None:
-        """Quit, once the user has said so where that loses mail written. The
-        quit keys do nothing to a question already asked."""
+        """Quit; where that would lose a reply or a new message, only once
+        the user has said so. The quit keys do nothing to a question already
+        asked."""
         if any(isinstance(each, QuitScreen) for each in self.screen_stack):
             return
 
@@ -1807,6 +1823,10 @@ class MailctlApp(App[None]):
         if sending is not None and sending.went:
             return None
 
+        if sending is None and form.tried is not None and form.tried.went:
+            # It only waits to close.
+            return None
+
         if form.tried in (Outcome.NOT_SENT, Outcome.MAYBE):
             return QuitScreen(
                 form.KIND.quit_maybe
@@ -1818,11 +1838,15 @@ class MailctlApp(App[None]):
 
     # ------------------------------------------------------------------------
     def words_to_print(self) -> str:
-        """What quitting prints of the mail open, once mailctl has ended:
-        an answer that came while it was closing counts."""
+        """What quitting prints, once mailctl has ended: each change that
+        failed with its popup still waiting; then the mail open, last, so
+        that its text can be copied whole. An answer that came while mailctl
+        was closing counts."""
         form = self.open_form()
+        failed = "\n".join(owed.change for owed in self.owed if owed.change)
+        mail = "" if form is None else form.printed(self.sending)
 
-        return "" if form is None else form.printed(self.sending)
+        return "\n\n".join(words for words in (failed, mail) if words)
 
     # ------------------------------------------------------------------------
     async def leave(self) -> None:
@@ -1850,7 +1874,7 @@ class MailctlApp(App[None]):
             if wait.pausing:
                 self.retries.end(wait, Stopped())
 
-        self.owed = []
+        self.owed = [owed for owed in self.owed if owed.change]
         self.stopped = StoppedScreen(
             cause, list(self.client.stderr), self.form_stands()
         )

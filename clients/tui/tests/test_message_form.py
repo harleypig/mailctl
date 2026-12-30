@@ -11,7 +11,7 @@ import pytest
 import test_delete
 import test_folder_actions
 from conftest import SIZE, find, opened, reach, settle
-from mailctl_tui import tips
+from mailctl_tui import screens, tips
 from mailctl_tui.account import AccountScreen
 from mailctl_tui.checks import ConnectionCheck
 from mailctl_tui.folders import FolderChangeScreen
@@ -178,6 +178,27 @@ async def test_a_message_being_read_is_read_on_the_way_back(scene):
 
 
 # ----------------------------------------------------------------------------
+async def test_a_read_about_to_begin_is_dropped(scene, monkeypatch):
+    """N4, a moment earlier. Break: stop only a read that has begun, and
+    this one runs under the form."""
+    monkeypatch.setattr(screens, "FOLLOW_AFTER", 60)
+    messaging(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(
+            pilot,
+            lambda: (
+                isinstance(app.screen, MailScreen)
+                and app.screen.follow_timer is not None
+            ),
+        )
+        mail = app.screen
+        await message_open(pilot, app)
+        assert mail.follow_timer is None
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize("what", ["delete", "create", "rename"])
 async def test_not_while_mail_changes_something(scene, what):
     """N5."""
@@ -222,7 +243,7 @@ async def test_not_while_mail_changes_something(scene, what):
         await pilot.pause()
         assert isinstance(app.screen, MailScreen)
         assert (
-            "mail or a folder is being changed; try again after."
+            "mail or a folder is changing; try again when it's done."
             in app.screen.note_words
         )
 

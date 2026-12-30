@@ -9,11 +9,14 @@ import re
 from typing import Any
 
 import pytest
+import test_delete
 from conftest import SIZE, digest, reach, settle
-from mailctl_tui import client, replysend
+from mailctl_tui import client, editor, reply, replysend
+from mailctl_tui import newmessage as new
 from mailctl_tui.app import PasswordScreen, StoppedScreen
 from mailctl_tui.client import ApiError
 from mailctl_tui.editor import EmptyTextScreen
+from mailctl_tui.frame import MenuScreen
 from mailctl_tui.newmessage import MessageScreen
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.replybox import ReplyText
@@ -247,8 +250,8 @@ async def test_quitting_prints_a_message_not_sent(scene, from_form, since):
         await ends(pilot, app)
 
     later = (
-        "These are the addresses of the last try. Later changes are not "
-        "shown.\n"
+        "These are the addresses of the last try. Changes to them since "
+        "are not shown.\n"
         if since
         else ""
     )
@@ -281,7 +284,7 @@ async def test_quitting_prints_who_may_have_it(scene):
     assert re.fullmatch(
         "Your message may have been sent. Ask the recipient before you send "
         "it again.\n"
-        rf"An earlier try, at \d\d:\d\d, may have reached {ANN}\.\n"
+        rf"The try at \d\d:\d\d may have reached {ANN}\.\n"
         "\n"
         f"To: {ANN}\n"
         "\n"
@@ -314,6 +317,33 @@ async def test_quitting_prints_a_message_sent(scene, kept):
         assert rest == (
             f"\nTo: {ANN}\nSubject: Quote for 40 units\n\nHello Ann"
         )
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("which", ["message", "reply"])
+async def test_one_sent_is_never_printed_as_not_sent(scene, which):
+    """The outcome left with a popup just come over the form, which then
+    waits to close. Break: go by the send alone, which the app has let go
+    of by then."""
+    if which == "message":
+        messaging(scene)
+
+    else:
+        replying(scene)
+
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await (message_sent if which == "message" else sent)(pilot, app)
+        form = app.open_form()
+        app.screen.action_back()
+        app.push_screen(ErrorScreen("Read the filters", "it failed"))
+        await settle(pilot, lambda: form.closing is not None)
+        assert app.sending is None
+        await pilot.press("ctrl+q")
+        await ends(pilot, app)
+
+    assert app.last_words == f"Your {which} was sent."
 
 
 # ----------------------------------------------------------------------------
@@ -391,12 +421,14 @@ async def test_a_try_that_may_have_gone_is_told_of_first(scene, which):
         await pilot.press("y")
         await ends(pilot, app)
 
+    assert app.last_words.startswith(f"Your {which} may have been sent.")
+    assert "was not sent" not in app.last_words
+
     if which == "message":
-        assert app.last_words.startswith("Your message may have been sent.")
         assert f"may have reached {ANN}." in app.last_words
 
     else:
-        assert "may have been sent" in app.last_words
+        assert "An earlier reply, at " in app.last_words
 
 
 # ----------------------------------------------------------------------------
@@ -629,6 +661,135 @@ async def test_an_error_of_mails_waits_for_the_form(scene, key, where):
 
 
 # ----------------------------------------------------------------------------
+def deleted_in_part(app) -> None:
+    """Mail told that a delete stopped part way."""
+    said = {"message": "3 of 9 were deleted", "code": "x"}
+    app.mail_screen().remove_failed(
+        ApiError(1, said["message"], {"error": said}), "delete_listed", False
+    )
+
+
+# ----------------------------------------------------------------------------
+def mark_refused(app) -> None:
+    said = {"message": "the flag could not be kept", "code": "x"}
+    app.mail_screen().failed(
+        ApiError(1, said["message"], {"error": said}),
+        "Mark",
+        "Couldn't mark it",
+    )
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("tried", [False, True])
+async def test_quitting_prints_a_change_that_failed(scene, tried):
+    """N75. Break: print of the message alone; or a mark's error too."""
+    messaging(scene, sends=[[NOT_SENT]])
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        if tried:
+            await message_sent(pilot, app)
+
+        else:
+            await message_open(pilot, app)
+            await fill_in(pilot, app)
+
+        front = app.screen
+        mark_refused(app)
+        deleted_in_part(app)
+        await pilot.pause(0.1)
+        assert app.screen is front
+        await pilot.press("ctrl+q")
+        await reach(pilot, app, QuitScreen)
+        await pilot.press("y")
+        await ends(pilot, app)
+
+    first, _, rest = app.last_words.partition("\n\n")
+    assert first == (
+        "Couldn't delete them: mailctl refused: 3 of 9 were deleted"
+    )
+    assert rest.startswith("Your message was not sent.") is tried
+    assert "flag" not in app.last_words
+
+
+# ----------------------------------------------------------------------------
+async def test_a_change_that_failed_as_a_mark_did_is_kept(scene):
+    """N75: two errors with the same words are one popup, but only the
+    change's is printed."""
+    messaging(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await message_open(pilot, app)
+        mail = app.mail_screen()
+        said = {"message": "the server said no", "code": "x"}
+        exc = ApiError(1, said["message"], {"error": said})
+        mail.failed(exc, "Mark", "Couldn't mark it")
+        mail.remove_failed(exc, "delete", False)
+        assert len(app.owed) == 1
+        await pilot.press("ctrl+q")
+        await ends(pilot, app)
+
+    assert app.last_words == (
+        "Couldn't delete it: mailctl refused: the server said no"
+    )
+
+
+# ----------------------------------------------------------------------------
+async def test_quitting_over_a_menu_prints_a_delete_that_failed(scene):
+    """N75, by keys: the popup waits for the menu, and quitting comes
+    first."""
+    method = "mail.delete.execute"
+    test_delete.scenery(
+        scene,
+        hold=method,
+        refuse=method,
+        refusal_message="the folder is locked",
+    )
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await test_delete.start(pilot, app)
+        await pilot.press("delete")
+        await settle(pilot, lambda: scene.seen().get("held") == method)
+        await reach(pilot, app, MailScreen)
+        await pilot.press("f10")
+        await reach(pilot, app, MenuScreen)
+        scene.release()
+        await settle(pilot, lambda: bool(app.owed))
+        await pilot.press("ctrl+q")
+        await ends(pilot, app)
+
+    assert app.last_words == (
+        "Couldn't delete it: mailctl refused: the folder is locked"
+    )
+
+
+# ----------------------------------------------------------------------------
+async def test_a_change_that_failed_outlives_mailctl(scene):
+    """N75. Break: drop every error held as mailctl stops."""
+    messaging(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        form = await message_open(pilot, app)
+        mark_refused(app)
+        deleted_in_part(app)
+        app.client._process.kill()
+        await reach(pilot, app, StoppedScreen)
+        await pilot.press("ctrl+r")
+        await settle(pilot, lambda: app.screen is form and app.started)
+        await pilot.press("escape")
+        await reach(pilot, app, ErrorScreen)
+        await pilot.pause()
+        assert "3 of 9 were deleted" in unframed(app)
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
+        await pilot.pause()
+        assert app.owed == []
+
+
+# ----------------------------------------------------------------------------
 async def test_a_password_for_a_mark_comes_over_the_form(scene):
     """N62, its end."""
     mail_of(
@@ -656,6 +817,50 @@ async def test_a_password_for_a_mark_comes_over_the_form(scene):
 # ############################################################################
 # The user's own editor
 # ############################################################################
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("which", "name"),
+    [
+        *(("message", x) for x in ("to", "cc", "subject", "from-other")),
+        *(("reply", x) for x in ("to", "cc", "from-other")),
+    ],
+)
+async def test_ctrl_e_opens_the_editor_from_a_field(
+    scene, monkeypatch, which, name
+):
+    """On both forms. Break: leave the field its own Ctrl+E, which goes to
+    the end of the line."""
+    asked = []
+    monkeypatch.setenv("VISUAL", "vi")
+    monkeypatch.setattr(editor, "edit", asked.append)
+
+    if which == "message":
+        messaging(scene)
+
+    else:
+        replying(scene)
+
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        form = await (message_open if which == "message" else form_open)(
+            pilot, app
+        )
+
+        if name == "from-other":
+            form.query_one("#from", Select).value = ANOTHER
+            await pilot.pause()
+
+        await put(pilot, app, name, "ann")
+        field = form.query_one(f"#{name}")
+        await pilot.press("home", "ctrl+e")
+        await pilot.pause()
+        assert asked == [form]
+        assert field.cursor_position == 0
+        await pilot.press("end")
+        assert field.cursor_position == 3
 
 
 # ----------------------------------------------------------------------------
@@ -697,6 +902,29 @@ async def test_the_editor_from_an_empty_box(scene, scripted, tmp_path):
         (tmp_path / "then").write_text("", encoding="utf-8")
         await pilot.press("ctrl+e")
         await reach(pilot, app, EmptyTextScreen)
+
+    assert list(files.iterdir()) == []
+
+
+# ----------------------------------------------------------------------------
+async def test_a_blank_box_left_blank_is_not_asked_about(scene, scripted):
+    """Break: ask wherever the editor leaves nothing but blanks."""
+    files = scripted('printf "\\n \\n\\n" > "$1"')
+    messaging(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        form = await message_open(pilot, app)
+        await fill_in(pilot, app, text="  \n")
+        form.query_one("#to").focus()
+        await pilot.pause()
+        await pilot.press("ctrl+e")
+        # Back from the editor, the text has the focus.
+        await settle(pilot, lambda: form.focused.id == "text")
+        await pilot.pause(0.2)
+        assert app.screen is form
+        assert form.written == "  \n"
+        assert form.note_words == ""
 
     assert list(files.iterdir()) == []
 
@@ -842,6 +1070,51 @@ async def test_the_focus_stays_in_sight_on_coming_back(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("which", "name"), [("message", "subject"), ("reply", "to-all")]
+)
+async def test_the_focus_stays_in_sight_as_the_screen_gets_lower(
+    scene, which, name
+):
+    """The form is taller than the screen at both sizes, so nothing of it is
+    laid out anew. Break: go by the part's place in the form alone."""
+    sends: Any = [[MAYBE], [NOT_SENT]]
+
+    if which == "message":
+        messaging(scene, sends=sends)
+
+    else:
+        replying(scene, sends=sends)
+
+    app: Any = scene.app()
+
+    async with app.run_test(size=(60, 20)) as pilot:
+        if which == "message":
+            await message_sent(pilot, app, to=f"{ANN}, {BO}")
+            form = await back_to_form(pilot, app)
+
+        else:
+            await sent(pilot, app)
+            await pilot.press("escape")
+            await reach(pilot, app, ReplyScreen)
+            form = app.screen
+
+        await write(pilot, app, "a line\n" * 30)
+        await put(pilot, app, "to", "bad")
+        await put(pilot, app, "cc", "bad")
+        await pilot.press("ctrl+s")
+        await settle(pilot, lambda: "cc" in form.refused)
+        widget = form.query_one(f"#{name}")
+        widget.focus()
+        await pilot.pause(0.2)
+        assert seen_of(app, widget).height == 1
+        await pilot.resize_terminal(60, 13)
+        await pilot.pause(0.2)
+        assert form.focused is widget
+        assert seen_of(app, widget).height == 1
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize("which", ["message", "reply"])
 @pytest.mark.parametrize(
     "step",
@@ -890,6 +1163,30 @@ async def test_every_button_is_whole(scene, which, step):
             if app.screen.state == ReviewScreen.REVIEW:
                 await pilot.press("y")
                 await over(pilot, app)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("kind", [new.MESSAGE, reply.REPLY])
+def test_what_the_status_line_says_fits_60_columns(kind):
+    """Its row has 58. Break: a longer line for any outcome."""
+    said = [f"y: {kind.needs_shift}", f"Esc: {kind.cannot_stop}"]
+
+    for outcome in reply.Outcome:
+        for maybe in (False, True):
+            past = new.Tries() if kind is new.MESSAGE else reply.Past()
+            sending = replysend.Sending("p-1", {}, past, kind)
+            past.note(
+                reply.Outcome.MAYBE if maybe else reply.Outcome.SENT,
+                False,
+                "14:02",
+                [ANN],
+            )
+            sending.earlier = ["an earlier one"]
+            sending.outcome = outcome
+            said += [sending.afterwards(), f"{sending.in_a_line()}; Mail "]
+
+    assert [each for each in said if len(each) > 58] == []
+    assert any(each.startswith("May have been sent") for each in said)
 
 
 # ----------------------------------------------------------------------------

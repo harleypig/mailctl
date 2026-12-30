@@ -1,10 +1,10 @@
 """A new message, written on the form a reply is (#542 - a new message in
 the TUI).
 
-What is here is what a reply has not, or has otherwise: the form is filled
-in from what ``initialize`` said, all of it is the user's own typing, and
-what may already have been sent is remembered with whom that was to, for as
-long as the form is open. The rest is :class:`.replyform.WriteScreen` and
+This holds what differs from a reply: the form is filled in from what
+``initialize`` said, all of it is the user's own typing, and what may already
+have been sent is remembered, with whom it was to, for as long as the form is
+open. The rest is :class:`.replyform.WriteScreen` and
 :mod:`.replysend`. The design is ``clients/tui/design/new-message.md``.
 """
 
@@ -51,8 +51,8 @@ MESSAGE = Kind(
     not_sent="Message not sent",
     maybe="Your message may have been sent",
     kept="What you wrote is kept while this message is open.",
-    if_they_have="If they have it, discard this message. If not, send it "
-    "again from the form.",
+    if_they_have="If the recipient has it, discard this message. If not, "
+    "send it again from the form.",
     quit_prints="Quitting prints your message in the terminal.",
     ask_first="Ask them first.",
     ask_before="Ask them before you send again.",
@@ -81,8 +81,10 @@ MESSAGE = Kind(
     has_subject=True,
 )
 
+MESSAGE_SENT = "Your message was sent."
 CHANGED_SINCE = (
-    "These are the addresses of the last try. Later changes are not shown."
+    "These are the addresses of the last try. Changes to them since are not "
+    "shown."
 )
 
 
@@ -136,14 +138,20 @@ class Tries:
 
     # ------------------------------------------------------------------------
     def earlier(self) -> list[str]:
-        """Each that may have gone, the oldest first."""
+        """Each that may have gone, before the one there may be now."""
+        return self.reached("An earlier try, at {},")
+
+    # ------------------------------------------------------------------------
+    def reached(self, which: str) -> list[str]:
+        """Whom each that may have gone was to, the oldest first, ``which``
+        naming it by its time."""
         words = []
 
         for each in self.gone:
             named = [one_line(one) for one in each.to[: self.FOLD_AFTER]]
             more = len(each.to) - len(named)
             words.append(
-                f"An earlier try, at {each.when}, may have reached "
+                f"{which.format(each.when)} may have reached "
                 f"{', '.join(named)}{f' and {more} more' if more else ''}."
             )
 
@@ -266,11 +274,15 @@ class MessageScreen(WriteScreen):
         if outcome is None or self.last is None:
             return ""
 
+        if sending is None and outcome.went:
+            # Left already, with whatever there was to say of its copy.
+            return MESSAGE_SENT
+
         plan = self.last.plan
 
         if sending is not None and sending.went:
             if sending.kept:
-                return "Your message was sent."
+                return MESSAGE_SENT
 
             subject = str(plan.get("subject") or "")
             text = str(plan.get("body") or "")
@@ -286,7 +298,10 @@ class MessageScreen(WriteScreen):
         lines = ["Your message was not sent."]
 
         if self.past.maybe:
-            lines = [MESSAGE.printed_maybe, *self.past.earlier()]
+            lines = [
+                MESSAGE.printed_maybe,
+                *self.past.reached("The try at {}"),
+            ]
 
         asked = self.last.params
         since = any(

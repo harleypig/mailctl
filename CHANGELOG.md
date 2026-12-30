@@ -57,12 +57,14 @@ FEATURES:
 * **Write a new message in the terminal UI** ([#542]): `c`, from anywhere in
   Mail. It is the same form, review and send as for a reply, with a Subject to
   fill in, and the review points out an empty one. After a try that may have
-  been sent, it names whom that try was to. With it the reply's form changed
-  too:
+  been sent, the form and the review name whom that try was to. The reply's
+  form changed with it:
   * addresses pasted on several lines are all taken, where only the first was;
   * Escape on the review goes to the field that a `!` line is about;
+  * `Ctrl+E` opens your editor from To and Cc too, not from the text alone;
   * after a try that may have been sent, the questions before you discard or
-    quit say so, even if a later try was not sent.
+    quit say so, and so does what quitting prints, even if a later try was not
+    sent.
 
   See *Writing a new message* in [docs/TUI.md][tui].
 * **The API says how a reply would begin, for a form to start from:

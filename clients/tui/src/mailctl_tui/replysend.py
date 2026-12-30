@@ -231,7 +231,7 @@ class Sending:
     @property
     def went(self) -> bool:
         """Whether the mail is known to have been sent."""
-        return self.outcome in (Outcome.SENT, Outcome.SENT_REST_UNKNOWN)
+        return self.outcome is not None and self.outcome.went
 
     # ------------------------------------------------------------------------
     def login_refused(self) -> str:
@@ -272,9 +272,7 @@ class Sending:
             return self.kind.unfinished
 
         if self.outcome is Outcome.MAYBE:
-            return (
-                "May have been sent: ask the recipient before sending again."
-            )
+            return "May have been sent: ask the recipient before you resend."
 
         if self.outcome is Outcome.NOT_SENT and self.earlier:
             return (
@@ -288,12 +286,23 @@ class Sending:
 
 # ----------------------------------------------------------------------------
 def exit_text(
-    outcome: Outcome, past: Past, sending: Sending | None, written: str
+    outcome: Outcome,
+    past: Past,
+    sending: Sending | None,
+    written: str,
+    tried: bool,
 ) -> str:
     """What quitting prints of a reply: whether it went, what is still so
-    of one before it, and the text where quitting would lose it."""
+    of one before it, and the text where quitting would lose it. As in the
+    question before it, one that may have gone is told of first, but where
+    this one was never ``tried``."""
     if outcome is Outcome.NOT_SENT:
-        lines = ["Your reply was not sent.", *past.earlier()]
+        lines = [
+            reply.REPLY.printed_maybe
+            if tried and past.maybe
+            else "Your reply was not sent.",
+            *past.earlier(),
+        ]
 
     elif outcome is Outcome.MAYBE:
         lines = [reply.REPLY.printed_maybe]
