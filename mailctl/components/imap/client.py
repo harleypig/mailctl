@@ -1782,8 +1782,8 @@ class ImapSession:
                 ) from exc
 
             raise MailctlError(
-                f"could not remove message {uid} from {folder!r}; it may be "
-                f"there still, marked as deleted -- {exc}",
+                f"could not remove message {uid} from {folder!r}. It is "
+                f"still there, and may now be marked as deleted -- {exc}",
                 code="remove_failed",
                 fields={"folder": folder, "uid": uid},
             ) from exc

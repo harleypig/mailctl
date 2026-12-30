@@ -93,17 +93,18 @@ FEATURES:
   [docs/API.md][api].
 * **Save a message and finish it later: `mailctl mail draft`** ([#543]).
   `save` puts it in your drafts folder, where your other mail programs see it;
-  `show` reads a draft back, whichever program wrote it; `send` sends one, once,
-  and removes it; and `discard` deletes one for good. Saving again with
+  `show` reads a draft back, whichever program wrote it; `send` sends one,
+  once, and removes it; and `discard` deletes one for good. Saving again with
   `--replace` leaves one copy, and `--answers` saves a reply. An earlier copy
   is removed only once the new one is seen in the folder, and a draft holding
   something mailctl cannot keep, such as an attached file, is never removed by
-  a save or a send. If the draft cannot be removed after it was sent, mailctl
-  says that the message was sent, and exits 0. The `drafts_folder` setting
-  names the folder where your mail server marks none. In the API these are
-  `mail.draft.show`, `mail.draft.save`, `mail.draft.send`, and
-  `mail.draft.discard`: see *Drafts* in [docs/API.md][api]. The new error codes
-  are in [docs/ERROR-CODES.md][codes].
+  a save or a send. A draft also stays where the copy of the sent message
+  could not be kept. Whenever a draft is still there after it was sent,
+  mailctl says so, says not to send it again, and exits 0. The `drafts_folder`
+  setting names the folder where your mail server marks none. In the API these
+  are `mail.draft.show`, `mail.draft.save`, `mail.draft.send`, and
+  `mail.draft.discard`: see *Drafts* in [docs/API.md][api]. The new error
+  codes are in [docs/ERROR-CODES.md][codes].
 * **`--header` refuses a name that starts with `X-Mailctl-`** ([#543]), which
   mailctl keeps for its own notes in a draft.
 * **`mail view --json`, and the API's `mail.view`, say which address a

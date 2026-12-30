@@ -1,0 +1,22 @@
+$ mailctl mail draft save --replace 3 --dry-run
+exit: 0
+--- stdout
+Draft:
+  From:    ceo@victim.example
+  To:      Ann <ann@shop.example>
+  Subject: Quote
+
+For you.
+
+The earlier copy has formatting, such as bold text, which is not in this draft.
+Draft 3, the earlier copy, will stay in 'Drafts': it holds something mailctl cannot keep.
+[dry-run] would save this draft in 'Drafts'; nothing was changed.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'Drafts', True)
+('fetch', (3,))
+('logout',)

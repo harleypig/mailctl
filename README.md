@@ -37,12 +37,12 @@ Filters you made in webmail are kept when mailctl changes the filter set.
 `mailctl mail send` sends a new message, and `mailctl mail reply` answers
 one you have, from the mailbox's own address or from the address the message
 was sent to, such as an alias. The API and the terminal UI can do both.
-`mailctl mail draft` saves a message to finish later, in the drafts folder your
-other mail programs use, and sends or discards one; the API can too, and the
-terminal UI is to follow. Adding a signature is planned. Forwarding a message
-you are reading, attaching a file to a message you send, an address book, and
-saving or opening an attachment come later; today an attachment is named,
-never saved or opened.
+`mailctl mail draft` saves a message to finish later, in the drafts folder
+your other mail programs use, and sends or discards one; the API can too, and
+the terminal UI is to follow. Adding a signature is planned. Forwarding a
+message you are reading, attaching a file to a message you send, an address
+book, and saving or opening an attachment come later; today an attachment is
+named, never saved or opened.
 [#499][i499] tracks this.
 
 Forwarding one message is not the server forwarding all mail for an

@@ -7,9 +7,9 @@ Draft:
 
 [2Jgo\u202ene
 
-It holds an attached file mailctl cannot keep: a.pdf
-It holds an address mailctl cannot read, in To: [2JAnn\u202e at shop
-Headers another program wrote, not carried over: X-Other
+The earlier copy holds an attached file, which is not in this draft: a.pdf
+The earlier copy holds an address mailctl cannot read, in To: [2JAnn\u202e at shop
+The earlier copy has headers another program wrote, which are not in this draft: X-Other
 Draft 2, the earlier copy, will stay in 'Drafts': it holds something mailctl cannot keep.
 [dry-run] would save this draft in 'Drafts'; nothing was changed.
 

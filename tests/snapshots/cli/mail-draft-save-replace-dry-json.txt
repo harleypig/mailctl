@@ -47,6 +47,7 @@ exit: 0
       "unreadable": [],
       "formatting": false,
       "characters": false,
+      "too_deep": false,
       "headers": []
     }
   }

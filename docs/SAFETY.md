@@ -87,14 +87,22 @@
   as deleted there is left alone, and where the server cannot promise that,
   mailctl removes nothing and says so.
 * **A draft that holds something mailctl cannot keep**, such as an attached
-  file or formatting, is not removed by saving over it or by sending it. `mail
-  draft discard` deletes any draft for good, once you confirm.
-* `mail draft send` **makes the same promises as `mail reply`**, and builds the
-  message from the draft's fields, checked as those of `mail send` are, so
-  nothing another program stored in the draft is sent without being shown. It
-  looks for the draft again just before sending, and refuses one that has gone
-  or that your sent folder already has. If removing the draft then fails, it
-  says that the message was sent and the draft is still there, and exits 0.
+  file or formatting, is not removed by saving over it or by sending it. Nor
+  is a message in your drafts folder that is not marked as a draft removed by
+  saving over it. `mail draft discard` deletes any draft for good, once you
+  confirm.
+* `mail draft send` **makes the same promises as `mail reply`**, and builds
+  the message from the draft's fields, checked as those of `mail send` are, so
+  nothing another program stored in the draft is sent without being shown. A
+  From address that is not in your settings is sent, with a warning. It looks
+  for the draft again just before sending, and refuses one that has gone or
+  that your sent folder already has. **It removes the draft only once the copy
+  in your sent folder is kept**, so that a failure does not cost you the text;
+  where you have no sent folder, it says first that no copy will be kept, and
+  removes the draft all the same. If the draft stays, for this or any other
+  reason, it says that the message was sent, that the draft is, or may be,
+  still there, and not to send it again, and exits 0. Two sends of one draft
+  started at the same moment can both go.
 * `mail move` and `mail delete` act on **only the messages you name by
   UID**. Each shows them first — date, sender, and subject, the first 20 of
   a long list — then `--dry-run` stops, or you confirm. A UID the folder

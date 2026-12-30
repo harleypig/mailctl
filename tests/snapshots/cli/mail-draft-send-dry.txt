@@ -10,7 +10,7 @@ Draft 1 in 'Drafts':
 
 Forty.
 
-It is a reply to <q1@shop.example>, a message mailctl does not know the place of.
+It is a reply to <q1@shop.example>, a message mailctl cannot find.
 A copy will be kept in 'Sent'.
 The message is sent without its Bcc line, which only your copy has.
 The message it answers will not be marked as answered: mailctl does not know where it is.

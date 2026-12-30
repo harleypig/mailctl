@@ -8,6 +8,7 @@ saved.
 import email
 import email.utils
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -607,6 +608,32 @@ def _collect_parts(part, bodies: list, attachments: list) -> None:
 
     else:
         attachments.append(_attachment(part))
+
+
+# ----------------------------------------------------------------------------
+def every_file(source: bytes) -> list[Attachment]:
+    """Every part of a message that is not its text, plain or HTML, wherever
+    it is.
+
+    ``MessageContent.attachments`` leaves out a file inside a branch of a
+    multipart/alternative that was not read, and such a file is nowhere else
+    in the message.
+    """
+
+    def files(part) -> Iterator[Attachment]:
+        if part.get_content_maintype() == "message" or _marked_attachment(
+            part
+        ):
+            yield _attachment(part)
+
+        elif part.is_multipart():
+            for child in part.get_payload():
+                yield from files(child)
+
+        elif part.get_content_type() not in ("text/plain", "text/html"):
+            yield _attachment(part)
+
+    return list(files(email.message_from_bytes(source)))
 
 
 # ----------------------------------------------------------------------------

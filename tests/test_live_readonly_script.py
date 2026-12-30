@@ -553,6 +553,27 @@ def test_the_scripts_guard_list_is_this_one():
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("line", "changed"),
+    [
+        ("Saved as draft 5 in 'Drafts'.", True),
+        ("Removed draft 4, the earlier copy.", True),
+        ("Deleted draft 5 from 'Drafts', for good.", True),
+        ("Sent from me@example.com to ann@shop.example.", True),
+        ("Removed 'x' from the subscription list", True),
+        ("The draft will be removed from 'Drafts'.", False),
+        ("[dry-run] would save this draft in 'Drafts'", False),
+    ],
+)
+def test_the_backstop_knows_a_line_that_reports_a_change(line, changed):
+    """``CHANGED_RE``, which reads the output of a dry run that was let
+    through."""
+    parts = re.findall(r"^CHANGED_RE\+?='(.*)'$", SCRIPT.read_text(), re.M)
+
+    assert bool(re.search("".join(parts), line)) is changed
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize("command", MUTATING)
 def test_the_guard_refuses_a_mutating_call_without_dry_run(tmp_path, command):
     proc, calls = run(tmp_path, "--selftest-guard", *command.split(), "x")

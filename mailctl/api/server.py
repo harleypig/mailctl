@@ -1074,11 +1074,12 @@ def mail_draft_save_plan(
         )
 
     if folder is not None and answers is None:
-        raise RpcError(INVALID_PARAMS, "'folder' is for 'answers'")
+        raise RpcError(INVALID_PARAMS, "give 'folder' only with 'answers'")
 
     if uidvalidity is not None and replaces is None and answers is None:
         raise RpcError(
-            INVALID_PARAMS, "'uidvalidity' is for 'replaces' or 'answers'"
+            INVALID_PARAMS,
+            "give 'uidvalidity' only with 'replaces' or 'answers'",
         )
 
     plan = utilities.drafts.plan_save(

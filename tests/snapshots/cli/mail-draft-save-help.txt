@@ -15,7 +15,7 @@ subject, or somebody to go to. With --replace the draft takes the place of an
 earlier one: each option you leave out keeps what the earlier one has, and
 that one is removed once the new one is safely saved. An earlier draft that
 holds something mailctl cannot keep, such as an attached file, is not removed.
-It does not ask to confirm.
+This command does not ask to confirm.
 
 options:
   -h, --help           show this help message and exit

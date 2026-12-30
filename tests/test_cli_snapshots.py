@@ -390,11 +390,13 @@ REPLIES = {
         ),
     },
 }
-# A drafts folder: a reply to a message that is no longer there, and another
-# program's draft.
+# A drafts folder: a reply to a message that is no longer there; a message
+# with a file, not marked as a draft; and another program's draft, in HTML and
+# from an address the settings do not name.
 DRAFTED = {
     "folders": [("Sent", True, b"\\Sent"), ("Drafts", True, b"\\Drafts")],
     "stdin": "Hi Ann.\n",
+    "flags": {1: (b"\\Draft",), 3: (b"\\Draft",)},
     "folder_mail": {
         "Sent": {},
         "Drafts": {
@@ -428,6 +430,14 @@ DRAFTED = {
                 "x\r\n"
                 "--b--\r\n"
             ).encode(),
+            3: (
+                b"From: ceo@victim.example\r\n"
+                b"To: Ann <ann@shop.example>\r\n"
+                b"Subject: Quote\r\n"
+                b"Content-Type: text/html\r\n"
+                b"\r\n"
+                b"<p>For <b>you</b>.</p>\r\n"
+            ),
         },
     },
 }
@@ -2217,6 +2227,15 @@ SCENARIOS = {
     ),
     "mail-draft-send-dry-json": (
         ["mail", "draft", "send", "1", "--dry-run", "--json"],
+        DRAFTED,
+    ),
+    "mail-draft-show-html": (["mail", "draft", "show", "3"], DRAFTED),
+    "mail-draft-save-replace-html-dry": (
+        [*("mail", "draft", "save", "--replace", "3"), "--dry-run"],
+        DRAFTED,
+    ),
+    "mail-draft-send-html-dry": (
+        ["mail", "draft", "send", "3", "--dry-run"],
         DRAFTED,
     ),
     "mail-draft-send-incomplete": (

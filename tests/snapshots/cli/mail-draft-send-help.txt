@@ -10,11 +10,11 @@ The whole message is shown first, with what else sending it will do: a copy is
 kept in the sent folder, the message it answers, if any, is marked as
 answered, and the draft is removed. Then --dry-run stops, or you are asked to
 confirm (--yes skips the question). A draft with attached files, or with an
-address mailctl cannot read, is refused, and so is one that is in the sent
-folder already. The message is sent once and never tried again. Exit status 0
-means it was sent, that you answered no, or that this was a dry run. After any
-other status, read the error before running it again: the message may have
-been sent.
+address or a character mailctl cannot read, is refused, and so is one that is
+in the sent folder already. The message is sent once and never tried again.
+Exit status 0 means it was sent, that you answered no, or that this was a dry
+run. After any other status, read the error before running it again: the
+message may have been sent.
 
 positional arguments:
   uid              the draft's UID in your drafts folder

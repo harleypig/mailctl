@@ -116,7 +116,7 @@ The pairs. Every `.plan` returns `{"plan_id", "document"}`, and every
 | `mail.reply` | `uid`, `text`, `folder?`, `uidvalidity?`, `from?`, `as_recipient?`, `to_all?`, `to?`, `cc?`, `bcc?`, `headers?`, `quote?` | `{"command", "folder", "uid", "from", "recipients", "sent", "copy", "answered"}` (see *Sending a reply*) |
 | `mail.send` | `to`, `subject`, `text`, `cc?`, `bcc?`, `headers?`, `from?` | `{"command", "from", "recipients", "sent", "copy"}` (see *Sending a new message*) |
 | `mail.draft.save` | `text?`, `to?`, `cc?`, `bcc?`, `subject?`, `headers?`, `from?`, `replaces?` or `answers?`, `folder?`, `uidvalidity?` | `{"command", "folder", "uid", "uidvalidity", "replaced"}` (see *Drafts*) |
-| `mail.draft.send` | `uid`, `uidvalidity?` | `{"command", "folder", "uid", "from", "recipients", "sent", "copy", "answered", "draft"}` |
+| `mail.draft.send` | `uid`, `uidvalidity?` | `{"command", "folder", "uid", "from", "recipients", "sent", "copy", "answered", "draft"}` (see *Drafts*) |
 | `mail.draft.discard` | `uid`, `uidvalidity?` | `{"command", "folder", "uid", "removed"}` |
 | `mail.mark` | `uids`, `folder?`, `uidvalidity?`, `read?`, `flagged?`, `keywords?`, `no_keywords?` | `{"command", "folder", "added", "removed"}` |
 | `mail.move` | `uid` or `uids`, `destination`, `folder?`, `uidvalidity?`, `max_messages?` | `{"command", "folder", "destination", "uid", "moved"}`; for `uids`, `uid` gives way to `uids` |
@@ -772,16 +772,19 @@ too.** What differs:
 [*Output for scripts*][scripting].
 
 * **To save**, give whichever of a new message's parameters you have; each is
-  as in *Sending a new message*, and at least one of `text`, `subject`, and the
-  recipients must hold something (`draft_empty`). Saving is not something to
-  ask the user about: execute the plan at once.
+  as in *Sending a new message*, and at least one of `text`, `subject`, and
+  the recipients must hold something (`draft_empty`). None may hold U+FFFD,
+  since such a draft is never sent (`draft_characters`). Saving is not
+  something to ask the user about: execute the plan at once.
 * **To save it again, give the earlier copy's `uid` as `replaces`**, with its
   `uidvalidity`. A parameter you leave out keeps what that copy has, and an
   empty list or string clears it. The result's `uid` is the draft's from then
-  on, and the earlier `uid` is gone. `replaced` is `null` for a new draft, and
-  otherwise `{"removed", "reason", "error"}`. Where `removed` is `false`, the
-  earlier copy is still there, and where it is `null` it may be. The draft was
-  saved all the same.
+  on. `replaced` is `null` for a new draft, and otherwise `{"removed",
+  "reason", "error"}`. `removed` is `true` only where this save removed the
+  earlier copy. Where it is `null`, that copy may still be there. Where it is
+  `false`, that copy is still there, unless `reason` is `already_gone`: then
+  something else removed it since the plan was made, and may have saved a
+  draft of its own. The draft was saved all the same.
 * **For a reply, give the message's UID as `answers`**, and its `folder`, on
   the first save only. `to` and `subject` then default to what a reply would
   have, and nothing is quoted: `mail.reply.start` gives the quoted text.
@@ -791,12 +794,20 @@ too.** What differs:
 * **To resume**, fill a form from `mail.draft.show`. Show the user what is in
   `lost`: a draft where `any` is true is not removed by a save or a send, and
   one where `sendable` is false is refused by `mail.draft.send.plan`
-  (`draft_incomplete`).
+  (`draft_incomplete`). Say too where `marked_as_draft` is false: the message
+  may be one the user received, and a save over it leaves it there.
 * **`mail.draft.send` sends what is stored.** Save an edited draft first. All
   that *Sending a reply* says of the plan, `sent`, the `message_sent` event,
-  and cancelling holds here too. The result's `draft` is `{"removed", "reason",
-  "error"}`, as `replaced` is. **Where `removed` is not `true`, the message was
-  still sent**: say so, and do not offer to send the draft again.
+  and cancelling holds here too. Where the plan's `from` has `configured`
+  false, the address comes from the draft and not from the settings: say so
+  before you ask. Where `copy` has a `reason`, no copy will be kept, so a
+  second send of the draft could not be caught: say that too.
+* **After the send**, the result's `draft` is `{"removed", "reason", "error",
+  "notice"}`, the first three as in `replaced`. **Whatever they say, the
+  message was sent.** Where the draft is still there, or may be, `notice` is
+  the text to show the user, which says not to send it again; otherwise it is
+  `null`. A `reason` of `no_copy_kept` means that the copy in the sent folder
+  failed or is not known to be there, so the draft was left as the only one.
 * **`mail.draft.discard` deletes a draft for good**, so ask the user first.
 
 ## The password

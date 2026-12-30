@@ -4597,7 +4597,7 @@ def cmd_draft_save(args) -> int:
         print_answers(plan.message)
 
         if earlier is not None:
-            print_losses(plan.losses)
+            print_earlier_losses(plan.losses)
             print(
                 f"Draft {earlier.uid}, the earlier copy, "
                 f"{describe_removal(earlier)}."
@@ -4611,12 +4611,28 @@ def cmd_draft_save(args) -> int:
 
             return 0
 
-        result = utilities.drafts.execute_save(sessions, plan)
+        args.interrupted = f"The draft may have been saved in {folder!r}."
+
+        if earlier is not None:
+            args.interrupted += (
+                f" The earlier copy, draft {earlier.uid}, was left as it was."
+            )
+
+        def saved(uid: int) -> None:
+            args.interrupted = f"The draft was saved, as draft {uid}."
+
+            if earlier is not None:
+                args.interrupted += (
+                    f" The earlier copy, draft {earlier.uid}, may still be "
+                    f"in {folder!r}."
+                )
+
+        result = utilities.drafts.execute_save(sessions, plan, saved)
 
     print(f"Saved as draft {result.uid} in {folder!r}.")
 
     if earlier is not None and result.replaced is not None:
-        report_removal(result.replaced, earlier.uid)
+        report_removal(result.replaced, earlier)
 
     return 0
 
@@ -4669,7 +4685,8 @@ def cmd_draft_discard(args) -> int:
 
             return 0
 
-        question = f"PERMANENTLY DELETE {where}? This cannot be undone"
+        doubt = "" if draft.marked else ", which is not marked as a draft"
+        question = f"PERMANENTLY DELETE {where}{doubt}? This cannot be undone"
 
         if not confirm(question, args.yes):
             print("Aborted; nothing was changed.")
@@ -4688,7 +4705,21 @@ def print_draft(draft) -> None:
     """Print a stored draft in full, and what its fields leave out."""
     print_outgoing(draft)
     print_answers(draft)
-    print_losses(draft.losses)
+    print_losses(
+        draft.losses,
+        "It has formatting, such as bold text, which mailctl cannot save or "
+        "send.",
+    )
+    print_unmarked(draft)
+
+
+# ----------------------------------------------------------------------------
+def print_unmarked(draft) -> None:
+    """Say where a message in the drafts folder is not marked as a draft."""
+    if not draft.marked:
+        print(
+            "It is not marked as a draft, so it may be a message you received."
+        )
 
 
 # ----------------------------------------------------------------------------
@@ -4705,16 +4736,30 @@ def print_answers(message) -> None:
     elif message.in_reply_to:
         print(
             f"It is a reply to {safe_line(message.in_reply_to)}, a message "
-            f"mailctl does not know the place of."
+            f"mailctl cannot find."
         )
 
 
 # ----------------------------------------------------------------------------
-def print_losses(losses) -> None:
-    """Say what a stored draft holds that mailctl cannot carry over."""
+def file_name(item) -> str:
+    """An attached file's name, or its kind where it has none."""
+    return safe_line(item.name or f"(no name, {item.content_type})")
+
+
+# ----------------------------------------------------------------------------
+def print_losses(losses, formatting: str) -> None:
+    """Say what a stored draft holds that mailctl cannot carry over;
+    ``formatting`` is what to say of that."""
+    if losses.too_deep:
+        print(
+            "Its text and any attached files cannot be read: its parts are "
+            "inside one another too many times."
+        )
+
     for item in losses.attachments:
-        name = safe_line(item.name) or "(no name)"
-        print(f"It holds an attached file mailctl cannot keep: {name}")
+        print(
+            f"It holds an attached file mailctl cannot keep: {file_name(item)}"
+        )
 
     for field, text in losses.unreadable:
         print(
@@ -4726,7 +4771,7 @@ def print_losses(losses) -> None:
         print("Some of its characters cannot be read.")
 
     if losses.formatting:
-        print("It has formatting, which mailctl drops: only the text is kept.")
+        print(formatting)
 
     if losses.headers:
         print(
@@ -4736,17 +4781,60 @@ def print_losses(losses) -> None:
 
 
 # ----------------------------------------------------------------------------
+def print_earlier_losses(losses) -> None:
+    """Say what the earlier copy of a draft holds that the new one, just
+    shown, does not."""
+    for item in losses.attachments:
+        print(
+            f"The earlier copy holds an attached file, which is not in this "
+            f"draft: {file_name(item)}"
+        )
+
+    for field, text in losses.unreadable:
+        print(
+            f"The earlier copy holds an address mailctl cannot read, in "
+            f"{field.title()}: {safe_line(text)}"
+        )
+
+    if losses.characters:
+        print("Some characters in the earlier copy cannot be read.")
+
+    if losses.formatting:
+        print(
+            "The earlier copy has formatting, such as bold text, which is "
+            "not in this draft."
+        )
+
+    if losses.headers:
+        print(
+            f"The earlier copy has headers another program wrote, which are "
+            f"not in this draft: {safe_line(', '.join(losses.headers))}"
+        )
+
+
+# ----------------------------------------------------------------------------
 def print_draft_send(plan) -> None:
     """Print a draft in full, then what sending it will do."""
     print(f"Draft {plan.draft.uid} in {safe_line(plan.draft.folder)!r}:")
     print_outgoing(plan.message)
     print_answers(plan.message)
-    print_losses(plan.draft.losses)
+    print_losses(
+        plan.draft.losses,
+        "It has formatting, such as bold text, which will not be sent: only "
+        "the plain text goes.",
+    )
+    print_unmarked(plan.draft)
 
     if not plan.message.subject:
         print("The message has no subject.")
 
     print_from_and_copy(plan, choose=False)
+
+    if plan.send.copy.reason:
+        print(
+            "With no copy to look for, mailctl cannot tell whether this "
+            "draft was sent before."
+        )
 
     original, reason = plan.send.answered.original, plan.send.answered.reason
 
@@ -4763,6 +4851,14 @@ def print_draft_send(plan) -> None:
     print_caution(plan.sender.send_as)
     print_recipients("message", plan.message)
 
+    # Last, since anybody who can put a message in the folder can write it.
+    if not plan.sender.send_as.configured:
+        warn(
+            f"the From address, {safe_line(str(plan.message.sender))}, comes "
+            f"from the draft, not from your settings. Check that it is one "
+            f"you mean to send from."
+        )
+
 
 # ----------------------------------------------------------------------------
 def describe_removal(removal) -> str:
@@ -4771,19 +4867,34 @@ def describe_removal(removal) -> str:
         return f"will be removed from {safe_line(removal.folder)!r}"
 
     return (
-        f"will stay in {safe_line(removal.folder)!r}: {KEPT[removal.reason]}"
+        f"will stay in {safe_line(removal.folder)!r}: "
+        f"{json_output.DRAFT_KEPT[removal.reason]}"
     )
 
 
 # ----------------------------------------------------------------------------
-def report_removal(removal, uid: int) -> None:
-    """Say what became of an earlier copy, draft ``uid``, once the new one is
-    saved. A failure is a warning: the draft was saved."""
+def report_removal(removal, plan) -> None:
+    """Say what became of an earlier copy, by its ``plan``, once the new one
+    is saved. One that is still there is a warning: the draft was saved."""
     if removal.error is not None:
         warn(error_text(removal.error))
 
     elif removal.removed:
-        print(f"Removed draft {uid}, the earlier copy.")
+        print(f"Removed draft {plan.uid}, the earlier copy.")
+
+    elif removal.reason == utilities.drafts.ALREADY_GONE:
+        warn(
+            f"draft {plan.uid}, the earlier copy, was already gone. Another "
+            f"mail program may have saved the draft again, so look for a "
+            f"second one."
+        )
+
+    else:
+        warn(
+            f"the draft was saved, and draft {plan.uid}, the earlier copy, "
+            f"is still in {safe_line(plan.folder)!r}: "
+            f"{json_output.DRAFT_KEPT[removal.reason]}"
+        )
 
 
 # ----------------------------------------------------------------------------
@@ -4876,7 +4987,7 @@ def send_once(
             f"Sent from {sender} to {whom}.",
             result,
             plan.send.answered.original,
-            removal,
+            None if removal is None else (plan.removal, removal),
         )
 
     return 0
@@ -5168,12 +5279,13 @@ def describe_from_choice(choice) -> str:
 
 
 # ----------------------------------------------------------------------------
-def report_sent(sent: str, result, original, removal=None) -> None:
+def report_sent(sent: str, result, original, draft=None) -> None:
     """Say ``sent``, that the message was, then what became of its copy, of
     the mark on ``original``, the message it answers, if any, and of the
-    draft it was, by ``removal``. A failure of any is a warning, not a
-    failure of the command, and its text opens by saying the message was
-    sent.
+    ``draft`` it was, as the plan to remove it and the result. A failure of
+    any is a warning, not a failure of the command, and its text opens by
+    saying the message was sent. So is a draft that is still there, whatever
+    the reason: it could be sent again.
 
     Neither stream's failing raises, or keeps the other from being written.
     """
@@ -5181,8 +5293,8 @@ def report_sent(sent: str, result, original, removal=None) -> None:
     done = [sent]
     failed = [
         error_text(part.error)
-        for part in (copy, answered, removal)
-        if part is not None and part.error is not None
+        for part in (copy, answered)
+        if part.error is not None
     ]
 
     if copy.kept:
@@ -5191,8 +5303,17 @@ def report_sent(sent: str, result, original, removal=None) -> None:
     if answered.marked:
         done.append(f"Marked message {original.uid} as answered.")
 
-    if removal is not None and removal.removed:
-        done.append("Removed the draft.")
+    if draft is not None:
+        plan, removal = draft
+
+        if removal.removed:
+            done.append("Removed the draft.")
+
+        elif left := json_output.draft_left(plan, removal):
+            failed.append(left)
+
+        else:
+            done.append("The draft was already gone.")
 
     try:
         print("\n".join(done), flush=True)
@@ -5239,13 +5360,6 @@ NO_COPY = {
 NO_MARK = {
     utilities.send.MARK_UNSUPPORTED: "the mail host cannot mark messages",
     utilities.send.ORIGINAL_UNKNOWN: "mailctl does not know where it is",
-}
-
-# Why a stored draft will not be removed, by the plan's reason.
-KEPT = {
-    utilities.drafts.HOLDS_MORE: "it holds something mailctl cannot keep",
-    utilities.drafts.REMOVE_UNSUPPORTED: "the mail server cannot remove one "
-    "message alone",
 }
 
 # What a host's documentation can say against sending as an address. It is
@@ -6196,7 +6310,7 @@ def build_parser(
         "option you leave out keeps what the earlier one has, and that one "
         "is removed once the new one is safely saved. An earlier draft that "
         "holds something mailctl cannot keep, such as an attached file, is "
-        "not removed. It does not ask to confirm.",
+        "not removed. This command does not ask to confirm.",
     )
     save.add_argument(
         "--to",
@@ -6289,11 +6403,12 @@ def build_parser(
         "the message it answers, if any, is marked as answered, and the "
         "draft is removed. Then --dry-run stops, or you are asked to confirm "
         "(--yes skips the question). A draft with attached files, or with an "
-        "address mailctl cannot read, is refused, and so is one that is in "
-        "the sent folder already. The message is sent once and never tried "
-        "again. Exit status 0 means it was sent, that you answered no, or "
-        "that this was a dry run. After any other status, read the error "
-        "before running it again: the message may have been sent.",
+        "address or a character mailctl cannot read, is refused, and so is "
+        "one that is in the sent folder already. The message is sent once "
+        "and never tried again. Exit status 0 means it was sent, that you "
+        "answered no, or that this was a dry run. After any other status, "
+        "read the error before running it again: the message may have been "
+        "sent.",
     )
     add_draft_uid(send_draft, offer)
     send_draft.set_defaults(handler=cmd_draft_send, sending=NOTHING_SENT)
@@ -7528,7 +7643,9 @@ def main(argv: list[str] | None = None) -> int:
 
         else:
             # A bare "Interrupted." would invite sending a message again.
-            said = getattr(args, "sending", "")
+            said = getattr(args, "sending", "") or getattr(
+                args, "interrupted", ""
+            )
 
             with contextlib.suppress(OSError):
                 print(f"\nInterrupted. {said}".rstrip(), file=sys.stderr)
@@ -8119,14 +8236,17 @@ ERROR_TEXT = {
     "noop_failed": lambda message, _: message,
     "nothing_to_change": lambda message, _: message,
     "draft_already_sent": lambda message, _: (
-        f"{message}. 'mailctl mail draft discard' deletes the draft."
+        f"{message}. Compare the two, with 'mailctl mail view' and 'mailctl "
+        f"mail draft show', before you discard the draft."
     ),
+    "draft_characters": lambda message, _: message,
     "draft_empty": lambda message, _: (
         f"{message} -- use --text, --subject, or --to"
     ),
     "draft_incomplete": lambda message, _: message,
     "draft_not_removed": lambda message, _: message,
     "draft_removal_unconfirmed": lambda message, _: message,
+    "draft_too_deep": lambda message, _: message,
     "draft_unconfirmed": lambda message, _: message,
     "remove_failed": lambda message, _: message,
     "remove_not_kept": lambda message, _: message,

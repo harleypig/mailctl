@@ -7,6 +7,7 @@ exit: 0
     "folder": "Drafts",
     "uid": 2,
     "uidvalidity": 1727000000,
+    "marked_as_draft": false,
     "from": {
       "name": "",
       "address": "user@example.com"
@@ -38,6 +39,7 @@ exit: 0
       ],
       "formatting": false,
       "characters": false,
+      "too_deep": false,
       "headers": [
         "X-Other"
       ]

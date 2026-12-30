@@ -9,6 +9,7 @@ exit: 0
     "folder": "Drafts",
     "uid": 1,
     "uidvalidity": 1727000000,
+    "marked_as_draft": true,
     "from": {
       "address": "user@example.com",
       "own": true,
@@ -58,6 +59,7 @@ exit: 0
       "unreadable": [],
       "formatting": false,
       "characters": false,
+      "too_deep": false,
       "headers": []
     }
   }

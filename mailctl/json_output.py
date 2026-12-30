@@ -24,7 +24,7 @@ from pathlib import Path
 from . import MailctlError
 from .config import CONNECTION_SETTINGS, Secret
 from .criteria import dump_filter
-from .utilities import events, migration, rules, send
+from .utilities import drafts, events, migration, rules, send
 from .utilities.about import About
 from .utilities.reports import TIME_FORMAT
 
@@ -386,6 +386,18 @@ SENT_DRAFT_UNKNOWN = (
 )
 SENT = "The message was sent: do not send it again."
 
+# Why a stored draft is left where it is, by the reason in its removal's plan
+# or result.
+DRAFT_KEPT = {
+    drafts.HOLDS_MORE: "it holds something mailctl cannot keep",
+    drafts.NOT_MARKED: "it is not marked as a draft, so it may be a message "
+    "you received",
+    drafts.REMOVE_UNSUPPORTED: "the mail server cannot remove one message "
+    "alone",
+    drafts.NO_COPY_KEPT: "no copy of the message is known to have been kept, "
+    "so mailctl did not remove it",
+}
+
 # An error that already says so of the message. One that says it of a login
 # does not.
 _SAYS_NOTHING_SENT = re.compile(
@@ -418,6 +430,24 @@ def send_failure(
         return message, False
 
     return f"{message}{stop} {NOTHING_SENT}", False
+
+
+# ----------------------------------------------------------------------------
+def draft_left(plan, removal) -> str | None:
+    """What to tell a user whose draft was sent and may still be in its
+    folder, or None where it is not. ``removal`` is what became of ``plan``,
+    a ``RemovalPlan``."""
+    if removal.removed or removal.reason == drafts.ALREADY_GONE:
+        return None
+
+    text = (
+        str(removal.error).rstrip(".")
+        if removal.error is not None
+        else f"the message was sent, and draft {plan.uid} is still in "
+        f"{plan.folder!r}: {DRAFT_KEPT[removal.reason]}"
+    )
+
+    return f"{text}. Do not send the draft again."
 
 
 # ----------------------------------------------------------------------------
@@ -1444,6 +1474,7 @@ def _draft(record) -> dict:
         "folder": record.folder,
         "uid": record.uid,
         "uidvalidity": record.uidvalidity,
+        "marked_as_draft": record.marked,
         "from": sender,
         **_draft_fields(record),
         "lost": _lost(record.losses),
@@ -1495,6 +1526,7 @@ def _lost(losses) -> dict:
         ],
         "formatting": losses.formatting,
         "characters": losses.characters,
+        "too_deep": losses.too_deep,
         "headers": list(losses.headers),
     }
 
@@ -1528,14 +1560,16 @@ def draft_save_plan(record) -> dict:
 def draft_send_plan(record) -> dict:
     """``mail draft send``: the whole message, and what sending it will do.
     ``draft``'s ``reason`` is null where the stored draft will be removed,
-    and otherwise says why not. The rest is as in ``mail reply``'s plan and
-    ``mail draft show``."""
+    and otherwise says why not. ``from``'s ``configured`` is false where the
+    address is the draft's alone and not in the settings. The rest is as in
+    ``mail reply``'s plan and ``mail draft show``."""
     return plan(
         "mail draft send",
         changes=True,
         folder=record.draft.folder,
         uid=record.draft.uid,
         uidvalidity=record.draft.uidvalidity,
+        marked_as_draft=record.draft.marked,
         **{"from": _from_choice(record.sender)},
         **_draft_fields(record.message),
         copy=_copy_plan(record.send.copy),
@@ -2006,7 +2040,8 @@ def draft_save_result(record) -> dict:
 def draft_send_result(record, result, removal) -> dict:
     """What ``mail draft send`` did. To have one is to know the message was
     sent. ``copy`` and ``answered`` are as in :func:`reply_result`, and
-    ``draft`` is what became of the stored draft."""
+    ``draft`` is what became of the stored draft, with in ``notice`` what to
+    tell the user where it may still be there (:func:`draft_left`)."""
     return _document(
         result={
             "command": "mail draft send",
@@ -2017,7 +2052,10 @@ def draft_send_result(record, result, removal) -> dict:
             "sent": True,
             "copy": _copy_result(result.copy),
             "answered": _answered_result(result.answered),
-            "draft": _removal_result(removal),
+            "draft": {
+                **_removal_result(removal),
+                "notice": draft_left(record.removal, removal),
+            },
         }
     )
 
@@ -2037,9 +2075,9 @@ def draft_discard_result(record) -> dict:
 
 # ----------------------------------------------------------------------------
 def _removal_result(removal) -> dict:
-    """``removed`` is null where nobody knows. ``reason`` is null where the
-    draft was removed, and otherwise the plan's reason, or the code of
-    ``error``."""
+    """``removed`` is true only where this removed the draft, and null where
+    nobody knows. ``reason`` is null where it was removed, and otherwise as in
+    ``RemovalResult``."""
     return {
         "removed": removal.removed,
         "reason": removal.reason or None,

@@ -159,6 +159,14 @@ def test_a_saved_reply_reads_back_as_it_was_written(drafts, text):
     assert found["lost"]["any"] is False
     assert found["lost"]["headers"] == []
 
+    do(drafts, "save", "--replace", str(uid), "--text", text("Nein.\n"))
+
+    (again,) = uids(drafts)
+    kept = show(drafts, again)
+
+    for field in ("in_reply_to", "references", "answers", "headers"):
+        assert kept[field] == found[field]
+
 
 # ----------------------------------------------------------------------------
 def ask_beside(account) -> tuple[str, str]:
@@ -249,12 +257,13 @@ def test_a_draft_not_removed_after_the_send_is_said_to_be_sent(
     assert (
         "may still be there" if removed is None else "is still there"
     ) in result.err
-    assert f"message {uid} in {DRAFTS!r}" in result.err
+    assert f"draft {uid} in {DRAFTS!r}" in result.err
+    assert "Do not send the draft again." in result.err
     assert uids(drafts) == [uid]
 
     again = do(drafts, "send", str(uid), "--yes", code=1)
 
-    assert "has been sent before" in again.err
+    assert "seems to have been sent already" in again.err
     assert sends == [drafts.user]
     assert len(received(drafts, recipient, subject)) == 1
 
@@ -276,7 +285,9 @@ def test_a_failure_between_the_two_steps_leaves_two_copies(
         )
 
     assert "the draft was saved, but" in result.err
-    assert f"message {first} in {DRAFTS!r}, is still there" in result.err
+    assert (
+        f"the earlier copy, draft {first} in {DRAFTS!r}, is still there"
+    ) in result.err
     assert [show(drafts, uid)["body"] for uid in uids(drafts)] == [
         "first\n",
         "new\n",
@@ -304,6 +315,7 @@ def test_a_refused_save_leaves_the_earlier_copy(drafts, text, monkeypatch):
             code=1,
         )
 
+    assert "the draft was not saved" in result.err
     assert "was left as it was" in result.err
     assert held(drafts, DRAFTS) == before
 
@@ -407,7 +419,7 @@ def test_a_draft_mailctl_cannot_hold_whole_is_never_removed(
 
     result = do(drafts, "save", "--replace", str(uid), "--text", text("y\n"))
 
-    assert "an attached file mailctl cannot keep: a.pdf" in result.out
+    assert "an attached file, which is not in this draft: a.pdf" in result.out
     assert "will stay" in result.out
     assert uids(drafts) == [uid, uid + 1]
 
@@ -416,6 +428,162 @@ def test_a_draft_mailctl_cannot_hold_whole_is_never_removed(
     assert "nothing was sent" in refused.err
     assert sends == []
     assert uids(drafts) == [uid, uid + 1]
+
+
+# The file is beside the HTML, in the half mailctl does not read.
+IN_THE_RICH_HALF = """\
+--b
+Content-Type: text/plain
+
+See the contract.
+--b
+Content-Type: multipart/mixed; boundary=m
+
+--m
+Content-Type: text/html
+
+<p>See the contract.</p>
+--m
+Content-Type: application/pdf; name=contract.pdf
+Content-Disposition: attachment; filename=contract.pdf
+Content-Transfer-Encoding: base64
+
+AAAA
+--m--
+--b--
+"""
+
+
+# ----------------------------------------------------------------------------
+def test_a_file_beside_the_html_stops_the_send(drafts, sends):
+    """Red if the text goes without it, as if it were formatting."""
+    uid = by_another_program(
+        drafts, "multipart/alternative; boundary=b", IN_THE_RICH_HALF
+    )
+
+    refused = do(drafts, "send", str(uid), "--yes", code=1)
+
+    assert "attached files" in refused.err
+    assert "contract.pdf" in do(drafts, "show", str(uid)).out
+    assert sends == []
+
+
+# ----------------------------------------------------------------------------
+def in_html(account, recipient: str, subject: str, ident: str) -> int:
+    """Another program's draft, which stays once it is sent."""
+    head = [f"From: {account.user}", f"To: {recipient}"]
+    head += [f"Subject: {subject}", "Content-Type: text/html"]
+    head += [f"Message-ID: {ident}"] if ident else []
+
+    return account.append(
+        DRAFTS,
+        "\r\n".join([*head, "", "<p>Hi.</p>", ""]).encode(),
+        [b"\\Draft"],
+    )
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "ident",
+    ["", "<=?utf-8?q?a?=@x.example>", "<{1}(a)@x.example>", "<a@x.example>"],
+    ids=["none", "encoded-word", "braces", "plain"],
+)
+def test_a_draft_that_stays_is_not_sent_twice(drafts, sends, ident):
+    """Red if a Message-ID that is missing, or that a search cannot carry,
+    lets a second send through."""
+    recipient, subject = new_user(), f"twice {uuid.uuid4().hex}"
+    uid = in_html(drafts, recipient, subject, ident)
+
+    first = do(drafts, "send", str(uid), "--yes")
+
+    assert "Do not send the draft again." in first.err
+
+    second = do(drafts, "send", str(uid), "--yes", code=1)
+
+    assert "seems to have been sent already" in second.err
+    assert sends == [drafts.user]
+    assert len(received(drafts, recipient, subject)) == 1
+
+
+# ----------------------------------------------------------------------------
+def test_with_no_sent_folder_both_warnings_are_given(account, sends):
+    """Nothing can catch a second send, so it is said before and after."""
+    with account.imap() as client:
+        client.create_folder(DRAFTS)
+
+    uid = in_html(account, new_user(), "no sent", "<n@x.example>")
+
+    result = do(account, "send", str(uid), "--yes")
+
+    assert "cannot tell whether this draft was sent before" in result.out
+    assert "Do not send the draft again." in result.err
+    assert uids(account) == [uid]
+    assert sends == [account.user]
+
+
+# ----------------------------------------------------------------------------
+def test_a_draft_stays_where_the_server_refuses_the_copy(
+    drafts, sends, text, monkeypatch
+):
+    """Red if the only copy of the text is removed."""
+    options = ("--to", new_user(), "--subject", "full")
+    do(drafts, "save", *options, "--text", text("x\n"))
+    (uid,) = uids(drafts)
+
+    def refuse(*_, **__):
+        raise IMAPClientError("NO [OVERQUOTA] full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(IMAPClient, "append", refuse)
+        result = do(drafts, "send", str(uid), "--yes")
+
+    assert "no copy was kept" in result.err
+    assert f"draft {uid} is still in {DRAFTS!r}" in result.err
+    assert "Do not send the draft again." in result.err
+    assert (uids(drafts), uids(drafts, SENT)) == ([uid], [])
+    assert sends == [drafts.user]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("action", ["show", "send", "discard", "save"])
+def test_a_uid_from_another_numbering_is_refused(drafts, text, action):
+    """Red if ``--uidvalidity`` is taken and not used."""
+    do(drafts, "save", "--subject", "One", "--text", text("first\n"))
+    before = held(drafts, DRAFTS)
+    (uid,) = uids(drafts)
+    named = ("--replace", str(uid)) if action == "save" else (str(uid),)
+
+    refused = do(drafts, action, *named, "--uidvalidity", "1", code=1)
+
+    assert "renumbered" in refused.err
+    assert held(drafts, DRAFTS) == before
+
+
+# ----------------------------------------------------------------------------
+def test_saving_over_a_received_message_keeps_it(drafts, text):
+    uid = drafts.append(DRAFTS, b"Subject: received\r\n\r\nx\r\n")
+
+    result = do(drafts, "save", "--replace", str(uid), "--text", text("y\n"))
+
+    assert "is not marked as a draft" in result.err
+    assert uid in uids(drafts)
+
+
+# ----------------------------------------------------------------------------
+def test_a_draft_nested_too_deep_can_still_be_discarded(drafts):
+    body = "".join(
+        f"--b{n}\nContent-Type: multipart/mixed; boundary=b{n + 1}\n\n"
+        for n in range(1500)
+    )
+    uid = by_another_program(drafts, "multipart/mixed; boundary=b0", body)
+
+    refused = do(drafts, "show", str(uid), code=1)
+
+    assert "too many times" in refused.err
+
+    do(drafts, "discard", str(uid), "--yes")
+
+    assert uids(drafts) == []
 
 
 # ----------------------------------------------------------------------------
@@ -471,6 +639,7 @@ def test_without_uidplus_nothing_is_removed(drafts, sends, text, monkeypatch):
 
     assert "nothing was removed" in refused.err
     assert "The draft will stay" in sent.out
+    assert f"draft {uid} is still in {DRAFTS!r}" in sent.err
     assert sends == [drafts.user]
     assert uids(drafts) == [other, uid]
 
@@ -499,7 +668,12 @@ def test_the_api_saves_resumes_and_sends_a_draft(drafts, api):
 
     assert second["replaced"]["removed"] is True
     assert shown["result"]["draft"]["body"] == "one\n"
-    assert sent["draft"] == {"removed": True, "reason": None, "error": None}
+    assert sent["draft"] == {
+        "removed": True,
+        "reason": None,
+        "error": None,
+        "notice": None,
+    }
     assert uids(drafts) == []
     assert len(received(drafts, recipient, subject)) == 1
 
