@@ -224,6 +224,32 @@ async def test_no_providers_word_is_shown(scene, monkeypatch):
 
 
 # ----------------------------------------------------------------------------
+def test_the_readme_lists_every_key_of_a_draft():
+    """Check 81 of ``design/reply.md``, for the keys of 5.13. Break: take a
+    row out of its tables."""
+    readme = Path(__file__).parents[1] / "README.md"
+    text = readme.read_text(encoding="utf-8")
+    form = text.partition("### The form of a new message or a reply")[2]
+    folder = text.partition("### Mail, in the drafts folder")[2]
+
+    assert "| `Ctrl+D` |" in form.partition("### ")[0]
+
+    for key in ("e", "D", "Shift+Delete"):
+        assert f"`{key}`" in folder.partition("### ")[0], key
+
+    for popup, key in (
+        ("Keep this message, Keep this reply", "s"),
+        ("Keep this message, Keep this reply", "d"),
+        ("Delete the draft too", "k"),
+        ("Delete the draft too, Delete this draft", "Y"),
+        ("Save without this", "y"),
+        ("Quitting with something written", "s"),
+        ("Quitting with something written", "d"),
+    ):
+        assert f"| {popup} | `{key}` |" in text, (popup, key)
+
+
+# ----------------------------------------------------------------------------
 async def test_a_draft_through_the_real_api(tmp_path):
     """DR65. The API is mailctl's own; its mailbox is held in memory."""
     state = tmp_path / "state.json"

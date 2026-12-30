@@ -171,7 +171,9 @@ In the list or the message, instead of what they do elsewhere:
 | `Left`, `Right` | Opens the message before or after; `Right` on the last one lists more |
 | `h` | Shows every header of the message, or the short list again |
 
-### The form of a new message, a reply or a draft
+### The form of a new message or a reply
+
+A draft opens in the same form.
 
 | Key | Does |
 |-----|------|
