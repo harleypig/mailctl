@@ -6224,6 +6224,8 @@ def test_a_reply_is_sent_once_as_planned(start, extra, sender, cc):
         ({"headers": [f"X-A={SENTINEL}\r\nBcc: a"]}, "added_header_invalid"),
         ({"headers": [f"X\nBcc: {SENTINEL}=a"]}, "added_header_invalid"),
         ({"headers": [f"Bcc={SENTINEL}"]}, "added_header_invalid"),
+        ({"headers": [f"{SENTINEL}=="]}, "added_header_invalid"),
+        ({"headers": [f"Content-{SENTINEL}=x"]}, "added_header_invalid"),
         ({"to": []}, "no_recipients"),
         ({"text": "\n", "quote": False}, "text_empty"),
     ],
@@ -6239,6 +6241,25 @@ def test_a_reply_plan_refuses_what_the_cli_refuses(start, extra, code):
 
     assert refusal(response)["code"] == code
     nowhere(client, b"", SENTINEL)
+
+
+# ----------------------------------------------------------------------------
+def test_bcc_does_not_stand_in_for_whom_a_reply_answers(start):
+    """Red if a reply whose original has no author mailctl can read goes to
+    Bcc alone. A client that gives an empty ``to`` has chosen that."""
+    broken = QUOTE_MAIL.replace("<ann@shop.example>", "<ann at broken>")
+    client = initialized(start, **{**REPLYING, "messages": {"4": broken}})
+    asked = {"uid": 4, "text": TEXT, "bcc": ["eve@hidden.example"]}
+
+    refused = refusal(client.request("mail.reply.plan", asked))
+
+    assert refused["code"] == "no_recipients"
+
+    planned = client.request("mail.reply.plan", {**asked, "to": []})
+    plan = planned["result"]["document"]["plan"]
+
+    assert (plan["to"], plan["cc"]) == ([], [])
+    assert [person["address"] for person in plan["bcc"]] == asked["bcc"]
 
 
 # ----------------------------------------------------------------------------
@@ -6956,6 +6977,8 @@ def test_a_new_message_is_sent_once_as_planned(start, sender):
         ({"headers": [f"X-A={SENTINEL}\r\nBcc: a"]}, "added_header_invalid"),
         ({"headers": [f"X\nBcc: {SENTINEL}=a"]}, "added_header_invalid"),
         ({"headers": [f"Bcc={SENTINEL}"]}, "added_header_invalid"),
+        ({"headers": [f"{SENTINEL}=="]}, "added_header_invalid"),
+        ({"headers": [f"Content-{SENTINEL}=x"]}, "added_header_invalid"),
         ({"to": ["ann@shop.example, "]}, "recipient_unreadable"),
     ],
 )

@@ -159,9 +159,11 @@ def plan_reply(
 
     Refused before anything is read where ``text`` is blank, ``sender`` is
     no address, a recipient or a header given cannot be read, or neither
-    ``to``, where given, nor ``bcc`` names anybody. An error finding the
-    folder for the copy is raised, so that a message never goes out with its
-    copy silently given up.
+    ``to``, where given, nor ``bcc`` names anybody. Refused too where
+    ``to`` is not given and the original names nobody to answer, whoever is
+    in ``bcc``: the original would be marked as answered with nobody
+    answered. An error finding the folder for the copy is raised, so that a
+    message never goes out with its copy silently given up.
     """
     require_capability(session, "send")
 
@@ -216,6 +218,14 @@ def plan_reply(
         quote=quote,
         headers=added,
     )
+
+    if to is None and not message.to and not message.cc:
+        raise MailctlError(
+            "the message has nobody to go to",
+            code="no_recipients",
+            fields={"unreadable": message.unreadable},
+        )
+
     goes_to = {recipient.lower() for recipient in message.recipients}
     header = next(
         (

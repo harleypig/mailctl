@@ -405,26 +405,31 @@ them.** The copy kept in your sent folder does, in a Bcc line, so that you can
 see later who got it. What mailctl shows before you confirm names them too.
 Someone who is also in To or Cc stays there, where everyone sees them, and is
 not in Bcc. With `--bcc` you may leave out `--to`: the message then has no To
-line, and mailctl says so first.
+line. Where it has no Cc either, mailctl says so first.
 
 **`--header 'NAME=VALUE'` adds a header**, and what mailctl shows before you
-confirm lists each one. Everything after the first `=` is the value. You can
-give a name more than once, apart from `Reply-To`, whose value is read as
-addresses. Repeated spaces in a value become one. These are refused, with exit
-status 2 and nothing sent:
+confirm lists each one. A `Reply-To` is shown again just before the question,
+since it changes where answers go. Everything after the first `=` is the
+value. You can give a name more than once, apart from `Reply-To`, whose value
+is read as addresses. Repeated spaces in a value become one. These are
+refused, with exit status 2 and nothing sent:
 
 * a header that is mailctl's to write: `From`, `Sender`, `To`, `Cc`, `Bcc`,
   `Subject`, `Date`, `Message-ID`, `In-Reply-To`, `References`,
   `MIME-Version`, and any `Content-` header. Several have options of their
   own.
 * a header only a mail server should write: `Received`, `Return-Path`,
-  `DKIM-Signature`, `Authentication-Results`, and any `ARC-` or `Resent-`
-  header.
-* a value that is empty, or holds a line break or another control character,
-  and a name that cannot be a header's.
+  `Delivered-To`, `Envelope-To`, `X-Original-To`, `Received-SPF`,
+  `DKIM-Signature`, `DomainKey-Signature`, `Authentication-Results`, and any
+  `ARC-` or `Resent-` header.
+* one that is not `NAME=VALUE`, or has a name no header can have.
+* a value that is empty or only `=`, or holds a line break or another control
+  character.
+* a second `Reply-To`, or one with an address mailctl cannot read.
 
-The error says which header by its place, such as `added header 2`, and does
-not repeat its value.
+The error says which header by its place, such as `added header 2`. It names
+the header only where mailctl knows the whole name, and never repeats a value,
+in case what you typed was a password meant for another option.
 
 **An address mailctl cannot read stops the message, and nothing is sent.** The
 error says which one by its place, such as `To address 2`, counted across
@@ -476,11 +481,13 @@ your mailbox's own, those in `send_as`, and the one the message was sent to. A
 recipient whose address mailctl cannot read is left out too, and shown.
 
 `--to`, `--cc`, and `--bcc` take addresses, and `--header` adds a header, as
-for `mail send`, above. `--bcc` adds to whom the reply goes to, and does not
-take anyone's place. An address that cannot be read stops the reply in the
-same way, and nothing is sent. Everyone you name there gets the reply, even an
-address of your own. With `--no-quote`, a text that is only the quoted
-original is refused, as an empty one is.
+for `mail send`, above. `--bcc` adds people to those the reply goes to, and
+takes nobody's place. So a reply that would have nobody in To or Cc, because
+mailctl cannot read the address of the person it answers, is refused even with
+`--bcc`; name someone with `--to`. An address that cannot be read stops the
+reply in the same way, and nothing is sent. Everyone you name in these options
+gets the reply, even an address of your own. With `--no-quote`, a text that is
+only the quoted original is refused, as an empty one is.
 
 With `--to` and `--all` together, everyone in the original's To and Cc still
 gets the reply, apart from those addresses of yours. That includes someone the

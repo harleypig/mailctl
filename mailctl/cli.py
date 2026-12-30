@@ -4857,11 +4857,16 @@ def print_caution(sender) -> None:
 
 # ----------------------------------------------------------------------------
 def print_recipients(noun: str, message) -> None:
-    """Print who a message goes to again, where there are several: a long
-    text has scrolled them away by the time of the question."""
+    """Print who a message goes to again, where there are several, and where
+    answers go, where a header says: a long text has scrolled them away by
+    the time of the question."""
     if len(message.recipients) > 1:
         print(f"The {noun} goes to:")
         print_fields(*recipient_fields(message))
+
+    for header in message.headers:
+        if header.name.lower() == "reply-to":
+            print(f"Answers to the {noun} go to {safe_line(header.value)}.")
 
 
 # ----------------------------------------------------------------------------
@@ -5336,7 +5341,7 @@ def add_uidvalidity(
 
 # ----------------------------------------------------------------------------
 def add_hidden_and_headers(parser, noun: str) -> None:
-    """Attach --bcc and --header, of a command that sends a ``noun``."""
+    """Attach --bcc and --header to a command that sends a ``noun``."""
     parser.add_argument(
         "--bcc",
         action="append",
@@ -5350,8 +5355,8 @@ def add_hidden_and_headers(parser, noun: str) -> None:
         action="append",
         metavar="NAME=VALUE",
         help=f"a header to add to the {noun}, such as "
-        "'Organization=Example Ltd'; repeatable. One mailctl or a mail "
-        "server writes, such as Date, is refused",
+        "'Organization=Example Ltd'; repeatable. A header that mailctl or a "
+        "mail server writes, such as Date, is refused",
     )
 
 
@@ -7566,12 +7571,12 @@ ERROR_TEXT = {
     "subscribe_needs_create": lambda message, _: (
         f"{message}; --no-subscribe only applies with --create-folder"
     ),
-    # The message says all there is: no flag of this front-end acts on it.
     "added_header_invalid": lambda message, fields: (
         f"{message}. Use --{fields['name'].lower()}."
         if fields.get("name", "").lower() in ("from", "to", "cc", "bcc")
         else message
     ),
+    # The message says all there is: no flag of this front-end acts on it.
     "address_invalid": lambda message, _: f"--from: {message}",
     "age_invalid": lambda message, _: message,
     "answered_failed": lambda message, _: message,

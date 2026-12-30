@@ -20,6 +20,7 @@ The message goes to:
   To:      Ann Buyer <ann@shop.example>
   Cc:      bob@shop.example
   Bcc:     Eve <eve@shop.example>
+Answers to the message go to Zoë <zoe@shop.example>.
 Sent from user@example.com to 3 recipients.
 Kept a copy in 'Sent'.
 

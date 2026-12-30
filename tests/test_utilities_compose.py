@@ -19,7 +19,6 @@ import pytest
 from mailctl import MailctlError
 from mailctl.utilities.compose import (
     HEADER_NAME,
-    RESERVED_HEADERS,
     Address,
     Original,
     build_message,
@@ -692,7 +691,7 @@ def test_a_reply_to_a_message_from_no_folder_answers_none():
 
 
 # ############################################################################
-# Bcc, and headers a user adds (#785)
+# Bcc, and headers a user adds (#785 - Bcc and added headers)
 # ############################################################################
 
 SENTINEL = "s3ntinel-not-a-real-password"
@@ -844,7 +843,10 @@ def test_an_encoded_word_in_a_value_is_sent_as_the_text_it_is():
         ("x" * 901 + "=a", "has a name no header can have"),
         # What a base64 password given here by mistake looks like.
         (f"{SENTINEL}=", "has no value"),
+        (f"{SENTINEL}==", "has no value"),
+        (f"{SENTINEL}===", "has no value"),
         ("X-A= \t ", "has no value"),
+        ("X-A== =", "has no value"),
         (f"{SENTINEL}=a\rb", "has a line break or a control character"),
         *(
             (
@@ -881,12 +883,21 @@ def test_a_second_reply_to_is_refused():
 
 
 # ----------------------------------------------------------------------------
+# Written out, not taken from the module: a name dropped there is red here.
 @pytest.mark.parametrize(
     "name",
     [
-        *sorted(RESERVED_HEADERS),
-        *("Content-Type", "content-anything", "Resent-To", "ARC-Seal"),
-        *("BCC", "Message-ID", "MIME-Version", "DKIM-Signature"),
+        *("From", "Sender", "To", "Cc", "Bcc", "BCC", "Subject", "Date"),
+        *("Message-ID", "In-Reply-To", "References", "MIME-Version"),
+        *("Content-Type", "content-type", "Content-Transfer-Encoding"),
+        *("Content-Disposition", "Content-ID", "Content-Description"),
+        *("Received", "Return-Path", "DKIM-Signature"),
+        *("Authentication-Results", "Delivered-To", "Envelope-To"),
+        *("Envelope-to", "X-Original-To", "Received-SPF"),
+        "DomainKey-Signature",
+        *("ARC-Seal", "ARC-Message-Signature", "ARC-Authentication-Results"),
+        *("Resent-From", "Resent-Sender", "Resent-To", "Resent-Cc"),
+        *("Resent-Bcc", "Resent-Date", "Resent-Message-ID"),
     ],
 )
 def test_a_header_mailctl_or_a_server_writes_is_refused_by_name(name):
@@ -897,6 +908,39 @@ def test_a_header_mailctl_or_a_server_writes_is_refused_by_name(name):
     assert refused.value.fields == {"place": 1, "name": name}
     assert name in str(refused.value)
     assert SENTINEL not in str(refused.value)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("start", "family"),
+    [("content-", "Content-"), ("Resent-", "Resent-"), ("aRC-", "ARC-")],
+)
+def test_the_rest_of_a_name_of_a_reserved_family_is_not_repeated(
+    start, family
+):
+    """It may be a password that happens to begin so."""
+    with pytest.raises(MailctlError) as refused:
+        read_headers([f"{start}{SENTINEL}=x"])
+
+    assert refused.value.code == "added_header_invalid"
+    assert refused.value.fields == {"place": 1}
+    assert f"added header 1 is a {family} header" in str(refused.value)
+    assert SENTINEL not in str(refused.value)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "name",
+    [
+        *("Disposition-Notification-To", "Return-Receipt-To", "Errors-To"),
+        *("X-Originating-IP", "X-Authenticated-Id"),
+        *("List-Id", "List-Unsubscribe", "Reply-To", "Organization"),
+    ],
+)
+def test_a_header_that_is_the_users_to_write_is_taken(name):
+    (header,) = read_headers([f"{name}=a@b.example"])
+
+    assert (header.name, header.value) == (name, "a@b.example")
 
 
 # ----------------------------------------------------------------------------

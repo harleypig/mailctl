@@ -37,7 +37,8 @@ smtp_dns_support_level = disabled
 lmtp_dns_support_level = disabled
 
 # Keep every header a message comes in with. By default Postfix drops Bcc,
-# which would hide a mailctl that sent one (#785).
+# which would hide a mailctl that sent one (#785 - Bcc and added
+# headers).
 message_drop_headers =
 
 # TLS, with the certificate the entrypoint makes at start.

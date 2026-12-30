@@ -85,8 +85,9 @@ FEATURES:
   `--header 'NAME=VALUE'` adds a header, such as `Reply-To`; one that mailctl
   or a mail server writes, or a value with a line break, is refused with exit
   status 2 and the new error code `added_header_invalid`. What you confirm
-  shows both. In the API they are `bcc` and `headers`, for `mail.send.plan`
-  and `mail.reply.plan`, and every plan now has both.
+  shows both. On a reply, `--bcc` adds people and never stands in for whom it
+  answers. In the API they are `bcc` and `headers`, for `mail.send.plan` and
+  `mail.reply.plan`, and every plan from those two now has both.
 * **The API can send a new message too: `mail.send.plan` and
   `mail.send.execute`** ([#541]). See *Sending a new message* in
   [docs/API.md][api].

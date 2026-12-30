@@ -27,8 +27,9 @@ options:
   --bcc ADDRESS        who gets the message without being named in it, given
                        as for --to; the copy kept for you does name them
   --header NAME=VALUE  a header to add to the message, such as
-                       'Organization=Example Ltd'; repeatable. One mailctl or
-                       a mail server writes, such as Date, is refused
+                       'Organization=Example Ltd'; repeatable. A header that
+                       mailctl or a mail server writes, such as Date, is
+                       refused
   --subject SUBJECT    the subject; '' sends the message without one
   --text FILE|-        the file holding your text, or '-' to read it from
                        standard input; if that is a pipe or a file, you cannot

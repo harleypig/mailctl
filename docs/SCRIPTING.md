@@ -95,16 +95,16 @@ exit status. `server probe --json` prints its own versioned document (see
     `null`; `documented` what the mail host's documentation says of sending as
     it, `allowed`, `needs_host_setting`, `not_allowed`, or `undocumented`; and
     `reference` the page saying so.
-  * `to` and `cc` are whom it goes to. `unreadable` is the recipients left out
-    because their address cannot be read, with `unreadable_in`, a list in the
-    same order saying whether each would have been in `to` or `cc`. `left_out`
-    is whom `--all` left out of `cc` only because a delivery header, such as
-    `Envelope-to`, says that the original was sent to them; an address in
-    `send_as`, or the one the reply is from, is not listed.
+  * `to` and `cc` are whom it goes to. `bcc` is who else gets the reply,
+    without being named in the message sent. `unreadable` is the recipients
+    left out because their address cannot be read, with `unreadable_in`, a
+    list in the same order saying whether each would have been in `to` or
+    `cc`. `left_out` is whom `--all` left out of `cc` only because a delivery
+    header, such as `Envelope-to`, says that the original was sent to them; an
+    address in `send_as`, or the one the reply is from, is not listed.
     `reply_to_unreadable` is `true` where the original asks for replies at an
     address mailctl cannot read, so that the reply goes to its From instead,
     and `only_to_self` where every recipient is one of your own addresses.
-    `bcc` is who else gets it, whom the message sent does not name.
     `author`, `to`, `cc`, `bcc`, and `left_out` are lists of
     `{"name", "address"}`.
   * `headers` is the headers added with `--header`, in order, each
@@ -116,8 +116,9 @@ exit status. `server probe --json` prints its own versioned document (see
     The dry run itself sends nothing.
 * A `mail send` plan holds `from`, `from_choices`, `to`, `cc`, `bcc`,
   `subject`, `headers`, `body`, and `copy`, each as in a `mail reply` plan.
-  `header` is always `null`, `to` is empty only where `bcc` is not, `subject` is `""` where there is none, and `changes` is always
-  `true`.
+  `header` in `from` and `from_choices` is always `null`. `to` is empty only
+  where `bcc` is not, `subject` is `""` where there is none, and `changes` is
+  always `true`.
 * A `mail move` plan holds `folder`, `uidvalidity`, `destination`, and
   `message`, the one message, as in `search`; with several UIDs, `count`
   and `messages` take the place of `message`. A `mail delete` plan holds

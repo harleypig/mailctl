@@ -478,6 +478,30 @@ def test_a_reply_can_go_to_bcc_alone(session):
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("options", [{}, {"to_all": True}, {"cc": []}])
+def test_bcc_does_not_stand_in_for_whom_the_reply_answers(session, options):
+    """Red if the reply goes to Bcc alone, and the original is marked as
+    answered, though nobody chose to leave its author out."""
+    session.connection.messages[7] = (
+        "From: Ann <ann at broken>\r\nSubject: hi\r\n\r\nWell?\r\n"
+    )
+
+    with pytest.raises(MailctlError) as refused:
+        plan(session, bcc=["eve@hidden.example"], **options)
+
+    assert refused.value.code == "no_recipients"
+    assert refused.value.fields == {"unreadable": ("Ann <ann at broken>",)}
+
+    named = plan(session, to=[], bcc=["eve@hidden.example"])
+
+    assert named.send.recipients == ("eve@hidden.example",)
+
+    copied = plan(session, cc=["bob@x.example"], bcc=["eve@hidden.example"])
+
+    assert copied.send.recipients == ("bob@x.example", "eve@hidden.example")
+
+
+# ----------------------------------------------------------------------------
 def test_a_reply_with_a_stranger_in_bcc_is_not_only_to_the_user(session):
     """Red if the front-end is told so while someone else gets it."""
     assert plan(session, to=[ME]).only_to_self

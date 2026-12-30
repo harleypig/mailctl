@@ -175,8 +175,9 @@ def test_the_api_sends_a_new_message_as_planned(account, api, subject):
 def test_bcc_is_delivered_and_only_the_senders_copy_says_so(
     account, text, subject, to_someone
 ):
-    """With nobody in To too (#785). Red if the Bcc address is not delivered
-    to, or is anywhere in what the To address gets."""
+    """Also with nobody in To (#785 - Bcc and added headers). Red if the
+    Bcc address is not delivered to, or is anywhere in what the To address
+    gets."""
     ann, eve = new_user(), new_user()
     hidden = eve.encode()
 
@@ -212,7 +213,8 @@ def test_bcc_is_delivered_and_only_the_senders_copy_says_so(
 
 # ----------------------------------------------------------------------------
 def test_added_headers_arrive_whole(account, text, subject):
-    """Red if the server or the folding changes a value (#785)."""
+    """Red if the server or the folding changes a value (#785 - Bcc and
+    added headers)."""
     ann = new_user()
     link = f"<https://shop.example.test/{'x' * 300}?a=b>"
     given = {

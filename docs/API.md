@@ -632,14 +632,17 @@ the `quote` it gave.
   says, and refused the same way, with `recipient_unreadable`, before anything
   is read from the server. Everyone given is kept, even the user's own
   address. An empty `cc` means nobody. An empty `to` is refused with
-  `no_recipients`, unless `bcc` names someone. So for a field the user left blank send `[]`, never `[""]`,
-  which is an address that cannot be read. `cc` with `to_all: true` is refused
-  with `-32602`. With `to` and `to_all: true`, Cc is everyone in the original's
-  To and Cc, less the user's own addresses and whoever is in the new To. That
-  includes someone the message asked for replies to, but not somebody who is
-  only in its Reply-To or From.
-* `bcc` and `headers` are as for a new message. `bcc` adds to whom the reply
-  goes to, and takes nobody's place.
+  `no_recipients`, unless `bcc` names someone. So for a field the user left
+  blank send `[]`, never `[""]`, which is an address that cannot be read. `cc`
+  with `to_all: true` is refused with `-32602`. With `to` and `to_all: true`,
+  Cc is everyone in the original's To and Cc, less the user's own addresses
+  and whoever is in the new To. That includes someone the message asked for
+  replies to, but not somebody who is only in its Reply-To or From.
+* `bcc` and `headers` are as for a new message. `bcc` adds people to those the
+  reply goes to, and takes nobody's place. So where `to` is not given and
+  nobody would be in To or Cc, the plan is refused with `no_recipients`,
+  whoever is in `bcc`. To send the reply to `bcc` alone, give `to` as `[]`;
+  the original is then marked as answered all the same.
 * **`quote: false` makes `text` the whole reply**: the original is not added
   under it. A `text` that is only the quoted original, as `mail.reply.start`
   gives it, is then refused with `text_empty`, whatever blank lines are around
@@ -726,8 +729,8 @@ an error. An error without it stopped before the send began.
 `sent`, a copy that fails, the `message_sent` event, and cancelling holds here
 too.** What differs:
 
-* `to`, `cc`, and `bcc` are lists of strings. Each string is one address, with or
-  without a name (`Ann Buyer <ann@example.com>`), or several separated by
+* `to`, `cc`, and `bcc` are lists of strings. Each string is one address, with
+  or without a name (`Ann Buyer <ann@example.com>`), or several separated by
   commas. So what a user typed into one field can be sent as it is, as a list
   of one string. `to` or `bcc` must name someone, or the plan is refused with
   `no_recipients`; `to` is required, and is `[]` for a message to `bcc` alone.
@@ -741,15 +744,15 @@ too.** What differs:
   such as `"Reply-To=sales@example.com"`. The first `=` ends the name. Which
   are refused is in [docs/USAGE.md][usage-send]; the code is
   `added_header_invalid`, with `fields.place`, counted from 1, and
-  `fields.name` where the name is one mailctl knows. The plan's `headers` is
-  each one as it will be read, `{"name", "value"}`: show them all, since one
-  such as `Reply-To` changes where an answer goes.
+  `fields.name` where the whole name is one mailctl knows. The plan's
+  `headers` is each one as it will be read, `{"name", "value"}`: show them
+  all, since one such as `Reply-To` changes where an answer goes.
 * **An address that cannot be read refuses the plan**, with
   `recipient_unreadable`. Its `fields` are `{"to", "cc", "bcc"}`, each a list
   of places counted from 1 across all of that parameter's addresses, so
-  `{"to": [2], "cc": [], "bcc": []}` is the second To address. An empty string counts as
-  one that cannot be read, and so does nothing before or after a comma; for no
-  Cc or Bcc, give an empty list or leave it out.
+  `{"to": [2], "cc": [], "bcc": []}` is the second To address. An empty string
+  counts as one that cannot be read, and so does nothing before or after a
+  comma; for no Cc or Bcc, give an empty list or leave it out.
 * `subject` is required, and may be `""`. A line break or another control
   character in it becomes a space.
 * The plan has no `answered`, no `unreadable`, and nothing else about an

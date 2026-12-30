@@ -2055,6 +2055,14 @@ SCENARIOS = {
         ["mail", "reply", "10", "--text", "-", "--yes"],
         REPLIES,
     ),
+    # Bcc adds people; it does not stand in for the author.
+    "mail-reply-no-readable-recipient-bcc": (
+        [
+            *("mail", "reply", "10", "--text", "-"),
+            *("--bcc", "eve@shop.example", "--yes"),
+        ],
+        REPLIES,
+    ),
     "mail-reply-interrupted-sending": (
         [*REPLY, "--yes"],
         {**REPLIES, "stop": ("send", KeyboardInterrupt())},
@@ -2124,8 +2132,8 @@ SCENARIOS = {
         [*SEND, "--cc", "bob@shop.example, ", "--yes"],
         REPLIES,
     ),
-    # #785: Bob is in Cc too, so he is not in Bcc. What is sent names Eve
-    # nowhere, and the copy does.
+    # #785 - Bcc and added headers: Bob is in Cc too, so he is not in Bcc.
+    # What is sent names Eve nowhere, and the copy does.
     "mail-send-bcc-headers-yes": (
         [
             *(*SEND, "--cc", "bob@shop.example"),
@@ -2149,6 +2157,16 @@ SCENARIOS = {
         ],
         REPLIES,
     ),
+    # With no copy kept, nothing says a copy has the Bcc line. One person
+    # gets it, and where answers go is still said again at the end.
+    "mail-send-bcc-reply-to-no-copy": (
+        [
+            *("mail", "send", "--bcc", "eve@shop.example"),
+            *("--header", "Reply-To=Zoë <zoe@shop.example>"),
+            *("--subject", "40 units", "--text", "-", "--dry-run"),
+        ],
+        {**REPLIES, "folders": []},
+    ),
     "mail-send-nobody": (
         [
             *("mail", "send", "--cc", "bob@shop.example"),
@@ -2162,6 +2180,10 @@ SCENARIOS = {
     ),
     "mail-send-header-reserved-json": (
         [*SEND, "--header", "Date=x", "--dry-run", "--json"],
+        REPLIES,
+    ),
+    "mail-send-header-family": (
+        [*SEND, "--header", "Content-Anything=x", "--yes"],
         REPLIES,
     ),
     "mail-send-header-line-break": (

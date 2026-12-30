@@ -53,8 +53,9 @@ options:
   --bcc ADDRESS        who gets the reply without being named in it, given as
                        for --to; the copy kept for you does name them
   --header NAME=VALUE  a header to add to the reply, such as
-                       'Organization=Example Ltd'; repeatable. One mailctl or
-                       a mail server writes, such as Date, is refused
+                       'Organization=Example Ltd'; repeatable. A header that
+                       mailctl or a mail server writes, such as Date, is
+                       refused
   --no-quote           do not add the quoted original: your text is the whole
                        reply
 

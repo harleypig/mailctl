@@ -308,7 +308,7 @@ def test_a_reply_goes_to_whom_the_user_names_without_the_original(
 # ----------------------------------------------------------------------------
 def test_a_reply_with_bcc_and_a_header(account, text):
     """Red if the customer's copy names whom Bcc does, or Bcc takes the
-    customer's place (#785)."""
+    customer's place (#785 - Bcc and added headers)."""
     customer, subject = ask(account, account.user)
     eve = new_user()
 
@@ -327,3 +327,34 @@ def test_a_reply_with_bcc_and_a_header(account, text):
     ((copy, _),) = held(account, SENT)
 
     assert message_from_bytes(copy)["Bcc"] == eve
+
+
+# ----------------------------------------------------------------------------
+def test_bcc_does_not_stand_in_for_an_author_that_cannot_be_read(
+    account, sends, text
+):
+    """Red if the reply goes to Bcc alone and the original is marked as
+    answered (#785 - Bcc and added headers)."""
+    ask(account, account.user)
+    source, asked = question("ann at broken", account.user)
+    subject, eve = f"Re: {asked}", new_user()
+
+    assert account.append(FOLDER, source) == 2
+
+    given = ("mail", "reply", "2", "--folder", FOLDER, "--text", text)
+    result = account.run(*given, "--bcc", eve, "--yes")
+
+    assert result.code == 1
+    assert "the reply has nobody to go to" in result.err
+    assert "Nothing was sent." in result.err
+    assert sends == []
+    assert held(account, SENT) == []
+    assert [flags for _, flags in held(account, FOLDER)] == [(), ()]
+
+    # Named with --to, somebody answers for the author. One that is taken
+    # shows the first had its time to arrive.
+    ann = new_user()
+
+    assert account.run(*given, "--to", ann, "--bcc", eve, "--yes").code == 0
+    assert len(received(account, eve, subject)) == 1
+    assert sends == [account.user]

@@ -66,27 +66,51 @@ HEADER_NAME = re.compile(r"[!-9;-~]{1,900}")
 HEADER_CONTROLS = re.compile("[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]")
 
 # The headers a user may not add, in lower case: those mailctl writes or has
-# an option for, and those only a mail server on the way should write.
+# an option for, and those only a mail server on the way should write, which a
+# reader or a provider's dialect may trust for that. A refusal names these, so
+# the known ones of each reserved family are here too.
 RESERVED_HEADERS = frozenset(
     {
+        "arc-authentication-results",
+        "arc-message-signature",
+        "arc-seal",
         "authentication-results",
         "bcc",
         "cc",
+        "content-description",
+        "content-disposition",
+        "content-id",
+        "content-transfer-encoding",
+        "content-type",
         "date",
+        "delivered-to",
         "dkim-signature",
+        "domainkey-signature",
+        "envelope-to",
         "from",
         "in-reply-to",
         "message-id",
         "mime-version",
         "received",
+        "received-spf",
         "references",
+        "resent-bcc",
+        "resent-cc",
+        "resent-date",
+        "resent-from",
+        "resent-message-id",
+        "resent-sender",
+        "resent-to",
         "return-path",
         "sender",
         "subject",
         "to",
+        "x-original-to",
     }
 )
-RESERVED_PREFIXES = ("arc-", "content-", "resent-")
+
+# Every other header that begins so is refused too.
+RESERVED_FAMILIES = ("ARC-", "Content-", "Resent-")
 
 # Spacing, and what would end a header line or is no character at all.
 SPACING = re.compile("[\x00-\x20\x7f-\x9f\u2028\u2029]+")
@@ -380,13 +404,13 @@ def read_headers(values: Iterable[str]) -> tuple[AddedHeader, ...]:
     """The headers a user gave, each as ``NAME=VALUE``, in that order.
 
     Refused where one is not that, has a name no header can have, one in
-    ``RESERVED_HEADERS`` or ``RESERVED_PREFIXES``, or a value that is empty
-    or could end the header; and where Reply-To is given twice or holds an
-    address that cannot be read.
+    ``RESERVED_HEADERS`` or of ``RESERVED_FAMILIES``, or a value that is
+    empty, only ``=``, or could end the header; and where Reply-To is given
+    twice or holds an address that cannot be read.
 
     A refusal gives the header's place, counted from 1, and its name only
-    where that is one mailctl knows: anything else may be a password given
-    to the wrong option.
+    where the whole of it is one mailctl knows: anything else may be a
+    password given to the wrong option.
     """
     added: list[AddedHeader] = []
 
@@ -400,12 +424,20 @@ def read_headers(values: Iterable[str]) -> tuple[AddedHeader, ...]:
         if not HEADER_NAME.fullmatch(name):
             raise _header_refused(place, "has a name no header can have")
 
-        if known in RESERVED_HEADERS or known.startswith(RESERVED_PREFIXES):
+        if known in RESERVED_HEADERS:
             raise _header_refused(
                 place,
                 f"is {name}, which only mailctl or a mail server may write",
                 name,
             )
+
+        for family in RESERVED_FAMILIES:
+            if known.startswith(family.lower()):
+                raise _header_refused(
+                    place,
+                    f"is a {family} header, which only mailctl or a mail "
+                    f"server may write",
+                )
 
         if HEADER_CONTROLS.search(value):
             raise _header_refused(
@@ -414,7 +446,8 @@ def read_headers(values: Iterable[str]) -> tuple[AddedHeader, ...]:
 
         shown = one_line(value)
 
-        if not shown:
+        # A base64 password may end in several "=", the first taken as ours.
+        if not shown.strip("= "):
             raise _header_refused(place, "has no value")
 
         if known == "reply-to":
