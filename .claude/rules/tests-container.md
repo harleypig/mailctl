@@ -152,9 +152,10 @@ tests/container/test_image.py` ([#387][i387]).
   the original's folder, while the command waits at its question, the reply is
   still sent and the lost copy or mark is reported. A reply with `--to`,
   `--cc`, and `--no-quote` reaches the people named, and holds only the text.
-  One with `--bcc` reaches both the customer and the person in Bcc, whom only
-  the copy kept names. Where the original's author cannot be read and only
-  `--bcc` names anybody, nothing is sent, copied, or marked.
+  A reply with `--bcc` reaches both the original's author and the person in
+  Bcc, and only the sender's copy names the latter. Where the original's
+  author cannot be read and only `--bcc` names anybody, nothing is sent,
+  copied, or marked.
 - **Replying over the API** (`test_api_reply.py`, [#539 - API reply][i539]).
   The answer to `mail.reply.execute` matches what the servers hold: one reply
   delivered as planned, its copy kept, the original marked, and the password

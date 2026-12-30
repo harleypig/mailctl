@@ -154,26 +154,30 @@ where it names one.
   go together, since both say who is in Cc. `--to` and `--all` can: Cc is then
   everyone in the original's To and Cc, less the user's own addresses, the one
   the reply is from, and whoever `--to` names.
-- **`--bcc` sends the message to people whom it does not name** ([#785 - Bcc
-  and added headers][i785]). The review and the copy kept name them. Someone
-  also in To or Cc stays there and is not in Bcc.
+- **`--bcc` sends the message to people whom the message itself does not
+  name** ([#785 - Bcc and added headers][i785]). They are named in what the
+  command shows before it asks (the review) and in the copy the sender keeps.
+  Someone also in To or Cc stays there and is not in Bcc.
 - **On a reply, `--bcc` adds people and never stands in for the person
   answered.** With no `--to`, a reply that would have nobody in To or Cc is
   refused, coded `no_recipients`, whoever is in Bcc: the original would be
   marked as answered with nobody answered. An API client that gives `to` as
-  `[]` has chosen that, so it is allowed there with `bcc`.
-- **`--header NAME=VALUE` adds a header to either**, and is repeatable. The
-  first `=` ends the name. The review lists each one, and an added `Reply-To`
-  is shown again just before the question, because it changes where answers
-  go.
+  `[]` has chosen to have nobody in To, so the API allows that where `bcc`
+  names someone, even if the reply then goes only to people in `bcc`.
+- **`--header NAME=VALUE` adds a header to a reply or a new message**, and is
+  repeatable. The first `=` ends the name. The review lists each one, and an
+  added `Reply-To` is shown again just before the question, because it changes
+  where answers go.
 - **A header that cannot be added is refused with exit 2**, coded
   `added_header_invalid`, by `parse_command_line`, before the text is read or
-  a server asked. An address that cannot be read is exit 1. The error gives
-  the header's place (*added header 2*), and its name only where the whole
-  name is one mailctl knows. It never repeats the value or any other name,
-  because either may be a password that lost its option. A value of only `=`
-  signs is refused for the same reason: a base64 password ending in `==` would
-  otherwise be mailed as a header's name.
+  a server asked. That includes a `Reply-To` whose address cannot be read. The
+  error gives the header's place (*added header 2*), and its name only where
+  the whole name is one mailctl knows. It never repeats the value or any other
+  name, because either may be a password that lost its option. A value of only
+  `=` signs is refused for the same reason: a base64 password ending in `==`
+  would otherwise be mailed as a header's name. An unreadable address in
+  `--to`, `--cc`, or `--bcc` is refused with exit 1 instead, coded
+  `recipient_unreadable`.
 - **Every plan of either command has `bcc` and `headers`**, in `--json` and in
   the API, each an empty list where unused.
 - **`--no-quote` makes the text the whole reply.** A text that is only the

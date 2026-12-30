@@ -72,28 +72,29 @@ layer may call.
   - `baseline.py` — a saved probe per host, and drift from it: the
     comparison is a pure function over two probe records and what the
     active script requires.
-  - `compose.py` — a new message (`build_message`), or a reply built from a
-    message already read (`build_reply`), as an `OutgoingMessage` a front-end
-    lets its user edit before it is sent; addresses read out of a header, with
-    any unreadable one named rather than dropped; and the recipients a user
-    gave (`read_recipients`), with each unreadable one given by its place,
-    since it may be a misplaced password. `given_recipients` reads a To, a Cc,
-    and a Bcc that way, for `reply.py` and `new_message.py`, and refuses them
-    where any is unreadable. `OutgoingMessage.as_bytes` is what is sent, and
-    never names whom Bcc does; `copy_bytes` is what the sender keeps, with the
-    Bcc line, and must never be sent. `read_headers` reads the headers a user
-    adds, as `AddedHeader`s. It refuses those in `RESERVED_HEADERS` by name,
-    and any other of `RESERVED_FAMILIES` by its family alone, since the rest
-    of that name may be a misplaced password. A header that `as_bytes` comes
-    to write goes in `RESERVED_HEADERS` too. `read_reply_parts` reads from the
-    original what any reply to it needs, as the `ReplyParts` that
-    `build_reply` takes. Those hold everyone the original was sent to
-    (`recipients`) and the addresses taken for the account's (`own`);
-    `others_beside(to)` works out from them who is in Cc when a reply to all
-    goes to `to`. What the original holds is untrusted, so none of it may add
-    a header or a recipient. `answers` names the message the reply answers, by
-    folder, UID, and UIDVALIDITY, so that `send.py` can mark it as answered;
-    offline.
+  - `compose.py` — offline: a new message (`build_message`), or a reply built
+    from a message already read (`build_reply`), as an `OutgoingMessage` a
+    front-end lets its user edit before it is sent; addresses read out of a
+    header, with any unreadable one named rather than dropped; and the
+    recipients a user gave (`read_recipients`), with each unreadable one given
+    by its place, since it may be a misplaced password. `given_recipients`
+    reads a To, a Cc, and a Bcc that way, for `reply.py` and `new_message.py`,
+    and refuses them where any is unreadable. `OutgoingMessage.as_bytes` is
+    what is sent, and never names the people in Bcc; `copy_bytes` is what the
+    sender keeps, with the Bcc line, and must never be sent. `read_headers`
+    reads the headers a user adds, as `AddedHeader`s. It refuses any header in
+    `RESERVED_HEADERS`, and the error names it. It also refuses any other
+    header whose name begins with one of `RESERVED_FAMILIES`, and that error
+    names only the family, since the rest of the name may be a misplaced
+    password. When `as_bytes` starts writing a new header, add it to
+    `RESERVED_HEADERS`. `read_reply_parts` reads from the original what any
+    reply to it needs, as the `ReplyParts` that `build_reply` takes. Those
+    hold everyone the original was sent to (`recipients`) and the addresses
+    taken for the account's (`own`); `others_beside(to)` works out from them
+    who is in Cc when a reply to all goes to `to`. What the original holds is
+    untrusted, so none of it may add a header or a recipient. `answers` names
+    the message the reply answers, by folder, UID, and UIDVALIDITY, so that
+    `send.py` can mark it as answered.
   - `identities.py` — the addresses the account may send as, its own and those
     the `send_as` setting names (`send_as_addresses`), each with what the host
     documents of it, which never refuses one, and whether the user's settings
@@ -120,11 +121,11 @@ layer may call.
     so that a front-end interrupted later can say the message was sent; the
     callback must not raise. Which address the message is sent as is decided
     in one function, `_envelope_sender`. A `SendPlan` holds the bytes to send
-    (`source`) and, apart from them, the copy's (`kept`), which may have a Bcc
-    line. `plan_copy` finds the sent folder, by the server's mark, then the
-    `sent_folder` setting, then the host's documented names, and never creates
-    one. Once the message has gone, the copy is made first, and then the
-    message a reply answers is marked `\Answered`. If either fails for any
+    (`source`) and, separately, the bytes of the copy (`kept`), which may have
+    a Bcc line. `plan_copy` finds the sent folder, by the server's mark, then
+    the `sent_folder` setting, then the host's documented names, and never
+    creates one. Once the message has gone, the copy is made first, and then
+    the message a reply answers is marked `\Answered`. If either fails for any
     reason but an interrupt, the failure is reported in the result
     (`SendResult.copy`, `SendResult.answered`), not raised, since a raise
     would read as a send that failed. The error in the result opens with *the

@@ -127,8 +127,8 @@ docstring. Read the file before adding to it.
   `test_utilities_compose.py` too. Whom Bcc names is in the copy and nowhere
   in the bytes sent. An added header reads back whole, and one that is refused
   is never quoted. The reserved names are written out in the test on purpose:
-  taken from `RESERVED_HEADERS`, a name deleted there would go unnoticed.
-  Another test holds that every header mailctl writes is reserved.
+  if the test read them from `RESERVED_HEADERS`, a name deleted there would go
+  unnoticed. Another test holds that every header mailctl writes is reserved.
   `test_cli_reply.py` holds that a refused header exits 2 before anything
   runs.
 - **Replying** (`test_utilities_reply.py`, `test_cli_reply.py`, and the

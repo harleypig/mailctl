@@ -95,8 +95,8 @@ These entries belong to the unit tier's list
   once per session.
   Every other command's method ([#279][i279]), each opening only the
   halves its CLI command opens: the `filter` writes (remove, move,
-  extend, rename, enable, disable, optimize) planned, then stored once behind a
-  backup, with `optimize`'s `skip` obeyed and a taken name refused;
+  extend, rename, enable, disable, optimize) planned, then stored once behind
+  a backup, with `optimize`'s `skip` obeyed and a taken name refused;
   `filter.apply` moving the mail once, creating its folder at execute
   with no ManageSieve call and saying so first, and refusing a missing
   folder, a pass over its ceiling, and a folder renumbered since the
@@ -207,10 +207,11 @@ These entries belong to the unit tier's list
   recipient that cannot be read, giving its place and never quoting it; its
   execute marks no message; and neither it nor `mail.reply.execute` carries
   out the other's plan.
-  Bcc and added headers ([#785 - Bcc and added headers][i785]), for both: the
-  plan shows them, or an empty list for each; the bytes sent do not name whom
-  `bcc` does, and the copy does; a refusal quotes nothing; and `bcc` does not
-  stand in for whom a reply answers unless `to` is given as `[]`.
+  Bcc and added headers ([#785 - Bcc and added headers][i785]), for a reply
+  and a new message alike: the plan has `bcc` and `headers`, each an empty
+  list where unused; the people in `bcc` are named in the copy and not in the
+  bytes sent; a refusal quotes nothing; and `bcc` does not stand in for the
+  person a reply answers unless `to` is given as `[]`.
   And two structural checks. The method set matches the command tree
   both ways: every method but the protocol's own is a CLI command
   path, a `.plan` with its `.execute`, or a read that `READ_BEFORE_A_PLAN`
