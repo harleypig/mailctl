@@ -35,7 +35,8 @@ layer may call.
   module. The documents the CLI's `--json` prints and the API returns, one
   explicit mapping per neutral record, built by the same functions so the
   two are one contract. Also `send_failure`, which tells both, in words and as
-  a value, whether the message went when a command that sends fails.
+  a value, whether the message went when a command that sends fails, and
+  `draft_left`, what both say of a draft still there after its send.
 - `mailctl/api/` — **interface**: the API, mailctl's operations over
   JSON-RPC 2.0 for a client in any language ([ADR 0008][adr8]). A client
   starts `mailctl-api` with the settings it would give `mailctl`.
@@ -81,20 +82,21 @@ layer may call.
     reads a To, a Cc, and a Bcc that way, for `reply.py` and `new_message.py`,
     and refuses them where any is unreadable. `OutgoingMessage.as_bytes` is
     what is sent, and never names the people in Bcc; `copy_bytes` is what the
-    sender keeps, with the Bcc line, and must never be sent. `read_headers`
-    reads the headers a user adds, as `AddedHeader`s. It refuses any header in
-    `RESERVED_HEADERS`, and the error names it. It also refuses any other
-    header whose name begins with one of `RESERVED_FAMILIES`, and that error
-    names only the family, since the rest of the name may be a misplaced
-    password. When `as_bytes` starts writing a new header, add it to
-    `RESERVED_HEADERS`. `read_reply_parts` reads from the original what any
-    reply to it needs, as the `ReplyParts` that `build_reply` takes. Those
-    hold everyone the original was sent to (`recipients`) and the addresses
-    taken for the account's (`own`); `others_beside(to)` works out from them
-    who is in Cc when a reply to all goes to `to`. What the original holds is
-    untrusted, so none of it may add a header or a recipient. `answers` names
-    the message the reply answers, by folder, UID, and UIDVALIDITY, so that
-    `send.py` can mark it as answered.
+    sender keeps, with the Bcc line, and must never be sent; nor must
+    `draft_bytes`, which is `copy_bytes` with mailctl's own notes added.
+    `read_headers` reads the headers a user adds, as `AddedHeader`s. It
+    refuses any header in `RESERVED_HEADERS`, and the error names it. It also
+    refuses any other header whose name begins with one of
+    `RESERVED_FAMILIES`, and that error names only the family, since the rest
+    of the name may be a misplaced password. When `as_bytes` starts writing a
+    new header, add it to `RESERVED_HEADERS`. `read_reply_parts` reads from
+    the original what any reply to it needs, as the `ReplyParts` that
+    `build_reply` takes. Those hold everyone the original was sent to
+    (`recipients`) and the addresses taken for the account's (`own`);
+    `others_beside(to)` works out from them who is in Cc when a reply to all
+    goes to `to`. What the original holds is untrusted, so none of it may add
+    a header or a recipient. `answers` names the message the reply answers, by
+    folder, UID, and UIDVALIDITY, so that `send.py` can mark it as answered.
   - `identities.py` — the addresses the account may send as, its own and those
     the `send_as` setting names (`send_as_addresses`), each with what the host
     documents of it, which never refuses one, and whether the user's settings
@@ -115,6 +117,10 @@ layer may call.
     (`plan_new_message`, read-only): who it is from and to, the message built
     by `compose.py`, and what sending it will do. Its plan is carried out as a
     reply's is.
+  - `drafts.py` — a draft saved, read back into its fields, sent, or
+    discarded: `read_draft`, and a plan and an execute for each of the rest.
+    `execute_draft_send` sends through `send.execute_send`. Its policy is
+    *Drafts*, below.
   - `send.py` — a finished message checked (`plan_send`, offline), then handed
     to the server once (`execute_send`). Its `on_accepted` callback is called
     as soon as the server has taken the message, before the copy and the mark,
@@ -134,7 +140,8 @@ layer may call.
     had none. The met error's own text and fields are never passed on, because
     they may hold advice that would lead to a second send. Only its cause may
     be quoted, which is what the server or the connection answered, and the
-    text says so: *the mail server or the connection reported:*. The mark
+    text says so: *the mail server or the connection reported:*. `after_send`
+    builds that error, for `drafts.py` too. The mark
     reads the message's flags on a fresh selection, then checks the
     UIDVALIDITY that selection reported, and does both again after the flag is
     stored, because a server may accept a flag and not keep it. If the copy
@@ -163,6 +170,9 @@ layer may call.
     search to what the rule really matches and the `--max-messages`
     ceiling; and criteria derived from a message.
   - `messages.py` — finding and reading messages, read-only.
+    `MessageContent.attachments`, which `mail view` shows, leaves out what is
+    in a branch of a `multipart/alternative` that was not read; `every_file`
+    walks every branch, and is what a draft is judged by.
   - `move_delete.py` — moving messages to another folder, or deleting
     them, by UID, one or a group: planned read-only, then written through
     the existing-mail pass's own transport write. A group that stops
@@ -299,7 +309,9 @@ layer may call.
     EXPUNGE fallback (ADR 0006's I3), the copy that leaves the originals where
     they are (`copy_messages`, for a rule that keeps its mail), a whole
     message put in a folder (`append_message`, which tells a lost answer,
-    `append_unconfirmed`, apart from a refusal), `BODY.PEEK` reads under
+    `append_unconfirmed`, apart from a refusal), one message removed by
+    `STORE \Deleted` and `UID EXPUNGE`, never a plain `EXPUNGE`
+    (`remove_message`), `BODY.PEEK` reads under
     `EXAMINE`, and the UIDVALIDITY each `SELECT` or `EXAMINE` reports, kept
     for the selected folder so reading it costs no round trip, unless the
     caller asks for it `fresh`. One message's flags are read on a new
@@ -466,6 +478,76 @@ reason, a utility never opens another connection to explain one that failed:
 that can send a refused password again, and hides the first error
 (`uids.read_pinned`).
 
+## Drafts
+
+What `drafts.py` holds to, whichever front-end calls it
+([#543 - drafts][i543]). The commands are
+[command-surface.md](command-surface.md)'s and the methods
+[api.md](api.md)'s.
+
+**A save or a send removes the stored draft only once what replaces it is
+known to be safe; a discard removes it outright.**
+
+- **By a save, once the new copy is seen in the folder.** IMAP cannot change a
+  message, so a save appends the new copy, finds it by its Message-ID and its
+  exact bytes, and only then removes the earlier one. A failure before that
+  leaves the earlier one where it is, so there may be two copies, but never
+  none. A draft keeps its Message-ID from save to save, and is sent under it;
+  one with no usable Message-ID gets a new one at its next save.
+- **By a send, once a copy of the sent message is known to be in the sent
+  folder.** Until then the draft may be all there is of the text.
+- **By a discard, whatever it holds.** Nothing replaces it, so there is
+  nothing to wait for. Where a discard cannot be done, an error says so, and
+  there is no `reason`.
+
+**Only that one message is removed**, by its UID, with the plan's UIDVALIDITY
+checked on the selection the removal goes out on. Where the host cannot remove
+one message alone, a discard is refused, `remove_unsupported`, and a save or a
+send leaves the draft and says so.
+
+**Why a save or a send leaves the draft is a `reason`**, on the plan where it
+is known before anything is done, and on the result otherwise:
+
+| Reason | The draft | Known |
+|---|---|---|
+| `holds_more` | holds something mailctl cannot keep (`Losses.any`) | in the plan |
+| `not_marked_as_draft` | has no `\Draft` flag, so it may be a received message | in the plan |
+| `no_copy_planned` | is to be sent, with no usable sent folder | in the plan |
+| `remove_unsupported` | is on a host that cannot remove it alone | in the plan |
+| `no_copy_kept` | was sent, and its copy failed or is unconfirmed | after the send |
+| `draft_not_removed` | is still there: the removal failed | after the save or the send |
+| `draft_removal_unconfirmed` | may still be there | after the save or the send |
+
+One more `reason`, `already_gone`, means that the draft is not there:
+something else removed it. The last two rows are the codes of errors carried
+in the result and never raised, since the draft was saved or the message sent.
+
+**A send is refused where it would leave out anything the draft holds but its
+formatting and another program's own headers.** `messages.every_file` names
+every part that is not the text read or HTML: a file, a picture in the text, a
+calendar entry, a second plain text that is not read. Any of them refuses the
+send, `draft_incomplete`, and so does an address or a character that cannot be
+read. Formatting alone does not refuse it: the plain text is sent, and the
+draft stays. Nor do headers another program wrote, other than a Reply-To: the
+plan names them, they are not sent, and alone they do not keep the draft. A
+save refuses text holding U+FFFD, `draft_characters`, since that draft could
+never be sent. A draft whose parts are nested too deep to read can only be
+discarded, `draft_too_deep`.
+
+**A second send is refused by the Message-ID**, `draft_already_sent`, where
+the sent folder holds a message with the draft's; it is looked for in the plan
+and again just before the send. A draft with no usable Message-ID is sent
+under one made from its stored bytes, the same each time. Two limits stand:
+two sends of one draft at the same moment both go, and where no copy was kept,
+as with no sent folder, a second send cannot be caught.
+
+**mailctl's notes in a draft are never sent.** `X-Mailctl-Headers` names the
+headers the user added, and `X-Mailctl-Answers` names the message the draft
+answers. `X-Mailctl-` is in `RESERVED_FAMILIES`, so a user cannot add one. A
+stored draft is untrusted: the message sent is built from its fields, through
+the checks a user's own go through, and the message a note names is marked as
+answered only where its Message-ID is the draft's `In-Reply-To`.
+
 ## The old name
 
 **The tool was `mxfilter` until #45, and the rename is a clean break.** The
@@ -513,6 +595,7 @@ compatibility:
 [adr6]: ../../adr/0006-two-layer-component-and-provider-architecture.md
 [adr8]: ../../adr/0008-json-rpc-api-interface-for-out-of-process-clients.md
 [adr9]: ../../adr/0009-python-textual-tui-as-a-separate-package.md
+[i543]: https://github.com/harleypig/mailctl/issues/543
 [i591]: https://github.com/harleypig/mailctl/issues/591
 [i599]: https://github.com/harleypig/mailctl/issues/599
 [i681]: https://github.com/harleypig/mailctl/issues/681

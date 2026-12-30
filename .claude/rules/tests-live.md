@@ -26,6 +26,12 @@ It is **not** the pytest live tier above, and the difference is the point:
 - **It never writes.** `tests/live/` writes only behind the write guards and
   a second opt-in ([#9](https://github.com/harleypig/mailctl/issues/9));
   this one never does, so it needs neither and is safe to run any time.
+- **A command that writes is refused without `--dry-run`.** `MUTATING` in the
+  script lists every one, `mail draft save`, `send`, and `discard` among them,
+  and `CHANGED_RE` finds the lines mailctl prints when it has changed
+  something. A new command that writes is added to `MUTATING`, and to the copy
+  in `tests/test_live_readonly_script.py`; what it prints once it has written
+  goes in `CHANGED_RE`.
 - **It drives the CLI end to end**, as a user or an automation script would —
   the installed `mailctl` command, not the package from inside Python. The
   CLI is the automation surface (CONVENTIONS.md › *The core returns data;

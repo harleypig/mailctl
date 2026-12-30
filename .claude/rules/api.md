@@ -76,16 +76,16 @@ the folder does not hold, `no_such_message` with the folder and the UIDs
 **`mail.reply.plan` builds a reply and `mail.reply.execute` sends it, once**
 ([#539 - API reply][i539]); **`mail.send.plan` and `mail.send.execute` do the
 same for a new message** ([#541 - the send command][i541]). `initialize`'s
-capabilities carry `send`, and a client offers either only where it is true.
-`text` is the message's text, a string and never a path: nothing on the API's
-host is opened for it. Both plans take the lists `to`, `cc`, and `bcc`, and
-each item in them is read the way the CLI reads a value of `--to`
-([command-surface.md](command-surface.md)). Both also take `headers`, a list
-of strings, each read as a value of `--header` is and refused the same way,
-`added_header_invalid`. `mail.send.plan` requires `to`. An empty `to` is
-refused, `no_recipients`, unless `bcc` names someone. It also takes `subject`,
-which is required and may be empty. A reply's plan is refused by
-`mail.send.execute`, and a new message's by `mail.reply.execute`,
+capabilities carry `send`, and a client offers a reply, a new message, or a
+draft only where it is true. `text` is the message's text, a string and never
+a path: nothing on the API's host is opened for it. Both plans take the lists
+`to`, `cc`, and `bcc`, and each item in them is read the way the CLI reads a
+value of `--to` ([command-surface.md](command-surface.md)). Both also take
+`headers`, a list of strings, each read as a value of `--header` is and
+refused the same way, `added_header_invalid`. `mail.send.plan` requires `to`.
+An empty `to` is refused, `no_recipients`, unless `bcc` names someone. It also
+takes `subject`, which is required and may be empty. A reply's plan is refused
+by `mail.send.execute`, and a new message's by `mail.reply.execute`,
 `plan_unknown`. `mail.view` carries `sent_to`, the addresses the message may
 have been sent to, so that a client can offer `as_recipient` where it would
 work; only a reply takes it.
@@ -129,15 +129,18 @@ work; only a reply takes it.
     an earlier execute of the plan may still have sent it.
 - **A method that sends sets `server._sending`**, and from it
   `Server._say_sent` adds `data.sent` and the matching words to the error,
-  through `json_output.send_failure`. Set it to `MAYBE_SENT` just before
-  `execute_send`, in `on_accepted` to `SENT_REST_UNKNOWN` for a reply or
-  `SENT_COPY_UNKNOWN` for a new message, and to `SENT` once `execute_send`
-  returns. `_send_planned` does this for both executes. A method that leaves
+  through `json_output.send_failure`. `_send_planned` does this for every
+  execute that sends, so a new one goes through it. It sets `NOTHING_SENT`
+  once it has the plan, `MAYBE_SENT` just before the message goes, in
+  `on_accepted` the value its caller gives (`SENT_REST_UNKNOWN` for a reply,
+  `SENT_COPY_UNKNOWN` for a new message, `SENT_DRAFT_UNKNOWN` for a draft),
+  and `SENT` once the execute returns. A method that leaves
   `server._sending` unset answers a lost send as a plain error, which a client
   may take for *not sent* and send again.
-- **A copy or a mark that fails after the send is in the result, never an
-  error answer**: `copy.error` and, for a reply, `answered.error`. To have a
-  result is to know that the message was sent.
+- **A copy, a mark, or a draft's removal that fails after the send is in the
+  result, never an error answer**: `copy.error`, `answered.error` for a reply
+  or a draft, and `draft.error` for a draft. To have a result is to know that
+  the message was sent.
 - **The `message_sent` event goes out as soon as the server takes the
   message**, before the copy and the mark, so a client whose API process then
   dies knows that it went. A client that has gone does not stop the copy: a
@@ -145,8 +148,30 @@ work; only a reply takes it.
 - **A prompted password that is refused is forgotten here too**
   (`config.password_refused`). An error answer is handled as any method's is.
   A login refused after the send raises nothing, so the execute looks for it
-  in the result's two errors, whose `fields.met` is then `auth_failed`, and
+  in the result's errors, whose `fields.met` is then `auth_failed`, and
   forgets the password itself.
+
+## Drafts over the API
+
+**`mail.draft.show` reads a draft back; `mail.draft.save`, `.send`, and
+`.discard` are each a `.plan` and an `.execute`** ([#543 - drafts][i543]).
+When a stored draft is removed, and what one may hold, is
+[package.md](package.md) *Drafts*.
+
+- **In `mail.draft.save.plan` every parameter may be left out.** With
+  `replaces`, one left out keeps what the earlier copy has, and an empty
+  string or list clears it; an empty `from` is refused. `answers` names the
+  message a reply answers, in `folder`. These are refused, `-32602`:
+  `replaces` together with `answers`; `folder` without `answers`; and
+  `uidvalidity` with neither `replaces` nor `answers`.
+- **A client executes a save at once**, as the CLI does, and asks before a
+  send or a discard.
+- **`replaced`, in a save's result, and `draft`, in a send's, say what became
+  of the stored draft**: `removed` is null where nobody knows, and `reason`
+  says why it was not removed.
+- **`draft.notice` is what to tell the user where a sent draft is, or may be,
+  still there**, and is null otherwise. A client shows it as it is, so that
+  no client leaves out that the draft must not be sent again.
 
 [adr8]: ../../adr/0008-json-rpc-api-interface-for-out-of-process-clients.md
 [adr9]: ../../adr/0009-python-textual-tui-as-a-separate-package.md
@@ -158,4 +183,5 @@ work; only a reply takes it.
 [i341]: https://github.com/harleypig/mailctl/issues/341
 [i539]: https://github.com/harleypig/mailctl/issues/539
 [i540]: https://github.com/harleypig/mailctl/issues/540
+[i543]: https://github.com/harleypig/mailctl/issues/543
 [i541]: https://github.com/harleypig/mailctl/issues/541

@@ -174,6 +174,16 @@ tests/container/test_image.py` ([#387][i387]).
   plan showed. A Bcc address gets the message, with or without a To, and only
   the copy kept names it. Added headers arrive whole, and a refused one sends
   nothing.
+- **Drafts** (`test_drafts.py`, [#543 - drafts][i543]). What the folder holds
+  after a save, a send, and a discard, read back by IMAPClient, which also
+  plays the other mail program. A message another client has marked deleted,
+  but not removed, stands by in the folder: a plain `EXPUNGE` would take it.
+  A server without `UIDPLUS` is played by hiding the capability, and then
+  nothing is removed. One command refused between the two steps of a save
+  leaves both copies. A draft stays where there is no sent folder, where the
+  server refuses the copy, and where it holds a file or is a received message.
+  One that stayed is not sent twice while its copy is in the sent folder. Over
+  the API, a draft is saved, saved over, and sent once.
 - **A plan whose folder is remade** (`test_stale_plan.py`, [#773 - a stale
   plan's wrong message][i773]). Another client deletes the folder and makes it
   again between plan and execute, while mailctl's connection still has the old
@@ -301,6 +311,7 @@ tests/container/test_image.py` ([#387][i387]).
 [i539]: https://github.com/harleypig/mailctl/issues/539
 [i541]: https://github.com/harleypig/mailctl/issues/541
 [i530]: https://github.com/harleypig/mailctl/issues/530
+[i543]: https://github.com/harleypig/mailctl/issues/543
 [i548]: https://github.com/harleypig/mailctl/issues/548
 [i551]: https://github.com/harleypig/mailctl/issues/551
 [i647]: https://github.com/harleypig/mailctl/issues/647
