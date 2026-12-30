@@ -543,6 +543,7 @@ is no group.
 | | `R` | Reply to all |
 | | `A` | Reply as the recipient, where offered |
 | Form | `Ctrl+S` | Review |
+| | `Ctrl+D` | Save as a draft (#544 - drafts) |
 | | `Ctrl+E` | Edit in your own editor, from To, Cc and "Another address..." too (B-8) |
 | | `F7` | Select all the text |
 | | `Tab`, `Shift+Tab` | Next, previous part |
@@ -561,8 +562,8 @@ is no group.
 | | `y` | Quit, while a send is under way |
 | | `n`, `Escape`, `Enter` | Keep writing, or stay |
 
-Tab goes From, To, Cc, Reply to all, the text, Review, Cancel. The form
-opens in the text.
+Tab goes From, ("Another address..."), To, Cc, Reply to all, the text, Review,
+Save (#544 - drafts), Cancel. The form opens in the text.
 
 `Ctrl+E` and `Ctrl+S` must win over the text box's own keys. The box uses
 `Ctrl+E` for the end of the line, as To and Cc do; `End` still does that.
@@ -980,9 +981,9 @@ was answered.
 
 The built "mailctl stopped" screen opens over whatever is up. With a reply
 open it also says that the text is kept until the user quits, and during a
-send it gives the outcome by 5.6. Then it also waits until nobody has typed
-for a second, and takes no key but `Ctrl+Q` and `Ctrl+C` for its first second
-([drafts.md][drafts] 5.1, #544 - drafts). After `Ctrl+R`:
+send it gives the outcome by 5.6. With a reply open it also waits until nobody
+has typed for a second, and takes no key but `Ctrl+Q` and `Ctrl+C` for its
+first second ([drafts.md][drafts] 5.1, #544 - drafts). After `Ctrl+R`:
 
 - a form is as it was, its text and fields kept. One still opening closes to
   the message;

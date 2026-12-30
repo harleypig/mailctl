@@ -1237,6 +1237,7 @@ Hello Ann,
 |---|---|---|---|
 | Mail: tree, list, message | `c` | New message... | Message menu, `?`, `Ctrl+P`, a tip |
 | Form | `Ctrl+S` | Review... | Message menu, `?`, `Ctrl+P`, its button |
+| | `Ctrl+D` | Save as a draft (#544 - drafts) | Message menu, `?`, `Ctrl+P`, its button, a tip |
 | | `Ctrl+E` | Edit in your editor | Message menu, `?`, `Ctrl+P`, the tip row |
 | | `F7` | Select all the text | Message menu, `?`, `Ctrl+P` |
 | | `F10` | the menu | the tip row |
@@ -1259,7 +1260,7 @@ Hello Ann,
 | | `n`, `Escape`, `Enter` | Keep writing, or Stay | its button |
 
 **Tab goes** From, ("Another address..."), To, Cc, Subject, the text, Review,
-Cancel.
+Save (#544 - drafts), Cancel.
 
 **Keys typed right after `c` never act on Mail**, where `d`, `m` or `D` would
 move or delete the message highlighted. They go into To, in order, or are

@@ -587,8 +587,8 @@ With cautions 17, 14 and 16 together:
    first. Capital Y sends it.
  ! Not in this message: 1 file (quote.pdf). The earlier
    draft has that, and was left in Drafts. Esc goes back.
- ! An earlier copy of this draft is still in Drafts.
-   Don't send that one.
+ ! The earlier draft is still in Drafts. Don't send that
+   one.
  From     you@example.org
  To       ann@shop.example.test
  Cc       Nobody
@@ -942,7 +942,9 @@ on:
 - the form belongs to the new draft, and `Ctrl+S` works;
 - the line reads `Not in this draft: 1 file (quote.pdf). The earlier draft has
   that, and was left in Drafts.`;
-- the review says the same, as caution 14;
+- the review says the same, as caution 14. Caution 16 stands under it and
+  means the same draft: the one that has the file is always one of those 16
+  is about. So both call it "the earlier draft" (T-28);
 - **the second sentence is left out**, of the line and of the caution, once
   that draft was deleted or moved from this TUI, was found gone, or can't be
   found because the folder's numbers changed. What is missing is still named;
@@ -1120,15 +1122,18 @@ its own draft was gone, can't be a reply any more, but it can be kept, and
 sent as a message. It is found by `Ctrl+D` or `s`, or by the plan of `Ctrl+S`
 (`reply.md` 5.1). Either way:
 
-1. One `!` line stands under the title from then on: `The message you are
+1. One `!` line stands on the form from then on: `The message you are
    answering is gone. Ctrl+D saves your reply as a draft, which you can then
-   send. It will answer no message.` The popup says the same after mailctl's
-   words. Nothing is saved by itself.
+   send. It will answer no message.` On a reply it is in the row above the
+   title, which never scrolls away; on a draft opened with `e`, under the
+   title. The popup says the same after mailctl's words. Nothing is saved by
+   itself.
 2. The next `Ctrl+D`, or `s`, sends every field, with To, Cc and Subject as
    the form shows them, and no `answers`. Until then `Ctrl+S` is dimmed.
 3. Once saved, the line reads `This answers no message: the one you were
-   answering is gone.` It stands until the form closes. The title stays "Reply
-   to ...": it is how the user knows which one this is.
+   answering is gone.` It stands under the title, on a reply too, until the
+   form closes. The title stays "Reply to ...": it is how the user knows which
+   one this is.
 4. `Ctrl+S` works, by `mail.draft.send`. The review has the Answered row,
    plain and without `!`: `No message: the one you were answering is gone`.
 
@@ -1281,7 +1286,8 @@ draft" has the words of 7.5. The same number there is another message.
 
 - **mailctl stops.** The stopped screen's line gains, where a save was under
   way: `The draft may not have been saved.` It is a save nobody can vouch for
-  (5.7).
+  (5.7). What it says of the form (7.4) is worked out as the screen opens,
+  after the pause: what was typed meanwhile is not in the draft.
 - **Another section** may be opened during a save. The save goes on, and the
   status line there says how it ended.
 - **Characters** in what a draft holds are made safe as in `reply.md` 4.6:
@@ -1418,7 +1424,7 @@ the line would be too long. Lengths are in columns, the longest allowed.
 | tip, form | `Tip: Ctrl+D saves this as a draft.` | 58 |
 | `e` elsewhere | `e: only a message in the drafts folder can be edited.` | 58 |
 | `e`, mailctl too old | `e: this mailctl is too old to open drafts.` | 58 |
-| `Ctrl+D`, the same, once known | `Ctrl+D: this mailctl is too old to save drafts.` | 58 |
+| `Ctrl+D`, the same, after the popup of 3.5 | `Ctrl+D: this mailctl is too old to save drafts.` | 58 |
 | `r`, `R`, `A` on a draft | `{r}: this is a draft. e opens it to go on writing.` | 58 |
 | empty drafts folder | `No drafts. A message you are writing can be saved here. c writes one.` | folds |
 | a message's marks | `draft` | |
@@ -1460,6 +1466,8 @@ the line would be too long. Lengths are in columns, the longest allowed.
 | `Ctrl+D` or `s`, a stored draft emptied | `The draft is empty now. Delete it, or write something.` |
 | `Ctrl+D`, unchanged | `Ctrl+D: nothing has changed since it was saved.` |
 | `Ctrl+D` or `Ctrl+S` during a save | `{key}: the draft is still being saved.` |
+| "Delete this draft..." chosen in the menu during a save | `Delete this draft...: the draft is still being saved.` |
+| the same, while a review is being prepared | `Delete this draft...: the review is being prepared.` |
 | Escape again during a save | `Esc: waiting to hear whether the draft was saved.` |
 | `Ctrl+S`, nobody in To, Cc or Bcc | `Ctrl+S: nobody is in To, Cc or Bcc.` |
 | `Ctrl+S`, not sendable | `Ctrl+S: send it with the program that wrote it.` |
@@ -1492,12 +1500,15 @@ the line would be too long. Lengths are in columns, the longest allowed.
 | 13, `remove_unsupported` | `The mail server can't delete one message alone. Don't send the draft again.` |
 | 14 | `Not in this message: {list}. The earlier draft has that, and was left in {Drafts}. Esc goes back.` The second sentence only where that is so (5.4) |
 | 15 | `This address is the draft's, not one in your settings. Your host may refuse it. Esc goes back to choose another.` |
-| 16 | `An earlier copy of this draft is still in {Drafts}. Don't send that one.`; where nobody knows, `A copy of this may be in {Drafts}. Don't send that one.` Both, where both are so |
+| 16 | `The earlier draft is still in {Drafts}. Don't send that one.`; with several, `{2} earlier drafts are still in {Drafts}. Don't send those.`; where nobody knows, `A copy of this may be in {Drafts}. Don't send that one.` Both, where both are so |
 | 18 | `This draft was sent already, at {14:10}. Capital Y sends it again.` |
 | 17 | `An earlier copy of this draft was gone from {Drafts}. It may have been sent from another program. This one is saved: you can leave it and look in your sent mail first. Capital Y sends it.` |
 | Copy, not kept, the draft still there | `The draft in {Drafts} still has the text.` |
 | not sent, may have been sent | `What you wrote is saved as a draft in {Drafts}.` |
 | not sent, the password from a setting, a draft | the built line on correcting it, then `Quitting loses nothing: e on the draft opens it again.` 3 rows of 56 |
+| the tip row, sent, a reply saved after its original was gone | `Enter goes back to Mail.` There is no message to go back to |
+| stopped screen, a draft with nothing changed since it was saved | `Your message is still open, and it is saved as a draft in {Drafts}.` In a reply, "reply" for "message" |
+| stopped screen, no draft stored, or changed since, or during a save | the built line: `Your message is still open, and what you wrote is kept until you quit.`; in a reply, `Your reply is still open, and its text is kept until you quit.` |
 | may have been sent, the way on | `If the recipient has it, delete the draft. If not, send it again from the form.` |
 
 An unknown reason: `mailctl gave no reason this TUI knows.` The words after
@@ -1829,7 +1840,8 @@ run, every reason of `replaced` and `draft`, each error of 5.7, and a hold.
   `Ctrl+R`.
 - **DR69.** `e` on 15, `Ctrl+D`, `y`, Escape; `e` on the new draft: "Not in
   this draft" names the file, though `lost` is empty. `Ctrl+S`: caution 14
-  names it. The same after a letter more and one more save. The same with an
+  names it, and 16 under it begins "The earlier draft is still in". Where a
+  later save left its copy too, 16 begins "2 earlier drafts are". The same after a letter more and one more save. The same with an
   address that can't be read, whose question has the line on typing it.
 - **DR70.** `e` on 15, a letter, Escape, `s`: 4.11 asks, naming the file, and
   the log has no save. Escape: the form, open. `s` and `y`: saved and closed.
@@ -1971,9 +1983,10 @@ run, every reason of `replaced` and `draft`, each error of 5.7, and a hold.
   addresses of `show`, and the line on changes. On a reply: the text alone, as
   built, also where it was saved as a draft and changed since.
 - **DR97.** A reply with a letter typed, its original gone, `Ctrl+D`: a popup,
-  nothing saved, and one `!` line with the words of 7.2. `Ctrl+D` again: a
-  save plan with every field, the subject as shown, and no `answers`. The line
-  then says that it answers no message, and the title is still "Reply to ...".
+  nothing saved, and one `!` line with the words of 7.2, above the title, on
+  screen however far the form is scrolled. `Ctrl+D` again: a save plan with
+  every field, the subject as shown, and no `answers`. The line then says that
+  it answers no message, under the title, which is still "Reply to ...".
   `Ctrl+S`: the Answered row says that there is no message, with no `!`, and
   `y` sends by `mail.draft.send`. By `s` in the keep question: the popup, and
   the form stays; `s` again saves and closes.
@@ -2149,7 +2162,9 @@ file was left out and nothing named it.
   pause to think uses up; and a capital `Y` for every send, which would wear
   out the one that means "somebody may have it already". **Accepted:** after a
   pause of a second, a word that itself starts with `y` still sends. Only
-  another key for sending would close that.
+  another key for sending would close that. And the second is measured when a
+  key is handled, not when it is pressed: if the TUI itself hangs for more
+  than a second, a `y` pressed during the hang can send.
 - **T-24. After a save the highlight goes to the draft only for somebody who
   was on it.** *Beat:* always going there and keeping the guard: the guard
   holds back one key, and the second then takes a message the user never
@@ -2168,6 +2183,11 @@ file was left out and nothing named it.
   control key is pressed on purpose; `q` is a letter as well. *Beat:* the
   fixed half second, which "quite good" outlasts; and a whole second for every
   question, which Escape and `Ctrl+Q` don't need.
+- **T-28. Cautions 14 and 16 use one name for one draft.** "The earlier draft
+  has that" above "An earlier copy is still in Drafts" read as two messages.
+  *Beat:* one caution for both, which needs a third wording for when other
+  copies stayed as well; and "copy" in both, since the draft with the file is
+  no copy of the one without it.
 
 ## 10. Needs from the API
 
