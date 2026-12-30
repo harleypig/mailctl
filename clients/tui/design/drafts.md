@@ -102,7 +102,7 @@ keys that work anywhere.
 | `D`, `Shift+Delete` | the same | Delete this draft for good... | "Delete for good...", here with a draft's own question |
 | `Delete` | the same | moves it to the trash folder | the same; unchanged |
 | `s`, `d` | the keep question | save; discard | nothing: the question had `y` |
-| `k`, `Y` | the second question | keep the stored draft; delete it for good | new |
+| `k`, `Y` | the second question | keep the saved draft; delete it for good | new |
 | `y` | the question of 4.11 | save without what is named | new |
 | `r`, `R`, `A` | Mail's list and message, on a draft in the drafts folder | say that `e` opens it | a reply to the draft |
 
@@ -114,9 +114,18 @@ now be a guess at "yes, keep it".
 | | Menu | `?` | `Ctrl+P`, also found by | Tip |
 |---|---|---|---|---|
 | Save as a draft | the form's Message menu, after Review | yes | `mail draft save` | on the form |
-| Edit draft... | Mail's Message menu, first of the group with New message, in the drafts folder alone | yes | `mail draft` | in the drafts folder |
+| Edit draft... | Mail's Message menu, first of the group with New message, in the drafts folder alone | yes | `mail draft show` | in the drafts folder |
 | Delete this draft... | the form's Message menu, last, where a draft is stored. No key | yes | `mail draft discard` | no |
 | Delete this draft for good... | Mail's Message menu, in place of "Delete for good..." | yes | `mail draft discard` | no |
+
+**Each of the four is in `Ctrl+P` wherever its menu has it**, one with no key
+too, and is shown there with that command as its command line. "Delete this
+draft for good..." never shows `mail delete --discard`: on an older mailctl
+(3.5) that one belongs to the built "Delete for good...", and only there.
+
+**The tip on `e` comes forward**, as the one for an unread message does, when
+the drafts folder is listed and the highlight is on a draft: it is the first
+that the list, or the message, shows at its turn.
 
 **On a draft in the drafts folder the three replies are not offered**: not in
 the menu, `?`, `Ctrl+P` or a tip. Nobody answers their own unfinished message,
@@ -171,8 +180,12 @@ the list. Where `capabilities.send` is not true, nothing is asked at all.
   questions have no `s`. `d` discards, as `y` does today.
 
 Any draft method answered `-32601` teaches it too. For `D`, pressed before the
-answer is there, the built question then opens by itself. For the first
-`Ctrl+D`, or `s`, a popup says that mailctl is too old, and the form stays.
+answer is there, the built question then opens by itself, about the message
+that `D` was pressed on (5.11). **For the first `Ctrl+D`, and for `s` in
+either question, a popup says that mailctl is too old**, and the form stays:
+the user asked for the message to be kept, or to leave, and got neither, so a
+line that the next tip replaces is not enough. After the popup `Ctrl+D` has
+the status line's words alone.
 
 ## 4. Layout
 
@@ -232,6 +245,8 @@ answer is there, the built question then opens by itself. For the first
   nothing before the first save; "Saved as a draft at 14:02" while nothing is
   changed since; "Changed since it was saved" after. It takes no row of its
   own. A form opened with `e` says nothing there until something is changed.
+  **These words are always whole, with two blanks before them at least**; a
+  title too long for that is cut, with "…".
 - "Reply", "Reply to everyone" and "New message" keep their titles after a
   save. A form opened with `e` is headed "Draft".
 - The three buttons are whole at 60 columns.
@@ -309,7 +324,7 @@ outcomes have the same two rows, in the same places, without the brackets.
   Message   View   Go   Help                          you@example.org  F10 menus
  Draft
  ! This draft holds what mailctl can't keep: 1 file (quote.pdf). It can't be
-   sent from here. Ctrl+D saves a new draft without that, which can.
+   sent from here. Ctrl+D saves a draft you can send, without that.
  From     │ you@example.org                                                 ▼ │
           Your mailbox's own address.
  To       │ ann@shop.example.test                                             │
@@ -336,8 +351,8 @@ outcomes have the same two rows, in the same places, without the brackets.
   Message   View   Go   Help      you@example.org  F10 menus
  Draft
  ! This draft holds what mailctl can't keep: 1 file
-   (quote.pdf). It can't be sent from here. Ctrl+D saves a
-   new draft without that, which can.
+   (quote.pdf). It can't be sent from here. Ctrl+D saves
+   a draft you can send, without that.
  From     │ you@example.org                             ▼ │
           Your mailbox's own address.
  To       │ ann@shop.example.test                         │
@@ -392,10 +407,11 @@ After a try that may have been sent:
 The buttons stand side by side where they fit, and under one another where
 they don't.
 
-**This question, the second one, 4.11 and the quit question take no key for
-their first half second**, but the quit keys. Escape and then `d`, `d` in
+**This question, the second one and the quit question take no key for their
+first half second**, but `Ctrl+Q` and `Ctrl+C`. Escape and then `d`, `d` in
 quick keys is a habit from other programs, and would throw the message away
-unread. **The quit question about a send has no such pause**: `d` is no key
+unread. 4.11 waits longer, since it can open in the middle of a sentence.
+**The quit question about a send has no such pause**: `d` is no key
 there, and its `y` works at once, as built.
 
 ### 4.5 The second question
@@ -410,7 +426,7 @@ After `d`, only where a draft is stored:
 │ Capital Y deletes it for good.       │
 │                                      │
 │  Keep writing  Esc                   │
-│  Keep the stored draft  k            │
+│  Keep the saved draft  k             │
 └──────────────────────────────────────┘
 ```
 
@@ -559,8 +575,8 @@ With cautions 17, 14 and 16 together:
    may have been sent from another program. This one is
    saved: you can leave it and look in your sent mail
    first. Capital Y sends it.
- ! Not in this message: 1 file (quote.pdf). The draft
-   that has it was left in Drafts. Esc goes back.
+ ! Not in this message: 1 file (quote.pdf). The earlier
+   draft has that, and was left in Drafts. Esc goes back.
  ! An earlier copy of this draft is still in Drafts.
    Don't send that one.
  From     you@example.org
@@ -580,6 +596,21 @@ The body has 13 rows at 60x20, and the three take 8 of them. **What asks for
 way first: with the longest list of 5.4 and both sentences of 16 the three
 take 11, and To is the last row on screen. Only with caution 1 or 18 above
 them too, or with a long folder name, can To be further down.
+
+**Until the review takes `y`** (5.5) its button is dimmed, and the last line
+says so. Everything else is as drawn:
+
+```text
+────────────────────────────────────────────────────────────
+  Back  Esc     Send anyway  Y
+────────────────────────────────────────────────────────────
+ 3 to check (!), 0 further down. Y works in a second.
+
+```
+
+With nothing to check it reads "y works in a second, Esc goes back.". Once a
+key was dropped it reads "Nothing was sent. Stop typing for a second." until
+the review takes keys. Then the line is as drawn above.
 
 ### 4.8 Sent, and the draft is still there
 
@@ -654,7 +685,9 @@ at both sizes.
 └──────────────────────────────────────────────────────────┘
 ```
 
-It stands over the form, at 60x20 whole.
+It stands over the form, at 60x20 whole. For that it is as wide as drawn, 58
+columns, wherever the screen has them, and never as narrow as its buttons
+would let it be.
 
 ### 4.10 Quitting
 
@@ -709,8 +742,8 @@ Before the first save that would leave out a file, an address or characters:
 │ The new draft will not hold 1 file   │
 │ (quote.pdf).                         │
 │                                      │
-│ The draft that has it stays in       │
-│ Drafts.                              │
+│ The earlier draft has that, and      │
+│ stays in Drafts.                     │
 │                                      │
 │  Keep writing  Esc                   │
 │  Save without it  y                  │
@@ -720,7 +753,11 @@ Before the first save that would leave out a file, an address or characters:
 Whole at 40x15 but where a name folds; there the words scroll and the buttons
 stay. The focus is on "Keep writing"; Escape, `n` and Enter do that, and
 nothing was saved. Where an address is among what is left out, a line more:
-"To reach them, type the address on the form."
+"To write to that address, type it on the form."
+
+**It takes no key until it has stood for one second without one**, as 5.1 has
+it, whichever key asked for it: `Ctrl+D` is pressed in the middle of a
+sentence, and the `y` of a word would accept it.
 
 ## 5. Interaction model
 
@@ -760,14 +797,23 @@ is done.
 password prompt, a failure's popup and the "mailctl stopped" screen wait until
 no key has come for one second. Until then the letters go on into the text,
 and the lower line says `mailctl needs you: stop typing for a second.` What
-then opens drops every key but the quit keys **until it has stood for one
-second without a key**, however long that takes; not for a fixed second, as an
-outcome does. Once a key was dropped the lower line has the same words again,
+then opens drops every key but `Ctrl+Q` and `Ctrl+C` **until it has stood for
+one second without a key**, however long that takes; not for a fixed second,
+as an outcome does. **Plain `q` is dropped with the rest**, also on the
+"mailctl stopped" screen, where it quits later: to a typist it is a letter,
+and it would take them out of the TUI, with what they type next going to the
+shell. Once a key was dropped the lower line has the same words again,
 until keys are taken. So the end of a sentence never goes to the server as a
 password, and no popup closes unread, unless the user first left what opened
 alone for a whole second. A paste counts as a key. Nor does the focus move to
 a field at fault where something was typed since `Ctrl+D`: the words under the
 field and the status line are there, and the focus stays.
+
+**Three things take this rule though nothing waited for them to open**: the
+question of 4.11; the review (5.5), which lets some keys by; and the "mailctl
+stopped" screen where it comes over a password prompt, whatever the prompt was
+for. That one starts its second afresh when it opens, also where the prompt's
+own had ended: whoever was typing a password is typing still.
 
 **Escape, `Ctrl+S` and `Ctrl+D` don't wait for the pause.** Pressed while a
 failure's popup or the "mailctl stopped" screen waits, each shows it at once
@@ -778,9 +824,9 @@ waits, `Ctrl+S` and `Ctrl+D` show it in the same way, and Escape stops the
 save, as below, so that no prompt opens.
 
 **A save by `s`, in the keep question or the quit question, shuts the form**
-as a plan does: every key but Escape and the quit keys is dropped until the
-answer. The form closes on that answer, and a letter typed meanwhile would be
-lost with it. It closes only on a result; on anything else it opens again,
+as a plan does: every key but Escape, `Ctrl+Q` and `Ctrl+C` is dropped until
+the answer. The form closes on that answer, and a letter typed meanwhile would
+be lost with it. It closes only on a result; on anything else it opens again,
 whole.
 
 **Escape during a save** stops the wait, as for every change in Mail, and
@@ -820,12 +866,15 @@ and goes back to Mail.
 | To, Cc | the addresses alone, separated by a comma and a blank. The names stay in the draft while the field is not changed |
 | Subject, text | `subject`, `body` |
 
+- **The form opens at its top**, with every `!` line from its first word, also
+  where the part with the focus is then below the screen, as at 40x15. The
+  first key typed into that part, or a Tab, brings it on screen.
 - "Reply to all" is not there, nor any hint that needs the original.
 - The title is "Draft" for a message and for a reply.
 - **`answers` null and `in_reply_to` set**: the Answers row says that the
   message can't be found.
 - **An answer whose `folder` is not the folder of the row** fills in nothing.
-  A popup names both, and says to open the other.
+  A popup names both, and says to open the other (7.5).
 - `e` changes nothing on the server and marks nothing.
 
 ### 5.4 What mailctl can't keep
@@ -847,7 +896,7 @@ What stands after it depends on what the user can do:
 | | The line ends | `Ctrl+S` |
 |---|---|---|
 | `sendable` true: formatting alone | `It is sent as plain text, and this draft stays.` | works |
-| `sendable` false | `It can't be sent from here. Ctrl+D saves a new draft without that, which can.` | dimmed. Pressed, it says to send it with the program that wrote it |
+| `sendable` false | `It can't be sent from here. Ctrl+D saves a draft you can send, without that.` | dimmed. Pressed, it says to send it with the program that wrote it |
 
 **`Ctrl+D` works on such a draft even with nothing changed**, since what it
 saves is another thing than what is stored.
@@ -863,8 +912,8 @@ The new draft lacks what was named, and the old one stays as it was. From then
 on:
 
 - the form belongs to the new draft, and `Ctrl+S` works;
-- the line reads `Not in this draft: 1 file (quote.pdf). The draft that has it
-  was left in Drafts.`;
+- the line reads `Not in this draft: 1 file (quote.pdf). The earlier draft has
+  that, and was left in Drafts.`;
 - the review says the same, as caution 14;
 - **the second sentence is left out**, of the line and of the caution, once
   that draft was deleted or moved from this TUI, was found gone, or can't be
@@ -893,8 +942,26 @@ Then:
    ..." for its wait. If it fails, there is no review, and the form says why.
 2. `mail.draft.send.plan`, and the review.
 
-From `Ctrl+S` to the review the form can't be edited, as built for a plan. It
-is only the save of `Ctrl+D` that lets the user type on.
+From `Ctrl+S` to the review the form can't be edited, as built for a plan, and
+every key but Escape, `Ctrl+Q` and `Ctrl+C` is dropped, plain `q` among them.
+It is only the save of `Ctrl+D` that lets the user type on.
+
+**The review takes no `y` and no `Y` until it has stood for one second with no
+key typed.** This holds for every review that asks to send: of a reply, a new
+message and a draft, after `Ctrl+S` and after `p`. The save before it lets the
+user type on, so a sentence can still be coming when the review opens, and the
+`y` of "you" would send it.
+
+- The second starts when the review is first seen, and starts again with each
+  key typed: a letter, a digit, a sign, a blank, Enter, Backspace, `Delete` or
+  a paste. **All of these are dropped meanwhile**, whatever they do later: `q`
+  does not quit, and `?` and `1` open nothing. A click on the send button is
+  dropped too.
+- `Ctrl+Q`, `Ctrl+C`, Escape, `F10` and the keys that scroll work at once, and
+  start nothing again: none of them sends, and reading is what the second is
+  for.
+- What the screen shows is 4.7. After that second the review is as built, and
+  the rule does not come back.
 
 **The review** is drawn from the plan. Its title is the kind's own; for a form
 opened with `e`, "Send this message?". The Answered row stands only where
@@ -986,7 +1053,8 @@ first line says "The draft was not saved." but for the three that can't know.
 | `draft_unconfirmed`, `append_unconfirmed`, and `-32603` from the execute | first line `The draft may have been saved.`; that another mail program can show whether it is in Drafts, and that saving again may leave two |
 | `no_such_message`, `uidvalidity_changed`, on a save over a draft or a send | no popup: the draft is gone, below. From the execute of a send: "Not sent", as built, and the line below once back on the form |
 | `draft_too_deep` | on `e`: mailctl's words, and that another program must open it. No form |
-| `-32601` | by the key: on a save `This mailctl is too old to save drafts. Update mailctl.`; on `e` `This mailctl is too old to open drafts. Update mailctl.`; on `D` nothing is said, and the built delete goes on (3.5) |
+| the original of a reply is gone (`no_such_message`, `uidvalidity_changed`), on a save that gives `answers` | the line of "A reply whose original is gone", below. The form stays, also after `s` |
+| `-32601` | by the key: on a save, a popup with `This mailctl is too old to save drafts. Update mailctl.`, from `Ctrl+D` and from `s` (3.5); on `e`, the status line's `This mailctl is too old to open drafts. Update mailctl.`; on `D` nothing is said, and the built delete goes on (3.5) |
 
 **A save nobody can vouch for** is one of the three codes of that row, or
 mailctl stopping during a save. A `!` line under the title says that a copy
@@ -1008,7 +1076,31 @@ come back to a draft that still warns.
 
 **After `uidvalidity_changed`** the draft may well be there still, under
 another number. The line says that instead, and both cautions follow: 17, and
-16 with "may be".
+16 with "may be". A plan of a save, a send or a delete that names another
+folder than the draft's is dropped, never executed, and taken as this code:
+mailctl was started again with another drafts folder.
+
+**A reply whose original is gone** before the reply was ever saved, or while
+its own draft was gone, can't be a reply any more, but it can be kept, and
+sent as a message. It is found by `Ctrl+D` or `s`, or by the plan of `Ctrl+S`
+(`reply.md` 5.1). Either way:
+
+1. One `!` line stands under the title from then on: `The message you are
+   answering is gone. Ctrl+D saves your reply as a draft that answers no
+   message.` The popup says the same after mailctl's words. Nothing is saved
+   by itself.
+2. The next `Ctrl+D`, or `s`, sends every field, with To, Cc and Subject as
+   the form shows them, and no `answers`. Until then `Ctrl+S` is dimmed.
+3. Once saved, the line reads `This answers no message: the one you were
+   answering is gone.` It stands until the form closes. The title stays "Reply
+   to ...": it is how the user knows which one this is.
+4. `Ctrl+S` works, by `mail.draft.send`. The review has the Answered row,
+   plain and without `!`: `No message: the one you were answering is gone`.
+
+Opened later with `e` it is a draft that answers nothing, and says nothing of
+it: there is nothing left to do. Quitting before step 2 asks with `s` and `d`,
+and `d` prints the text, as built. Where mailctl is too old for drafts, the
+built words stand (`reply.md` 5.1).
 
 **`remove_unsupported`**, on deleting: the popup says that the mail server
 can't delete one message alone, and that `Delete` in the list moves the draft
@@ -1035,13 +1127,13 @@ saved, whichever is later**.
 | In the keep question | |
 |---|---|
 | `s` | asks 4.11 first where that is due. Then saves, with the form shut, and closes on a result |
-| `d`, nothing stored, or the draft was found gone | closes. What was written is gone |
+| `d`, nothing stored, or the draft was found gone | closes. What was written is gone, and Mail's status line says so |
 | `d`, a draft is stored | the second question |
 | Escape, `n`, Enter | the form, as it was |
 
 | In the second question | |
 |---|---|
-| `k` | closes. The draft stays as it was last saved |
+| `k` | closes. The draft stays as it was last saved, and Mail's status line says so |
 | `Y` | `mail.draft.discard.plan` and `.execute`, then closes. A failure keeps the form, and says so |
 | Escape, `n`, Enter | the form, as it was |
 
@@ -1057,7 +1149,7 @@ not deleted with it, and the status line says so.
 | a save is under way | the second question of 4.10: Stay and `d`. It closes by itself once the answer is there, as built for a send |
 | mailctl has stopped, or stops while the question is up, and something is unsaved | the third question of 4.10: no `s`, which could save nothing |
 | nothing changed since the last save | asks nothing. A try that failed or may have gone prints its line, and that the draft is saved |
-| changed, or tried and never saved, or its draft was found gone | 4.10. After a try, the words are the built ones |
+| changed, or tried and never saved, or its draft was found gone | 4.10. After a try, with nothing stored, the first words are those of 7.5: only quitting without saving prints now |
 
 - `s` asks 4.11 first where that is due, then saves with the form shut, and
   quits on a result only. It prints `Your message is saved as a draft in
@@ -1069,16 +1161,49 @@ not deleted with it, and the status line says so.
   failed or that nobody can vouch for, during a save, and where mailctl has
   stopped. During a save it prints the line above alone only where the answer
   still came, was a result, and nothing was typed since. The line over the
-  message says which it is (7.5). To and Cc are those mailctl last read, as
-  built, and left out where it never read any.
+  message says which it is (7.5).
+- **To and Cc are printed from the last plan mailctl answered**, of a save or
+  of a send, whatever became of it after: a plan is where mailctl reads them,
+  so a save that then failed has read them too. A draft opened with `e` starts
+  with those of `mail.draft.show`. **What stands in the fields is never
+  printed**: it may be a password typed in the wrong place. So a line says
+  what is missing, above `To:`:
+  - To or Cc on the form is no longer what that plan was asked with: `The last
+    addresses mailctl read. Changes to them since are not shown.`
+  - no plan was ever answered, and something stands in To or Cc: `What was in
+    To and Cc is not shown, since mailctl never read it.`, and no `To:` or
+    `Cc:` line.
+  - Neither is so: no such line.
+
+  This holds wherever quitting prints a new message or a draft, after a try to
+  send as well. A reply prints its text alone, as built.
 - `y` does nothing here now, but where only a send under way is asked about.
 
 ### 5.10 Mail, afterwards
 
 **The list is read again when the form closes, if it shows the drafts folder**
 and a draft was saved, sent, deleted or found gone. It keeps its place, as
-`Ctrl+R` does. The highlight goes to the draft just saved; to the next row
-where the draft is gone. Any other folder is left alone, as built.
+`Ctrl+R` does. Any other folder is left alone, as built.
+
+**The highlight goes to the draft just saved only where the user was on that
+draft**: the form was opened with `e` on it, and the highlight was not moved
+since the form closed. Then the guard on a highlight that moved ("Not done:
+the highlight moved.", #591 - the highlight guard) does not hold the next key
+back: the user has just left that very message.
+
+**In every other case the highlight stays on the message it was on**, and the
+guard is as built:
+
+- a new message or a reply was saved: the new draft is in the list, and the
+  highlight is where it was before `c`. The next key acts on that message;
+- the user moved after the form closed, before the list was read: the
+  highlight stays where they moved it;
+- the message under the highlight is not there any more, as after a send: the
+  highlight goes to the next row, and the guard holds back one key.
+
+**`e` on a message ends the guard for it**, as Enter does: whoever opened it
+has seen it. So after a send, `e` on the next draft, Escape or `k`, and then
+`D` asks at once.
 
 A draft deleted with `D` leaves the list as a message deleted there does.
 
@@ -1091,6 +1216,14 @@ folder, `D` is as built. `X`, `m`, `M` and `Delete` are as built everywhere.
 
 `no_such_message` from the execute: it was gone already; the list is out of
 date.
+
+**Every act names the message by the row its key was pressed on**: folder,
+`uidvalidity` and `uid`, held from that key to the end, wherever the highlight
+goes meanwhile. That includes the built delete that takes over on an older
+mailctl (3.5). **A plan about another folder is refused**, as `e` refuses such
+an answer (5.3): where the plan's `draft.folder` is not the row's folder, no
+question opens, `plan.discard` drops it, and a popup headed "Delete this
+draft" has the words of 7.5. The same number there is another message.
 
 ### 5.12 The rest
 
@@ -1115,7 +1248,7 @@ date.
 | Keep question | `s` | Save as a draft | its button |
 | | `d` | Discard | its button |
 | | `Escape`, `n`, `Enter` | Keep writing | its button |
-| Second question | `k` | Keep the stored draft | its button |
+| Second question | `k` | Keep the saved draft | its button |
 | | `Y` | Delete for good | a line of words |
 | | `Escape`, `n`, `Enter` | Keep writing | its button |
 | Quit question | `s`, `d` | Save as a draft and quit; Quit without saving | its button |
@@ -1182,8 +1315,12 @@ The build carries these into the two specs, in the same pull request.
 | Where | Changes |
 |---|---|
 | `reply.md` 2.5, 4.4, 4.9, 5.7 but for its first point; checks 54, 56, 63 | the discard question is the keep question; `s` and `d`, not `y`; quitting gains `s`, but not on the stopped screen; each takes no key for its first half second |
+| `reply.md` 5.5, first point; checks 34, 43 and every other that presses `y` or `Y` on a review. `new-message.md` 5.5; N28, and every other that does | the review takes neither until it has stood one second with no key typed (5.5 here). They press it after that second, and hold as they are from there. Pressed twice together after it, one execute |
+| `reply.md` 5.1, on an original that is gone | where mailctl knows drafts, `Ctrl+D` saves the text as a draft that answers no message (5.7) |
+| `reply.md` 5.7, `new-message.md` 7.5: the words on quitting after a try | "Quitting without saving prints ..." (7.5) |
+| `new-message.md` 5.6 and 7.7, on To and Cc; N46 | they are those of the last plan mailctl answered, of a save too, under one of two lines (5.9) |
 | `reply.md` 5.5, on a key after a quit key; check 34. `new-message.md` N64 | `Ctrl+Q` and `y` posted together on the review: nothing is sent, the TUI runs on, and the quit question is up. `d` after the pause quits, and nothing was sent |
-| `reply.md` 2.1, on what does not wait | during a save by `Ctrl+D` the prompt and the stopped screen wait for a pause (5.1). Else as built |
+| `reply.md` 2.1, on what does not wait | during a save by `Ctrl+D` the prompt and the stopped screen wait for a pause (5.1). A stopped screen that comes over a password prompt opens at once, and takes no key but `Ctrl+Q` and `Ctrl+C` until a second without one. Else as built |
 | `reply.md` 2.1 to 2.3, 3 | the three replies are not offered on a draft in the drafts folder |
 | `reply.md` 4.9 | `Ctrl+D` is no longer the text box's own; new rows |
 | `reply.md` 5.8; checks 44, 45 | a reply sent from a draft counts among its original's tries |
@@ -1241,14 +1378,17 @@ the line would be too long. Lengths are in columns, the longest allowed.
 | Answers | `A message in {INBOX}. It will be marked answered.` | 2 rows of 48 |
 | Answers, not found | `The message can't be found, so none will be marked answered.` | 2 rows of 48 |
 | after Bcc and Headers | `(can't be changed here)` | 24 |
+| title row, both | the title is cut with "…" to leave two blanks before the words on the right | |
 | what can't be kept | `This draft holds what mailctl can't keep: {list}.` and an ending of 5.4 | folds |
-| after a save without it | `Not in this draft: {list}. The draft that has it was left in {Drafts}.` The second sentence only where that is so (5.4) | folds |
+| after a save without it | `Not in this draft: {list}. The earlier draft has that, and was left in {Drafts}.` The second sentence only where that is so (5.4) | folds |
 | not marked | `This message is not marked as a draft. You may have received it, so it stays where it is.` | folds |
 | earlier copy | `An earlier copy is still in {Drafts}: {why}.` | folds |
 | several | `{3} earlier copies are still in {Drafts}: {why}.` | folds |
 | may be | `An earlier copy may still be in {Drafts}.` | folds |
 | `already_gone` | `The earlier copy was gone. Another program may have saved or sent it.` | folds |
 | a save nobody can vouch for | `A copy of this may be in {Drafts}. Don't send that one.` | folds |
+| the original of a reply is gone | `The message you are answering is gone. Ctrl+D saves your reply as a draft that answers no message.` | folds |
+| the same, once saved | `This answers no message: the one you were answering is gone.` | folds |
 | gone | `This draft is no longer in {Drafts}. It may have been sent or deleted elsewhere. Ctrl+D saves it again.` | folds |
 | sent, and stayed | `This draft was sent at {14:10} and stayed in {Drafts}. Don't send it again.` | folds |
 | gone, saved anew | `An earlier copy of this draft was gone from {Drafts}. It may have been sent from another program.` | folds |
@@ -1260,32 +1400,39 @@ the line would be too long. Lengths are in columns, the longest allowed.
 |---|---|
 | saved | the four of 5.2 |
 | `Ctrl+D`, empty | `Ctrl+D: nothing is written yet.` |
-| `Ctrl+D` or `s`, a stored draft emptied | `The draft is empty now. Discard it, or write something.` |
+| `Ctrl+D` or `s`, a stored draft emptied | `The draft is empty now. Delete it, or write something.` |
 | `Ctrl+D`, unchanged | `Ctrl+D: nothing has changed since it was saved.` |
 | `Ctrl+D` or `Ctrl+S` during a save | `{key}: the draft is still being saved.` |
 | Escape again during a save | `Esc: waiting to hear whether the draft was saved.` |
 | `Ctrl+S`, nobody in To, Cc or Bcc | `Ctrl+S: nobody is in To, Cc or Bcc.` |
 | `Ctrl+S`, not sendable | `Ctrl+S: send it with the program that wrote it.` |
+| `Ctrl+S`, the original gone and nothing saved since | `Ctrl+S: save it first, with Ctrl+D. The original is gone.` |
 | address refused by a save | `Not saved: correct the address, or clear it.` |
 | `draft_characters` | `Not saved: a character in {the text} can't be read.` |
 | failed | `The draft was not saved.` |
 | deleted | `The draft was deleted.` |
 | deleted, an earlier copy stayed | `Draft deleted. An earlier copy is still there.` |
+| Mail's, after `d` | `Your message was discarded.`; `Your reply was discarded.` |
+| Mail's, after `k` | `The saved draft was kept, without your last changes.` |
 | `y` where `Y` is needed | `y: a capital Y deletes the draft for good.` |
 | left after a send, draft still there | `Sent; the draft is still there. Don't send it again.` |
 | the same, not known | `Sent; the draft may still be there. Don't send it again.` |
-| left after a send, another copy there or maybe there | `Sent. Another copy may be in Drafts. Don't send that one.` |
+| left after a send, another copy there or maybe there | `Sent. The drafts folder may hold a copy. Don't send it.` |
 
 ### 7.4 The review and the outcomes
 
 | Where | Words |
 |---|---|
+| the last line, before the review takes `y` | `y works in a second, Esc goes back.`; with cautions `{3} to check (!), {0} further down. {Y} works in a second.` At most 58 |
+| the same, once a key was dropped | `Nothing was sent. Stop typing for a second.` |
+| Answered, on a reply saved after its original was gone | `No message: the one you were answering is gone` |
+| Answered, `original_unknown` | after the built words on why it will not be marked: `the message this one answers can't be found.` |
 | Draft row | `Will be removed from {Drafts}`; `Will stay in {Drafts}`; the rows of 5.6 |
 | 13, `holds_more` | `The draft holds formatting, which mailctl can't keep. It is sent as plain text.` |
 | 13, `not_marked_as_draft` | `It is not marked as a draft, so it may be a message you received.` |
 | 13, `no_copy_planned` | `No copy of what is sent is kept, so the draft may be all you have of it. mailctl can't tell whether it was sent before.` |
 | 13, `remove_unsupported` | `The mail server can't delete one message alone. Don't send the draft again.` |
-| 14 | `Not in this message: {list}. The draft that has it was left in {Drafts}. Esc goes back.` The second sentence only where that is so (5.4) |
+| 14 | `Not in this message: {list}. The earlier draft has that, and was left in {Drafts}. Esc goes back.` The second sentence only where that is so (5.4) |
 | 15 | `This address is the draft's, not one in your settings. Your host may refuse it. Esc goes back to choose another.` |
 | 16 | `An earlier copy of this draft is still in {Drafts}. Don't send that one.`; where nobody knows, `A copy of this may be in {Drafts}. Don't send that one.` Both, where both are so |
 | 18 | `This draft was sent already, at {14:10}. Capital Y sends it again.` |
@@ -1312,6 +1459,24 @@ The popup after a save nobody can vouch for: `The draft may have been saved.`,
 mailctl's words, then `Another mail program can show whether it is in
 {Drafts}. If you save again, there may be two.`
 
+The quit question after a try, with nothing stored, in a reply with "reply"
+for "message":
+
+| When | The first words |
+|---|---|
+| not sent | `Your message was not sent. Quitting without saving prints it in the terminal.` |
+| any try may have gone | `Your message may have been sent. Quitting without saving prints it in the terminal.` |
+| a reply whose original is gone | `The message you are answering is gone. Quitting without saving prints your text in the terminal.` |
+
+The outcome "Not sent" after a refused password setting keeps `Quitting prints
+your message in the terminal.`: no save can work before that setting is
+right, so quitting without one is the way on.
+
+The popups on another folder (5.3, 5.11): `mailctl keeps drafts in '{Drafts}',
+not in '{Old drafts}'. Open '{Drafts}', and press e there.`, with `D` for `e`
+under the heading "Delete this draft". After a `D` it goes on: `Nothing was
+deleted.`
+
 What quitting prints, in a reply with "reply" for "message":
 
 | When | The line |
@@ -1321,7 +1486,10 @@ What quitting prints, in a reply with "reply" for "message":
 | `d` during a save, or after one nobody can vouch for | `Your message may not have been saved as a draft.`, then the message |
 | `d` during a save by `Ctrl+D` that then worked, with more typed since | `What you wrote last is not in the draft in {Drafts}.`, then the message |
 
-After a try that may have gone, the built lines for it come first.
+After a try that may have gone, the built lines for it come first. Above
+`To:`, where 5.9 has it, stands `The last addresses mailctl read. Changes to
+them since are not shown.`, or in place of `To:` and `Cc:`, `What was in To
+and Cc is not shown, since mailctl never read it.` Each is at most 78.
 
 ### 7.6 Documents
 
@@ -1333,6 +1501,7 @@ After a try that may have gone, the built lines for it come first.
   `r` and `f`. The section also says how to drop a Bcc or an added header,
   that a To or Cc that was changed loses the names in it, and that what a
   draft was saved without is forgotten when the TUI ends.
+  And that a review takes `y` only after a second without typing.
 - `reply.md` and `new-message.md`: 6.3.
 
 ## 8. Acceptance checks
@@ -1346,6 +1515,9 @@ agreed on #486 - replying and sending.
 `drafts`, with five: 13, plain, to `ann@shop.example.test` with a name; 14, an
 answer to INBOX's message with a Bcc and one added header; 15, with a file;
 16, with formatting; 17, with no `\Draft` flag.
+
+**Every check that presses `y` or `Y` on a review does so once the review has
+stood a second with no key typed**, but where it says otherwise (5.5).
 
 **The stub needs** the seven draft methods, with a folder that changes as they
 run, every reason of `replaced` and `draft`, each error of 5.7, and a hold.
@@ -1406,14 +1578,15 @@ run, every reason of `replaced` and `draft`, each error of 5.7, and a hold.
   `s`: the form closes, and Drafts has it with `d`. On a reply, "Keep this
   reply?".
 - **DR17.** In that question Escape, `n` and Enter keep everything, and `y`
-  does nothing. `d` with nothing stored closes the form, and the log has no
-  save.
+  does nothing. `d` with nothing stored closes the form, the log has no save,
+  and Mail's status line says that the message was discarded.
 - **DR18.** `s` with `append_failed`: the form is open, with every field, and
   says that the draft was not saved.
 - **DR19.** Escape right after a save closes at once, from a new message, a
   reply and a draft; so does Escape on a draft just opened.
 - **DR20.** 13 changed, Escape, `d`: the second question. `k` closes, the log
-  has no save and no discard, and 13 is as it was. `Y` instead: one discard
+  has no save and no discard, 13 is as it was, and Mail's status line says
+  that the saved draft was kept. `Y` instead: one discard
   plan and execute, and 13 is gone. `y` does nothing. Escape: the form, whole.
 - **DR21.** "Delete this draft..." from the form's menu, on 13 unchanged: the
   question of 4.6. `Y` deletes and closes the form.
@@ -1421,8 +1594,12 @@ run, every reason of `replaced` and `draft`, each error of 5.7, and a hold.
   quits, and the terminal names the folder. `s` with the save refused does not
   quit. `d` quits; a stored draft is as it was last saved. Unchanged since a
   save: it quits with no question.
-- **DR23.** After `append_failed`, `Ctrl+Q` and `d`: the subject and the text
-  are printed.
+- **DR23.** After `append_failed`, `Ctrl+Q` and `d`: To, Cc, the subject and
+  the text are printed, the first two as the failed save's plan had them, with
+  no line above them. After a save to `ann@shop.example.test`, To changed to
+  two others and `append_failed`: those two are printed, and Ann is not. To
+  changed once more after that: the same two, and the line that changes since
+  are not shown.
 - **DR24.** `Ctrl+Q` with a save's execute held asks with the second question
   of 4.10. Released, the question closes and the status line says how it
   ended.
@@ -1492,7 +1669,8 @@ run, every reason of `replaced` and `draft`, each error of 5.7, and a hold.
 - **DR44.** `draft_already_sent` from the plan, and from the execute: the
   popup names the folder and the UID, offers no send, and says that
   nothing was sent now. The form is whole after it, with no line for an
-  earlier try.
+  earlier try. At 60x20 the popup is 58 columns wide and whole, without
+  scrolling.
 - **DR45.** `data.sent` null: "may have been sent", and the line that the
   draft is saved. Escape, Escape, then `e` on that draft again: the `!` line
   with the time, and the review asks for `Y`. The same after one more save.
@@ -1533,8 +1711,11 @@ run, every reason of `replaced` and `draft`, each error of 5.7, and a hold.
   nothing was saved by itself.
 - **DR56.** The password asked for during a save: its first line is that of
   5.7. Escape: not saved, the form whole.
-- **DR57.** `-32601` for the save: the words of 5.7. Escape then offers `d`
-  and no `s`.
+- **DR57.** `-32601` for the save, from `Ctrl+D`: a popup, "The draft was not
+  saved." and the words of 5.7. The same from `s` in the keep question and in
+  the quit question: the popup is over the form, every field is as it was, and
+  the TUI runs on. After it Escape on the form offers `d` and no `s`, and
+  `Ctrl+D` says so on the status line with no popup.
 
 ### Everywhere
 
@@ -1555,7 +1736,10 @@ run, every reason of `replaced` and `draft`, each error of 5.7, and a hold.
   this spec, and finds no provider word outside quoted server text. A planted
   word turns it red.
 - **DR63.** With Drafts listed: the form closed after a save, a send and a
-  delete reads the list once, with the highlight as 5.10 has it. With INBOX
+  delete reads the list once. `e` on 14, a letter, Escape, `s`: the highlight
+  is on the saved draft, and `Delete` at once moves that one. 13 sent: the
+  highlight is on the next row, and the first `Delete` is not done and says
+  that the highlight moved. With INBOX
   listed: no `mail.search`.
 - **DR64.** Filters opened during a save: no `$/cancelRequest`, and the status
   line there says how it ended.
@@ -1634,15 +1818,16 @@ run, every reason of `replaced` and `draft`, each error of 5.7, and a hold.
 - **DR80.** (34, N64) Escape, `d`, `d` posted together on a changed form: the
   keep question is up, and nothing is lost. `d` a second later: the second
   question, or closed. The same for `Ctrl+Q`, `d`, for `Escape`, `s`, and for
-  `y` on 4.11. `Ctrl+Q` and `y` together on the review: nothing sent, and the
-  question is up; `d` a second later quits. With a send's execute held,
-  `Ctrl+Q`, and `y` as soon as the question is up: it quits (79, N63).
+  `y` on 4.11, which waits a second (DR100). `Ctrl+Q` and `y` together on the
+  review: nothing sent, and the question is up; `d` a second later quits. With
+  a send's execute held, `Ctrl+Q`, and `y` as soon as the question is up: it
+  quits (79, N63).
 - **DR81.** A letter added, `uidvalidity_changed` on `Ctrl+D`: the line says
   that the numbers changed, and not that the draft is gone. After the next
   `Ctrl+D` the review has 16 with "may be", and 17.
 - **DR82.** After a save under `holds_more`, the earlier copy deleted in Mail
   with `D`: the draft opened again has no line on another copy, and still has
-  "Not in this draft" with what is missing, but not "The draft that has it".
+  "Not in this draft" with what is missing, but not "The earlier draft has".
   Caution 14 the same, and once sent the outcome names no other copy.
 - **DR83.** 13 opened and deleted behind the form's back, then `Ctrl+S` with
   nothing changed: the line says that it is gone. Escape asks "Keep this
@@ -1667,6 +1852,86 @@ run, every reason of `replaced` and `draft`, each error of 5.7, and a hold.
   `mail.draft.show`. The one of 3.5 answered `-32602`, and answered with any
   other error: no popup, and the status line is as without it.
 
+### From the reviews of the built surface
+
+- **DR88.** `Ctrl+S` on a reply, on a new message never saved and on 13, and
+  `p` from "Not sent": when the review opens its send button is dimmed and the
+  last line has "y works in a second". `y` within that second sends nothing,
+  and the line says that nothing was sent. One second after the last key the
+  button is as built, the line says "y sends", and `y` sends one execute. With
+  caution 1: the same with `Y`, and the count of cautions on the line.
+- **DR89.** `e` on 13, a letter, `Ctrl+S`, then "thank you very much, quite
+  so" and Enter at eight keys a second, going on after the review is up: the
+  log has no execute, no question is up, and the review is. The same on a new
+  message never saved and on a reply. With the same words pasted: the same.
+- **DR90.** During the review's second: Escape goes back to the form, `Ctrl+Q`
+  opens the quit question, and `PgDn` scrolls. `PgDn` and then `y`, 1.1
+  seconds after the review opened: sent. A click on the send button in that
+  second sends nothing.
+- **DR91.** `Ctrl+D`, then the stub dying, the user typing on: the stopped
+  screen is up, and `q` and `d` in its first second open no question and quit
+  nothing. `Ctrl+Q` in that second does open "Quit?". A second without a key
+  later, `q` does what it does as built. The same with nothing unsaved: `q` in
+  the first second does not end the TUI.
+- **DR92.** A password prompt up for two seconds, for a save, and again for a
+  listing with no form open. The stub dies while letters come, `q` among them:
+  the stopped screen is up, the TUI runs on, and no letter is on the screen or
+  in the terminal.
+- **DR93.** Drafts listed, 14 highlighted. `c`, a text, Escape, `s`: the new
+  draft is listed, and the highlight is still on 14. `Delete` then moves 14,
+  and the new draft is there. The same with `D`: its question is about 14.
+- **DR94.** `e` on 14, a letter, Escape, `s`, with the list's answer held;
+  Down, then released: the highlight is on the row that Down went to, and
+  `Delete` moves that message. The saved draft is there.
+- **DR95.** 13 sent, Enter; the highlight is on 14. `e`, a letter, Escape,
+  `d`, `k`, then `D`: its question opens at once, about 14. The same with `e`
+  and Escape alone.
+- **DR96.** A new message to `ann@shop.example.test` whose first save's plan
+  is refused, `Ctrl+Q`, `d`: no `To:` and no `Cc:` line, and one that says
+  that mailctl never read them. With To and Cc empty: neither line. In each
+  case of DR23 and of this check a To that holds `hunter2` prints that word
+  nowhere. 13 opened, To changed, mailctl stopped, quit with `d`: the
+  addresses of `show`, and the line on changes. On a reply: the text alone, as
+  built.
+- **DR97.** A reply with a letter typed, its original gone, `Ctrl+D`: a popup,
+  nothing saved, and one `!` line with the words of 7.2. `Ctrl+D` again: a
+  save plan with every field, the subject as shown, and no `answers`. The line
+  then says that it answers no message, and the title is still "Reply to ...".
+  `Ctrl+S`: the Answered row says that there is no message, with no `!`, and
+  `y` sends by `mail.draft.send`. By `s` in the keep question: the popup, and
+  the form stays; `s` again saves and closes.
+- **DR98.** The same found by `Ctrl+S`: the same line, `Ctrl+S` dimmed with
+  the words of 7.3, no second `mail.reply.plan`, and one `Ctrl+D` saves it.
+  `Ctrl+Q` there offers `s` and `d`; `d` prints the text. With mailctl too old
+  for drafts: the built words, and no word on `Ctrl+D`.
+- **DR99.** In `Ctrl+P`: on a form, "Save as a draft" is found by `mail draft
+  save`, and once a draft is stored "Delete this draft..." by its name and by
+  `mail draft discard`, says that it has no key, and opens the question of
+  4.6. In Drafts, "Edit draft..." is found by `mail draft show`, and "Delete
+  this draft for good..." by `mail draft discard`, which is the command it
+  shows; `--discard` is nowhere on it. With mailctl too old, "Delete for
+  good..." shows `mail delete --discard`.
+- **DR100.** `e` on 15, `Ctrl+D`, then "yes, by May" at eight keys a second:
+  "Save without this?" is up, nothing was saved, and the lower line asks for a
+  pause. A second after the last key `y` saves. The same from `s` in the keep
+  question. `y` 0.6 seconds after it opened does nothing.
+- **DR101.** `D` on 13, answered by a plan whose `draft.folder` is another
+  folder: no question, a popup that names both, and the log has
+  `plan.discard` and no execute. The same answer to a save, to `Ctrl+S` and to
+  "Delete this draft..." on the form: nothing is executed, and the line of
+  `uidvalidity_changed` is under the title.
+- **DR102.** `D` on 13 with the plan held, Down, then released: the question
+  is about 13, and `Y` deletes 13. The same with the plan answered `-32601`:
+  `mail.delete.plan` has 13, and the built question names it.
+- **DR103.** A reply to somebody with a name of 60 letters, saved, at 80x24,
+  60x20 and 40x15: "Saved as a draft at" and its time are whole, with two
+  blanks before them, and the title ends in "…".
+- **DR104.** `e` on 15 at 40x15: the `!` line is on screen from "This draft
+  holds". A letter typed is in the text, and the text is then on screen.
+- **DR105.** Drafts opened from the tree with the highlight on 13, and the
+  tips running: the first tip of the list's turn is the one on `e`. In INBOX
+  it never comes.
+
 ### By hand
 
 The note that #544's *Done when* asks for. Whoever ships the change runs it
@@ -1682,7 +1947,8 @@ operator's to run, writing to an address of their own.
 4. In the TUI, add a line and press Escape. **Success:** "Keep this message?".
    Press `s`. Open the drafts folder. **Success:** one draft, marked `d`.
 5. Press `e`. **Success:** headed "Draft", with both lines. Press `Ctrl+S`.
-   **Success:** the review says that the draft will be removed. Press `y`.
+   **Success:** the review says that the draft will be removed, and after a
+   second that `y` sends. Press `y`.
    **Success:** "Message sent" and "Removed from". Enter: the folder no longer
    lists it, and the message arrives once.
 6. **What failure looks like.** Save another draft, delete it in the other
@@ -1734,7 +2000,8 @@ file was left out and nothing named it.
 - **T-8. The second question has three answers.** The agreed one, "The draft
   in Drafts is deleted too. y/n", has no way to drop today's changes and keep
   yesterday's draft, and its `n` can be read as either. `k` is "Keep the
-  stored draft": "leave" can be read as leaving the form. *Beat:* it.
+  saved draft": "leave" can be read as leaving the form, and "saved" is the
+  word everywhere else. *Beat:* it.
 - **T-9. Only a capital `Y` deletes a draft for good**, the house rule for
   what can't be undone. *Beat:* `y`, as agreed, one habit away from a loss.
 - **T-10. `D` in the drafts folder is a draft's own delete; `Delete` still
@@ -1780,6 +2047,23 @@ file was left out and nothing named it.
   out from the first key that fails: `D` and `r` work today, and an update of
   the TUI alone must not take them away.
 
+- **T-23. The review waits for a second without typing.** `Ctrl+S` is "save"
+  in every other program, and is pressed in the middle of a sentence; the
+  letter that sends is in the commonest words there are. *Beat:* a fixed
+  second, for the reason of T-20; and a capital `Y` for every send, which
+  would wear out the one that means "somebody may have it already".
+- **T-24. After a save the highlight goes to the draft only for somebody who
+  was on it.** *Beat:* always going there and keeping the guard: the guard
+  holds back one key, and the second then takes a message the user never
+  chose.
+- **T-25. Quitting prints the addresses mailctl read last, and says what it
+  leaves out.** *Beat:* the fields as they stand, which may hold a password;
+  and those of the last save that worked, which can be other people than the
+  user last wrote to.
+- **T-26. A reply whose original is gone becomes a message, after a second
+  `Ctrl+D`.** *Beat:* doing it at the first, unasked: the user would learn
+  only later that it answers nothing.
+
 ## 10. Needs from the API
 
 Nothing blocks the build.
@@ -1793,6 +2077,7 @@ Nothing blocks the build.
 | D-5 | say who wrote the message a draft answers, or its subject | the Answers row names its folder |
 | D-6 | keep with a draft what the TUI remembers of it (5.14) | it lasts until the TUI ends; see below |
 | D-7 | change one address in To and keep the names of the others | a To or Cc that was changed is sent as the form shows it, addresses alone, so the names in it are gone |
+| D-8 | say in a list whom a message is to: `mail.search` gives From alone | the drafts list shows From, always the user, so two drafts with one subject differ by date and in the pane beside them. To belongs in that column of the drafts folder once a list carries it |
 
 **After the TUI was started again nothing can tell**, of a draft that `e`
 opens: that a file, an address or characters were left out of it; that a send
@@ -1823,7 +2108,7 @@ None blocks the build. One is offered, since it departs from words the
 operator agreed to:
 
 1. **The second question (T-8).** Agreed was one that deletes the stored draft
-   or goes back. This adds "Keep the stored draft", for somebody who opened a
+   or goes back. This adds "Keep the saved draft", for somebody who opened a
    draft, changed it, and wants it as it was. *Recommended: as designed here.*
    To go back to the agreed one, drop `k` from 4.5 and 5.8, and its half of
    DR20.
