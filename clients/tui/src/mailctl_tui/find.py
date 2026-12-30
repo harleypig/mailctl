@@ -299,6 +299,10 @@ class FindScreen(Popup):
         # values may need advice.
         self.said = ""
         self.advised: list[PartRow] = []
+        # Whether every row and the hint are there, and whether the message
+        # came before they were.
+        self.made = False
+        self.early = False
 
     # ------------------------------------------------------------------------
     def compose_lines(self) -> ComposeResult:
@@ -341,20 +345,32 @@ class FindScreen(Popup):
         for place, match in zip(shown, self.part_rows(), strict=False):
             match.picked = match.came_back = place in self.picks
 
+        self.made = True
+
+        if self.early:
+            self.show_message()
+
     # ------------------------------------------------------------------------
     def know(self, message: dict) -> None:
-        """The message Mail shows, read after the form opened."""
+        """The message Mail shows, read after the form was asked for, and
+        maybe before its rows are there."""
         if self.message or not message:
             return
 
         self.message = message
         self.when.entries = choices(headers_of(message))
+        self.early = not self.made
 
+        if self.made:
+            self.show_message()
+
+    # ------------------------------------------------------------------------
+    def show_message(self) -> None:
         for match in self.query(PartRow):
             match.know(self.when.entries)
 
         self.query_one("#find-hint").set_class(
-            bool(headers_of(message)), "-message"
+            bool(headers_of(self.message)), "-message"
         )
         self.changed()
 

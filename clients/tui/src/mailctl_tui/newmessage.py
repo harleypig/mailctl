@@ -10,14 +10,17 @@ open. The rest is :class:`.replyform.WriteScreen` and
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from typing import Any
 
+from rich.text import Text
 from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.widgets import Select, Static
 
 from . import reply
-from .reply import Draft, Kind, Outcome
+from .drafting import BACK_TO_MAIL, SAVE_FIRST
+from .drafts import Tries
+from .reply import Draft, Kind
 from .replyform import (
     ANOTHER,
     CHOOSE_SENDER,
@@ -36,7 +39,7 @@ MESSAGE = Kind(
     plan="mail.send.plan",
     execute="mail.send.execute",
     preparing="Review the message",
-    discard="Discard this message?",
+    discard="Keep this message?",
     discard_maybe="This message may have been sent. What is here may be the "
     "only record of it.",
     discard_unsent="Your message was not sent. It is lost if you discard it.",
@@ -56,17 +59,17 @@ MESSAGE = Kind(
     quit_prints="Quitting prints your message in the terminal.",
     ask_first="Ask them first.",
     ask_before="Ask them before you send again.",
-    goes_back="Enter goes back to Mail.",
+    goes_back=BACK_TO_MAIL,
     unfinished="Sent; a copy may not have been kept. Don't send it again.",
     not_now="Not sent now, but it may have been sent earlier.",
     quit_sending="Your message is being sent. If you quit now, you may "
     "never know whether it was sent.",
     quit_sent="The message was sent, but its copy may not be kept if you "
     "quit now.",
-    quit_unsent="Your message was not sent. Quitting prints it in the "
-    "terminal.",
-    quit_maybe="Your message may have been sent. Quitting prints it in the "
-    "terminal.",
+    quit_unsent="Your message was not sent. Quitting without saving prints "
+    "it in the terminal.",
+    quit_maybe="Your message may have been sent. Quitting without saving "
+    "prints it in the terminal.",
     stands="Your message is still open, and what you wrote is kept until "
     "you quit.",
     prompt_unsent="The message is not sent yet. Sending it needs the "
@@ -83,90 +86,11 @@ MESSAGE = Kind(
 
 MESSAGE_SENT = "Your message was sent."
 CHANGED_SINCE = (
-    "These are the addresses of the last try. Changes to them since are not "
-    "shown."
+    "To and Cc as mailctl last checked them. Later changes are not shown."
 )
-
-
-# ############################################################################
-# What became of earlier tries
-# ############################################################################
-
-
-@dataclass(frozen=True)
-class Try:
-    """A try that may have been sent: when, and whom its plan had in To."""
-
-    when: str
-    to: tuple[str, ...]
-
-
-class Tries:
-    """What became of the tries from one form, in place of :class:`.Past`:
-    a new message has nothing else to be known again by."""
-
-    # As the review folds To and Cc.
-    # TODO: #601 - review_people (advanced): most listed at the top
-    FOLD_AFTER = 3
-
-    # ------------------------------------------------------------------------
-    def __init__(self) -> None:
-        self.gone: list[Try] = []
-        self.unsent = False
-
-    # ------------------------------------------------------------------------
-    @property
-    def maybe(self) -> bool:
-        return bool(self.gone)
-
-    # ------------------------------------------------------------------------
-    def note(
-        self, outcome: Outcome, _marked: bool, now: str, to: list[str]
-    ) -> None:
-        """Remember ``outcome``. Two that may have gone to the same people
-        are one, at the later time."""
-        self.unsent = outcome is Outcome.NOT_SENT
-
-        if outcome is Outcome.MAYBE:
-            people = {each.casefold() for each in to}
-            self.gone = [
-                each
-                for each in self.gone
-                if {one.casefold() for one in each.to} != people
-            ]
-            self.gone.append(Try(now, tuple(to)))
-
-    # ------------------------------------------------------------------------
-    def earlier(self) -> list[str]:
-        """Each that may have gone, before the one there may be now."""
-        return self.reached("An earlier try, at {},")
-
-    # ------------------------------------------------------------------------
-    def reached(self, which: str) -> list[str]:
-        """Whom each that may have gone was to, the oldest first, ``which``
-        naming it by its time."""
-        words = []
-
-        for each in self.gone:
-            named = [one_line(one) for one in each.to[: self.FOLD_AFTER]]
-            more = len(each.to) - len(named)
-            words.append(
-                f"{which.format(each.when)} may have reached "
-                f"{', '.join(named)}{f' and {more} more' if more else ''}."
-            )
-
-        return words
-
-    # ------------------------------------------------------------------------
-    def whole(self) -> list[tuple[str, list[str]]]:
-        return [
-            (
-                f"The try at {each.when} may have reached ({len(each.to)})",
-                list(each.to),
-            )
-            for each in self.gone
-            if len(each.to) > self.FOLD_AFTER
-        ]
+NEVER_CHECKED = (
+    "What you typed in To and Cc is not printed: mailctl never checked it."
+)
 
 
 # ----------------------------------------------------------------------------
@@ -187,6 +111,31 @@ def people_line(label: str, people: object) -> list[str]:
     return [f"{label}: {', '.join(named)}"] if named else []
 
 
+# ----------------------------------------------------------------------------
+def message_lines(
+    read: dict, fixed: dict, subject: str, text: str
+) -> list[str]:
+    """A message as it is printed: To and Cc of the plan ``read``, and the
+    Bcc and added headers that ``fixed`` holds."""
+    subject = one_line(subject)
+    headers = fixed.get("headers")
+
+    return [
+        *people_line("To", read.get("to")),
+        *people_line("Cc", read.get("cc")),
+        *people_line("Bcc", fixed.get("bcc")),
+        *(
+            f"{one_line(str(each.get('name') or ''))}: "
+            f"{one_line(str(each.get('value') or ''))}"
+            for each in (headers if isinstance(headers, list) else [])
+            if isinstance(each, dict)
+        ),
+        *([f"Subject: {subject}"] if subject else []),
+        "",
+        block(text).rstrip("\n"),
+    ]
+
+
 # ############################################################################
 # The form
 # ############################################################################
@@ -199,7 +148,7 @@ class MessageFields(WriteFields, can_focus=False):
     def compose_about(self) -> ComposeResult:
         with Horizontal(classes="field"):
             yield Static("Subject", classes="label", markup=False)
-            yield ReplyField(id="subject")
+            yield ReplyField(self.opening("subject"), id="subject")
 
 
 class MessageScreen(WriteScreen):
@@ -212,12 +161,37 @@ class MessageScreen(WriteScreen):
     def __init__(self, sending: dict):
         super().__init__()
         self.given = {"from_choices": sending.get("addresses")}
-        self.tries = Tries()
 
     # ------------------------------------------------------------------------
     @property
     def past(self) -> Tries:
-        return self.tries
+        return self.memory.tries
+
+    # ------------------------------------------------------------------------
+    def fields(self) -> dict[str, Any]:
+        sender = self.sender
+
+        return {
+            **({"from": sender} if sender else {}),
+            "to": reply.as_field(self.value("to")),
+            "cc": reply.as_field(self.value("cc")),
+            "subject": self.value("subject"),
+            "text": self.written,
+        }
+
+    # ------------------------------------------------------------------------
+    def first_params(self, fields: dict) -> dict:
+        return fields
+
+    # ------------------------------------------------------------------------
+    def nothing_written(self) -> bool:
+        return not any(
+            each.strip()
+            for each in (
+                self.written,
+                *(self.value(name) for name in ("to", "cc", "subject")),
+            )
+        )
 
     # ------------------------------------------------------------------------
     @property
@@ -284,52 +258,59 @@ class MessageScreen(WriteScreen):
             if sending.kept:
                 return MESSAGE_SENT
 
-            subject = str(plan.get("subject") or "")
-            text = str(plan.get("body") or "")
-
             return "\n".join(
                 [
                     MESSAGE.printed_no_copy,
                     "",
-                    *self.message_lines(plan, subject, text),
+                    *message_lines(
+                        plan,
+                        plan,
+                        str(plan.get("subject") or ""),
+                        str(plan.get("body") or ""),
+                    ),
                 ]
             )
 
-        lines = ["Your message was not sent."]
+        return "\n".join([*self.tried_lines(), "", self.message_text()])
 
+    # ------------------------------------------------------------------------
+    def tried_lines(self) -> list[str]:
         if self.past.maybe:
-            lines = [
+            return [
                 MESSAGE.printed_maybe,
                 *self.past.reached("The try at {}"),
             ]
 
-        asked = self.last.params
-        since = any(
-            reply.as_field(self.value(name)) != asked[name]
-            for name in ("to", "cc")
+        return ["Your message was not sent."]
+
+    # ------------------------------------------------------------------------
+    def message_text(self) -> str:
+        # Never To and Cc as they stand: a password may be typed there.
+        now = tuple(reply.as_field(self.value(name)) for name in ("to", "cc"))
+        note = ""
+
+        if self.last_asked is None:
+            note = NEVER_CHECKED * any(now)
+
+        elif now != self.last_asked:
+            note = CHANGED_SINCE
+
+        stored = self.stored
+        fixed = (
+            {"bcc": stored.bcc, "headers": stored.headers} if stored else {}
         )
 
         return "\n".join(
             [
-                *lines,
-                "",
-                *([CHANGED_SINCE] if since else []),
-                *self.message_lines(plan, self.value("subject"), self.written),
+                *([note] if note else []),
+                *message_lines(
+                    self.last_read,
+                    fixed,
+                    self.value("subject"),
+                    self.written,
+                ),
             ]
         )
-
-    # ------------------------------------------------------------------------
-    @staticmethod
-    def message_lines(plan: dict, subject: str, text: str) -> list[str]:
-        subject = one_line(subject)
-
-        return [
-            *people_line("To", plan.get("to")),
-            *people_line("Cc", plan.get("cc")),
-            *([f"Subject: {subject}"] if subject else []),
-            "",
-            block(text).rstrip("\n"),
-        ]
 
     # ########################################################################
     # What it shows, and commands
@@ -337,23 +318,28 @@ class MessageScreen(WriteScreen):
 
     # ------------------------------------------------------------------------
     def show_title(self) -> None:
-        self.query_one("#reply-title", Static).update("New message")
+        self.query_one("#reply-title", Static).update(
+            Text(self.titled("New message"))
+        )
         self.show_earlier()
 
     # ------------------------------------------------------------------------
     def missing(self) -> tuple[str, str] | None:
+        if self.save_first:
+            return SAVE_FIRST, "text"
+
         if not self.sender:
             typed = self.query_one("#from", Select).value == ANOTHER
 
             return CHOOSE_SENDER, "from-other" if typed else "from"
 
-        if not reply.as_field(self.value("to")):
+        if self.stored is None and not reply.as_field(self.value("to")):
             return "nobody is in To.", "to"
 
         if not self.written.strip():
             return NOTHING_WRITTEN, "text"
 
-        return None
+        return self.stored_missing()
 
     # ------------------------------------------------------------------------
     def draft(self) -> Draft:

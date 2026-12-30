@@ -67,6 +67,30 @@ FEATURES:
     sent.
 
   See *Writing a new message* in [docs/TUI.md][tui].
+* **Drafts in the terminal UI** ([#544]). `Ctrl+D` saves a new message or a
+  reply in your drafts folder, and saving again replaces it. In that folder a
+  draft is marked `d`, `e` opens it to go on writing, `Ctrl+S` shows it to
+  check before `y` sends it, and `D` deletes it for good. With it come these,
+  which change replies and new messages too:
+  * Escape on something you wrote asks "Keep this message?", and quitting
+    asks too. `s` saves it as a draft, and `d` throws it away; `y` does
+    neither now;
+  * these questions take no key for their first half second, so a letter
+    typed too soon answers nothing;
+  * the form says what a draft from another program holds that mailctl can't
+    keep, and asks before it saves without a file;
+  * the form and the review warn where another copy may still be in the
+    folder, and where the draft may have been sent already;
+  * a review takes `y` only once nothing was typed for a second, so the end of
+    a word you were typing sends nothing;
+  * the question that a plain `q` opens takes no key but Escape until the
+    same second has passed. After `Ctrl+Q` it is the half second;
+  * a reply whose original is gone can be saved as a draft and sent, as a
+    message that answers none;
+  * `Ctrl+D` no longer deletes the next character in the form of a message or
+    a reply. `Delete` does.
+
+  See *Drafts* in [docs/TUI.md][tui].
 * **The API says how a reply would begin, for a form to start from:
   `mail.reply.start`** ([#540]). It gives the addresses to reply from, whom
   the reply would go to, its subject, and the quoted original, and sends
@@ -115,6 +139,9 @@ FEATURES:
 
 BUG FIXES:
 
+* **Opening Find in the terminal UI no longer ends it now and then**
+  ([#544]). It did where the message shown finished loading at the moment
+  the search form opened.
 * **In the API, cancelling a request while it waits for the password now
   always stops it** ([#539]). Where the login was for the request's first
   change, such as making a folder, the cancel was ignored, and the change was
@@ -3192,6 +3219,7 @@ NOTES:
 [#497]: https://github.com/harleypig/mailctl/issues/497
 [#509]: https://github.com/harleypig/mailctl/issues/509
 [#527]: https://github.com/harleypig/mailctl/issues/527
+[#544]: https://github.com/harleypig/mailctl/issues/544
 [#547]: https://github.com/harleypig/mailctl/issues/547
 [#548]: https://github.com/harleypig/mailctl/issues/548
 [#584]: https://github.com/harleypig/mailctl/issues/584

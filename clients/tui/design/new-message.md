@@ -99,7 +99,7 @@ Choosing another address in From's list is not a change. Typing one under
 |---|---|---|
 | Form, a list open | Escape | closes the list, and nothing more |
 | Form, nothing changed | Escape | back to Mail at once |
-| Form, changed | Escape | the discard question (4.3) |
+| Form, changed | Escape | the keep question ([drafts.md][drafts] 4.4, #544 - drafts) |
 | Form, waiting for the review | Escape | stops the wait; the form stays |
 | Review | Escape | discards the plan; the form as it was, with the focus where 5.4 says |
 | Sending, before `message_sent` | Escape | asks mailctl to stop; the answer decides |
@@ -113,7 +113,9 @@ An outcome takes no key but the quit keys for its first second, as the reply.
 
 As the reply (`reply.md` 2.5 and 5.7), for a changed new message as for a
 changed reply: `Ctrl+Q` and `Ctrl+C` everywhere, `q` outside a text field, and
-from any section. Only `y` quits. What the terminal shows afterwards is 5.6.
+from any section. `d` quits, and `s` saves a draft first; `y` quits only while
+a send is under way (#544 - drafts). What the terminal shows afterwards is
+5.6.
 
 ### 2.5 First run and empty states
 
@@ -471,6 +473,10 @@ is in To alone, and somebody typed twice is there once. That is mailctl's
 doing, and the review shows the result.
 
 ### 4.3 The discard question
+
+**This question was replaced (#544 - drafts)**, and so were the keys of the
+one asked on quitting: [drafts.md][drafts] 4.4 to 4.10 have both as they are
+now. The words on what would be lost are still these.
 
 ```text
  ┌─ Discard this message? ─────────────┐
@@ -1113,6 +1119,8 @@ with `mail.send.execute` in place of `mail.reply.execute`:
 
 - one `y` sends one execute; it is sent once for a plan, whatever comes back.
   Neither the password loop nor the retries repeat it;
+- the review takes no `y` and no `Y` until it has stood for one second with no
+  key typed ([drafts.md][drafts] 4.7 and 5.5, #544 - drafts);
 - the first answer decides, by the table in `reply.md` 5.6;
 - Escape before `message_sent` asks to stop, and waits for the answer;
 - "sent", "not sent" and "may have been sent" are told apart, and what is not
@@ -1122,7 +1130,9 @@ with `mail.send.execute` in place of `mail.reply.execute`:
 a part that failed or is not known. "Do not send it again" depends on the copy
 alone.
 
-**What is remembered lives as long as the form**, not as long as the TUI:
+**What is remembered lives as long as the form**, not as long as the TUI. Once
+the message is a draft, it lives until the TUI ends (#544 - drafts;
+[drafts.md][drafts] 5.14):
 
 | Kept | Set by | The form says, under its title | The next review |
 |---|---|---|---|
@@ -1151,7 +1161,7 @@ alone.
 The questions are the reply's, worded for a message (7.5). **Each says the
 first of these that is so:**
 
-| | Quitting asks | Discarding asks |
+| | Quitting asks | Leaving the form asks |
 |---|---|---|
 | 1 | a send is under way: being sent, or sent with its copy still to keep | it can't be asked then |
 | 2 | the message was sent: nothing, and it quits | the same: the form is gone |
@@ -1193,13 +1203,17 @@ Hello Ann,
 ...
 ```
 
-- To and Cc are those of the last try's plan, so only what mailctl could read
-  as addresses is printed. What stands in the fields now may be a password
-  typed in the wrong place, and is not printed.
-- **Where To or Cc on the form is no longer what that try was asked with**,
-  one line above "To:" says that these are the last try's addresses, and that
-  changes to them since are not shown (7.7). It never says what the change
-  was.
+- To and Cc are those of the last plan that gave a result, of a try or of a
+  save as a draft (#544 - drafts), so only what mailctl could read as
+  addresses is printed. What stands in the fields now may be a password typed
+  in the wrong place, and is not printed.
+- **Where To or Cc on the form is no longer what that plan was asked with**,
+  one line above "To:" says that they are as mailctl last checked them, and
+  that later changes are not shown (7.7). It never says what the change was.
+  Where no plan ever gave a result, another line says that what was typed is
+  not printed ([drafts.md][drafts] 5.9).
+- A draft opened with `e` prints its Bcc and added headers too, after Cc
+  ([drafts.md][drafts] 5.9, #544 - drafts).
 - Subject and the text are the form's, or the plan's for a message that was
   sent. An empty Cc or Subject has no line.
 - All of it is made safe as on screen.
@@ -1223,6 +1237,7 @@ Hello Ann,
 |---|---|---|---|
 | Mail: tree, list, message | `c` | New message... | Message menu, `?`, `Ctrl+P`, a tip |
 | Form | `Ctrl+S` | Review... | Message menu, `?`, `Ctrl+P`, its button |
+| | `Ctrl+D` | Save as a draft (#544 - drafts) | Message menu, `?`, `Ctrl+P`, its button, a tip |
 | | `Ctrl+E` | Edit in your editor | Message menu, `?`, `Ctrl+P`, the tip row |
 | | `F7` | Select all the text | Message menu, `?`, `Ctrl+P` |
 | | `F10` | the menu | the tip row |
@@ -1240,11 +1255,12 @@ Hello Ann,
 | | `Enter`, `Escape` | Back to the form | Message menu, `?`, its button |
 | May have been sent | `Enter`, `Escape` | Back to the form | the same |
 | Sent | `Enter`, `Escape` | Done | the same |
-| Discard and quit questions | `y` | Discard, or Quit | its button |
+| Keep and quit questions (#544 - drafts) | `s`, `d` | Save as a draft; Discard, or Quit without saving | its button |
+| | `y` | Quit, while a send is under way | its button |
 | | `n`, `Escape`, `Enter` | Keep writing, or Stay | its button |
 
 **Tab goes** From, ("Another address..."), To, Cc, Subject, the text, Review,
-Cancel.
+Save (#544 - drafts), Cancel.
 
 **Keys typed right after `c` never act on Mail**, where `d`, `m` or `D` would
 move or delete the message highlighted. They go into To, in order, or are
@@ -1322,7 +1338,7 @@ with it, in the same pull request.
 | B-3 | Account says that no mail, not no reply, can be written while `send_as` is wrong | Account | 4.8; check 53 |
 | B-4 | pasted lines are all taken in To, Cc and "Another address..." (5.2) | the reply's form | 5.2; a new check, as N57 and N59 |
 | B-5 | Escape on the review goes to the first field, of From, To and Cc, whose caution says "Esc goes back to"; else to the part that had the focus last | the reply's form | 2.4; check 33; a new check, as N27, with a caution under To and one under Cc |
-| B-6 | the quit and discard questions go by any try that may have gone, before the last one | the reply's questions | 5.7 and 4.4; checks 54 and 58; a new check, as N61 |
+| B-6 | the quit and keep questions go by any try that may have gone, before the last one | the reply's questions | 5.7 and 4.4; checks 54 and 58; a new check, as N61 |
 | B-7 | an error popup of Mail's waits until the form is closed; one of a change that failed is printed on quitting (2.2) | the reply's form, review and outcomes | 2.1; new checks, as N62 and N75 |
 | B-8 | `Ctrl+E` opens the editor from To, Cc and "Another address..." too, where it went to the end of the line | the reply's form | 4.9; a new check, as N76 |
 | B-9 | what quitting prints opens with "may have been sent" where the question did | the reply | 5.7; checks 59, 85 and 94 |
@@ -1420,14 +1436,14 @@ mail can be written until the setting is corrected and the TUI started again.`
 
 | Where | Words |
 |---|---|
-| discard, heading | `Discard this message?` |
-| discard, never tried | `What you wrote is not kept anywhere.` (the reply's) |
-| discard, after "not sent", with no try that may have gone | `Your message was not sent. It is lost if you discard it.` |
-| discard, where any try may have gone | `This message may have been sent. What is here may be the only record of it.` |
+| keep, heading | `Keep this message?` (#544 - drafts) |
+| keep, never tried | `What you wrote is not kept anywhere.` (the reply's) |
+| keep, after "not sent", with no try that may have gone | `Your message was not sent. It is lost if you discard it.` |
+| keep, where any try may have gone | `This message may have been sent. What is here may be the only record of it.` |
 | quit, while sending | `Your message is being sent. If you quit now, you may never know whether it was sent.` |
 | quit, once it has gone | `The message was sent, but its copy may not be kept if you quit now.` |
-| quit, not sent, with no try that may have gone | `Your message was not sent. Quitting prints it in the terminal.` |
-| quit, where any try may have gone | `Your message may have been sent. Quitting prints it in the terminal.` |
+| quit, not sent, with no try that may have gone | `Your message was not sent. Quitting without saving prints it in the terminal.` (#544 - drafts) |
+| quit, where any try may have gone | `Your message may have been sent. Quitting without saving prints it in the terminal.` (#544 - drafts) |
 | stopped screen | `Your message is still open, and what you wrote is kept until you quit.` |
 | stopped screen, during a send | `Message sent.`, `Message not sent.` or `Your message may have been sent.`, then the line above unless it was sent |
 
@@ -1452,7 +1468,8 @@ The last line is the reply's.
 | may have been sent | `Your message may have been sent. Ask the recipient before you send it again.` | 78 |
 | each try that may have gone | `The try at {14:02} may have reached {address}.`, with more in To as in 7.3 | folds |
 | a change of Mail's that failed | the popup's short words, a colon, then its first line | folds |
-| above `To:`, where To or Cc was changed since | `These are the addresses of the last try. Changes to them since are not shown.` | 78 |
+| above `To:`, where To or Cc was changed since | `To and Cc as mailctl last checked them. Later changes are not shown.` (#544 - drafts) | 78 |
+| in place of `To:` and `Cc:`, where something stands there and no plan gave a result | `What you typed in To and Cc is not printed: mailctl never checked it.` (#544 - drafts) | 78 |
 | the message | a `To:`, a `Cc:` and a `Subject:` line, a blank line, then the text | |
 
 The editor's file is `message.txt`, in a directory whose name starts with
@@ -1575,7 +1592,9 @@ event, a hold, a prompt, dying, each error, and what differs in the result.
   neither 2 nor 12, with `Ctrl+S` pressed in Cc: in Cc.
 - **N28.** Enter sends nothing, whatever Tab reached first. No menu has an
   entry that sends, nor has `Ctrl+P`. `Ctrl+S` and `y` posted together send
-  nothing. `y` twice sends one execute.
+  nothing, nor does a `y` before the review has stood one second with no key
+  typed (#544 - drafts); every other check here presses `y` or `Y` after that.
+  `y` twice then sends one execute.
 - **N29.** Escape sends `plan.discard` and no execute, and every field is as
   it was.
 
@@ -1634,19 +1653,24 @@ event, a hold, a prompt, dying, each error, and what differs in the result.
 - **N44.** Escape leaves at once on the form as opened, with another From
   chosen, and with blanks alone typed. With one letter in To, Cc, Subject or
   the text, each by itself, and with an address typed under "Another
-  address...", it asks. Escape, `n` and Enter keep everything. `y` goes back
-  to Mail, and the log has no execute.
+  address...", it asks. Escape, `n` and Enter keep everything. `d` goes back
+  to Mail (#544 - drafts), and the log has no execute.
 - **N45.** With a changed form, `Ctrl+Q` on the form, `Ctrl+C` on the review,
-  `q` on Filters and `q` on the stopped screen each ask, and only `y` quits.
+  `q` on Filters and `q` on the stopped screen each ask, and only `d` quits,
+  or `s` once it is saved (#544 - drafts). `q` and `Ctrl+R` on that screen are
+  pressed after its first second, here and in every other check, and `d` a
+  second after the `q`.
   With nothing changed, each quits at once. `q`, `c`, `1` and `?` typed in To,
   Cc, Subject and the text are text.
 - **N46.** Quitting from "Not sent", and from the form after it: the terminal
   shows the line, To, Cc, Subject and the text. After a To that the plan took
   was changed to `hunter2`, that word is not printed. After N33 the line says
-  "may have been sent". To corrected after the try: the last try's addresses,
-  with the one line above them that says so. To as it was: no such line. From
-  "Message sent" with a copy kept, the line alone; with none, the message too.
-  From a form never tried, nothing.
+  "may have been sent". To corrected after the try: the addresses of the last
+  plan that gave a result, with the one line above them that says so. To as it
+  was: no such line.
+  From "Message sent" with a copy kept, the line alone; with none, the message
+  too. From a form never tried, nothing, except in the three cases of
+  [drafts.md][drafts] 5.9 (#544 - drafts).
 - **N47.** The stub dying with a changed form up: after `Ctrl+R` From, To, Cc,
   Subject and the text are as they were, and `Ctrl+S` plans.
 - **N48.** The stub dying during the execute, before and after `message_sent`:
@@ -1657,21 +1681,23 @@ event, a hold, a prompt, dying, each error, and what differs in the result.
 - **N49.** (R21) `c`, To, Cc, Subject, the text, `Ctrl+S`, `y` and Enter, from
   the folder tree back to it, by key presses alone. The same to "Not sent" and
   back, and to "may have been sent" and back. Tab reaches From, To, Cc,
-  Subject, the text, Review and Cancel in that order, and never a send button.
+  Subject, the text, Review, Save (#544 - drafts) and Cancel in that order,
+  and never a send button.
 - **N50.** At 80x24 and 60x20, with a line for an earlier try, one for the
   last, and a refusal under To and under Cc: the text box has three rows at
   least, and whichever part has the focus is on screen. Every outcome shows
   its title and next step without scrolling.
 - **N51.** At 60x20 every button of the review and of each outcome is whole,
   for a new message and for a reply.
-- **N52.** At 40x15 the discard and quit questions in each wording, and the
+- **N52.** At 40x15 the keep and quit questions in each wording, and the
   password prompt with each first line, are whole.
 - **N53.** With `NO_COLOR=1`: `!` is on each caution, and each outcome's title
   is on that outcome alone.
-- **N54.** (R22) The wording guard visits the form with each hint and refusal,
-  the review with cautions 1, 2, 8 and 12, each outcome, each question, the
-  popup of N6, and both prompts, and finds no provider word outside quoted
-  server text. A planted word on one of them turns it red.
+- **N54.** (R22) The wording guard visits the screens of [drafts.md][drafts],
+  the form with each hint and refusal, the review with cautions 1, 2, 8 and
+  12, each outcome, each question, the popup of N6, and both prompts, and
+  finds no provider word outside quoted server text. A planted word on one of
+  them turns it red.
 - **N55.** Against the real API with its test doubles: a message with a To, a
   Cc and a subject, written and sent from the TUI, is answered with a result
   and shows as sent with no `!`. The message sent has those headers and holds
@@ -1710,7 +1736,8 @@ event, a hold, a prompt, dying, each error, and what differs in the result.
   printed says that the message was sent. With nothing sent: may have been
   sent, with the message under it.
 - **N64.** (34) `Ctrl+Q` and `y` posted together on the review: no execute,
-  and it quits.
+  the TUI runs on, and the quit question is up. `d` after its pause quits
+  (#544 - drafts).
 - **N65.** (59) A subject, a name in To and a text, each holding an escape
   character, U+202E and U+009B, printed on quitting from "Not sent": each is
   shown as its escape, and none reaches the terminal.
@@ -1737,7 +1764,7 @@ event, a hold, a prompt, dying, each error, and what differs in the result.
 - **N73.** With `send` true the tip that names `c` comes round in Mail with
   the focus in the tree, in the list and in the message.
 - **N74.** No "reply" and no "original" in anything the TUI writes on: the
-  form with each hint, refusal and `Ctrl+S` refusal; the discard and quit
+  form with each hint, refusal and `Ctrl+S` refusal; the keep and quit
   questions; both password prompts; the stopped screen; the status line in
   Mail and in another section; and what quitting prints. A planted "reply" on
   each kind turns the check red.
@@ -1778,16 +1805,17 @@ the operator's to run, writing to an address of their own.
 3. Press Escape. **Success:** the cursor is in Subject. Type "Test from
    mailctl", then `Ctrl+S`. The `!` is gone, and the button reads "Send
    message y".
-4. Press `y`. **Success:** "Message sent", with "Kept in" and the folder's
+4. Once the last line says that `y` sends, a second after the review opened,
+   press `y`. **Success:** "Message sent", with "Kept in" and the folder's
    name. Enter goes back to Mail with the focus in the folders. The message is
    in that folder after `Ctrl+R`, once, and arrives once.
 5. **What failure looks like.** Press `c`, type `nobody` in To and a word in
    the text, and press `Ctrl+S`. **Success:** no review. A line under To says
    which address can't be read, and the cursor is there. Press Escape: it asks
-   "Discard this message?". Escape keeps everything, and `y` goes back to
+   "Keep this message?". Escape keeps everything, and `d` goes back to
    Mail.
 6. Press `c`, fill in To and the text, and press `Ctrl+Q`. **Success:** it
-   asks. `y` quits, and the terminal shows nothing of the message, as the
+   asks. `d` quits, and the terminal shows nothing of the message, as the
    question said.
 
 It has failed if a message was sent that no `y` or `Y` asked for, if "Do not
@@ -1872,7 +1900,6 @@ do, and what the design does instead:
 
 | Agreed on #486 | Here | Why |
 |---|---|---|
-| 3.4.5: `Ctrl+D`, and the draft question | "Discard this message?" | drafts are #544; 3.4.6 has this question until then |
 | 3.4.5: an address on another domain is dimmed | chosen, with a caution | the operator: never blocked |
 | R28: "nothing is sent until `y`" | `Y` after a try that may have been sent | as the reply |
 | R28: "once sending, the footer offers no stop" | one is offered until `message_sent` | as the reply: the API can stop it until then |
@@ -1903,3 +1930,5 @@ Built as designed, but for these.
   mark that is held also holds the plan and a reply's start. With the review
   up, and on a reply, the test hands Mail the refusal itself. N75 does so for
   the delete too, since `c` waits for one.
+
+[drafts]: drafts.md

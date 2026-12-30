@@ -409,6 +409,42 @@ async def test_check_4_a_message_still_being_read_comes_later(scene, size):
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("at", ["asked for", "being made"])
+async def test_a_message_read_just_as_find_opens(scene, size, at, monkeypatch):
+    """Break: look for the form's rows before they are there, which ends the
+    TUI; or leave the message out then, and it is never offered."""
+    scenery(scene)
+    app = scene.app()
+    made = FindScreen.compose_lines
+
+    def make(form):
+        yield from made(form)
+        form.know(read)
+
+    async with app.run_test(size=size) as pilot:
+        await started(pilot, app)
+        screen = app.screen
+        await settle(pilot, lambda: bool(screen.message))
+        read, screen.message = screen.message, {}
+
+        if at == "being made":
+            monkeypatch.setattr(FindScreen, "compose_lines", make)
+
+        screen.action_find()
+        form = screen.finding
+        assert not form.is_mounted
+
+        if at == "asked for":
+            form.know(read)
+
+        await settle(pilot, lambda: app.screen is form and form.is_mounted)
+        await settle(pilot, lambda: hint(form) == IN_VALUE)
+        assert form.query_one("#find-hint").has_class("-message")
+        overlay = await drop(pilot, form)
+        assert overlay.entries[0] == ("From", "From", GITHUB)
+
+
+# ----------------------------------------------------------------------------
 async def test_check_5_the_line_names_the_keys_that_open_the_list(scene, size):
     """Break: say the same words wherever the focus is, or name another
     key."""

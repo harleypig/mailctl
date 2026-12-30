@@ -25,6 +25,15 @@ from mailctl_tui.about import AboutScreen
 from mailctl_tui.app import PasswordScreen
 from mailctl_tui.change import ChangeScreen, PlaceScreen
 from mailctl_tui.checks import CheckScreen, ConnectionCheck, ServersTest
+from mailctl_tui.draftask import (
+    DeleteDraftScreen,
+    DeleteTooScreen,
+    ForGood,
+    KeepScreen,
+    Question,
+    SentAlreadyScreen,
+    WithoutScreen,
+)
 from mailctl_tui.editor import EmptyTextScreen, KeptFileScreen
 from mailctl_tui.find import FindScreen
 from mailctl_tui.folders import FolderChangeScreen, FolderNameScreen
@@ -61,7 +70,6 @@ from mailctl_tui.remove import (
     ToFolderScreen,
 )
 from mailctl_tui.render import header_block
-from mailctl_tui.replyform import DiscardScreen
 from mailctl_tui.replysend import QuitScreen
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.sections import CantEditScreen, FiltersScreen
@@ -588,7 +596,14 @@ def overlays() -> list[type]:
                 issubclass(value, ModalScreen)
                 and value.__module__ == loaded.__name__
                 and value
-                not in (CheckScreen, Popup, ScopeScreen, ToFolderScreen)
+                not in (
+                    CheckScreen,
+                    ForGood,
+                    Popup,
+                    Question,
+                    ScopeScreen,
+                    ToFolderScreen,
+                )
             ):
                 found.append(value)
 
@@ -597,7 +612,11 @@ def overlays() -> list[type]:
 
 # Each overlay as the app opens one; a new overlay with none here fails.
 OVERLAYS = {
-    "DiscardScreen": lambda _app: DiscardScreen(),
+    "KeepScreen": lambda _app: KeepScreen("Keep this reply?", "It is lost."),
+    "DeleteTooScreen": lambda _app: DeleteTooScreen("10:02", "Drafts"),
+    "DeleteDraftScreen": lambda _app: DeleteDraftScreen({}),
+    "WithoutScreen": lambda _app: WithoutScreen({"any": True}, "Drafts"),
+    "SentAlreadyScreen": lambda _app: SentAlreadyScreen("Sent", 5),
     "QuitScreen": lambda _app: QuitScreen("It is not kept."),
     "EmptyTextScreen": lambda _app: EmptyTextScreen(),
     "KeptFileScreen": lambda _app: KeptFileScreen("Why.", Path("/a/b.txt")),

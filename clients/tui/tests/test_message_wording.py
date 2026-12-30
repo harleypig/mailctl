@@ -6,12 +6,12 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
-from conftest import SIZE, digest, reach, settle
+from conftest import SIZE, awake, digest, reach, settle
 from mailctl_tui import replysend
 from mailctl_tui.app import PasswordScreen, StoppedScreen
+from mailctl_tui.draftask import KeepScreen
 from mailctl_tui.newmessage import MESSAGE, MessageScreen
 from mailctl_tui.popup import ErrorScreen
-from mailctl_tui.replyform import DiscardScreen
 from mailctl_tui.replysend import QuitScreen
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.sections import FiltersScreen
@@ -28,7 +28,7 @@ from message_support import (
     message_sent,
     messaging,
 )
-from reply_support import choice, drawn, over, put, review, title
+from reply_support import choice, drawn, over, put, question_up, review, title
 from test_message_leaving import ends
 from test_reply_send import MAYBE, NOT_SENT, failed, part
 from test_wording import provider_words, words_on
@@ -182,7 +182,7 @@ async def collect_sending(scene, seen: dict[str, list[str]]) -> None:
             seen[f"password {name}"] = words_on(app.screen)
             seen[f"sending {name}"] = words_on(screen)
             await app.action_quit_now()
-            await reach(pilot, app, QuitScreen)
+            await question_up(pilot, app, QuitScreen)
             seen[f"quit {name}"] = words_on(app.screen)
             await pilot.press("n")
             await reach(pilot, app, PasswordScreen)
@@ -252,21 +252,26 @@ async def collect_ends(scene, seen: dict[str, list[str]]) -> None:
                     await back_to_form(pilot, app)
 
                 await pilot.press("escape")
-                await reach(pilot, app, DiscardScreen)
+                await question_up(pilot, app, KeepScreen)
                 await pilot.pause()
                 seen[f"discard, {name}"] = [*words_on(app.screen), drawn(app)]
                 await pilot.press("n")
                 await reach(pilot, app, MessageScreen)
+                await pilot.press("ctrl+q")
+                await question_up(pilot, app, QuitScreen)
+                seen[f"quit first, {name}"] = words_on(app.screen)
+                await pilot.press("n")
+                await reach(pilot, app, MessageScreen)
                 app.client._process.kill()
-                await reach(pilot, app, StoppedScreen)
+                await awake(pilot, app, StoppedScreen)
                 seen[f"stopped, {name}"] = words_on(app.screen)
 
             await pilot.press("ctrl+q")
 
             if step is not NO_COPY:
-                await reach(pilot, app, QuitScreen)
+                await question_up(pilot, app, QuitScreen)
                 seen[f"quit, {name}"] = words_on(app.screen)
-                await pilot.press("y")
+                await pilot.press("d")
 
             await ends(pilot, app)
 
@@ -294,7 +299,8 @@ async def test_the_words_are_a_messages_and_no_providers(scene, monkeypatch):
         name: f"{value} (reply {name} Roundcube)"
         for name, value in vars(MESSAGE).items()
         if isinstance(value, str)
-        and name not in ("plan", "execute", "file", "folder", "ask_first")
+        and name
+        not in ("plan", "execute", "file", "folder", "ask_first", "draft")
     }
     monkeypatch.setattr(MessageScreen, "KIND", replace(MESSAGE, **planted))
     seen = await collect(scene)

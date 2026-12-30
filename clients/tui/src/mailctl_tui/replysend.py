@@ -26,9 +26,11 @@ from textual.widgets import Button, Static
 
 from . import reply, retry
 from .client import CANCELLED, ApiError, ApiGone, Call
+from .draftask import Question
+from .drafts import GONE, NOT_KNOWN, Memory, Tries, stays_words
 from .frame import Framed
 from .offer import QUIT_ASK, REPLY_REVIEW, bindings
-from .popup import Popup
+from .pause import LOOK, Rest, ReviewRest
 from .render import error_code, error_message
 from .reply import Caution, Draft, Kind, Outcome, Past, Sheet
 from .replybox import Shutter
@@ -37,7 +39,6 @@ from .text import block, one_line
 from .wait import Stopped, Wait
 
 if TYPE_CHECKING:
-    from .newmessage import Tries
     from .replyform import WriteScreen
 
 __all__ = [
@@ -103,6 +104,8 @@ class Left:
     refusal: ApiError | ApiGone | None = None
     reviewed: bool = False
     correct: str = ""
+    # The code that said that the draft to send is not where it was.
+    gone: str = ""
 
 
 # ############################################################################
@@ -172,6 +175,13 @@ class Sending:
         if name == "answered" and not self.kind.marks:
             return True
 
+        if name == "draft":
+            return (
+                not self.kind.draft
+                or self.part(name).get(done) is True
+                or self.part(name).get("reason") == "already_gone"
+            )
+
         return (
             self.part(name).get(done) is True
             or self.left_out(name) is not None
@@ -194,7 +204,27 @@ class Sending:
             return True
 
         return self.outcome is Outcome.SENT and not (
-            self.settled("copy", "kept") and self.settled("answered", "marked")
+            self.settled("copy", "kept")
+            and self.settled("answered", "marked")
+            and self.settled("draft", "removed")
+        )
+
+    # ------------------------------------------------------------------------
+    @property
+    def draft_there(self) -> bool:
+        """Whether the draft is known to be stored still."""
+        return (
+            bool(self.kind.draft)
+            and self.part("draft").get("removed") is False
+            and not self.settled("draft", "removed")
+        )
+
+    # ------------------------------------------------------------------------
+    @property
+    def done(self) -> bool:
+        """Whether it went, and the draft with it."""
+        return self.went and bool(
+            self.kind.draft and self.settled("draft", "removed")
         )
 
     # ------------------------------------------------------------------------
@@ -243,7 +273,7 @@ class Sending:
 
             return ""
 
-        for part in ("copy", "answered"):
+        for part in ("copy", "answered", "draft"):
             error = self.part(part).get("error")
 
             if not isinstance(error, dict):
@@ -268,6 +298,13 @@ class Sending:
     def afterwards(self) -> str:
         """What the row says once the outcome is left; nothing, where it
         left nothing to look out for."""
+        if self.went and self.kind.draft and not self.done:
+            return (
+                "Sent; the draft is still there. Don't send it again."
+                if self.draft_there
+                else "Sent; the draft may still be there. Don't send it again."
+            )
+
         if self.unfinished():
             return self.kind.unfinished
 
@@ -287,7 +324,7 @@ class Sending:
 # ----------------------------------------------------------------------------
 def exit_text(
     outcome: Outcome,
-    past: Past,
+    past: Tries,
     sending: Sending | None,
     written: str,
     tried: bool,
@@ -323,29 +360,51 @@ def exit_text(
     return "\n".join(lines)
 
 
-class QuitScreen(Popup):
-    """Asked before quitting loses what is written, or whether it went:
-    only ``y`` quits. One ``about_sending`` closes by itself once that is
-    known."""
+class QuitScreen(Question):
+    """Asked before quitting loses what is written, or whether it went.
+    ``about`` is what is under way, and once that is known the question
+    closes by itself: a send, where ``y`` quits, or a save, where ``d``
+    does; or ``STOPPED``, where mailctl has and nothing can be saved. With
+    none, ``s`` saves a draft first, where one can be."""
 
     SCREEN = QUIT_ASK
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(QUIT_ASK)]
     CLOSE = "Stay  Esc"
+    SEND, SAVE, STOPPED = "send", "save", "stopped"
 
     # ------------------------------------------------------------------------
-    def __init__(
-        self,
-        words: str,
-        about_sending: bool = False,
-        heading: str = "Quit?",
-        close: str = "",
-    ):
-        super().__init__(
-            heading, [("quit-risks", words)], (("leave", "Quit  y"),)
-        )
-        self.CLOSE = close or self.CLOSE
-        self.about_sending = about_sending
+    def __init__(self, words: str, about: str = "", saves: bool = True):
+        if about == self.SEND:
+            buttons = (("leave", "Quit  y"),)
+
+        elif about:
+            buttons = (("discard", "Quit now  d"),)
+
+        else:
+            buttons = (
+                *((("save", "Save as a draft and quit  s"),) if saves else ()),
+                ("discard", "Quit without saving  d"),
+            )
+
+        super().__init__("Quit?", [("quit-risks", words)], buttons)
+        self.about = about
         self.settled = False
+
+    # ------------------------------------------------------------------------
+    @property
+    def resting(self) -> bool:
+        return self.about != self.SEND and super().resting
+
+    # ------------------------------------------------------------------------
+    def check_action(
+        self, action: str, parameters: tuple[object, ...]
+    ) -> bool | None:
+        if action in ("leave", "save", "discard") and action not in [
+            ident for ident, _label in self.buttons
+        ]:
+            return False
+
+        return super().check_action(action, parameters)
 
     # ------------------------------------------------------------------------
     def settle(self) -> None:
@@ -359,9 +418,25 @@ class QuitScreen(Popup):
             self.dismiss(None)
 
     # ------------------------------------------------------------------------
-    def action_leave(self) -> None:
+    def answer(self, how: str) -> None:
         if not self.settled:
-            self.dismiss("leave")
+            self.dismiss(how)
+
+    # ------------------------------------------------------------------------
+    def action_leave(self) -> None:
+        self.answer("leave")
+
+    # ------------------------------------------------------------------------
+    def action_discard(self) -> None:
+        self.answer("leave")
+
+    # ------------------------------------------------------------------------
+    def action_save(self) -> None:
+        self.answer("save")
+
+    # ------------------------------------------------------------------------
+    def pressed(self, ident: str | None) -> None:
+        super().pressed("leave" if ident == "discard" else ident)
 
 
 # ############################################################################
@@ -436,18 +511,26 @@ class ReviewScreen(Framed):
         self.plan: dict = document.get("plan") or {}
         self.draft = draft
         self.form = form
-        self.kind = form.KIND
+        self.kind = form.kind
         self.past = form.past
+        self.memory: Memory = form.memory
+        self.folder = form.drafts_folder
         self.state = self.REVIEW
         # Whether the review has been on the screen: a y typed ahead of it
         # sends nothing.
         self.drawn = False
+        # How long the review has been left alone, once it is seen: the y of
+        # a word typed on would send the mail.
+        self.rest: Rest | None = None
+        self.looking: Timer | None = None
         self.marks: list[int] = []
         self.sending: Sending | None = None
         self.ticking: Timer | None = None
         # An outcome not seen yet, or seen for less than ``OUTCOME_REST``.
         self.unseen = False
         self.fresh = False
+        # How it closes once it is the one in front again.
+        self.leaving: Left | None = None
         # The mailctl that holds the plan.
         self.held_by: object = None
 
@@ -475,10 +558,20 @@ class ReviewScreen(Framed):
         self.show_review()
 
     # ------------------------------------------------------------------------
+    @property
+    def shift(self) -> bool:
+        """Whether somebody may have it already, so that sending it takes
+        a capital Y."""
+        return bool(self.past.maybe) or self.memory.shift
+
+    # ------------------------------------------------------------------------
     def show_review(self) -> None:
         self.state = self.REVIEW
         self.held_by = self.mailctl.client
         self.drawn = False
+        self.rest = ReviewRest(
+            lambda key: key in ("y", "Y") or key in self.active_bindings
+        )
         self.draw(top=True)
         self.query_one("#review-pane").focus(scroll_visible=False)
         self.call_after_refresh(self.now_drawn)
@@ -486,7 +579,46 @@ class ReviewScreen(Framed):
     # ------------------------------------------------------------------------
     def now_drawn(self) -> None:
         self.drawn = True
-        self.count_marks()
+
+        if self.app.screen is self:
+            self.rests_on()
+
+        else:
+            self.count_marks()
+            self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    @property
+    def rests(self) -> bool:
+        """Whether the review takes no key that sends yet."""
+        return self.rest is not None and not self.rest.over
+
+    # ------------------------------------------------------------------------
+    def rests_on(self) -> None:
+        """The review was seen now, or dropped a key: draw it as it is until
+        it has rested."""
+        if self.rest is None:
+            return
+
+        if self.rest.since is None:
+            self.rest.begin()
+
+        if self.looking is None:
+            self.looking = self.set_interval(LOOK, self.look)
+
+        self.draw()
+        self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def look(self) -> None:
+        if self.rests:
+            return
+
+        if self.looking is not None:
+            self.looking.stop()
+            self.looking = None
+
+        self.draw()
         self.refresh_bindings()
 
     # ------------------------------------------------------------------------
@@ -496,6 +628,11 @@ class ReviewScreen(Framed):
 
     # ------------------------------------------------------------------------
     def on_screen_resume(self) -> None:
+        if self.leaving is not None:
+            self.dismiss(self.leaving)
+
+            return
+
         if (
             self.state == self.REVIEW
             and self.held_by is not None
@@ -509,8 +646,25 @@ class ReviewScreen(Framed):
 
         super().on_screen_resume()
 
+        if (
+            self.drawn
+            and self.rest is not None
+            and self.rest.since is None
+            and self.app.screen is self
+        ):
+            self.rests_on()
+
         if self.unseen and self.app.screen is self:
             self.now_seen()
+
+    # ------------------------------------------------------------------------
+    @property
+    def removed(self) -> bool:
+        """Whether the review was closed: a timer, or what was to run after
+        a refresh, can still come then, and finds no widget. It is asked of
+        Mail's screens, since a send goes on under another section."""
+        # App.screen_stack is that of the section shown.
+        return self not in self.app._screen_stacks.get(self.SECTION, [])
 
     # ########################################################################
     # What it shows
@@ -518,6 +672,9 @@ class ReviewScreen(Framed):
 
     # ------------------------------------------------------------------------
     def draw(self, top: bool = False) -> None:
+        if self.removed:
+            return
+
         # The body's padding and its scroll bar.
         sheet = Sheet(self.size.width - 4)
         title = {
@@ -543,6 +700,7 @@ class ReviewScreen(Framed):
         self.query_one("#do-try_to_stop").set_class(
             self.sending is not None and self.sending.stopping, "-not-now"
         )
+        self.query_one("#do-send").set_class(self.rests, "-not-now")
 
         if top:
             self.query_one("#review-pane").scroll_home(animate=False)
@@ -555,7 +713,7 @@ class ReviewScreen(Framed):
         labels = dict(self.BUTTONS)
 
         if self.state == self.REVIEW:
-            key = "Y" if self.past.maybe else "y"
+            key = "Y" if self.shift else "y"
             labels["send"] = (
                 f"{'Send anyway' if self.marks else self.kind.send}  {key}"
             )
@@ -580,6 +738,9 @@ class ReviewScreen(Framed):
     def count_marks(self, *_args: object) -> None:
         """The tip row: how many rows to check, and how many are further
         down than the screen shows."""
+        if self.removed:
+            return
+
         if self.state == self.SENDING:
             stops = self.check_action("try_to_stop", ()) is True
             self.show_prompt("Esc tries to stop it." if stops else "")
@@ -595,7 +756,29 @@ class ReviewScreen(Framed):
 
             return
 
-        send = f"{'Y' if self.past.maybe else 'y'} sends, Esc goes back."
+        key = "Y" if self.shift else "y"
+        dropped = self.rest is not None and self.rest.dropped
+
+        if self.rests and dropped:
+            self.show_prompt(f"Not sent yet. Wait a second, then press {key}.")
+
+            return
+
+        # With cautions there is no room at 60 columns for Esc as well.
+        if self.rests:
+            send = f"{key} works in a second" + (
+                "." if self.marks else ", Esc goes back."
+            )
+
+        elif dropped:
+            send = (
+                f"Not sent yet: {key} sends."
+                if self.marks
+                else f"Not sent yet. {key} sends, Esc goes back."
+            )
+
+        else:
+            send = f"{key} sends, Esc goes back."
 
         if self.marks:
             pane = self.query_one("#review-pane", ScrollPane)
@@ -650,6 +833,9 @@ class ReviewScreen(Framed):
                 else words
             )
 
+        for words in self.memory.review_lines(self.folder):
+            sheet.warn(words)
+
         sheet.words("From", one_line(str(source.get("address") or "")))
         said = reply.with_send_as([*rows.sender, *rows.cc])
         under_cc = said[len(rows.sender) :]
@@ -691,6 +877,7 @@ class ReviewScreen(Framed):
         cautioned(rows.to)
         self.people_rows(sheet, "Cc", "cc")
         cautioned(under_cc)
+        self.fixed_rows(sheet)
         self.subject_row(sheet)
         cautioned(rows.subject)
         copy = self.plan.get("copy") or {}
@@ -702,7 +889,12 @@ class ReviewScreen(Framed):
         )
         cautioned(rows.copy)
 
-        if self.kind.marks:
+        if self.form.answers_none:
+            sheet.words(
+                "Answered", "No message: the one you were answering is gone"
+            )
+
+        elif self.kind.marks:
             reason = (self.plan.get("answered") or {}).get("reason")
             sheet.words(
                 "Answered",
@@ -710,6 +902,18 @@ class ReviewScreen(Framed):
                 if reason is None
                 else reply.not_marked(reason),
             )
+
+        if self.kind.draft:
+            reason = (self.plan.get("draft") or {}).get("reason")
+            sheet.words(
+                "Draft",
+                f"Will be removed from {self.folder}"
+                if reason is None
+                else f"Will stay in {self.folder}",
+            )
+
+            if reason is not None:
+                sheet.caution(Caution(13, stays_words(reason)))
 
         self.whole_lists(sheet)
 
@@ -727,6 +931,19 @@ class ReviewScreen(Framed):
             "Subject",
             subject or ("None" if self.kind.has_subject else ""),
         )
+
+    # ------------------------------------------------------------------------
+    def fixed_rows(self, sheet: Sheet) -> None:
+        """What only a draft can have, where it has any."""
+        if self.people("bcc"):
+            self.people_rows(sheet, "Bcc", "bcc")
+
+        for number, each in enumerate(self.people("headers")):
+            name = one_line(str(each.get("name") or ""))
+            sheet.words(
+                "" if number else "Headers",
+                f"{name}: {one_line(str(each.get('value') or ''))}",
+            )
 
     # ------------------------------------------------------------------------
     def host_words(self) -> list[str]:
@@ -770,7 +987,7 @@ class ReviewScreen(Framed):
 
     # ------------------------------------------------------------------------
     def whole_lists(self, sheet: Sheet) -> None:
-        for label, name in (("To", "to"), ("Cc", "cc")):
+        for label, name in (("To", "to"), ("Cc", "cc"), ("Bcc", "bcc")):
             people = self.people(name)
 
             if len(people) > self.FOLD_AFTER:
@@ -785,6 +1002,7 @@ class ReviewScreen(Framed):
         sheet.words("From", one_line(str(self.source().get("address") or "")))
         self.people_rows(sheet, "To", "to")
         self.people_rows(sheet, "Cc", "cc")
+        self.fixed_rows(sheet)
         self.subject_row(sheet)
         self.whole_lists(sheet)
 
@@ -851,6 +1069,9 @@ class ReviewScreen(Framed):
         if sending.unfinished():
             sheet.warn("Do not send it again.")
 
+        for words in self.memory.outcome_lines(self.folder):
+            sheet.warn(words)
+
         if sending.outcome is Outcome.SENT_REST_UNKNOWN:
             sheet.words("Copy", "Not known")
             sheet.caution(Caution(0, UNKNOWN_COPY))
@@ -859,12 +1080,20 @@ class ReviewScreen(Framed):
                 sheet.words("Answered", "Not known")
                 sheet.caution(Caution(0, UNKNOWN_MARK))
 
+            if self.kind.draft:
+                sheet.words("Draft", "Not known")
+                sheet.caution(Caution(0, NOT_KNOWN))
+
             self.said(sheet, sending.answer)
 
             return self.kind.sent
 
         copy = sending.part("copy")
-        only = "This text is the only copy. It is lost when you leave."
+        only = (
+            f"The draft in {self.folder} still has the text."
+            if sending.draft_there
+            else "This text is the only copy. It is lost when you leave."
+        )
         folder = one_line(str(copy.get("folder") or "Sent"))
         why = self.why_failed(copy)
 
@@ -879,7 +1108,11 @@ class ReviewScreen(Framed):
 
         elif copy.get("kept") is False:
             sheet.words("Copy", "Not kept")
-            sheet.caution(Caution(0, f"{only}{why}"))
+            sheet.caution(
+                Caution(0, f"{why.strip()} {only}".strip())
+                if sending.draft_there
+                else Caution(0, f"{only}{why}")
+            )
 
         else:
             sheet.words("Copy", "Not known")
@@ -893,7 +1126,33 @@ class ReviewScreen(Framed):
         if self.kind.marks:
             self.answered_rows(sheet, sending)
 
+        if self.kind.draft:
+            self.draft_rows(sheet, sending)
+
         return self.kind.sent
+
+    # ------------------------------------------------------------------------
+    def draft_rows(self, sheet: Sheet, sending: Sending) -> None:
+        """What became of the stored draft."""
+        part = sending.part("draft")
+        notice = one_line(str(part.get("notice") or ""))
+
+        if part.get("removed") is True:
+            sheet.words("Draft", f"Removed from {self.folder}")
+
+        elif part.get("reason") == "already_gone":
+            sheet.words("Draft", f"Was gone from {self.folder} already")
+
+        else:
+            sheet.words(
+                "Draft",
+                f"Still in {self.folder}"
+                if sending.draft_there
+                else "Not known",
+            )
+            sheet.caution(
+                Caution(0, f"mailctl said: {notice}" if notice else NOT_KNOWN)
+            )
 
     # ------------------------------------------------------------------------
     def answered_rows(self, sheet: Sheet, sending: Sending) -> None:
@@ -1023,10 +1282,13 @@ class ReviewScreen(Framed):
             if self.state != self.REVIEW or not self.drawn:
                 return False
 
-            if action == "send_again":
-                return bool(self.past.maybe)
+            if action == "send_again" and not self.shift:
+                return False
 
-            return None if self.past.maybe else True
+            if self.rests:
+                return None
+
+            return None if self.shift and action == "send" else True
 
         if action == "try_to_stop":
             if self.state != self.SENDING or sending is None:
@@ -1075,6 +1337,9 @@ class ReviewScreen(Framed):
 
     # ------------------------------------------------------------------------
     def why(self, action: str) -> str | None:
+        if action in ("send", "send_again") and self.rests:
+            return "not in the first second."
+
         if action == "send":
             return self.kind.needs_shift
 
@@ -1091,8 +1356,15 @@ class ReviewScreen(Framed):
         event.stop()
         action = str(event.button.id).removeprefix("do-")
 
-        if action == "send" and self.past.maybe:
+        if action == "send" and self.shift:
             action = "send_again"
+
+        if action in ("send", "send_again") and self.rests:
+            assert self.rest is not None
+            self.rest.dropped = True
+            self.count_marks()
+
+            return
 
         if self.check_action(action, ()) is True:
             getattr(self, f"action_{action}")()
@@ -1104,8 +1376,9 @@ class ReviewScreen(Framed):
     # ------------------------------------------------------------------------
     def action_send(self) -> None:
         self.state = self.SENDING
+        self.rest = None
         self.sending = Sending(self.plan_id, self.plan, self.past, self.kind)
-        self.form.last = Tried(self.plan, self.draft.params)
+        self.form.last = Tried(self.plan, self.draft.fields)
         self.mailctl.send_mail(self.sending, self)
         self.ticking = self.set_interval(0.5, self.draw)
         self.draw(top=True)
@@ -1138,7 +1411,13 @@ class ReviewScreen(Framed):
             self.ticking.stop()
             self.ticking = None
 
+        if error_code(self.sending.answer) == "draft_already_sent" and (
+            self.leave_sent_already()
+        ):
+            return
+
         self.form.tried = self.sending.end()
+        self.note_draft(self.sending)
         self.state = self.OVER
         self.fresh = True
         self.unseen = True
@@ -1152,17 +1431,68 @@ class ReviewScreen(Framed):
             self.now_seen()
 
     # ------------------------------------------------------------------------
+    def leave_sent_already(self) -> bool:
+        """The draft was sent already, and nothing went now: that is no try,
+        and the form says so."""
+        sending = self.sending
+
+        if sending is None or sending.outcome is not Outcome.NOT_SENT:
+            return False
+
+        self.past.unsent = False
+        self.mailctl.sending = None
+        self.leave_with(Left(reviewed=True, refusal=sending.answer))
+
+        return True
+
+    # ------------------------------------------------------------------------
+    def leave_with(self, left: Left) -> None:
+        """Back to the form, once whatever is over the review has gone: an
+        answer can come under another section, or under a popup."""
+        self.leaving = left
+        self.dismiss(left)
+
+    # ------------------------------------------------------------------------
+    def note_draft(self, sending: Sending) -> None:
+        """Remember what the send left of the draft: gone, or there to be
+        sent again by mistake."""
+        stored = self.form.stored
+
+        if stored is None or not sending.went:
+            return
+
+        if sending.done:
+            self.mailctl.draft_ended(stored.key)
+            stored.gone = "sent"
+
+        else:
+            self.memory.sent = datetime.now().strftime("%H:%M")
+
+    # ------------------------------------------------------------------------
     def now_seen(self) -> None:
         self.unseen = False
         self.set_timer(OUTCOME_REST, self.rested)
 
     # ------------------------------------------------------------------------
     def rested(self) -> None:
+        if self.removed:
+            return
+
         self.fresh = False
         self.query_one("#review-actions").disabled = False
         self.query_one("#review-pane").focus(scroll_visible=False)
         self.draw()
         self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def to_form(self) -> None:
+        """Back to the form at once, to be saved before quitting."""
+        if self.state == self.REVIEW:
+            self.discarding(self.plan_id)
+            self.dismiss(Left(reviewed=True))
+
+        elif self.state == self.OVER:
+            self.leave_outcome()
 
     # ------------------------------------------------------------------------
     def action_done(self) -> None:
@@ -1190,12 +1520,24 @@ class ReviewScreen(Framed):
         sending = self.sending
         assert sending is not None
         self.mailctl.sending = None
-        self.dismiss(
+        words = sending.afterwards()
+        code = error_code(sending.answer)
+
+        # The row holds one of the two, and the draft itself comes first.
+        if (
+            self.went
+            and self.memory.another()
+            and (not self.kind.draft or sending.done)
+        ):
+            words = "Sent. The drafts folder may hold a copy. Don't send it."
+
+        self.leave_with(
             Left(
                 tried=sending.outcome,
                 sent=self.went,
                 answered=sending.marked,
-                words=sending.afterwards(),
+                words=words,
+                gone=str(code) if self.kind.draft and code in GONE else "",
                 **how,
             )
         )
@@ -1224,11 +1566,7 @@ class ReviewScreen(Framed):
     async def plan_again(self) -> None:
         """A fresh plan of the same mail, reviewed as the first was."""
         try:
-            made = await self.ask(
-                self.kind.plan,
-                self.draft.params,
-                doing="Preparing the review",
-            )
+            made = await self.form.plan_of(self.draft, self)
 
         except Stopped:
             return

@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import FILTERS, SIZE, STUB, digest, reach, settle
+from conftest import FILTERS, SIZE, STUB, awake, digest, reach, settle
 from mailctl_tui.app import (
     MailctlApp,
     PasswordScreen,
@@ -335,7 +335,7 @@ async def test_an_api_that_will_not_start_is_reported(tmp_path):
     app = MailctlApp([str(tmp_path / "no-such-api")])
 
     async with app.run_test(size=SIZE) as pilot:
-        await reach(pilot, app, StoppedScreen)
+        await awake(pilot, app, StoppedScreen)
 
         assert "could not start" in shown(app, "#cause")
 

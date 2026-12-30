@@ -9,7 +9,7 @@ from collections.abc import Callable
 from typing import NamedTuple
 
 import pytest
-from conftest import PLAN, find, open_find, reach, settle
+from conftest import PLAN, awake, find, open_find, reach, settle
 from mailctl_tui.about import AboutScreen
 from mailctl_tui.account import AccountScreen
 from mailctl_tui.app import StoppedScreen
@@ -140,7 +140,7 @@ async def reply_review(pilot, app) -> Widget:
 async def stopped(pilot, app) -> Widget:
     await ready(pilot, app)
     await find(pilot, app)
-    await reach(pilot, app, StoppedScreen)
+    await awake(pilot, app, StoppedScreen)
 
     return app.screen.query_one(VerticalScroll)
 

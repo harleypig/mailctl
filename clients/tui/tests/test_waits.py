@@ -16,6 +16,7 @@ from conftest import (
     FILTERS,
     LISTING,
     SIZE,
+    awake,
     digest,
     find,
     reach,
@@ -489,7 +490,7 @@ async def test_the_api_stopping_shows_mailctl_stopped(scene):
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
         await find(pilot, app)
-        await reach(pilot, app, StoppedScreen)
+        await awake(pilot, app, StoppedScreen)
 
         assert "exit 3" in shown(app, "#cause")
         assert "Traceback: it broke" in shown(app, "#stderr")

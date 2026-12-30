@@ -33,8 +33,9 @@ from whole_file import write_whole  # noqa: E402
 # A terminal tall and wide enough that no row or footer key is cut off.
 SIZE = (120, 40)
 
-# The tries ``settle`` still waits once the API has ended: one second.
-GRACE = 20
+# The tries ``settle`` still waits once the API has ended: three seconds,
+# of which the stopped screen may take one before it takes a key.
+GRACE = 60
 
 FILTERS = {
     "version": 2,
@@ -480,6 +481,31 @@ async def reach(pilot, app, screen_class: type) -> None:
         pilot,
         lambda: isinstance(app.screen, screen_class) and app.screen.is_mounted,
     )
+
+
+# ----------------------------------------------------------------------------
+def rested(screen) -> bool:
+    """Whether ``screen`` takes keys, and a review says so: it is drawn again
+    a moment after its second, which takes away a note put there between."""
+    if screen.rest is None:
+        return True
+
+    if not screen.rest.over:
+        return False
+
+    return not hasattr(screen, "looking") or (
+        screen.looking is None
+        and bool(screen.prompt_words)
+        and "a second" not in screen.prompt_words
+    )
+
+
+# ----------------------------------------------------------------------------
+async def awake(pilot, app, screen_class: type) -> None:
+    """:func:`reach`, and then the second gone by in which it takes no key
+    (#544 - drafts)."""
+    await reach(pilot, app, screen_class)
+    await settle(pilot, lambda: rested(app.screen))
 
 
 # ----------------------------------------------------------------------------

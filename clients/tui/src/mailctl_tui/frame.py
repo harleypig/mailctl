@@ -52,6 +52,7 @@ from .offer import (
     key_words,
     offered,
 )
+from .pause import Rest
 from .scroll import ScrollPane
 from .text import one_line
 from .wait import (
@@ -111,6 +112,10 @@ class ClosesOnce(Screen):
     or ended the app where that was the last (#645). Name it after a
     Textual screen among the bases: Textual takes its styles from the
     first."""
+
+    # The second it takes no key for, where it can open under somebody
+    # typing (#544 - drafts).
+    rest: Rest | None = None
 
     # ------------------------------------------------------------------------
     def dismiss(self, result: Any = None) -> AwaitComplete:
@@ -201,6 +206,12 @@ class Gated(ClosesOnce):
     def reworded(self, action: str) -> str:
         """The words of ``action`` as the screen stands, as the address a
         reply goes from; empty where its own words do."""
+        return ""
+
+    # ------------------------------------------------------------------------
+    def repathed(self, action: str) -> str:
+        """The command path of ``action`` as the screen stands; empty where
+        its own is right."""
         return ""
 
     # ------------------------------------------------------------------------
@@ -442,10 +453,16 @@ class MenuEntry:
 
 # ----------------------------------------------------------------------------
 def described(item: Command, under: DOMNode) -> Command:
-    """``item`` in the words ``under`` has for it now."""
-    words = under.reworded(item.action) if isinstance(under, Gated) else ""
+    """``item`` in the words ``under`` has for it now, and with the command
+    line of what it does there."""
+    if not isinstance(under, Gated):
+        return item
 
-    return replace(item, description=words) if words else item
+    return replace(
+        item,
+        description=under.reworded(item.action) or item.description,
+        path=under.repathed(item.action) or item.path,
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -1124,6 +1141,12 @@ class Framed(Gated):
         return await self.app.push_screen_wait(popup)
 
     # ------------------------------------------------------------------------
+    def dimmed_words(self, key: str, what: str, reason: str) -> str:
+        """What a dimmed ``key`` pressed says, ``what`` being its command's
+        words."""
+        return f"{key}: {reason}" if what == key else f"{key} {what}: {reason}"
+
+    # ------------------------------------------------------------------------
     def on_key(self, event: events.Key) -> None:
         """A dimmed key pressed says why it cannot be used now (R5)."""
         active = self.active_bindings.get(event.key)
@@ -1133,10 +1156,7 @@ class Framed(Gated):
 
         reason = self.why(action_name(active.binding.action)) or "not now."
         key = key_words(event.key)
-        what = active.binding.description
-        words = (
-            f"{key}: {reason}" if what == key else f"{key} {what}: {reason}"
-        )
+        words = self.dimmed_words(key, active.binding.description, reason)
 
         # Cut, it would lose what to do; the key alone still names it.
         if cell_len(words) > self.app.size.width - 2:
