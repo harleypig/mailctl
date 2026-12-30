@@ -26,7 +26,9 @@ __all__ = [
     "CHECK",
     "COMMANDS",
     "DELETE",
-    "DISCARD",
+    "DRAFT_DELETE",
+    "DRAFT_SENT",
+    "DRAFT_TOO",
     "EMPTY_TEXT",
     "ENTER",
     "ERROR",
@@ -37,6 +39,7 @@ __all__ = [
     "FOLDER_ALIAS",
     "FOLDER_CHANGE",
     "FOLDER_NAME",
+    "KEEP",
     "KEPT_FILE",
     "KEYS",
     "LIST_KEYS",
@@ -58,6 +61,7 @@ __all__ = [
     "STOPPED",
     "SUBFOLDER",
     "TREE",
+    "WITHOUT",
     "Command",
     "bindings",
     "command",
@@ -98,7 +102,11 @@ CHANGE = "filter-change"
 PLACE = "filter-place"
 REPLY = "reply"
 REPLY_REVIEW = "reply-review"
-DISCARD = "discard"
+KEEP = "keep"
+DRAFT_TOO = "draft-too"
+DRAFT_DELETE = "draft-delete"
+DRAFT_SENT = "draft-sent"
+WITHOUT = "save-without"
 QUIT_ASK = "quit-ask"
 EMPTY_TEXT = "empty-text"
 KEPT_FILE = "kept-file"
@@ -498,6 +506,17 @@ COMMANDS: tuple[Command, ...] = (
         menu="Message",
         group=1,
     ),
+    # In the folder for drafts alone (#544 - drafts).
+    Command(
+        MAIL,
+        "e",
+        "edit_draft",
+        "Edit draft...",
+        requires="send",
+        path="mail draft show",
+        menu="Message",
+        group=1,
+    ),
     # An answer to the message shown (#540 - reply). The last names the
     # address it goes from (``Gated.described``).
     Command(
@@ -834,6 +853,8 @@ COMMANDS: tuple[Command, ...] = (
     # A reply or a new message being written (#540 - reply). F10 opens the
     # menu from inside its text, where ? is a letter.
     Command(REPLY, "ctrl+s", "review", "Review...", menu="Message"),
+    # Its own key too in a text field, where Delete does the same (#544).
+    Command(REPLY, "ctrl+d", "save_draft", "Save as a draft", menu="Message"),
     Command(REPLY, "ctrl+e", "edit", "Edit in your editor", menu="Message"),
     # The text box's own key too; how the quoted original is dropped.
     Command(
@@ -846,6 +867,14 @@ COMMANDS: tuple[Command, ...] = (
     ),
     Command(REPLY, "escape", "stop", "Stop", menu="Message", group=1),
     Command(REPLY, "escape", "back", "Cancel", menu="Message", group=1),
+    Command(
+        REPLY,
+        None,
+        "delete_draft",
+        "Delete this draft...",
+        menu="Message",
+        group=1,
+    ),
     # The whole of it before it goes, then what became of it. Sending is in
     # no menu and not in the command list, where Enter would do it; Y is
     # for one that may already have been sent once.
@@ -873,13 +902,32 @@ COMMANDS: tuple[Command, ...] = (
     Command(REPLY_REVIEW, "escape", "stop", "Stop", menu="Message", group=1),
     Command(REPLY_REVIEW, "escape", "back", "Back", menu="Message", group=1),
     Command(REPLY_REVIEW, "enter", "done", "Done", shown=False),
-    # The text would be lost, or an editor left it empty: each asks.
-    Command(DISCARD, "escape", "back", "Keep writing"),
-    Command(DISCARD, "n", "back", "Keep writing", shown=False),
-    Command(DISCARD, "y", "discard", "Discard"),
+    # What was written would be lost, or part of a draft, or the draft for
+    # good, which takes a capital Y as mail deleted for good does (#544); or
+    # an editor left the text empty: each asks.
+    Command(KEEP, "escape", "back", "Keep writing"),
+    Command(KEEP, "n", "back", "Keep writing", shown=False),
+    Command(KEEP, "s", "save", "Save as a draft"),
+    Command(KEEP, "d", "discard", "Discard"),
+    Command(DRAFT_TOO, "escape", "back", "Keep writing"),
+    Command(DRAFT_TOO, "n", "back", "Keep writing", shown=False),
+    Command(DRAFT_TOO, "k", "keep", "Keep the stored draft"),
+    Command(DRAFT_TOO, "Y", "delete", "Delete for good"),
+    Command(DRAFT_TOO, "y", "not_that", "Says which key", shown=False),
+    Command(DRAFT_DELETE, "escape", "back", "Close"),
+    Command(DRAFT_DELETE, "n", "back", "Close", shown=False),
+    Command(DRAFT_DELETE, "Y", "delete", "Delete for good"),
+    Command(DRAFT_DELETE, "y", "not_that", "Says which key", shown=False),
+    Command(DRAFT_SENT, "escape", "back", "Close"),
+    Command(WITHOUT, "escape", "back", "Keep writing"),
+    Command(WITHOUT, "n", "back", "Keep writing", shown=False),
+    Command(WITHOUT, "y", "without", "Save without it"),
+    # ``y`` is for a send under way alone.
     Command(QUIT_ASK, "escape", "back", "Stay"),
     Command(QUIT_ASK, "n", "back", "Stay", shown=False),
     Command(QUIT_ASK, "y", "leave", "Quit"),
+    Command(QUIT_ASK, "s", "save", "Save as a draft and quit"),
+    Command(QUIT_ASK, "d", "discard", "Quit without saving"),
     Command(EMPTY_TEXT, "escape", "back", "Keep the text"),
     Command(EMPTY_TEXT, "n", "back", "Keep the text", shown=False),
     Command(EMPTY_TEXT, "y", "empty", "Use the empty text"),

@@ -11,9 +11,10 @@ from conftest import SIZE, digest, reach, settle
 from mailctl_tui import replysend, retry
 from mailctl_tui.app import PasswordScreen, StoppedScreen
 from mailctl_tui.checks import ConnectionCheck
+from mailctl_tui.draftask import KeepScreen
 from mailctl_tui.frame import GatedCommands, MenuScreen, menu_entries
 from mailctl_tui.newmessage import MessageScreen
-from mailctl_tui.replyform import ANOTHER, DiscardScreen
+from mailctl_tui.replyform import ANOTHER
 from mailctl_tui.replysend import ReviewScreen
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.sections import FiltersScreen
@@ -38,6 +39,7 @@ from reply_support import (
     over,
     people,
     put,
+    question_up,
     read_it,
     review,
     rows,
@@ -625,8 +627,8 @@ async def test_another_message_remembers_nothing(scene):
         await message_sent(pilot, app)
         await back_to_form(pilot, app)
         await pilot.press("escape")
-        await reach(pilot, app, DiscardScreen)
-        await pilot.press("y")
+        await question_up(pilot, app, KeepScreen)
+        await pilot.press("d")
         await reach(pilot, app, MailScreen)
         form = await message_open(pilot, app)
         assert words(form, "reply-earlier") == ""

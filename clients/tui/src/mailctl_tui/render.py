@@ -47,6 +47,7 @@ __all__ = [
     "folder_lines",
     "folder_warned",
     "header_block",
+    "is_draft",
     "marks",
     "message_marks",
     "messages_words",
@@ -73,6 +74,7 @@ __all__ = [
 SEEN = "\\seen"
 FLAGGED = "\\flagged"
 ANSWERED = "\\answered"
+DRAFT = "\\draft"
 
 # The code of an apply over several folders that stopped at one that
 # failed, the folders before it done.
@@ -199,10 +201,13 @@ def findings(items: list, heading: str) -> str:
 
 # ----------------------------------------------------------------------------
 def message_marks(item: dict) -> str:
-    """A message's state in words: unread, flagged, answered, and whether
-    it has attachments, from the flags the document lists."""
+    """A message's state in words: a draft, unread, flagged, answered, and
+    whether it has attachments, from the flags the document lists."""
     flags = {str(flag).lower() for flag in item.get("flags", [])}
     words = []
+
+    if DRAFT in flags:
+        words.append("draft")
 
     if SEEN not in flags:
         words.append("unread")
@@ -222,9 +227,18 @@ def message_marks(item: dict) -> str:
 # ----------------------------------------------------------------------------
 def read_mark(item: dict) -> str:
     """A message's state in one letter: ``r`` read, ``u`` unread."""
-    flags = {str(flag).lower() for flag in item.get("flags", [])}
+    return "u" if is_unread(item) else "r"
 
-    return "r" if SEEN in flags else "u"
+
+# ----------------------------------------------------------------------------
+def is_unread(item: dict) -> bool:
+    return SEEN not in {str(flag).lower() for flag in item.get("flags", [])}
+
+
+# ----------------------------------------------------------------------------
+def is_draft(item: dict) -> bool:
+    """Whether a message is marked as a draft."""
+    return DRAFT in {str(flag).lower() for flag in item.get("flags", [])}
 
 
 # ----------------------------------------------------------------------------
@@ -234,8 +248,11 @@ def is_flagged(item: dict) -> bool:
 
 # ----------------------------------------------------------------------------
 def state_mark(item: dict) -> str:
-    """The list's state column: read or unread, then ``f`` if flagged."""
-    return read_mark(item) + ("f" if is_flagged(item) else "")
+    """The list's state column: ``d`` for a draft, else read or unread,
+    then ``f`` if flagged."""
+    first = "d" if is_draft(item) else read_mark(item)
+
+    return first + ("f" if is_flagged(item) else "")
 
 
 # ----------------------------------------------------------------------------

@@ -118,7 +118,7 @@ to all" is not a change, though it can make the form fill Cc again.
 | Form, still opening | Escape | stops the read; back to the message, once any rows being put in are there |
 | Form, a list open | Escape | closes the list, and nothing more |
 | Form, nothing changed | Escape | back to the message at once |
-| Form, changed | Escape | the discard question (4.4) |
+| Form, changed | Escape | the keep question ([drafts.md][drafts] 4.4, #544 - drafts) |
 | Form, waiting for the review | Escape | stops the wait; the form stays |
 | Review | Escape | discards the plan; the form as it was, with the focus as below |
 | Sending, `message_sent` not yet received | Escape | asks mailctl to stop; the answer decides (5.5) |
@@ -363,6 +363,10 @@ number changes as the user scrolls.
 
 ### 4.4 The discard question
 
+**#544 - drafts - replaced this question**, and the keys of the one asked on
+quitting: [drafts.md][drafts] 4.4 to 4.10 have both as they are now. The words
+on what would be lost are still these.
+
 ```text
  ┌ Discard this reply? ───────────────────┐
  │ What you wrote is not kept anywhere.   │
@@ -555,7 +559,8 @@ opens in the text.
 
 `Ctrl+E` and `Ctrl+S` must win over the text box's own keys. The box uses
 `Ctrl+E` for the end of the line, as To and Cc do; `End` still does that.
-`Ctrl+D` is the box's own too, deleting the next character, and stays so.
+`Ctrl+D` saves the reply as a draft ([drafts.md][drafts], #544 - drafts), and
+deletes no character any more; `Delete` does.
 
 ## 5. Interaction model
 
@@ -1175,7 +1180,6 @@ words fit.
 | An address on another domain is dimmed; `A` opens on the mailbox's own | usable, with a caution | the operator, 2026-12-28: never blocked |
 | "sent as X, not Y" on the review | the own address may still be visible | the operator, 2026-12-28 |
 | No stop is offered once sending begins | offered until `message_sent` | the API can stop it until then |
-| The draft question; `Ctrl+D` | "Discard this reply?" | drafts are #544 |
 | Keys on an action line and in a footer | in the menus, `?`, `Ctrl+P` and "Sent to" | the TUI as built has neither |
 | Title names the sender | names the address first | S-9 |
 
@@ -1187,12 +1191,10 @@ To record on #540. Every other check that names replying stands as written.
 |---|---|---|
 | R10 | nothing is sent without `y` | after a try that may have been sent, `Y` and not `y` |
 | R15 | Escape during a wait gives the screen back at once | during a send the screen stays until the answer; a late stop says "sent before it could be stopped" |
-| R19 | the draft question is whole at 40x15 | the discard question is |
 | R28 | From comes first on the review | the caution about an earlier try stands above it |
 | R28 | the first lines are shown | the whole text is |
 | R28 | a From other than the mailbox's own is said in words, "not Y" | the words say that Y may still be visible |
 | R28 | once sending, no stop is offered | one is, until `message_sent` |
-| R29 | "Keep this message?" with `s`, `d`, Escape | "Discard this reply?" with `y`, `n`, Escape; #540's own text says so |
 | R29 | `q` with typed text asks | `q` in a text field is a letter; it asks from outside one, as `Ctrl+Q` does everywhere |
 | R30 | `A` is in none of the footer, the action line, `Ctrl+P` | in none of the menus, `?`, `Ctrl+P` and the tips; pressed, it says why |
 | R30 | the action line reads "A Reply as ..." | the Message menu does, and the "Sent to" line names the key |
@@ -1467,8 +1469,9 @@ On a pseudo-terminal, with small scripts as the editor.
     Enter sends no execute, whatever `Tab` reached first. No menu has a
     send entry.
 34. `Ctrl+S` and `y` posted together send no execute. `y` twice, posted
-    together, on the review sends exactly one. `Ctrl+Q` and `y` posted
-    together on the review send none, and quit.
+    together, on the review sends exactly one. **[#544 - drafts]** `Ctrl+Q`
+    and `y` posted together on the review send none, the TUI runs on, and the
+    quit question is up; `d` after its pause quits, and nothing was sent.
 35. A menu opened while the plan is held: no review opens over it, and the
     log has `plan.discard`.
 
@@ -1481,7 +1484,7 @@ On a pseudo-terminal, with small scripts as the editor.
     title says sent. "Do not send it again" stands above the error's
     message. The two word the copy differently. `y`, `Y` and `p` send
     nothing. On leaving, the tip row still says it. The same for
-    `answered.marked`.
+    `answered.marked`, and for `draft.removed` (#544 - drafts).
 38. Enter, Escape and `p`, each posted just before the answer and again
     within a second after it: the outcome is still up and nothing was sent.
     After a second Enter leaves it.
@@ -1510,7 +1513,8 @@ On a pseudo-terminal, with small scripts as the editor.
 44. **[v4]** After 42, the form left and `r` pressed on message 41 again: the
     line is there. On message 42 it is not, nor on UID 41 with another
     UIDVALIDITY. After a reply to 41 that is sent and marked, it is gone;
-    after one that is not sent, it is not.
+    after one that is not sent, it is not. A reply sent from a draft counts
+    among its original's tries (#544 - drafts).
 45. A result with `marked` null, then `r` on that message: the form says a
     reply was sent, and when; its review sends with `y`.
 46. `data.sent` true, and `data.sent` null after `message_sent`: both say
@@ -1538,7 +1542,7 @@ On a pseudo-terminal, with small scripts as the editor.
 52. **[changed]** A result whose `copy.error` has `fields.met` `auth_failed`,
     with the password typed at a prompt: the outcome is "sent", a due folder
     refresh sends nothing, and no screen reads again by itself. The same with
-    `answered.error`, and with `met` `connection_failed`.
+    `answered.error` and `draft.error`, and with `met` `connection_failed`.
 
 ### Account
 
@@ -1552,15 +1556,17 @@ On a pseudo-terminal, with small scripts as the editor.
 
 54. Escape on the form: unchanged, or with only From changed, it leaves at
     once. With text typed, or only To changed, it asks. Escape, `n` and
-    Enter each return to the text unchanged. `y` returns to message 41, and
-    the log has no execute. After a try that may have gone, whatever the last
+    Enter each return to the text unchanged. **[#544 - drafts]** `d` returns
+    to message 41, `s` saves a draft first, and `y` does nothing. The log has
+    no execute. After a try that may have gone, whatever the last
     one did, it says "may have been sent" (B-6).
 55. Escape with From's list open closes the list, and the form stays with no
     question.
 56. With a changed form, `Ctrl+Q` on the form, `Ctrl+C` on the review, `q` on
     Filters, `q` on the form's tick box, and `q` on the stopped screen each
     ask. In the question `Ctrl+Q`, `Ctrl+C` and `q`, five times each, do not
-    quit; `y` does. With nothing changed each quits at once.
+    quit; `d` does (#544 - drafts), but not in its first half second. With
+    nothing changed each quits at once.
 57. `q`, `1` and `?` typed in the text, To and Cc are text.
 58. `Ctrl+Q` with the execute held asks, and pressed again does nothing.
     With the question up and the execute released, the question closes and
@@ -1571,6 +1577,9 @@ On a pseudo-terminal, with small scripts as the editor.
     shows the line and the whole text under it, with control characters
     escaped. Where an earlier try may have been sent, the line says "may have
     been sent" after "not sent" too, and one that says when follows (B-9).
+    **[#544 - drafts]** A form saved as a draft prints the line on that, not
+    its text. A reply never sent from prints its text in the three cases of
+    [drafts.md][drafts] 5.9.
     From "sent" with a copy kept, and from a form never sent from, no text.
 60. The execute held, Filters opened from the Go menu, then released: the
     status line on Filters says how it ended, and Mail shows the outcome.
@@ -1585,7 +1594,7 @@ On a pseudo-terminal, with small scripts as the editor.
     with its hint, To, and at least three rows of text without scrolling.
     Every outcome shows its title and next step without scrolling. Nothing
     scrolls sideways but To and Cc.
-63. At 40x15 the discard, quit and empty-text questions, and the password
+63. At 40x15 the keep, quit and empty-text questions, and the password
     prompt with each of its two first lines, are whole.
 64. With `NO_COLOR=1` these are on screen: `[x]` for "Reply to all"; "!" on
     each caution; and in the title "sent", "not sent" and "may have been
@@ -1593,7 +1602,8 @@ On a pseudo-terminal, with small scripts as the editor.
 65. The wording guard visits the form with each hint and refusal, the review
     with every caution, each outcome, each question, the prompt during a
     send and the Sending group, and finds no provider word outside quoted
-    server text. A planted word on one of them turns it red (R22).
+    server text. A planted word on one of them turns it red (R22). The
+    screens of [drafts.md][drafts] are visited too.
 66. Against the real API with its test doubles: a reply written above the
     quote, reviewed and sent from the TUI is answered with a result, shows
     as sent, and the message sent holds the quote once.
@@ -1661,7 +1671,7 @@ On a pseudo-terminal, with small scripts as the editor.
     the message asked for replies at is in Cc on the review and in the message
     sent, and so is everyone else in the original's To and Cc.
 81. **[new]** The README no longer says that the TUI sends no mail, and lists
-    every key of 4.9.
+    every key of 4.9, and those of [drafts.md][drafts] 5.13.
 82. **[v4]** Reply-To `orders@shop.example`, the message also sent to
     `bo@shop.example`; `R`, To changed to `ann@shop.example`: Cc is `bo@` and
     `orders@`, the `!` row names `orders@shop.example`, and the plan's `cc`
@@ -1735,3 +1745,5 @@ None of these blocks the build.
 | G-7 | say what the host documents of an address typed by hand before a plan | the hint says that the review will tell |
 | G-8 | read `send_as` again while it runs | every row that names `send_as` says that it counts from the next start |
 | G-9 | say whether this host adds the mailbox's own address where the recipient can see it | the note says "may" |
+
+[drafts]: drafts.md

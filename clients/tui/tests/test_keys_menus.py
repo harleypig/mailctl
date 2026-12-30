@@ -303,6 +303,7 @@ def test_every_command_with_a_menu_is_in_it_on_its_own_screen():
         "move_listed": "Message",
         "delete": "Message",
         "delete_for_good": "Message",
+        "edit_draft": "Message",
         "delete_listed": "Message",
         "next_message": "Message",
         "previous_message": "Message",

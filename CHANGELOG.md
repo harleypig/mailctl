@@ -67,6 +67,23 @@ FEATURES:
     sent.
 
   See *Writing a new message* in [docs/TUI.md][tui].
+* **Drafts in the terminal UI** ([#544]). `Ctrl+D` saves a new message or a
+  reply in your drafts folder, and saving again replaces it. In that folder a
+  draft is marked `d`, `e` opens it to go on writing, `Ctrl+S` sends it, and
+  `D` deletes it for good. With it come:
+  * Escape on something you wrote asks "Keep this message?", and quitting
+    asks too. `s` saves it as a draft, and `d` throws it away; `y` does
+    neither now;
+  * these questions take no key for their first half second, so a letter
+    typed too soon answers nothing;
+  * the form says what a draft from another program holds that mailctl can't
+    keep, and asks before it saves without a file;
+  * the form and the review warn where another copy may still be in the
+    folder, and where the draft may have been sent already;
+  * `Ctrl+D` no longer deletes the next character in this form. `Delete`
+    does.
+
+  See *Drafts* in [docs/TUI.md][tui].
 * **The API says how a reply would begin, for a form to start from:
   `mail.reply.start`** ([#540]). It gives the addresses to reply from, whom
   the reply would go to, its subject, and the quoted original, and sends
@@ -3192,6 +3209,7 @@ NOTES:
 [#497]: https://github.com/harleypig/mailctl/issues/497
 [#509]: https://github.com/harleypig/mailctl/issues/509
 [#527]: https://github.com/harleypig/mailctl/issues/527
+[#544]: https://github.com/harleypig/mailctl/issues/544
 [#547]: https://github.com/harleypig/mailctl/issues/547
 [#548]: https://github.com/harleypig/mailctl/issues/548
 [#584]: https://github.com/harleypig/mailctl/issues/584

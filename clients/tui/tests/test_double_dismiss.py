@@ -9,6 +9,7 @@ import pytest
 from conftest import SIZE, open_find, reach, settle
 from mailctl_tui.about import AboutScreen
 from mailctl_tui.checks import CheckScreen
+from mailctl_tui.draftask import Question
 from mailctl_tui.frame import KeyMapScreen, MenuList
 from mailctl_tui.matches import MatchValue
 from mailctl_tui.remove import MoveScreen
@@ -92,6 +93,9 @@ async def test_a_popup_closed_twice_closes_once(scene, name):
             app.push_screen(popup, answers.append)
             await reach(pilot, app, type(popup))
             await pilot.pause()
+
+            if isinstance(popup, Question):
+                await settle(pilot, lambda: not popup.resting)
 
             return popup
 

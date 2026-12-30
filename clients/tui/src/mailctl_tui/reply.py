@@ -126,17 +126,21 @@ class Kind:
     # The file of the user's own editor, and its directory's first letters.
     file: str
     folder: str
+    # What the mail is called.
+    noun: str = "message"
     # Whether there is an original to mark answered; and whether the user
     # writes the subject.
     marks: bool = False
     has_subject: bool = False
+    # The folder it is stored in, once it is a draft (:mod:`.drafts`).
+    draft: str = ""
 
 
 REPLY = Kind(
     plan="mail.reply.plan",
     execute="mail.reply.execute",
     preparing="Review the reply",
-    discard="Discard this reply?",
+    discard="Keep this reply?",
     discard_maybe="A reply may have been sent. This text may be the only "
     "record of it.",
     discard_unsent="Your reply was not sent. Its text is lost if you "
@@ -178,6 +182,7 @@ REPLY = Kind(
     "here is its text:",
     file="reply.txt",
     folder="mailctl-reply-",
+    noun="reply",
     marks=True,
 )
 
@@ -519,6 +524,15 @@ class Draft:
     params: dict
     ticked: bool = False
     moved: tuple[str, ...] = ()
+    # Of one sent as it is stored, the fields it was saved with: its
+    # ``params`` name the stored copy alone.
+    stored: dict | None = None
+
+    # ------------------------------------------------------------------------
+    @property
+    def fields(self) -> dict:
+        """What was asked of each field."""
+        return self.params if self.stored is None else self.stored
 
     # ------------------------------------------------------------------------
     @property
@@ -980,6 +994,7 @@ def reason_words(reason: object) -> str:
         "sent_folder_parent_only": "the folder for sent mail can only hold "
         "other folders.",
         "mark_unsupported": "this folder can't keep that mark.",
+        "original_unknown": "mailctl can't find the message it answers.",
     }.get(str(reason), "")
 
 
@@ -1064,7 +1079,20 @@ def review_rows(plan: dict, draft: Draft, kind: Kind = REPLY) -> Rows:
             )
         )
 
-    if "to" not in draft.params:
+    if (
+        draft.stored is not None
+        and source.get("configured") is False
+        and not source.get("header")
+    ):
+        sender.append(
+            Caution(
+                15,
+                "This address is the draft's, not one in your settings. Your "
+                "host may refuse it. Esc goes back to choose another.",
+            )
+        )
+
+    if draft.stored is None and "to" not in draft.params:
         under_to += answers_elsewhere(plan, to, "Esc goes back to change To")
 
         if plan.get("reply_to_unreadable"):

@@ -15,12 +15,13 @@ from mailctl_tui import client, editor, reply, replysend
 from mailctl_tui import newmessage as new
 from mailctl_tui.app import PasswordScreen, StoppedScreen
 from mailctl_tui.client import ApiError
+from mailctl_tui.draftask import KeepScreen
 from mailctl_tui.editor import EmptyTextScreen
 from mailctl_tui.frame import MenuScreen
 from mailctl_tui.newmessage import MessageScreen
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.replybox import ReplyText
-from mailctl_tui.replyform import ANOTHER, DiscardScreen, ReplyScreen
+from mailctl_tui.replyform import ANOTHER, ReplyScreen
 from mailctl_tui.replysend import QuitScreen, ReviewScreen
 from mailctl_tui.screens import MailScreen
 from mailctl_tui.sections import FiltersScreen
@@ -44,6 +45,7 @@ from reply_support import (
     form_open,
     over,
     put,
+    question_up,
     replying,
     review,
     sent,
@@ -139,10 +141,10 @@ async def test_one_letter_is_asked_about(scene, name):
 
         for keeps in ("escape", "n", "enter"):
             await pilot.press("escape")
-            await reach(pilot, app, DiscardScreen)
+            await question_up(pilot, app, KeepScreen)
             await pilot.pause()
             shown = " ".join(drawn(app).split())
-            assert "Discard this message?" in shown
+            assert "Keep this message?" in shown
             assert "What you wrote is not kept anywhere." in shown
             await pilot.press(keeps)
             await reach(pilot, app, MessageScreen)
@@ -154,8 +156,8 @@ async def test_one_letter_is_asked_about(scene, name):
         )
         assert held == "x"
         await pilot.press("escape")
-        await reach(pilot, app, DiscardScreen)
-        await pilot.press("y")
+        await question_up(pilot, app, KeepScreen)
+        await pilot.press("d")
         await reach(pilot, app, MailScreen)
 
     assert executes(scene) == 0
@@ -173,8 +175,8 @@ async def test_quitting_asks_from_everywhere(scene):
 
         async def asked(key: str, back) -> None:
             await pilot.press(key)
-            await reach(pilot, app, QuitScreen)
-            assert "Discard this message?" in drawn(app)
+            await question_up(pilot, app, QuitScreen)
+            assert "Quit?" in drawn(app)
             await pilot.press("n")
             await settle(pilot, lambda: app.screen is back)
 
@@ -188,11 +190,15 @@ async def test_quitting_asks_from_everywhere(scene):
         await reach(pilot, app, StoppedScreen)
         await asked("q", app.screen)
         await pilot.press("q")
-        await reach(pilot, app, QuitScreen)
-        await pilot.press("y")
+        await question_up(pilot, app, QuitScreen)
+        await pilot.press("d")
         await ends(pilot, app)
 
-    assert app.last_words == ""
+    # Nothing could be saved once mailctl had stopped (#544).
+    assert app.last_words == (
+        "Your message was not saved as a draft.\n\n"
+        f"To: {ANN}\nSubject: Quote for 40 units\n\nHello Ann"
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -242,11 +248,11 @@ async def test_quitting_prints_a_message_not_sent(scene, from_form, since):
             await put(pilot, app, "subject", "Later")
 
         await pilot.press("ctrl+q")
-        await reach(pilot, app, QuitScreen)
+        await question_up(pilot, app, QuitScreen)
         assert words(app.screen, "quit-risks") == (
             "Your message was not sent. Quitting prints it in the terminal."
         )
-        await pilot.press("y")
+        await pilot.press("d")
         await ends(pilot, app)
 
     later = (
@@ -277,8 +283,8 @@ async def test_quitting_prints_who_may_have_it(scene):
     async with app.run_test(size=SIZE) as pilot:
         await message_sent(pilot, app, subject="")
         await pilot.press("ctrl+q")
-        await reach(pilot, app, QuitScreen)
-        await pilot.press("y")
+        await question_up(pilot, app, QuitScreen)
+        await pilot.press("d")
         await ends(pilot, app)
 
     assert re.fullmatch(
@@ -363,8 +369,8 @@ async def test_what_is_printed_is_safe_for_a_terminal(scene):
         await pilot.press("y")
         await over(pilot, app)
         await pilot.press("ctrl+q")
-        await reach(pilot, app, QuitScreen)
-        await pilot.press("y")
+        await question_up(pilot, app, QuitScreen)
+        await pilot.press("d")
         await ends(pilot, app)
 
     assert app.last_words.count("a\\x1b[31mb\\u202ec\\x9bd") == 3
@@ -400,7 +406,7 @@ async def test_a_try_that_may_have_gone_is_told_of_first(scene, which):
         for back in (ReviewScreen, form_class):
             await reach(pilot, app, back)
             await pilot.press("ctrl+q")
-            await reach(pilot, app, QuitScreen)
+            await question_up(pilot, app, QuitScreen)
             asked = words(app.screen, "quit-risks")
             assert asked.startswith(f"Your {which} may have been sent.")
             assert "was not sent" not in asked
@@ -408,17 +414,17 @@ async def test_a_try_that_may_have_gone_is_told_of_first(scene, which):
             await reach(pilot, app, back)
             await pilot.press("escape")
 
-        await reach(pilot, app, DiscardScreen)
+        await question_up(pilot, app, KeepScreen)
         await pilot.pause()
         shown = unframed(app)
         assert "may have been sent." in shown
         assert "the only record of it." in shown
-        assert "was not sent" not in shown.partition("Discard this")[2]
+        assert "was not sent" not in shown.partition("Keep this")[2]
         await pilot.press("n")
         await reach(pilot, app, form_class)
         await pilot.press("ctrl+q")
-        await reach(pilot, app, QuitScreen)
-        await pilot.press("y")
+        await question_up(pilot, app, QuitScreen)
+        await pilot.press("d")
         await ends(pilot, app)
 
     assert app.last_words.startswith(f"Your {which} may have been sent.")
@@ -447,7 +453,7 @@ async def test_an_emptied_form_that_was_tried_is_asked_about(scene):
         form.query_one(ReplyText).text = ""
         await pilot.pause()
         await pilot.press("escape")
-        await reach(pilot, app, DiscardScreen)
+        await question_up(pilot, app, KeepScreen)
 
 
 # ----------------------------------------------------------------------------
@@ -461,10 +467,10 @@ async def test_the_question_closes_once_it_is_known(scene):
         await pilot.press("y")
         await settle(pilot, lambda: scene.seen().get("held") == EXECUTE)
         await pilot.press("ctrl+q")
-        await reach(pilot, app, QuitScreen)
+        await question_up(pilot, app, QuitScreen)
         assert "Your message is being sent." in words(app.screen, "quit-risks")
         await pilot.press("ctrl+q", "ctrl+q")
-        await reach(pilot, app, QuitScreen)
+        await question_up(pilot, app, QuitScreen)
         scene.release()
         await settle(pilot, lambda: app.screen is screen)
         assert title(await over(pilot, app)) == "Message sent"
@@ -485,7 +491,7 @@ async def test_quitting_during_the_send(scene, monkeypatch, released):
         await pilot.press("y")
         await settle(pilot, lambda: scene.seen().get("held") == EXECUTE)
         await pilot.press("ctrl+q")
-        await reach(pilot, app, QuitScreen)
+        await question_up(pilot, app, QuitScreen)
         type_fast(app, "y")
 
         if released:
@@ -511,6 +517,9 @@ async def test_quitting_from_the_review_sends_nothing(scene):
     async with app.run_test(size=SIZE) as pilot:
         await message_reviewed(pilot, app)
         type_fast(app, "ctrl+q", "y")
+        await question_up(pilot, app, QuitScreen)
+        assert executes(scene) == 0
+        await pilot.press("d")
         await ends(pilot, app)
 
     assert executes(scene) == 0
@@ -651,8 +660,8 @@ async def test_an_error_of_mails_waits_for_the_form(scene, key, where):
             assert app.screen is form
 
         await pilot.press("escape")
-        await reach(pilot, app, DiscardScreen)
-        await pilot.press("y")
+        await question_up(pilot, app, KeepScreen)
+        await pilot.press("d")
         await reach(pilot, app, ErrorScreen)
         await pilot.pause()
         assert "the flag could not be kept" in " ".join(drawn(app).split())
@@ -700,8 +709,8 @@ async def test_quitting_prints_a_change_that_failed(scene, tried):
         await pilot.pause(0.1)
         assert app.screen is front
         await pilot.press("ctrl+q")
-        await reach(pilot, app, QuitScreen)
-        await pilot.press("y")
+        await question_up(pilot, app, QuitScreen)
+        await pilot.press("d")
         await ends(pilot, app)
 
     first, _, rest = app.last_words.partition("\n\n")
@@ -955,7 +964,7 @@ async def test_the_whole_way_by_keys(scene):
         await pilot.press(*ANN, "tab", *BO, "tab", *"Hi", "tab", *"text")
         seen = []
 
-        for _ in range(7):
+        for _ in range(8):
             seen.append(form.focused.id)
             await pilot.press("tab")
             await pilot.pause()
@@ -963,6 +972,7 @@ async def test_the_whole_way_by_keys(scene):
         assert seen == [
             "text",
             "review",
+            "save",
             "cancel",
             "from",
             "to",
@@ -1212,11 +1222,11 @@ async def test_the_small_screens_questions(scene):
 
     async def both_questions(discard: str, ask: str) -> None:
         for key, screen, says in (
-            ("escape", DiscardScreen, (discard, "Discard y")),
-            ("ctrl+q", QuitScreen, (ask, "Quit y")),
+            ("escape", KeepScreen, (discard, "Discard d")),
+            ("ctrl+q", QuitScreen, (ask, "Quit without saving d")),
         ):
             await pilot.press(key)
-            await reach(pilot, app, screen)
+            await question_up(pilot, app, screen)
             await pilot.pause()
             whole(*says)
             await pilot.press("n")
@@ -1257,7 +1267,7 @@ async def test_the_small_screens_questions(scene):
         await pilot.press("Y")
         await settle(pilot, lambda: scene.seen().get("held") == EXECUTE)
         await pilot.press("ctrl+q")
-        await reach(pilot, app, QuitScreen)
+        await question_up(pilot, app, QuitScreen)
         await pilot.pause()
         whole(
             "Your message is being sent. If you quit now, you may never "
@@ -1270,7 +1280,7 @@ async def test_the_small_screens_questions(scene):
         await pilot.pause()
         whole("Message sent. The password is only to keep a copy.")
         await pilot.press("ctrl+q")
-        await reach(pilot, app, QuitScreen)
+        await question_up(pilot, app, QuitScreen)
         await pilot.pause()
         whole(
             "The message was sent, but its copy may not be kept if you "

@@ -16,6 +16,10 @@ from .text import UNSAFE, UNSAFE_IN_BLOCK
 
 __all__ = ["InSight", "MailField", "ReplyText", "Shutter"]
 
+# Textual's own keys in a field that are the form's: the user's editor, and
+# saving a draft (#544).
+FORM_KEYS = ("ctrl+e", "ctrl+d")
+
 # The characters ``block`` escapes, or ``one_line`` in a field, each held as
 # one of Unicode's last private characters: those take a column and are
 # drawn as one, so the cursor stands where the text is shown, no line ends
@@ -157,8 +161,9 @@ class MailField(Input):
         super().__init__(held_in_field(value), select_on_focus=False, **kwargs)
         self.between = between
         self.sight = InSight(self)
-        # Ctrl+E is the form's here too, as in the text box.
-        self._bindings.key_to_bindings.pop("ctrl+e", None)
+        # Ctrl+E and Ctrl+D are the form's here too, as in the text box.
+        for key in FORM_KEYS:
+            self._bindings.key_to_bindings.pop(key, None)
 
     # ------------------------------------------------------------------------
     @property
@@ -252,9 +257,10 @@ class ReplyText(TextArea):
     def __init__(self, text: str = "", **kwargs):
         super().__init__(held(text), highlight_cursor_line=False, **kwargs)
         self.sight = InSight(self, self.scroll_cursor_visible)
-        # Ctrl+E is the form's, for the user's own editor; End still goes to
-        # the end of the line.
-        self._bindings.key_to_bindings.pop("ctrl+e", None)
+        # The form's keys; End still goes to the end of the line, and
+        # Delete deletes the next character.
+        for key in FORM_KEYS:
+            self._bindings.key_to_bindings.pop(key, None)
 
     # ------------------------------------------------------------------------
     @property

@@ -99,7 +99,7 @@ Choosing another address in From's list is not a change. Typing one under
 |---|---|---|
 | Form, a list open | Escape | closes the list, and nothing more |
 | Form, nothing changed | Escape | back to Mail at once |
-| Form, changed | Escape | the discard question (4.3) |
+| Form, changed | Escape | the keep question ([drafts.md][drafts] 4.4, #544 - drafts) |
 | Form, waiting for the review | Escape | stops the wait; the form stays |
 | Review | Escape | discards the plan; the form as it was, with the focus where 5.4 says |
 | Sending, before `message_sent` | Escape | asks mailctl to stop; the answer decides |
@@ -471,6 +471,10 @@ is in To alone, and somebody typed twice is there once. That is mailctl's
 doing, and the review shows the result.
 
 ### 4.3 The discard question
+
+**#544 - drafts - replaced this question**, and the keys of the one asked on
+quitting: [drafts.md][drafts] 4.4 to 4.10 have both as they are now. The words
+on what would be lost are still these.
 
 ```text
  ┌─ Discard this message? ─────────────┐
@@ -1122,7 +1126,9 @@ with `mail.send.execute` in place of `mail.reply.execute`:
 a part that failed or is not known. "Do not send it again" depends on the copy
 alone.
 
-**What is remembered lives as long as the form**, not as long as the TUI:
+**What is remembered lives as long as the form**, not as long as the TUI. Once
+the message is a draft, it lives until the TUI ends (#544 - drafts;
+[drafts.md][drafts] 5.14):
 
 | Kept | Set by | The form says, under its title | The next review |
 |---|---|---|---|
@@ -1420,7 +1426,7 @@ mail can be written until the setting is corrected and the TUI started again.`
 
 | Where | Words |
 |---|---|
-| discard, heading | `Discard this message?` |
+| keep, heading | `Keep this message?` (#544 - drafts) |
 | discard, never tried | `What you wrote is not kept anywhere.` (the reply's) |
 | discard, after "not sent", with no try that may have gone | `Your message was not sent. It is lost if you discard it.` |
 | discard, where any try may have gone | `This message may have been sent. What is here may be the only record of it.` |
@@ -1634,10 +1640,11 @@ event, a hold, a prompt, dying, each error, and what differs in the result.
 - **N44.** Escape leaves at once on the form as opened, with another From
   chosen, and with blanks alone typed. With one letter in To, Cc, Subject or
   the text, each by itself, and with an address typed under "Another
-  address...", it asks. Escape, `n` and Enter keep everything. `y` goes back
-  to Mail, and the log has no execute.
+  address...", it asks. Escape, `n` and Enter keep everything. `d` goes back
+  to Mail (#544 - drafts), and the log has no execute.
 - **N45.** With a changed form, `Ctrl+Q` on the form, `Ctrl+C` on the review,
-  `q` on Filters and `q` on the stopped screen each ask, and only `y` quits.
+  `q` on Filters and `q` on the stopped screen each ask, and only `d` quits,
+  or `s` once it is saved (#544 - drafts).
   With nothing changed, each quits at once. `q`, `c`, `1` and `?` typed in To,
   Cc, Subject and the text are text.
 - **N46.** Quitting from "Not sent", and from the form after it: the terminal
@@ -1646,6 +1653,8 @@ event, a hold, a prompt, dying, each error, and what differs in the result.
   "may have been sent". To corrected after the try: the last try's addresses,
   with the one line above them that says so. To as it was: no such line. From
   "Message sent" with a copy kept, the line alone; with none, the message too.
+  A form never tried prints in the three cases of [drafts.md][drafts] 5.9
+  (#544 - drafts).
   From a form never tried, nothing.
 - **N47.** The stub dying with a changed form up: after `Ctrl+R` From, To, Cc,
   Subject and the text are as they were, and `Ctrl+S` plans.
@@ -1657,18 +1666,19 @@ event, a hold, a prompt, dying, each error, and what differs in the result.
 - **N49.** (R21) `c`, To, Cc, Subject, the text, `Ctrl+S`, `y` and Enter, from
   the folder tree back to it, by key presses alone. The same to "Not sent" and
   back, and to "may have been sent" and back. Tab reaches From, To, Cc,
-  Subject, the text, Review and Cancel in that order, and never a send button.
+  Subject, the text, Review, Save (#544 - drafts) and Cancel in that order, and never a send button.
 - **N50.** At 80x24 and 60x20, with a line for an earlier try, one for the
   last, and a refusal under To and under Cc: the text box has three rows at
   least, and whichever part has the focus is on screen. Every outcome shows
   its title and next step without scrolling.
 - **N51.** At 60x20 every button of the review and of each outcome is whole,
   for a new message and for a reply.
-- **N52.** At 40x15 the discard and quit questions in each wording, and the
+- **N52.** At 40x15 the keep and quit questions in each wording, and the
   password prompt with each first line, are whole.
 - **N53.** With `NO_COLOR=1`: `!` is on each caution, and each outcome's title
   is on that outcome alone.
-- **N54.** (R22) The wording guard visits the form with each hint and refusal,
+- **N54.** (R22) The wording guard visits the screens of [drafts.md][drafts],
+  the form with each hint and refusal,
   the review with cautions 1, 2, 8 and 12, each outcome, each question, the
   popup of N6, and both prompts, and finds no provider word outside quoted
   server text. A planted word on one of them turns it red.
@@ -1710,7 +1720,8 @@ event, a hold, a prompt, dying, each error, and what differs in the result.
   printed says that the message was sent. With nothing sent: may have been
   sent, with the message under it.
 - **N64.** (34) `Ctrl+Q` and `y` posted together on the review: no execute,
-  and it quits.
+  the TUI runs on, and the quit question is up. `d` after its pause quits
+  (#544 - drafts).
 - **N65.** (59) A subject, a name in To and a text, each holding an escape
   character, U+202E and U+009B, printed on quitting from "Not sent": each is
   shown as its escape, and none reaches the terminal.
@@ -1737,7 +1748,7 @@ event, a hold, a prompt, dying, each error, and what differs in the result.
 - **N73.** With `send` true the tip that names `c` comes round in Mail with
   the focus in the tree, in the list and in the message.
 - **N74.** No "reply" and no "original" in anything the TUI writes on: the
-  form with each hint, refusal and `Ctrl+S` refusal; the discard and quit
+  form with each hint, refusal and `Ctrl+S` refusal; the keep and quit
   questions; both password prompts; the stopped screen; the status line in
   Mail and in another section; and what quitting prints. A planted "reply" on
   each kind turns the check red.
@@ -1784,10 +1795,10 @@ the operator's to run, writing to an address of their own.
 5. **What failure looks like.** Press `c`, type `nobody` in To and a word in
    the text, and press `Ctrl+S`. **Success:** no review. A line under To says
    which address can't be read, and the cursor is there. Press Escape: it asks
-   "Discard this message?". Escape keeps everything, and `y` goes back to
+   "Keep this message?". Escape keeps everything, and `d` goes back to
    Mail.
 6. Press `c`, fill in To and the text, and press `Ctrl+Q`. **Success:** it
-   asks. `y` quits, and the terminal shows nothing of the message, as the
+   asks. `d` quits, and the terminal shows nothing of the message, as the
    question said.
 
 It has failed if a message was sent that no `y` or `Y` asked for, if "Do not
@@ -1872,7 +1883,6 @@ do, and what the design does instead:
 
 | Agreed on #486 | Here | Why |
 |---|---|---|
-| 3.4.5: `Ctrl+D`, and the draft question | "Discard this message?" | drafts are #544; 3.4.6 has this question until then |
 | 3.4.5: an address on another domain is dimmed | chosen, with a caution | the operator: never blocked |
 | R28: "nothing is sent until `y`" | `Y` after a try that may have been sent | as the reply |
 | R28: "once sending, the footer offers no stop" | one is offered until `message_sent` | as the reply: the API can stop it until then |
@@ -1903,3 +1913,5 @@ Built as designed, but for these.
   mark that is held also holds the plan and a reply's start. With the review
   up, and on a reply, the test hands Mail the refusal itself. N75 does so for
   the delete too, since `c` waits for one.
+
+[drafts]: drafts.md

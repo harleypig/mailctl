@@ -38,7 +38,7 @@ from mailctl_tui.offer import (
 )
 from mailctl_tui.screens import MailScreen, PlanScreen
 from mailctl_tui.sections import FiltersScreen
-from mailctl_tui.tips import LISTS, TIPS, Here, Turns, fits
+from mailctl_tui.tips import DRAFTS, TIPS, Here, Turns, fits
 from mailctl_tui.tree import FolderTree
 from reply_support import message
 from test_filter_view import five
@@ -71,6 +71,12 @@ REMINDER = "1 server alert this session; 3 shows them under Account."
 # A key bound to nothing: it takes a note off the row.
 NO_KEY = "ctrl+underscore"
 
+# The tip of a draft shows in the folder for drafts alone, which none of these
+# opens; test_draft_list.py has it (#544 - drafts).
+LISTS = {
+    name: tuple(tip for tip in each if tip.only != DRAFTS)
+    for name, each in tips.LISTS.items()
+}
 GENERAL = [tip.text() for tip in TIPS]
 
 

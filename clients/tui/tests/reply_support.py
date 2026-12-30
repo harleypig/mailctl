@@ -5,6 +5,7 @@ import copy
 from typing import Any
 
 from conftest import CAPABILITIES, MESSAGE, find, opened, reach, settle
+from mailctl_tui.draftask import KeepScreen, Question
 from mailctl_tui.replybox import ReplyText
 from mailctl_tui.replyform import ReplyScreen
 from mailctl_tui.replysend import ReviewScreen
@@ -209,3 +210,15 @@ def drawn(app) -> str:
     strips = app.screen._compositor.render_strips()
 
     return "\n".join(strip.text for strip in strips[:height])
+
+
+# ----------------------------------------------------------------------------
+async def question_up(pilot, app, question: type = KeepScreen) -> Any:
+    """The question ``question``, once it takes keys."""
+    await reach(pilot, app, question)
+    screen = app.screen
+
+    if isinstance(screen, Question):
+        await settle(pilot, lambda: not screen.resting)
+
+    return screen

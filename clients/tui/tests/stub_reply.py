@@ -299,6 +299,20 @@ def execute(
         },
     }
 
+    if "draft" in planned:
+        reason = planned["draft"]["reason"]
+        result["recipients"] += [each["address"] for each in planned["bcc"]]
+        result["draft"] = {
+            "removed": reason is None,
+            "reason": reason,
+            "error": None,
+            "notice": None
+            if reason is None
+            else f"the message was sent, and draft {planned['uid']} is "
+            "still in 'Drafts': it was left there. Do not send the draft "
+            "again.",
+        }
+
     if marks:
         result["answered"] = {
             "marked": planned["answered"]["reason"] is None,
@@ -369,7 +383,11 @@ def execute(
                 for part, done, code in (
                     ("copy", "kept", "copy_not_kept"),
                     ("answered", "marked", "answered_failed"),
-                )[: 2 if marks else 1]:
+                    ("draft", "removed", "draft_not_removed"),
+                ):
+                    if part not in result:
+                        continue
+
                     result[part] |= {
                         done: False,
                         "reason": code,

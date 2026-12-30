@@ -1124,6 +1124,12 @@ class Framed(Gated):
         return await self.app.push_screen_wait(popup)
 
     # ------------------------------------------------------------------------
+    def dimmed_words(self, key: str, what: str, reason: str) -> str:
+        """What a dimmed ``key`` pressed says, ``what`` being its command's
+        words."""
+        return f"{key}: {reason}" if what == key else f"{key} {what}: {reason}"
+
+    # ------------------------------------------------------------------------
     def on_key(self, event: events.Key) -> None:
         """A dimmed key pressed says why it cannot be used now (R5)."""
         active = self.active_bindings.get(event.key)
@@ -1133,10 +1139,7 @@ class Framed(Gated):
 
         reason = self.why(action_name(active.binding.action)) or "not now."
         key = key_words(event.key)
-        what = active.binding.description
-        words = (
-            f"{key}: {reason}" if what == key else f"{key} {what}: {reason}"
-        )
+        words = self.dimmed_words(key, active.binding.description, reason)
 
         # Cut, it would lose what to do; the key alone still names it.
         if cell_len(words) > self.app.size.width - 2:

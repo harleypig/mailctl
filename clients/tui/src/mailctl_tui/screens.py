@@ -49,6 +49,9 @@ from . import derived, folders, popup, render, retry, tips
 from .apply import ApplyScreen
 from .checks import ConnectionCheck
 from .client import NO_METHOD, ApiError, ApiGone
+from .draftask import DeleteDraftScreen
+from .draftform import DraftScreen
+from .drafts import OLD_TO_OPEN
 from .find import FindScreen
 from .fit import cut_middle, fill, kept_top, scroll_to_top
 from .frame import NOWHERE_BACK, Framed, Gated
@@ -201,6 +204,7 @@ ON_MESSAGES = (
 
 # Those that answer the message shown, and the widest a menu shows the one
 # that names an address (#540 - reply).
+DRAFT_HEADING = "Edit the draft"
 REPLIES = ("reply", "reply_all", "reply_as")
 REPLY_AS_WIDTH = 40
 
@@ -601,6 +605,8 @@ class MailScreen(Framed):
         # folder mailctl refused a mark in, until it is listed again; and
         # whether the user is in another section.
         self.kept_unread: tuple | None = None
+        # The UID of a draft just saved, for the highlight to go to.
+        self.wants_row: int | None = None
         self.marks_refused: object = None
         self.away = False
         # Marks go one at a time, so each knows what the last one did.
@@ -888,7 +894,35 @@ class MailScreen(Framed):
         if action == "reply_as" and self.recipient() is None:
             return False
 
+        if action == "edit_draft" and not self.edits_drafts:
+            return False
+
+        if action in REPLIES and self.on_draft():
+            return False
+
         return super().check_action(action, parameters)
+
+    # ------------------------------------------------------------------------
+    @property
+    def in_drafts(self) -> bool:
+        """Whether the folder for drafts is the one listed."""
+        folder = self.mailctl.drafts_folder()
+
+        return bool(folder) and self.listing.get("folder") == folder
+
+    # ------------------------------------------------------------------------
+    @property
+    def edits_drafts(self) -> bool:
+        return self.in_drafts and not self.mailctl.old_drafts
+
+    # ------------------------------------------------------------------------
+    def on_draft(self) -> bool:
+        """Whether the highlight is on a draft that ``e`` opens, which a
+        reply would answer to the user."""
+        key = self.highlighted_key()
+        item = self.listed_item(key) if key is not None else None
+
+        return self.edits_drafts and item is not None and render.is_draft(item)
 
     # ------------------------------------------------------------------------
     def recipient(self) -> str | None:
@@ -910,6 +944,9 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     def reworded(self, action: str) -> str:
+        if action == "delete_for_good" and self.discards():
+            return "Delete this draft for good..."
+
         address = self.recipient() if action == "reply_as" else None
 
         if address is None:
@@ -923,7 +960,11 @@ class MailScreen(Framed):
     # ------------------------------------------------------------------------
     def on_key(self, event: events.Key) -> None:
         """``A`` answers where it is offered nowhere too: a user who knows
-        it learns why this message has no address to reply from."""
+        it learns why this message has no address to reply from. So do the
+        replies on a draft, and ``e`` where there is none to edit."""
+        if self.said_of_drafts(event.key):
+            return
+
         if (
             event.key == command(MAIL, "reply_as").key
             and self.offers("reply_as")
@@ -934,6 +975,38 @@ class MailScreen(Framed):
             return
 
         super().on_key(event)
+
+    # ------------------------------------------------------------------------
+    def said_of_drafts(self, key: str) -> bool:
+        """Whether ``key`` is about a draft and has just said why it does
+        nothing here."""
+        if not self.offers("edit_draft") or self.busy:
+            return False
+
+        if self.on_draft() and any(
+            key == command(MAIL, action).key and self.offers(action)
+            for action in REPLIES
+        ):
+            self.show_status(
+                f"{key}: this is a draft. e opens it to go on writing."
+            )
+
+            return True
+
+        if (
+            key != "e"
+            or self.edits_drafts
+            or self.pane_with_focus() == "folder-pane"
+        ):
+            return False
+
+        self.show_status(
+            "e: this mailctl is too old to open drafts."
+            if self.in_drafts
+            else "e: only a message in the drafts folder can be edited."
+        )
+
+        return True
 
     # ------------------------------------------------------------------------
     def why_not_as(self) -> str:
@@ -981,7 +1054,10 @@ class MailScreen(Framed):
             tips.SEARCH: bool(messages) and self.in_search,
             tips.UNREAD: self.message_unread,
             tips.READ: key is not None and not self.message_unread,
-            tips.REPLY_AS: self.recipient() is not None,
+            tips.REPLY_AS: self.recipient() is not None
+            and not self.on_draft(),
+            tips.NO_DRAFT: not self.on_draft(),
+            tips.DRAFTS: self.edits_drafts and key is not None,
             tips.HIDDEN: folder is not None and folder.hidden,
             tips.CLOSED: folder is not None
             and bool(folder.children)
@@ -1162,6 +1238,12 @@ class MailScreen(Framed):
         if action == "open":
             return self.shown is not None
 
+        if action == "edit_draft":
+            return (
+                self.highlighted_key() is not None
+                and self.pane_with_focus() != "folder-pane"
+            )
+
         if action in ON_MESSAGES:
             # Not from the tree, where it would read as the folder's.
             return (
@@ -1229,6 +1311,9 @@ class MailScreen(Framed):
 
             if self.pane_with_focus() == "folder-pane":
                 return "it acts on a message; Tab goes to the list."
+
+        if action == "edit_draft":
+            return self.nothing_listed()
 
         if action in ("add_like", "source", *REPLIES):
             if self.shown is not None and self.reading:
@@ -2007,6 +2092,13 @@ class MailScreen(Framed):
         place = None if self.unshown else self.kept_place(listing)
         row, still_listed = place or (0, False)
         top = kept_top(table, row) if place else 0
+
+        # The draft just saved, whose number is new.
+        for number, item in enumerate(listing.get("messages", [])):
+            if place and item.get("uid") == self.wants_row:
+                row, still_listed = number, True
+
+        self.wants_row = None
         self.listing = listing
         self.listed = asked
 
@@ -2061,6 +2153,7 @@ class MailScreen(Framed):
         self.follow()
         self.note_pane()
         self.refresh_bindings()
+        self.look_for_drafts()
 
         # An empty listing leaves nothing in the message to read either.
         if self.pane_with_focus() == "reader-pane":
@@ -2078,6 +2171,36 @@ class MailScreen(Framed):
                 if still_listed or not listing.get("messages")
                 else "Reloaded. The message you were on is no longer listed."
             )
+
+    # ------------------------------------------------------------------------
+    def look_for_drafts(self) -> None:
+        """Ask, once for each mailctl started, whether it knows drafts: an
+        older one is Mail's as it was (#544 - drafts)."""
+        if (
+            self.in_drafts
+            and self.mailctl.old_drafts is None
+            and self.mailctl.capabilities.get("send") is True
+        ):
+            self.mailctl.old_drafts = False
+            self.ask_of_drafts()
+
+    # ------------------------------------------------------------------------
+    @work(group="drafts")
+    async def ask_of_drafts(self) -> None:
+        """With no ``uid``, so that nothing is read: a mailctl that knows
+        the method refuses it for that. Said nowhere, whatever it is."""
+        client = self.mailctl.client
+
+        try:
+            await client.request("mail.draft.show", {})
+
+        except ApiError as exc:
+            if exc.code == NO_METHOD and client is self.mailctl.client:
+                self.mailctl.old_drafts = True
+                self.refresh_bindings()
+
+        except ApiGone:
+            return
 
     # ------------------------------------------------------------------------
     def kept_place(self, listing: dict) -> tuple[int, bool] | None:
@@ -2123,6 +2246,12 @@ class MailScreen(Framed):
 
         if self.in_search:
             return f"Nothing in {folder} matches this search."
+
+        if self.edits_drafts and self.offers("edit_draft"):
+            return (
+                "No drafts. A message you are writing can be saved here. c "
+                "writes one."
+            )
 
         if not self.tree_shown:
             return (
@@ -3291,6 +3420,11 @@ class MailScreen(Framed):
         self.stop_reading()
         self.refresh_bindings()
 
+        if action == "delete_for_good" and self.discards():
+            self.discard_draft(key)
+
+            return
+
         if action == "move_message":
             self.moving({**params, "uid": uid}, message)
 
@@ -3935,6 +4069,12 @@ class MailScreen(Framed):
                 self.mailctl.folders, self.mailctl.open_folders
             )
 
+        validity = self.listing.get("uidvalidity")
+
+        for uid in uids:
+            if isinstance(uid, int):
+                self.mailctl.draft_ended((folder, validity, uid))
+
         if folder == self.listing.get("folder"):
             self.drop(set(uids), left)
 
@@ -4524,6 +4664,136 @@ class MailScreen(Framed):
         self.app.push_screen(MessageScreen(sending), self.reply_closed)
 
     # ------------------------------------------------------------------------
+    def action_edit_draft(self) -> None:
+        """The draft under the highlight, on the form."""
+        key = self.highlighted_key()
+        sending = self.mailctl.send_from
+
+        if key is None:
+            return
+
+        if self.opening or self.follow_timer is not None:
+            self.stop_reading()
+
+        Gated.leave(self)
+        self.app.push_screen(
+            DraftScreen(
+                key,
+                sending if isinstance(sending, dict) else {},
+                self.mailctl.drafts.get(key),
+            ),
+            self.reply_closed,
+        )
+
+    # ------------------------------------------------------------------------
+    def draft_not_opened(self, exc: ApiError) -> None:
+        if exc.code == NO_METHOD:
+            self.mailctl.old_drafts = True
+            self.refresh_bindings()
+            self.show_status(OLD_TO_OPEN, attention=True)
+
+            return
+
+        code = render.error_code(exc)
+        reload = key_words(command(MAIL, "reload").key or "")
+        then = ""
+
+        if code in LIST_STALE:
+            then = f"The list is out of date; {reload} reloads it."
+
+        elif code == "draft_too_deep":
+            then = "Open it with the program that wrote it."
+
+        self.failed(exc, DRAFT_HEADING, "Couldn't open the draft", "e", then)
+
+    # ------------------------------------------------------------------------
+    def discards(self) -> bool:
+        """Whether ``D`` here deletes a draft, by the request for that."""
+        return (
+            self.edits_drafts
+            and self.highlighted_key() is not None
+            and self.mailctl.capabilities.get("send") is True
+        )
+
+    # ------------------------------------------------------------------------
+    @work(group="remove")
+    async def discard_draft(self, key: tuple) -> None:
+        """Delete the draft ``key`` for good, once a capital Y says so; as
+        any message is, where mailctl is too old to know drafts."""
+        folder, validity, uid = key
+
+        try:
+            made = await self.ask(
+                "mail.draft.discard.plan",
+                {"uid": uid, "uidvalidity": validity},
+                doing="Looking at the draft",
+            )
+            plan_id = str(made.get("plan_id") or "")
+            plan = (made.get("document") or {}).get("plan") or {}
+            answer = await self.question(
+                DeleteDraftScreen(plan.get("draft") or {}), plan_id
+            )
+
+            if answer != "delete":
+                self.discarding(plan_id)
+                self.show_status("Nothing was deleted.")
+
+                return
+
+            await self.ask(
+                "mail.draft.discard.execute",
+                {"plan_id": plan_id},
+                doing="Deleting the draft",
+                write=True,
+            )
+            self.removed(
+                {"result": {"folder": folder, "uids": [uid], "deleted": 1}},
+                say=False,
+            )
+            self.show_status("The draft was deleted.")
+
+        except Stopped:
+            return
+
+        except (ApiError, ApiGone) as exc:
+            if isinstance(exc, ApiError) and exc.code == NO_METHOD:
+                self.mailctl.old_drafts = True
+                self.refresh_bindings()
+                self.done_removing()
+                self.take_out("delete_for_good")
+
+                return
+
+            self.draft_not_deleted(exc)
+
+        finally:
+            if not self.mailctl.old_drafts:
+                self.done_removing()
+
+    # ------------------------------------------------------------------------
+    def draft_not_deleted(self, exc: ApiError | ApiGone) -> None:
+        stale = render.error_code(exc) in LIST_STALE
+        then = ""
+
+        if stale:
+            then = "It was gone already, so the list is read again."
+
+        elif render.error_code(exc) == "remove_unsupported":
+            then = "Delete in the list moves the draft to the trash folder."
+
+        self.failed(
+            exc,
+            "Delete this draft",
+            "Couldn't delete it",
+            "D",
+            then,
+            change=True,
+        )
+
+        if stale:
+            self.list_again(self.listed)
+
+    # ------------------------------------------------------------------------
     def reply_closed(self, closed: Closed | None) -> None:
         """Back from a reply or a new message: what it changed, or why none
         was started."""
@@ -4533,10 +4803,26 @@ class MailScreen(Framed):
         if closed.answered and self.shown is not None:
             self.show_marked(self.shown, "answered", True)
 
+        if closed.elsewhere:
+            self.app.push_screen(
+                popup.ErrorScreen(DRAFT_HEADING, closed.elsewhere)
+            )
+
+        if closed.touched and self.in_drafts:
+            if closed.draft is not None:
+                self.wants_row = closed.draft[2]
+
+            self.list_again(self.listed)
+
         if closed.words:
             self.show_status(closed.words, attention=True)
 
         if closed.refusal is None or isinstance(closed.refusal, ApiGone):
+            return
+
+        if closed.opening:
+            self.draft_not_opened(closed.refusal)
+
             return
 
         if closed.refusal.code == NO_METHOD:

@@ -37,6 +37,8 @@ from .account import AccountScreen
 from .badinput import drop_bad_input
 from .checks import CheckScreen, ConnectionCheck, ServersTest
 from .client import NO_METHOD, ApiClient, ApiError, ApiGone, Call, Declined
+from .draftask import Question
+from .drafts import Key, Memory
 from .frame import (
     ClosesOnce,
     CommandScreen,
@@ -49,6 +51,7 @@ from .frame import (
     menus_shown,
 )
 from .offer import ANYWHERE, COMMANDS, STOPPED, bindings, offered
+from .pause import LOOK, NEEDS_YOU, Pause
 from .popup import ErrorScreen, error_words, short_words
 from .refresh import Refresher
 from .render import (
@@ -59,7 +62,7 @@ from .render import (
     needs_settings,
     old_name_line,
 )
-from .reply import REPLY, Kind, Outcome, Past
+from .reply import REPLY, Kind, Past
 from .replyform import WriteScreen
 from .replysend import QuitScreen, ReviewScreen, Sending
 from .screens import AddScreen, MailScreen, PlanScreen
@@ -98,6 +101,18 @@ CHECKS: dict[str, type[CheckScreen]] = {
 # ############################################################################
 # The password prompt
 # ############################################################################
+
+
+STOPPED_KEYS = "Ctrl+R starts it again. q quits."
+SAVE_NEEDS_IT = "The draft is not saved yet. Saving it needs the password."
+BEING_SAVED = (
+    "The draft is still being saved. If you quit now, what you wrote is "
+    "printed in the terminal."
+)
+CANNOT_SAVE = (
+    "mailctl stopped, so this can't be saved now. Quitting prints what you "
+    "wrote in the terminal."
+)
 
 
 class PasswordScreen(ModalScreen[str | None], ClosesOnce):
@@ -145,16 +160,19 @@ class PasswordScreen(ModalScreen[str | None], ClosesOnce):
         sent: bool | None = None,
         writing: bool = False,
         kind: Kind = REPLY,
+        first: str = "",
     ):
         """``sent``, where mail of the ``kind`` is being sent, is whether it
         has gone: the password is no longer needed for that; ``writing``,
-        whether any is open (#540 - reply)."""
+        whether any is open (#540 - reply); ``first``, what it says first
+        where a draft is being saved (#544)."""
         super().__init__()
         self.prompt = prompt
         self.refused = refused
         self.sent = sent
         self.writing = writing
         self.kind = kind
+        self.first = first
         # The app's count of drops when the field was last empty.
         self.drops = 0
 
@@ -170,6 +188,9 @@ class PasswordScreen(ModalScreen[str | None], ClosesOnce):
                     ),
                     id="stands",
                 )
+
+            elif self.first:
+                yield Label(Text(self.first), id="stands")
 
             if self.refused:
                 yield Label(
@@ -297,7 +318,7 @@ class StoppedScreen(Gated):
                     markup=False,
                 )
 
-            yield Static("Ctrl+R starts it again. q quits.", id="stopped-keys")
+            yield Static(STOPPED_KEYS, id="stopped-keys")
 
         yield Footer(show_command_palette=False)
 
@@ -447,6 +468,12 @@ class MailctlApp(App[None]):
         # what quitting prints of the mail open (#540 - reply).
         self.sending: Sending | None = None
         self.replies: dict[tuple, Past] = {}
+        # What is remembered of each draft, by the same; whether mailctl is
+        # known to be too old for drafts, None before it was asked; and what
+        # waits while somebody types over a save (#544 - drafts).
+        self.drafts: dict[Key, Memory] = {}
+        self.old_drafts: bool | None = None
+        self.pause = Pause()
         self.last_words = ""
         # What is remembered from run to run: the folder column's width as
         # chosen, the folders open, and where each list of tips has got to
@@ -1118,9 +1145,17 @@ class MailctlApp(App[None]):
 
     # ------------------------------------------------------------------------
     async def on_event(self, event: events.Event) -> None:
-        """A key: the status line's note of what was done before it goes,
+        """A key: dropped where nothing takes one yet (:meth:`takes`).
+        Else the status line's note of what was done before it goes,
         before the key does anything, a priority key's action too (#584).
         A click is the screen's own to see (``Framed.on_mouse_down``)."""
+        if (
+            isinstance(event, events.Key | events.Paste)
+            and not event.is_forwarded
+            and not self.takes(event)
+        ):
+            return
+
         if (
             isinstance(event, events.Key)
             and not event.is_forwarded
@@ -1139,6 +1174,159 @@ class MailctlApp(App[None]):
 
             if self.pastes in self.altered_pastes:
                 self.input_dropped(self.drops)
+
+    # ------------------------------------------------------------------------
+    def takes(self, event: events.Key | events.Paste) -> bool:
+        """Whether a key or a paste goes anywhere: not to a question just
+        opened, nor to what waited for somebody typing to stop, until they
+        have (:mod:`.pause`). While that still waits, Escape and the form's
+        own keys show it, and do nothing else (#544 - drafts)."""
+        key = event.key if isinstance(event, events.Key) else ""
+        pause = self.pause
+        screen = self.screen
+
+        if key in ("ctrl+q", "ctrl+c"):
+            return True
+
+        if pause.deaf is screen and pause.still_deaf():
+            if key == "q" and not isinstance(screen, PasswordScreen):
+                return True
+
+            pause.note()
+            pause.dropped = True
+
+            return False
+
+        if isinstance(screen, Question) and screen.resting:
+            return False
+
+        shows = key in ("escape", "ctrl+s", "ctrl+d")
+
+        if pause.holding and shows and screen is self.open_form():
+            if pause.prompt and key == "escape":
+                return True
+
+            pause.show_now = True
+            pause.note()
+
+            return False
+
+        pause.note()
+
+        return True
+
+    # ------------------------------------------------------------------------
+    async def wait_for_pause(self, prompt: bool = False) -> bool:
+        """Wait until nobody types over a save by Ctrl+D; False where that
+        save was stopped meanwhile."""
+        form = self.open_form()
+
+        if form is None:
+            return True
+
+        def tell() -> None:
+            if form.note_words != NEEDS_YOU:
+                form.show_status(NEEDS_YOU, attention=True)
+
+        def over() -> bool:
+            return prompt and (form.saving is None or form.saving.stopped)
+
+        await self.pause.wait(tell, over, prompt)
+
+        if form.note_words == NEEDS_YOU:
+            form.show_status("")
+
+        return not over()
+
+    # ------------------------------------------------------------------------
+    def pause_guard(self, screen: Screen) -> None:
+        """``screen``, just opened over somebody typing, takes no key until
+        they have stopped, and the lower line says so once it dropped
+        one."""
+        self.pause.guard(screen)
+        self.listen_again(screen)
+
+    # ------------------------------------------------------------------------
+    @work(exclusive=True, group="pause")
+    async def listen_again(self, screen: Screen) -> None:
+        form = self.open_form()
+        before = form.note_words if form is not None else ""
+
+        while self.pause.deaf is screen and self.pause.still_deaf():
+            if self.pause.dropped:
+                self.tell_deaf(screen, form, NEEDS_YOU)
+
+            await asyncio.sleep(LOOK)
+
+        if self.pause.dropped:
+            self.tell_deaf(screen, form, before)
+
+        self.pause.deaf = None
+
+    # ------------------------------------------------------------------------
+    @staticmethod
+    def tell_deaf(
+        screen: Screen, form: WriteScreen | None, words: str
+    ) -> None:
+        if isinstance(screen, StoppedScreen):
+            for keys in screen.query("#stopped-keys").results(Static):
+                keys.update(words if words == NEEDS_YOU else STOPPED_KEYS)
+
+        elif form is not None and form.note_words != words:
+            form.show_status(words, attention=True)
+
+    # ------------------------------------------------------------------------
+    def drafts_folder(self) -> str:
+        """The folder for drafts, as the last listing of the folders has
+        it; empty where that is not known."""
+        listed = self.folders if isinstance(self.folders, dict) else {}
+
+        for each in listed.get("folders") or []:
+            if isinstance(each, dict) and each.get("role") == "drafts":
+                return str(each.get("name") or "")
+
+        return ""
+
+    # ------------------------------------------------------------------------
+    def past_of(self, answers: dict) -> Past:
+        """What became of the replies to the message ``answers`` names."""
+        key = tuple(
+            answers.get(name) for name in ("folder", "uidvalidity", "uid")
+        )
+
+        return self.replies.setdefault(key, Past())
+
+    # ------------------------------------------------------------------------
+    def draft_struck(self, key: Key) -> None:
+        """A draft left its folder: no other counts it as a copy now."""
+        for memory in self.drafts.values():
+            memory.strike(key)
+
+    # ------------------------------------------------------------------------
+    def draft_ended(self, key: Key) -> None:
+        self.drafts.pop(key, None)
+        self.draft_struck(key)
+
+    # ------------------------------------------------------------------------
+    def drafts_renumbered(self, folder: str, validity: int | None) -> None:
+        for memory in self.drafts.values():
+            memory.renumber(folder, validity)
+
+    # ------------------------------------------------------------------------
+    def save_settled(self) -> None:
+        """A save is over: quitting asks something else now."""
+        for each in self.screen_stack:
+            if isinstance(each, QuitScreen) and each.about == each.SAVE:
+                each.settle()
+
+    # ------------------------------------------------------------------------
+    def open_or_owe(self, popup: ErrorScreen, screen: Gated) -> None:
+        """``popup`` about ``screen`` now, or once what is open closes."""
+        if isinstance(self.screen, Framed):
+            self.open_error(popup)
+
+        else:
+            self.owed.append(Owed(popup, screen))
 
     # ------------------------------------------------------------------------
     def note_input(self, event: events.Event) -> None:
@@ -1788,10 +1976,25 @@ class MailctlApp(App[None]):
             return
 
         async def answered(answer: str | None) -> None:
-            if answer is not None:
+            if answer == "save":
+                await self.save_to_quit()
+
+            elif answer is not None:
                 await self.leave()
 
         self.push_screen(question, answered)
+
+    # ------------------------------------------------------------------------
+    async def save_to_quit(self) -> None:
+        """Save what is on the form, in front of the user, then quit."""
+        await self.action_section("mail")
+        form = self.open_form()
+
+        if isinstance(self.screen, ReviewScreen):
+            self.screen.to_form()
+
+        if form is not None:
+            form.save_and_quit()
 
     # ------------------------------------------------------------------------
     def open_form(self) -> WriteScreen | None:
@@ -1817,7 +2020,7 @@ class MailctlApp(App[None]):
                 form.KIND.quit_sent
                 if sending.handed_over
                 else form.KIND.quit_sending,
-                about_sending=True,
+                QuitScreen.SEND,
             )
 
         if sending is not None and sending.went:
@@ -1827,14 +2030,22 @@ class MailctlApp(App[None]):
             # It only waits to close.
             return None
 
-        if form.tried in (Outcome.NOT_SENT, Outcome.MAYBE):
-            return QuitScreen(
-                form.KIND.quit_maybe
-                if form.past.maybe
-                else form.KIND.quit_unsent
-            )
+        words = form.quit_words()
 
-        return form.untried_question()
+        if self.stopped is not None and (words or form.saving is not None):
+            return QuitScreen(CANNOT_SAVE, QuitScreen.STOPPED)
+
+        if form.saving is not None:
+            return QuitScreen(BEING_SAVED, QuitScreen.SAVE)
+
+        if not words:
+            return None
+
+        return QuitScreen(
+            words,
+            saves=not self.old_drafts
+            and self.capabilities.get("send") is True,
+        )
 
     # ------------------------------------------------------------------------
     def words_to_print(self) -> str:
@@ -1844,7 +2055,7 @@ class MailctlApp(App[None]):
         was closing counts."""
         form = self.open_form()
         failed = "\n".join(owed.change for owed in self.owed if owed.change)
-        mail = "" if form is None else form.printed(self.sending)
+        mail = "" if form is None else form.to_print(self.sending)
 
         return "\n\n".join(words for words in (failed, mail) if words)
 
@@ -1878,8 +2089,36 @@ class MailctlApp(App[None]):
         self.stopped = StoppedScreen(
             cause, list(self.client.stderr), self.form_stands()
         )
-        self.push_screen(self.stopped)
+        form = self.open_form()
+        self.open_stopped(self.stopped, form is not None and form.typing_on)
+
+    # ------------------------------------------------------------------------
+    @work(group="stopped-screen")
+    async def open_stopped(self, stopped: StoppedScreen, waits: bool) -> None:
+        """The screen that says so, once nobody types over a save. A
+        question about quitting is asked again over it, since nothing can
+        be saved now."""
+        if waits:
+            await self.wait_for_pause()
+
+        up = self.screen
+        asked = (
+            up
+            if isinstance(up, QuitScreen) and up.about != QuitScreen.SEND
+            else None
+        )
+
+        if asked is not None:
+            asked.dismiss(None)
+
+        self.push_screen(stopped)
         self.refresh_bindings()
+
+        if waits:
+            self.pause_guard(stopped)
+
+        if asked is not None:
+            await self.action_quit()
 
     # ------------------------------------------------------------------------
     def form_stands(self) -> str:
@@ -1890,7 +2129,10 @@ class MailctlApp(App[None]):
         if form is None:
             return ""
 
-        kept = form.KIND.stands
+        kept = form.kind.stands
+
+        if form.saving is not None:
+            return f"The draft may not have been saved. {form.KIND.stands}"
 
         if self.sending is None:
             return kept
@@ -1946,7 +2188,7 @@ class MailctlApp(App[None]):
                 self.logged_in(screen)
 
         for each in self.screen_stack:
-            if isinstance(each, QuitScreen) and each.about_sending:
+            if isinstance(each, QuitScreen) and each.about == each.SEND:
                 each.settle()
 
         if screen.is_attached:
@@ -1961,6 +2203,8 @@ class MailctlApp(App[None]):
         on: what was waiting on the old one has had its answer."""
         stopped, self.stopped = self.stopped, None
         self.client = self.new_client()
+        # Another one may be started now.
+        self.old_drafts = None
         self.start_failure = ""
         self.start_refusal = ""
         self.started = False
@@ -2062,11 +2306,22 @@ class MailctlApp(App[None]):
             )
 
         else:
+            form = self.open_form()
+            saving = form is not None and form.saving is not None
+            waits = form is not None and form.typing_on
+
+            if waits and not await self.wait_for_pause(prompt=True):
+                raise Declined
+
             asks = PasswordScreen(
                 prompt,
                 self.login_refused,
-                writing=self.open_form() is not None,
+                writing=form is not None,
+                first=SAVE_NEEDS_IT if saving else "",
             )
+
+            if waits:
+                self.pause_guard(asks)
 
         self.push_screen(asks, callback=answer.set_result)
         password = await answer

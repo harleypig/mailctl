@@ -13,12 +13,13 @@ import test_delete
 from conftest import API_CHILD, SIZE, digest, reach, settle
 from mailctl_tui import replyform, replysend
 from mailctl_tui.app import PasswordScreen, StoppedScreen
+from mailctl_tui.draftask import KeepScreen
 from mailctl_tui.frame import key_map
 from mailctl_tui.matches import ListSelect
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.reply import holds, pieces
 from mailctl_tui.replybox import ReplyText
-from mailctl_tui.replyform import ANOTHER, DiscardScreen, ReplyScreen
+from mailctl_tui.replyform import ANOTHER, ReplyScreen
 from mailctl_tui.replysend import QuitScreen
 from mailctl_tui.screens import MailScreen
 from reply_support import (
@@ -32,6 +33,7 @@ from reply_support import (
     over,
     people,
     put,
+    question_up,
     read_it,
     replying,
     review,
@@ -190,9 +192,9 @@ async def test_a_try_not_sent_is_forgotten_with_the_form(scene):
         await reach(pilot, app, ReplyScreen)
         assert words(app.screen, "reply-earlier")
         await pilot.press("escape")
-        await reach(pilot, app, DiscardScreen)
+        await question_up(pilot, app, KeepScreen)
         assert "was not sent" in " ".join(drawn(app).split())
-        await pilot.press("y")
+        await pilot.press("d")
         await reach(pilot, app, MailScreen)
         form = await form_open(pilot, app)
         assert not words(form, "reply-earlier")
@@ -215,9 +217,9 @@ async def test_another_message_is_not_warned_of(scene, other):
         await reach(pilot, app, ReplyScreen)
         assert "may have been sent" in words(app.screen, "reply-earlier")
         await pilot.press("escape")
-        await reach(pilot, app, DiscardScreen)
+        await question_up(pilot, app, KeepScreen)
         assert "only record" in " ".join(drawn(app).split())
-        await pilot.press("y")
+        await pilot.press("d")
         await reach(pilot, app, MailScreen)
         app.screen.shown = other
         form = await form_open(pilot, app)
@@ -883,9 +885,9 @@ async def test_a_message_gone_while_writing(scene, size, code):
         assert app.screen is form
         assert len(scene.params(PLAN)) == asked
         await pilot.press("ctrl+q")
-        await reach(pilot, app, QuitScreen)
+        await question_up(pilot, app, QuitScreen)
         assert "prints your text" in " ".join(drawn(app).split())
-        await pilot.press("y")
+        await pilot.press("d")
         await settle(pilot, lambda: not app.is_running)
 
     assert "Your reply was not sent." in app.last_words
@@ -991,8 +993,8 @@ async def test_a_changed_cc_alone_is_asked_about(scene):
         await form_open(pilot, app, "R")
         await put(pilot, app, "cc", "bo@shop.example, dee@shop.example")
         await pilot.press("escape")
-        await reach(pilot, app, DiscardScreen)
-        assert "Discard this reply?" in drawn(app)
+        await question_up(pilot, app, KeepScreen)
+        assert "Keep this reply?" in drawn(app)
 
 
 # ----------------------------------------------------------------------------

@@ -41,6 +41,7 @@ from mailctl_tui.checks import (
     connection_rows,
 )
 from mailctl_tui.client import NO_METHOD, ApiError
+from mailctl_tui.draftask import KeepScreen
 from mailctl_tui.editor import EmptyTextScreen, KeptFileScreen
 from mailctl_tui.find import FindScreen
 from mailctl_tui.folders import (
@@ -70,7 +71,7 @@ from mailctl_tui.remove import (
     Scope,
 )
 from mailctl_tui.reply import REPLY
-from mailctl_tui.replyform import DiscardScreen, ReplyScreen
+from mailctl_tui.replyform import ReplyScreen
 from mailctl_tui.replysend import QuitScreen
 from mailctl_tui.screens import MailScreen, PlanScreen
 from mailctl_tui.sections import CantEditScreen, FiltersScreen
@@ -83,6 +84,7 @@ from reply_support import (
     over,
     people,
     put,
+    question_up,
     replying,
     review,
     reviewed,
@@ -626,7 +628,7 @@ async def collect_replies(scene) -> dict[str, list[str]]:
         seen["account, addresses"] = words_on(app.screen)
 
         for name, popup in {
-            "discard a reply": DiscardScreen(),
+            "discard a reply": KeepScreen("Keep this reply?", "It is lost."),
             "empty text": EmptyTextScreen(),
             "kept file": KeptFileScreen("Not text.", Path("/a/b.txt")),
         }.items():
@@ -659,7 +661,7 @@ async def collect_replies(scene) -> dict[str, list[str]]:
             seen[f"password {name}"] = words_on(app.screen)
             seen[f"sending {name}"] = words_on(screen)
             await app.action_quit_now()
-            await reach(pilot, app, QuitScreen)
+            await question_up(pilot, app, QuitScreen)
             seen[f"quit {name}"] = words_on(app.screen)
             await pilot.press("n")
             await reach(pilot, app, PasswordScreen)

@@ -152,6 +152,16 @@ On the last message, `Down`, `j`, `PgDn`, `End`, `G` and `Right` list more.
 In a search, the first `Escape` just after more are listed says so and
 stays; a second leaves the search.
 
+### Mail, in the drafts folder
+
+In the list or the message, instead of what they do elsewhere:
+
+| Key | Does |
+|-----|------|
+| `e` | Opens the draft, to go on writing it |
+| `D`, `Shift+Delete` | Deletes the draft for good; asks first |
+| `r`, `R`, `A` | Nothing on a draft, which `e` opens |
+
 ### Mail, in the message
 
 | Key | Does |
@@ -161,11 +171,12 @@ stays; a second leaves the search.
 | `Left`, `Right` | Opens the message before or after; `Right` on the last one lists more |
 | `h` | Shows every header of the message, or the short list again |
 
-### The form of a new message or a reply
+### The form of a new message, a reply or a draft
 
 | Key | Does |
 |-----|------|
 | `Ctrl+S` | Shows the whole message or reply, to check before it is sent |
+| `Ctrl+D` | Saves it as a draft, in your drafts folder |
 | `Ctrl+E` | Opens the text in your own editor, the one `$VISUAL` or `$EDITOR` names |
 | `F7` | Selects all the text; Backspace then clears it, the quoted original too |
 | `Tab`, `Shift+Tab` | Goes to the next or the previous part |
@@ -290,8 +301,17 @@ stays; a second leaves the search.
 | Move filter | `Enter` | Shows what the new place would change |
 | The question before a filter changes | `y` | Changes it |
 | Reset the form | `y` | Puts the form back as it was |
-| Discard this message, Discard this reply | `y` | Discards it |
-| Quitting with a message or a reply open | `y` | Quits |
+| Keep this message, Keep this reply | `s` | Saves it as a draft |
+| Keep this message, Keep this reply | `d` | Discards it |
+| Keep this message, Keep this reply | `Enter`, `n` | Goes on writing |
+| Delete the draft too | `k` | Keeps the stored draft |
+| Delete the draft too, Delete this draft | `Y` | Deletes the draft for good |
+| Delete the draft too, Delete this draft | `Enter`, `n` | Closes it, deleting nothing |
+| Save without this | `y` | Saves the draft without what mailctl can't keep |
+| Save without this | `Enter`, `n` | Goes on writing, saving nothing |
+| Quitting with something written | `s` | Saves it as a draft, then quits |
+| Quitting with something written | `d` | Quits without saving |
+| Quitting while a message or a reply is sent | `y` | Quits |
 | Use the empty text | `y` | Empties the text, as your editor left it |
 | Over the limit | `l` | Raises the limit for this run |
 | Save settings to file | `y` | Saves them, as `Enter` does |
@@ -302,6 +322,9 @@ stays; a second leaves the search.
 | A menu | `Left`, `Right` | Goes to the menu beside it |
 | A menu | `Enter` | Chooses the entry |
 | mailctl stopped | `Ctrl+R` | Starts mailctl again |
+
+A question about what you wrote takes no key for its first half second, so
+that a letter typed right after `Escape` answers nothing.
 
 An error, a check, About, and the question before a folder changes also
 scroll with `Up`, `Down`, `PgUp`, `PgDn`, `Home` and `End`.

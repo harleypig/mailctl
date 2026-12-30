@@ -150,6 +150,7 @@ import time
 from functools import partial
 from pathlib import Path
 
+import stub_draft
 import stub_reply
 
 # What both trees' tests use.
@@ -991,6 +992,7 @@ def main() -> int:
     reply_plans: dict[str, dict] = {}
     sending = (scene.get("account") or {}).get("sending")
     replies = 0
+    drafts = stub_draft.Drafts(SCENE, scene, record)
 
     for name, flag in (
         ("read_elsewhere", "\\Seen"),
@@ -1102,6 +1104,21 @@ def main() -> int:
             # As the API forgets a prompted password a server refused.
             if failing[0]["code"] == "auth_failed":
                 logged_in = False
+
+            # An error that is JSON-RPC's own, as an unknown method is.
+            if isinstance(failing[0]["code"], int):
+                send(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": ident,
+                        "error": {
+                            "code": failing[0]["code"],
+                            "message": failing[0]["message"],
+                        },
+                    }
+                )
+
+                continue
 
             send(
                 refusal(
@@ -1291,6 +1308,48 @@ def main() -> int:
                     },
                 }
 
+        elif (
+            method == "mail.search"
+            and drafts.known
+            and params.get("folder") == stub_draft.FOLDER
+        ):
+            result = drafts.listing(removed)
+
+        elif method.startswith("mail.draft.") and drafts.known:
+            if method != "mail.draft.send.execute":
+                send(drafts.answer(ident, method, params))
+
+                continue
+
+            document = drafts.sending(params["plan_id"])
+            steps = scene.get("sends", [])
+            step = steps[replies] if replies < len(steps) else ["sent"]
+            replies += 1
+
+            def send_and_note(answer: dict, document: dict = document) -> None:
+                if "result" in answer:
+                    drafts.sent(document["plan"], answer)
+
+                send(answer)
+
+            done = stub_reply.execute(
+                ident,
+                document,
+                step,
+                send_and_note,
+                lambda ident=ident: hold(
+                    "mail.draft.send.execute", ident, called, False
+                ),
+                lambda ident=ident: ask_password(
+                    ident, scene["password_sha256"]
+                ),
+            )
+
+            if done:
+                return 3 if done == "die" else 0
+
+            continue
+
         elif method == "mail.search":
             number = called.count(method)
             away = {*removed, *scene.get("gone", [])} if number > 1 else set()
@@ -1361,7 +1420,14 @@ def main() -> int:
 
         elif method in ("mail.delete.plan", "mail.move.plan"):
             try:
-                document = removal_plan(scene, method, params)
+                document = removal_plan(
+                    {**scene, "listing": drafts.listing(removed)}
+                    if drafts.known
+                    and params.get("folder") == stub_draft.FOLDER
+                    else scene,
+                    method,
+                    params,
+                )
 
             except Refused as exc:
                 send(refusal(ident, *exc.args))
@@ -1483,6 +1549,11 @@ def main() -> int:
             continue
 
         elif method in ("filter.add.execute", "plan.discard"):
+            if drafts.plans.pop(params.get("plan_id"), None):
+                send({"jsonrpc": "2.0", "id": ident, "result": None})
+
+                continue
+
             if params.get("plan_id") not in plans:
                 send(refusal(ident, "no plan with that id", "plan_unknown"))
 

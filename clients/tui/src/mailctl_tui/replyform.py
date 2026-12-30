@@ -10,7 +10,7 @@ fields mean, and what is said of them, is :mod:`.reply`'s.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import Any, ClassVar
 
 from rich.text import Text
 from textual import events, on, work
@@ -23,36 +23,32 @@ from textual.widgets.input import Selection
 
 from . import editor, reply, retry
 from .client import ApiError, ApiGone
-from .frame import Framed
+from .draftask import SentAlreadyScreen
+from .drafting import EMPTIED, STILL_SAVING, Drafting
+from .drafts import GONE, Both, Key, Tries
 from .matches import OVERLAY_WIDTH, Choice, ListSelect, go_to
-from .offer import DISCARD, REPLY, bindings, enter_binding, key_words
-from .popup import Popup
+from .offer import REPLY, bindings, enter_binding, key_words
 from .render import error_code, fold
 from .reply import REPLY as REPLY_KIND
-from .reply import Caution, Copies, Draft, Kind, Outcome, Past, Sheet
+from .reply import Caution, Copies, Draft, Kind, Outcome, Sheet
 from .replybox import InSight, MailField, ReplyText, Shutter
 from .replysend import (
     Left,
-    QuitScreen,
     ReviewScreen,
     Sending,
     Tried,
     exit_text,
 )
 from .scroll import ScrollPane
-from .text import one_line
+from .text import block, one_line
 from .themes import Toggle
 from .wait import Stopped, Wait
-
-if TYPE_CHECKING:
-    from .newmessage import Tries
 
 __all__ = [
     "ANOTHER",
     "CHOOSE_SENDER",
     "NOTHING_WRITTEN",
     "Closed",
-    "DiscardScreen",
     "ReplyField",
     "ReplyScreen",
     "WriteFields",
@@ -74,52 +70,28 @@ PARTS = ("from", "from-other", "to", "cc", "subject", "to-all", "text")
 CHOOSE_SENDER = "choose the address to send from first."
 NOTHING_WRITTEN = "nothing is written yet."
 
-# The codes of a refusal that no second try can change: the message answered
-# is not there any more.
-GONE = ("uidvalidity_changed", "no_such_message")
-
 
 @dataclass(frozen=True)
 class Closed:
     """What Mail is told as the form closes: why mailctl would not start
     the reply; or whether the original is now marked answered, and what an
-    outcome left to say."""
+    outcome left to say. ``touched`` is whether anything was done to the
+    folder for drafts, and ``draft`` the one the form leaves there;
+    ``opening``, that the refusal was to open a draft, and ``elsewhere``,
+    that it lies in another folder than the one listed."""
 
     refusal: ApiError | ApiGone | None = None
     answered: bool = False
     words: str = ""
+    touched: bool = False
+    draft: Key | None = None
+    opening: bool = False
+    elsewhere: str = ""
 
 
-class DiscardScreen(Popup):
-    """Asked before what was written is thrown away: ``y`` alone does."""
-
-    SCREEN = DISCARD
-    BINDINGS: ClassVar[list[BindingType]] = [*bindings(DISCARD)]
-    CLOSE = "Keep writing  Esc"
-
-    # ------------------------------------------------------------------------
-    def __init__(
-        self,
-        tried: Outcome | None = None,
-        maybe: bool = False,
-        kind: Kind = REPLY_KIND,
-    ) -> None:
-        """``tried``, what became of the last try from the form; ``maybe``,
-        whether any that may have been sent is remembered."""
-        lost = "What you wrote is not kept anywhere."
-
-        if tried is not None:
-            lost = kind.discard_maybe if maybe else kind.discard_unsent
-
-        super().__init__(
-            kind.discard,
-            [("discard-lost", lost)],
-            (("discard", "Discard  y"),),
-        )
-
-    # ------------------------------------------------------------------------
-    def action_discard(self) -> None:
-        self.dismiss("discard")
+NOBODY = "nobody is in To, Cc or Bcc."
+NOT_FROM_HERE = "send it with the program that wrote it."
+SHORT = (STILL_SAVING, NOBODY, NOT_FROM_HERE)
 
 
 class ReplyField(MailField):
@@ -187,9 +159,9 @@ class WriteFields(ScrollPane, can_focus=False):
 
     # ------------------------------------------------------------------------
     def compose(self) -> ComposeResult:
-        given = self.given
         yield Static("", id="reply-title", markup=False)
         yield Static("", id="reply-earlier", markup=False)
+        yield from self.compose_first()
 
         with Horizontal(classes="field"):
             yield Static("From", classes="label", markup=False)
@@ -207,7 +179,7 @@ class WriteFields(ScrollPane, can_focus=False):
             with Horizontal(classes="field"):
                 yield Static(label, classes="label", markup=False)
                 yield ReplyField(
-                    reply.first_to(given) if ident == "to" else "",
+                    self.opening(ident),
                     between=", ",
                     placeholder=self.TO_HINT if ident == "to" else "",
                     id=ident,
@@ -219,7 +191,20 @@ class WriteFields(ScrollPane, can_focus=False):
             yield Static("", id=f"{ident}-says", classes="says", markup=False)
 
         yield from self.compose_about()
-        yield ReplyText(reply.quoted_original(given.get("quote")), id="text")
+        yield ReplyText(self.opening("body"), id="text")
+
+    # ------------------------------------------------------------------------
+    def opening(self, name: str) -> str:
+        """What the field ``name`` holds as the form opens."""
+        if name == "body":
+            return reply.quoted_original(self.given.get("quote"))
+
+        return reply.first_to(self.given) if name == "to" else ""
+
+    # ------------------------------------------------------------------------
+    def compose_first(self) -> ComposeResult:
+        """What stands between the title and From."""
+        yield from ()
 
     # ------------------------------------------------------------------------
     def compose_about(self) -> ComposeResult:
@@ -276,7 +261,7 @@ def from_choices(given: dict) -> list[dict]:
     return list(found.values())
 
 
-class WriteScreen(Framed):
+class WriteScreen(Drafting):
     """What a reply's form and a new message's have in common. Each adds
     its own; a method that each must have raises here."""
 
@@ -353,21 +338,19 @@ class WriteScreen(Framed):
         # Whether every row is there to be read: they come one by one, and a
         # key or the menu bar can ask for one meanwhile.
         self.filled = False
-        self.refused: dict[str, str] = {}
-        # What became of the last try from here, which quitting tells of,
-        # and what that try was.
-        self.tried: Outcome | None = None
+        # What the last try from here was; ``tried`` says what became of
+        # it, which quitting tells of.
         self.last: Tried | None = None
         # How the screen closes once it is the one in front again, with
         # every row there.
         self.closing: Closed | None = None
-        self.planning = False
+        self.state_shown = ""
         # The part of the form that had the focus last, by its id.
         self.part = "text"
 
     # ------------------------------------------------------------------------
     @property
-    def past(self) -> Past | Tries:
+    def past(self) -> Tries:
         """What became of earlier tries."""
         raise NotImplementedError
 
@@ -382,6 +365,7 @@ class WriteScreen(Framed):
             yield Button(
                 f"Review  {key_words('ctrl+s')}", id="review", compact=True
             )
+            yield self.save_button()
             yield Button(
                 f"Cancel  {key_words('escape')}", id="cancel", compact=True
             )
@@ -525,22 +509,23 @@ class WriteScreen(Framed):
         return self.changed()
 
     # ------------------------------------------------------------------------
-    def untried_question(self) -> QuitScreen | None:
-        """What quitting asks where nothing was tried from here."""
-        if not self.changed():
-            return None
-
-        return QuitScreen(
-            "What you wrote is not kept anywhere.",
-            heading=self.KIND.discard,
-            close="Keep writing  Esc",
-        )
+    def maybe_sent(self) -> bool:
+        return bool(self.past.maybe)
 
     # ------------------------------------------------------------------------
-    def printed(self, sending: Sending | None) -> str:
-        """What quitting prints of the mail, ``sending`` being its last
-        try where that is not left yet; empty where nothing was tried."""
-        raise NotImplementedError
+    def quit_words(self) -> str:
+        """What quitting would lose; empty where nothing."""
+        if self.in_store:
+            return self.keep_words() if self.unsaved() else ""
+
+        if self.tried in (Outcome.NOT_SENT, Outcome.MAYBE):
+            return (
+                self.KIND.quit_maybe
+                if self.past.maybe
+                else self.KIND.quit_unsent
+            )
+
+        return self.keep_words() if self.unsaved() else ""
 
     # ########################################################################
     # What it shows of that
@@ -580,6 +565,8 @@ class WriteScreen(Framed):
 
         for words in self.past.earlier():
             sheet.warn(words)
+
+        self.warn_of_draft(sheet)
 
         if self.past.unsent:
             sheet.say("The last try was not sent.")
@@ -648,7 +635,18 @@ class WriteScreen(Framed):
         self.query_one("#review").set_class(
             not self.wanted("review"), "-not-now"
         )
+        self.show_save()
+        self.show_state()
         self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def show_state(self) -> None:
+        """The title row, whose words follow what is typed."""
+        state = self.state_words()
+
+        if self.filled and state != self.state_shown:
+            self.state_shown = state
+            self.show_title()
 
     # ------------------------------------------------------------------------
     def refill(self) -> None:
@@ -709,9 +707,33 @@ class WriteScreen(Framed):
     # ########################################################################
 
     # ------------------------------------------------------------------------
+    def check_action(
+        self, action: str, parameters: tuple[object, ...]
+    ) -> bool | None:
+        if action == "delete_draft" and not self.in_store:
+            return False
+
+        return super().check_action(action, parameters)
+
+    # ------------------------------------------------------------------------
     def wanted(self, action: str) -> bool:
+        if action == "save_draft":
+            return self.filled and not self.may_save()
+
+        if action == "delete_draft":
+            return (
+                self.filled
+                and self.in_store
+                and self.wait is None
+                and self.saving is None
+                and not self.planning
+            )
+
         if action in ("review", "edit", "select_text") and (
-            not self.filled or self.wait is not None or self.planning
+            not self.filled
+            or self.wait is not None
+            or self.planning
+            or self.saving is not None
         ):
             return False
 
@@ -727,6 +749,15 @@ class WriteScreen(Framed):
     def why(self, action: str) -> str | None:
         if not self.filled:
             return self.OPENING
+
+        if action == "save_draft":
+            return EMPTIED if self.emptied() else self.may_save()
+
+        if self.saving is not None:
+            return STILL_SAVING
+
+        if action == "delete_draft":
+            return "nothing is stored yet."
 
         if action == "review":
             missing = self.missing()
@@ -745,11 +776,37 @@ class WriteScreen(Framed):
         raise NotImplementedError
 
     # ------------------------------------------------------------------------
+    def stored_missing(self) -> tuple[str, str] | None:
+        """What the review of a stored draft waits for beside the text and
+        an address to send from."""
+        if self.stored is None:
+            return None
+
+        if not (
+            reply.as_field(self.value("to"))
+            or reply.as_field(self.value("cc"))
+            or self.stored.bcc
+        ):
+            return NOBODY, "to"
+
+        if self.stored.lost.get("sendable") is False and not self.stored.gone:
+            return NOT_FROM_HERE, "text"
+
+        return None
+
+    # ------------------------------------------------------------------------
     def on_key(self, event: events.Key) -> None:
         super().on_key(event)
-
         if event.key == "ctrl+s":
             self.to_what_is_missing()
+
+    # ------------------------------------------------------------------------
+    def dimmed_words(self, key: str, what: str, reason: str) -> str:
+        # Without the command's own words, which leave no room for these.
+        if key == "Ctrl+D" or reason in SHORT:
+            what = key
+
+        return super().dimmed_words(key, what, reason)
 
     # ------------------------------------------------------------------------
     def to_what_is_missing(self) -> None:
@@ -767,6 +824,13 @@ class WriteScreen(Framed):
         if event.button.id == "cancel":
             self.action_back()
 
+        elif event.button.id == "save":
+            if self.wanted("save_draft"):
+                self.action_save_draft()
+
+            else:
+                self.show_status(f"Ctrl+D: {self.why('save_draft')}")
+
         elif self.wanted("review"):
             self.action_review()
 
@@ -776,19 +840,14 @@ class WriteScreen(Framed):
 
     # ------------------------------------------------------------------------
     def action_back(self) -> None:
-        if self.asks_first():
-            self.ask_discard()
+        if self.saving is not None:
+            self.action_stop()
+
+        elif self.unsaved() if self.stored is not None else self.asks_first():
+            self.ask_keep()
 
         else:
-            self.close(Closed())
-
-    # ------------------------------------------------------------------------
-    @work(exclusive=True, group="discarding")
-    async def ask_discard(self) -> None:
-        asked = DiscardScreen(self.tried, bool(self.past.maybe), self.KIND)
-
-        if await self.question(asked):
-            self.close(Closed())
+            self.close(self.closed())
 
     # ------------------------------------------------------------------------
     def shut(self, shut: bool) -> None:
@@ -800,11 +859,41 @@ class WriteScreen(Framed):
     def action_review(self) -> None:
         # Leaving To is what fills Cc in, and this leaves it.
         self.refill()
+
+        if self.stored is not None:
+            self.planning = True
+            self.save_and_review()
+
+            return
+
         draft = self.draft()
         self.refused.clear()
         self.planning = True
         self.show_status("")
         self.plan(draft)
+
+    # ------------------------------------------------------------------------
+    @work(exclusive=True, group="saving")
+    async def save_and_review(self) -> None:
+        """A draft is sent as it is stored, so what was changed since is
+        saved first; a save that fails has said so."""
+        saved = not self.unsaved() or await self.save("send")
+
+        if not saved or self.stored is None:
+            self.planning = False
+            self.show_all()
+
+            return
+
+        self.refused.clear()
+        self.show_status("")
+        self.plan(
+            Draft(
+                {},
+                {"uid": self.stored.key[2], "uidvalidity": self.stored.key[1]},
+                stored=self.stored.fields,
+            )
+        )
 
     # ------------------------------------------------------------------------
     def draft(self) -> Draft:
@@ -822,7 +911,7 @@ class WriteScreen(Framed):
 
         try:
             plan = await self.ask(
-                self.KIND.plan, draft.params, doing="Preparing the review"
+                self.kind.plan, draft.params, doing="Preparing the review"
             )
 
         except Stopped:
@@ -840,6 +929,10 @@ class WriteScreen(Framed):
             had.focus(scroll_visible=False)
 
         self.show_all()
+
+        if isinstance(plan, dict):
+            read = (plan.get("document") or {}).get("plan")
+            self.last_read = read if isinstance(read, dict) else {}
 
         if refusal is not None:
             self.plan_refused(refusal)
@@ -871,7 +964,7 @@ class WriteScreen(Framed):
     # ------------------------------------------------------------------------
     def ran_anyway(self, wait: Wait, result: object) -> None:
         """A plan that came after its wait was stopped is nobody's."""
-        if wait.method == self.KIND.plan and isinstance(result, dict):
+        if wait.method.endswith(".plan") and isinstance(result, dict):
             self.discarding(str(result.get("plan_id", "")))
 
     # ------------------------------------------------------------------------
@@ -883,7 +976,13 @@ class WriteScreen(Framed):
 
         code = error_code(exc)
 
-        if code == "text_empty":
+        if self.stored is not None and code in GONE:
+            self.found_gone(str(code))
+
+        elif code == "draft_already_sent":
+            self.sent_already(exc)
+
+        elif code == "text_empty":
             self.show_status(f"Ctrl+S: {NOTHING_WRITTEN}", True)
             go_to(self.query_one("#text"))
 
@@ -910,6 +1009,18 @@ class WriteScreen(Framed):
             )
 
     # ------------------------------------------------------------------------
+    def sent_already(self, exc: ApiError) -> None:
+        fields = (exc.data.get("error") or {}).get("fields")
+        fields = fields if isinstance(fields, dict) else {}
+
+        if self.is_active:
+            self.app.push_screen(
+                SentAlreadyScreen(
+                    fields.get("sent_folder"), fields.get("sent_uid")
+                )
+            )
+
+    # ------------------------------------------------------------------------
     def refuse(self, refused: dict[str, str], first: str = "") -> None:
         """Say ``refused`` under its fields, ``first`` with the focus, or
         the first of them."""
@@ -923,7 +1034,10 @@ class WriteScreen(Framed):
     # ------------------------------------------------------------------------
     def correct(self, field: str) -> None:
         """The focus in ``field``; where that is From and its address was
-        typed, in the field under it."""
+        typed, in the field under it. Not under somebody typing on."""
+        if self.typed_since():
+            return
+
         if field == "from" and self.query_one("#from", Select).value == (
             ANOTHER
         ):
@@ -956,7 +1070,9 @@ class WriteScreen(Framed):
         first, found = next(iter(places.items()))
         field = self.query_one(f"#{first}", MailField)
         where = reply.place_of(field.written, found[0])
-        field.selection = Selection(*(where or (0, 0)))
+
+        if not self.typed_since():
+            field.selection = Selection(*(where or (0, 0)))
 
         return True
 
@@ -970,7 +1086,8 @@ class WriteScreen(Framed):
             self.tried = left.tried
 
         if left.sent:
-            self.close(Closed(answered=left.answered, words=left.words))
+            self.touched = self.touched or self.stored is not None
+            self.close(self.closed(left.words, left.answered))
 
             return
 
@@ -978,6 +1095,9 @@ class WriteScreen(Framed):
 
         if left.words:
             self.show_status(left.words, attention=True)
+
+        if left.gone and self.stored is not None:
+            self.found_gone(left.gone)
 
         if left.refusal is not None:
             self.plan_refused(left.refusal)
@@ -1078,9 +1198,49 @@ class ReplyScreen(WriteScreen):
 
     # ------------------------------------------------------------------------
     @property
-    def past(self) -> reply.Past:
-        """What became of earlier replies to this message."""
-        return self.mailctl.replies.setdefault(self.key, reply.Past())
+    def past(self) -> Tries:
+        """What became of earlier replies to this message, and of tries of
+        the draft this is."""
+        return Both(
+            self.memory.tries,
+            self.mailctl.replies.setdefault(self.key, reply.Past()),
+            stored=self.stored is not None,
+        )
+
+    # ------------------------------------------------------------------------
+    def fields(self) -> dict[str, Any]:
+        sender = self.sender
+
+        return {
+            **({"from": sender} if sender else {}),
+            "to": reply.as_field(self.value("to")),
+            "cc": reply.as_field(self.value("cc")),
+            "text": self.written,
+        }
+
+    # ------------------------------------------------------------------------
+    def first_params(self, fields: dict) -> dict:
+        if self.answers_none:
+            subject = str((self.given or {}).get("subject") or "")
+
+            return {**fields, "subject": subject}
+
+        folder, validity, uid = self.key
+        params = {
+            **fields,
+            "answers": uid,
+            "folder": folder,
+            "uidvalidity": validity,
+        }
+
+        if not self.to_changed:
+            del params["to"]
+
+        return params
+
+    # ------------------------------------------------------------------------
+    def nothing_written(self) -> bool:
+        return not self.changed()
 
     # ------------------------------------------------------------------------
     def compose_form(self) -> ComposeResult:
@@ -1205,14 +1365,25 @@ class ReplyScreen(WriteScreen):
         )
 
     # ------------------------------------------------------------------------
-    def untried_question(self) -> QuitScreen | None:
-        if self.gone and self.changed():
-            return QuitScreen(
+    def quit_words(self) -> str:
+        if self.gone and self.stored is None and self.changed():
+            return (
                 "Your reply can't be sent, since the message it answers is "
                 "gone. Quitting prints your text in the terminal."
             )
 
-        return super().untried_question()
+        return super().quit_words()
+
+    # ------------------------------------------------------------------------
+    def tried_lines(self) -> list[str]:
+        if self.past.maybe:
+            return [REPLY_KIND.printed_maybe, *self.past.earlier()]
+
+        return ["Your reply was not sent."]
+
+    # ------------------------------------------------------------------------
+    def message_text(self) -> str:
+        return block(self.written).rstrip("\n")
 
     # ------------------------------------------------------------------------
     def printed(self, sending: Sending | None) -> str:
@@ -1242,11 +1413,15 @@ class ReplyScreen(WriteScreen):
         ]
         first, *rest = lines or ["a message whose writer can't be read"]
         self.query_one("#reply-title", Static).update(
-            Text("\n".join([f"Reply to {first}", *(f"  {x}" for x in rest)]))
+            Text(
+                self.titled(
+                    "\n".join([f"Reply to {first}", *(f"  {x}" for x in rest)])
+                )
+            )
         )
         sheet = Sheet(self.columns)
 
-        if self.gone:
+        if self.gone and self.stored is None:
             sheet.warn(self.gone_words())
 
         self.put("reply-gone", sheet.text())
@@ -1319,7 +1494,7 @@ class ReplyScreen(WriteScreen):
 
     # ------------------------------------------------------------------------
     def missing(self) -> tuple[str, str] | None:
-        if self.gone:
+        if self.gone and self.stored is None:
             return (
                 "the message you are answering is gone, so this can't be "
                 "sent.",
@@ -1332,7 +1507,7 @@ class ReplyScreen(WriteScreen):
         if not self.text_changed() or not self.written.strip():
             return NOTHING_WRITTEN, "text"
 
-        return None
+        return self.stored_missing()
 
     # ------------------------------------------------------------------------
     def draft(self) -> Draft:
@@ -1357,7 +1532,11 @@ class ReplyScreen(WriteScreen):
 
     # ------------------------------------------------------------------------
     def plan_refused(self, exc: ApiError | ApiGone) -> None:
-        if isinstance(exc, ApiGone) or error_code(exc) not in GONE:
+        if (
+            self.stored is not None
+            or isinstance(exc, ApiGone)
+            or error_code(exc) not in GONE
+        ):
             super().plan_refused(exc)
 
             return

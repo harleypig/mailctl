@@ -6,10 +6,11 @@ from typing import Any
 
 import pytest
 from conftest import SIZE, find, keep_settings, reach, settle
+from mailctl_tui.draftask import KeepScreen
 from mailctl_tui.frame import GatedCommands, MenuScreen, key_map, menu_entries
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.replybox import ReplyText
-from mailctl_tui.replyform import ANOTHER, DiscardScreen, ReplyScreen
+from mailctl_tui.replyform import ANOTHER, ReplyScreen
 from mailctl_tui.replysend import ReviewScreen
 from mailctl_tui.screens import MailScreen
 from reply_support import (
@@ -27,6 +28,7 @@ from reply_support import (
     message,
     people,
     put,
+    question_up,
     read_it,
     replying,
     review,
@@ -688,6 +690,7 @@ async def test_f10_opens_the_forms_menu(scene, monkeypatch):
         await reach(pilot, app, MenuScreen)
         assert [each.command.description for each in app.screen.entries()] == [
             "Review...",
+            "Save as a draft",
             "Edit in your editor",
             "Select all the text",
             "Cancel",
@@ -806,7 +809,7 @@ async def test_backing_out(scene):
 
         for key in ("escape", "n", "enter"):
             await pilot.press("escape")
-            await reach(pilot, app, DiscardScreen)
+            await question_up(pilot, app, KeepScreen)
             await pilot.press(key)
             await reach(pilot, app, ReplyScreen)
             assert value(form, "to") == "cy@shop.example"
@@ -814,8 +817,8 @@ async def test_backing_out(scene):
         await put(pilot, app, "to", "ann@shop.example")
         await write(pilot, app, "Hello")
         await pilot.press("escape")
-        await reach(pilot, app, DiscardScreen)
-        await pilot.press("y")
+        await question_up(pilot, app, KeepScreen)
+        await pilot.press("d")
         await reach(pilot, app, MailScreen)
         assert app.screen.shown[2] == 41
 
@@ -1074,11 +1077,17 @@ async def test_the_question_fits_a_small_screen(scene):
         await form_open(pilot, app)
         await write(pilot, app, "Hello")
         await pilot.press("escape")
-        await reach(pilot, app, DiscardScreen)
+        await question_up(pilot, app, KeepScreen)
         await pilot.pause()
         shown = drawn(app)
 
-        for each in ("Discard this", "kept anywhere", "Esc", "Discard  y"):
+        for each in (
+            "Keep this",
+            "kept anywhere",
+            "Esc",
+            "Save as a draft  s",
+            "Discard  d",
+        ):
             assert each in shown
 
 
@@ -1092,7 +1101,7 @@ async def test_the_whole_way_by_keys(scene):
         form = await form_open(pilot, app)
         seen = []
 
-        for _ in range(7):
+        for _ in range(8):
             seen.append(form.focused.id)
             await pilot.press("tab")
             await pilot.pause()
@@ -1100,6 +1109,7 @@ async def test_the_whole_way_by_keys(scene):
         assert seen == [
             "text",
             "review",
+            "save",
             "cancel",
             "from",
             "to",
