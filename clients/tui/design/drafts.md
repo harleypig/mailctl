@@ -1841,8 +1841,9 @@ run, every reason of `replaced` and `draft`, each error of 5.7, and a hold.
 - **DR69.** `e` on 15, `Ctrl+D`, `y`, Escape; `e` on the new draft: "Not in
   this draft" names the file, though `lost` is empty. `Ctrl+S`: caution 14
   names it, and 16 under it begins "The earlier draft is still in". Where a
-  later save left its copy too, 16 begins "2 earlier drafts are". The same after a letter more and one more save. The same with an
-  address that can't be read, whose question has the line on typing it.
+  later save left its copy too, 16 begins "2 earlier drafts are". The same
+  after a letter more and one more save. The same with an address that can't
+  be read, whose question has the line on typing it.
 - **DR70.** `e` on 15, a letter, Escape, `s`: 4.11 asks, naming the file, and
   the log has no save. Escape: the form, open. `s` and `y`: saved and closed.
   The same by `Ctrl+Q`, `s`: Escape leaves the TUI running with the form up;
