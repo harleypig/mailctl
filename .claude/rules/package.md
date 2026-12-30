@@ -371,26 +371,48 @@ layer may call.
   layer guards walk `mailctl/` only, so they do not reach it; its own
   guards are `clients/tui/tests/test_guards.py`, and its wording guard
   `test_wording.py` beside it (TESTS.md › *The TUI*). Each module's
-  docstring says what it holds. These hold replying and writing a new
-  message:
+  docstring says what it holds. These hold replying, writing a new message,
+  and drafts:
   - `reply.py` — what is written and the words said of it, with no screen.
     `Kind` holds as data the API methods and the words that differ between
     a reply and a new message.
-  - `replyform.py` — the form. `WriteScreen` is what the two share, and
+  - `replyform.py` — the form. `WriteScreen` is what every form shares, and
     `ReplyScreen` is the reply's.
-  - `newmessage.py` — the new message's: its `Kind`, its form
-    (`MessageScreen`), and who each earlier try to send was addressed to
-    (`Tries`).
+  - `newmessage.py` — the new message's: its `Kind` and its form
+    (`MessageScreen`).
+  - `draftform.py` — a stored draft's form (`DraftScreen`): a new message's,
+    filled in from `mail.draft.show`, with the rows only a draft has.
+  - `drafting.py` — what every form does about its draft (`Drafting`, which
+    `WriteScreen` is built on): saving, and leaving the form. Once a form is
+    stored, a later save sends only what changed, so that mailctl keeps the
+    rest.
+  - `drafts.py` — what the TUI remembers of a draft until the TUI ends,
+    because the stored copy cannot hold it (`Memory`): the tries that may have
+    been sent (`Tries`), what a save left out, and which other copies may be
+    in the folder. The words said of these are here too.
+  - `draftask.py` — the questions asked before discarding what is written or
+    deleting a stored draft, and before a save leaves something out.
+  - `pause.py` — keeping a key meant for the text from answering a screen
+    that opens under somebody typing. `Pause` holds the screen back until no
+    key has come for a second. `Rest` then makes the open screen ignore keys
+    until a second has passed with none pressed; only `Ctrl+Q`, `Ctrl+C`, and
+    any key named to `rest_on` get through. A review rests too
+    (`ReviewRest`), ignoring only the keys somebody writing would press,
+    since the `y` of a word would send the message. A new screen that can
+    open by itself over a form needs both: the code that opens it calls the
+    app's `wait_for_pause` first, and `rest_on` with the new screen.
   - `replybox.py` — the text box and the one-line fields, what drops the
     keys pressed while a screen waits, and `InSight`, which keeps the part
     with the focus on the screen.
   - `editor.py` — the user's own editor.
-  - `replysend.py` — the review, the send, and its outcome, for both.
+  - `replysend.py` — the review, the send, and its outcome, for all three,
+    and the question asked before quitting.
 
-  So a change to a shared part changes both; put what differs in `Kind` or
-  in the subclass. The design specs are `clients/tui/design/reply.md` and,
-  beside it, `new-message.md`. For a new message, `new-message.md` wins over
-  `reply.md`; `docs/API.md` wins over both.
+  So a change to a shared part changes all three; put what differs in `Kind`
+  or in the subclass. The design specs are `clients/tui/design/reply.md` and,
+  beside it, `new-message.md` and `drafts.md`. For a new message,
+  `new-message.md` wins over `reply.md`. Where `drafts.md` differs from
+  either, it wins, and `docs/API.md` wins over all three.
 
 The split is deliberate: the **offline** logic (criteria translation, Sieve
 generation, folder-name normalization, script merging) is exercisable with no
