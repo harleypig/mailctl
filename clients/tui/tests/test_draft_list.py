@@ -31,7 +31,7 @@ from mailctl_tui import tips
 from mailctl_tui.draftask import DeleteDraftScreen
 from mailctl_tui.draftform import DraftScreen
 from mailctl_tui.folders import FolderNameScreen
-from mailctl_tui.frame import MenuScreen
+from mailctl_tui.frame import MenuList, MenuScreen
 from mailctl_tui.newmessage import MessageScreen
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.remove import DeleteScreen
@@ -66,10 +66,10 @@ async def menu(pilot, app) -> list[str]:
     """What the Message menu lists, whole on the screen."""
     await pilot.press("f10")
     await reach(pilot, app, MenuScreen)
-    await pilot.pause()
-    shown = drawn(app)
-    found = [each.command.description for each in app.screen.entries()]
-    assert all(each in shown for each in found)
+    # As it opened: a message read since then adds to a menu opened later.
+    entries = app.screen.query_one(MenuList).entries
+    found = [each.command.description for each in entries]
+    await settle(pilot, lambda: all(each in drawn(app) for each in found))
     await pilot.press("escape")
     await reach(pilot, app, MailScreen)
 
