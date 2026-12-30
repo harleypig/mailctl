@@ -240,7 +240,7 @@ with the drafts folder lists them. When a stored draft is removed, and what
 one may hold, is [package.md](package.md) *Drafts*.
 
 - **`save` asks nothing, and takes no `--yes`.** `send` and `discard` show the
-  whole draft and ask. `discard` deletes for good, whatever the draft holds.
+  whole draft and ask. `discard` deletes for good.
 - **Each option of `save` may be left out**, but a draft with no text, no
   subject, and nobody to go to is refused, `draft_empty`. So is an account
   with no folder known to be for drafts, `no_drafts_folder`; none is made.

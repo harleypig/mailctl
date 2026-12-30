@@ -76,17 +76,16 @@ the folder does not hold, `no_such_message` with the folder and the UIDs
 **`mail.reply.plan` builds a reply and `mail.reply.execute` sends it, once**
 ([#539 - API reply][i539]); **`mail.send.plan` and `mail.send.execute` do the
 same for a new message** ([#541 - the send command][i541]). `initialize`'s
-capabilities carry `send`, and a client offers either, or a draft, only where
-it is true.
-`text` is the message's text, a string and never a path: nothing on the API's
-host is opened for it. Both plans take the lists `to`, `cc`, and `bcc`, and
-each item in them is read the way the CLI reads a value of `--to`
-([command-surface.md](command-surface.md)). Both also take `headers`, a list
-of strings, each read as a value of `--header` is and refused the same way,
-`added_header_invalid`. `mail.send.plan` requires `to`. An empty `to` is
-refused, `no_recipients`, unless `bcc` names someone. It also takes `subject`,
-which is required and may be empty. A reply's plan is refused by
-`mail.send.execute`, and a new message's by `mail.reply.execute`,
+capabilities carry `send`, and a client offers a reply, a new message, or a
+draft only where it is true. `text` is the message's text, a string and never
+a path: nothing on the API's host is opened for it. Both plans take the lists
+`to`, `cc`, and `bcc`, and each item in them is read the way the CLI reads a
+value of `--to` ([command-surface.md](command-surface.md)). Both also take
+`headers`, a list of strings, each read as a value of `--header` is and
+refused the same way, `added_header_invalid`. `mail.send.plan` requires `to`.
+An empty `to` is refused, `no_recipients`, unless `bcc` names someone. It also
+takes `subject`, which is required and may be empty. A reply's plan is refused
+by `mail.send.execute`, and a new message's by `mail.reply.execute`,
 `plan_unknown`. `mail.view` carries `sent_to`, the addresses the message may
 have been sent to, so that a client can offer `as_recipient` where it would
 work; only a reply takes it.
@@ -162,8 +161,9 @@ When a stored draft is removed, and what one may hold, is
 - **In `mail.draft.save.plan` every parameter may be left out.** With
   `replaces`, one left out keeps what the earlier copy has, and an empty
   string or list clears it; an empty `from` is refused. `answers` names the
-  message a reply answers, in `folder`. `replaces` with `answers`, `folder`
-  without `answers`, and `uidvalidity` without either are refused, `-32602`.
+  message a reply answers, in `folder`. These are refused, `-32602`:
+  `replaces` together with `answers`; `folder` without `answers`; and
+  `uidvalidity` with neither `replaces` nor `answers`.
 - **A client executes a save at once**, as the CLI does, and asks before a
   send or a discard.
 - **`replaced`, in a save's result, and `draft`, in a send's, say what became
