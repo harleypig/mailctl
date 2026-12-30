@@ -181,11 +181,37 @@ checking nothing.
     read as something else, a message gone, and a small screen.
   - `test_reply_parts.py` — what replying rests on: `reply.py`'s functions
     with no screen, no execute sent again after a refused password, a reply
-    through the real API, and the README listing every key of a reply.
+    through the real API, and the README listing every key of a reply and
+    of a new message.
 
   `reply_support.py` holds the messages answered and the steps to the form,
   the review, and the outcome. `stub_reply.py` is the stub API's part for
-  replies; `stub_api.py`'s docstring says what a scene holds for it.
+  replies and new messages; `stub_api.py`'s docstring says what a scene
+  holds for it.
+- **Writing a new message** ([#542 - TUI new message][i542]). A check
+  number such as N62 is an acceptance check of
+  `clients/tui/design/new-message.md`. The form, the review, and the outcome
+  are code a reply shares, so some of these tests run on both.
+  - `test_message_form.py` — the form: where `c` opens it and where it does
+    not, From and its hints, what is missing named, pasting, what the plan is
+    asked, and a refused plan leaving the form.
+  - `test_message_send.py` — the review and its cautions, the message sent
+    once, each outcome, who an earlier try was addressed to, stopping, and
+    the password.
+  - `test_message_leaving.py` — the questions on leaving, what quitting
+    prints, mailctl ending, the editor, an error of Mail's own while a form
+    is open, the focus kept in sight, small screens, and a message through
+    the real API.
+  - `test_message_wording.py` — no provider word, and no word that belongs
+    to a reply or to the message a reply answers, on any screen of a new
+    message.
+
+  `message_support.py` holds the account a new message is sent from
+  (`messaging` writes the scene) and the steps to the form, the review, and
+  the outcome; it builds on `reply_support.py`. The stub works out the answer
+  to `mail.send.plan` from the scene's `account.sending` and what was asked,
+  and the scene's `send_plan` overrides any part of it. `sends` says what
+  each `mail.send.execute` does, as for a reply.
 
 **Every other file is one subject, most against the stub.** Its docstring says
 what it holds and which design's checks its tests number; read it before
@@ -206,6 +232,7 @@ Add a new file to its row.
 | A read whose connection failed tried again by itself, and every retry stopped once a login is not accepted | `retry` |
 | Changing mail | `mark_read`, `flag`, `delete`, `delete_all`, `move_all` |
 | Replying | `reply_form`, `reply_opening`, `reply_editor`, `reply_send`, `reply_edges`, `reply_parts` |
+| Writing a new message | `message_form`, `message_send`, `message_leaving`, `message_wording` |
 | Filters | `filter_view`, `filter_change`, `form`, `radio`, `save_apply` |
 | Account and the connection checks | `account`, `checks`, `config_test`; the first two take their documents from `check_documents.py` |
 | A real terminal | `bad_input` |
@@ -243,6 +270,24 @@ Add a new file to its row.
   read in flight waits for the message to show
   ([#676 - first read in flight][i676]). `at_rest`, in `test_delete.py`,
   waits until the list is idle and no read is in flight.
+- **Count requests from a named point, never over the whole log.** Take
+  the length of `scene.seen()["methods"]` once what came before has settled
+  (after the review is up, say), and count from there. Mail sends requests of
+  its own: opening a form stops Mail's read with a `$/cancelRequest`, and
+  opening a message sends the mark that it was read, which can come late on a
+  slow machine ([#542 - TUI new message][i542]).
+- **The stub's `hold` holds one request, the first that matches.**
+  `hold_with` names a parameter, and only a request carrying it is held;
+  `hold_from` is a number N, and holding starts at the Nth request of that
+  method. Mail's own first read matches too, so wait for
+  `scene.seen()["held"]` before going on. The stub, like mailctl, answers one
+  request at a time, so everything sent after a held request waits as well, a
+  form's plan included.
+- **An error of Mail's own waits while a form is open.** Its popup opens
+  once the form closes, so a test looks for it in `app.owed`, not on the
+  screen. If the user quits before then, the error is printed when a delete,
+  move, or folder change failed, and never when a read or mark did. The tests
+  are in `test_message_leaving.py`.
 - **Write a file the stub or the API child also reads with `write_whole`**
   (`tests/shared/whole_file.py`), so neither reads it half written. The
   root suite uses it too, and tests it there (`tests/test_whole_file.py`).
@@ -267,6 +312,7 @@ Add a new file to its row.
 [i641]: https://github.com/harleypig/mailctl/issues/641
 [i674]: https://github.com/harleypig/mailctl/issues/674
 [i540]: https://github.com/harleypig/mailctl/issues/540
+[i542]: https://github.com/harleypig/mailctl/issues/542
 [i597]: https://github.com/harleypig/mailctl/issues/597
 [i599]: https://github.com/harleypig/mailctl/issues/599
 [i600]: https://github.com/harleypig/mailctl/issues/600
