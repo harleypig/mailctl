@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 from check_documents import CHECKED, LOST, TESTED, document
-from conftest import CAPABILITIES, FILTERS, SIZE, digest, reach, settle
+from conftest import CAPABILITIES, FILTERS, SIZE, awake, digest, reach, settle
 from mailctl_tui import render
 from mailctl_tui.about import AboutScreen
 from mailctl_tui.account import AccountScreen
@@ -722,7 +722,7 @@ async def collect_waits(scene) -> dict[str, list[str]]:
     async with app.run_test(size=SIZE) as pilot:
         await ready(pilot, app)
         app.screen.search({})
-        await reach(pilot, app, StoppedScreen)
+        await awake(pilot, app, StoppedScreen)
         seen["mailctl stopped"] = words_on(app.screen)
 
     return seen

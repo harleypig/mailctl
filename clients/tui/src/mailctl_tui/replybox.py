@@ -103,6 +103,8 @@ class InSight:
         self.part = part
         self.then = then
         self.place: tuple | None = None
+        # Off while the form stays at its top, though the focus is lower.
+        self.on = True
 
     # ------------------------------------------------------------------------
     def begin(self) -> None:
@@ -133,7 +135,11 @@ class InSight:
         """Whether the focus is here, as the screen has it: ``has_focus`` is
         told of it later, so the part that lost it would still scroll the
         form to itself, and the one that got it would not."""
-        return self.part.is_attached and self.part.screen.focused is self.part
+        return (
+            self.on
+            and self.part.is_attached
+            and self.part.screen.focused is self.part
+        )
 
     # ------------------------------------------------------------------------
     def keep(self) -> None:
@@ -286,6 +292,21 @@ class ReplyText(TextArea):
     # ------------------------------------------------------------------------
     def on_focus(self) -> None:
         self.sight.keep()
+
+    # ------------------------------------------------------------------------
+    def on_key(self) -> None:
+        self.into_sight()
+
+    # ------------------------------------------------------------------------
+    def on_paste(self) -> None:
+        self.into_sight()
+
+    # ------------------------------------------------------------------------
+    def into_sight(self) -> None:
+        """Whoever types here sees it, though the form opened at its top."""
+        if not self.sight.on:
+            self.sight.on = True
+            self.sight.keep()
 
     # ------------------------------------------------------------------------
     def on_text_area_changed(self) -> None:

@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any
 
 import pytest
-from conftest import SIZE, digest, reach, settle
+from conftest import SIZE, awake, digest, reach, settle
 from mailctl_tui import replysend, retry
 from mailctl_tui.app import PasswordScreen, StoppedScreen
 from mailctl_tui.checks import ConnectionCheck
@@ -227,8 +227,7 @@ async def test_escape_goes_to_the_last_part_with_no_caution(scene):
         form.query_one("#review").focus()
         await pilot.pause()
         await pilot.press("enter")
-        await reach(pilot, app, ReviewScreen)
-        await settle(pilot, lambda: app.screen.drawn)
+        await awake(pilot, app, ReviewScreen)
         await back_to_form(pilot, app)
         await pilot.pause()
         assert form.focused.id == "cc"
@@ -279,6 +278,7 @@ async def test_only_y_sends_and_only_once(scene):
         if isinstance(app.screen, MessageScreen):
             await review(pilot, app)
 
+        await awake(pilot, app, ReviewScreen)
         type_fast(app, "y", "y")
         await settle(pilot, lambda: scene.seen().get("held") == EXECUTE)
         scene.release()
@@ -496,7 +496,7 @@ async def test_not_sent(scene):
         await pilot.press("p")
         await settle(
             pilot,
-            lambda: screen.state == ReviewScreen.REVIEW and screen.drawn,
+            lambda: screen.state == ReviewScreen.REVIEW and not screen.rests,
         )
         assert len(scene.params(PLAN)) == 2
         assert scene.params(PLAN)[0] == scene.params(PLAN)[1]
@@ -521,7 +521,7 @@ async def test_it_may_have_been_sent(scene, steps):
         await pilot.press("y")
 
         if steps == ["die"]:
-            await reach(pilot, app, StoppedScreen)
+            await awake(pilot, app, StoppedScreen)
             await pilot.press("ctrl+r")
 
         screen = await over(pilot, app)
@@ -992,7 +992,7 @@ async def test_mailctl_ending_during_the_send(scene, steps, stands, ends):
     async with app.run_test(size=SIZE) as pilot:
         screen = await message_reviewed(pilot, app)
         await pilot.press("y")
-        await reach(pilot, app, StoppedScreen)
+        await awake(pilot, app, StoppedScreen)
         assert words(app.screen, "stands").startswith(stands)
         assert ("still open" in words(app.screen, "stands")) is (
             ends != "Message sent"

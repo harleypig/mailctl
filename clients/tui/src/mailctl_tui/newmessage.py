@@ -18,6 +18,7 @@ from textual.containers import Horizontal
 from textual.widgets import Select, Static
 
 from . import reply
+from .drafting import SAVE_FIRST
 from .drafts import Tries
 from .reply import Draft, Kind
 from .replyform import (
@@ -65,10 +66,10 @@ MESSAGE = Kind(
     "never know whether it was sent.",
     quit_sent="The message was sent, but its copy may not be kept if you "
     "quit now.",
-    quit_unsent="Your message was not sent. Quitting prints it in the "
-    "terminal.",
-    quit_maybe="Your message may have been sent. Quitting prints it in the "
-    "terminal.",
+    quit_unsent="Your message was not sent. Quitting without saving prints "
+    "it in the terminal.",
+    quit_maybe="Your message may have been sent. Quitting without saving "
+    "prints it in the terminal.",
     stands="Your message is still open, and what you wrote is kept until "
     "you quit.",
     prompt_unsent="The message is not sent yet. Sending it needs the "
@@ -85,8 +86,10 @@ MESSAGE = Kind(
 
 MESSAGE_SENT = "Your message was sent."
 CHANGED_SINCE = (
-    "These are the addresses of the last try. Changes to them since are not "
-    "shown."
+    "To and Cc as mailctl last checked them. Later changes are not shown."
+)
+NEVER_CHECKED = (
+    "What you typed in To and Cc is not printed: mailctl never checked it."
 )
 
 
@@ -106,6 +109,31 @@ def people_line(label: str, people: object) -> list[str]:
     ]
 
     return [f"{label}: {', '.join(named)}"] if named else []
+
+
+# ----------------------------------------------------------------------------
+def message_lines(
+    read: dict, fixed: dict, subject: str, text: str
+) -> list[str]:
+    """A message as it is printed: To and Cc of the plan ``read``, and the
+    Bcc and added headers that ``fixed`` holds."""
+    subject = one_line(subject)
+    headers = fixed.get("headers")
+
+    return [
+        *people_line("To", read.get("to")),
+        *people_line("Cc", read.get("cc")),
+        *people_line("Bcc", fixed.get("bcc")),
+        *(
+            f"{one_line(str(each.get('name') or ''))}: "
+            f"{one_line(str(each.get('value') or ''))}"
+            for each in (headers if isinstance(headers, list) else [])
+            if isinstance(each, dict)
+        ),
+        *([f"Subject: {subject}"] if subject else []),
+        "",
+        block(text).rstrip("\n"),
+    ]
 
 
 # ############################################################################
@@ -230,32 +258,20 @@ class MessageScreen(WriteScreen):
             if sending.kept:
                 return MESSAGE_SENT
 
-            subject = str(plan.get("subject") or "")
-            text = str(plan.get("body") or "")
-
             return "\n".join(
                 [
                     MESSAGE.printed_no_copy,
                     "",
-                    *self.message_lines(plan, subject, text),
+                    *message_lines(
+                        plan,
+                        plan,
+                        str(plan.get("subject") or ""),
+                        str(plan.get("body") or ""),
+                    ),
                 ]
             )
 
-        lines = self.tried_lines()
-        asked = self.last.params
-        since = any(
-            reply.as_field(self.value(name)) != asked[name]
-            for name in ("to", "cc")
-        )
-
-        return "\n".join(
-            [
-                *lines,
-                "",
-                *([CHANGED_SINCE] if since else []),
-                *self.message_lines(plan, self.value("subject"), self.written),
-            ]
-        )
+        return "\n".join([*self.tried_lines(), "", self.message_text()])
 
     # ------------------------------------------------------------------------
     def tried_lines(self) -> list[str]:
@@ -269,25 +285,32 @@ class MessageScreen(WriteScreen):
 
     # ------------------------------------------------------------------------
     def message_text(self) -> str:
-        # Never the fields as they stand: a password may be typed there.
-        read = self.last_read or (self.last.plan if self.last else {})
+        # Never To and Cc as they stand: a password may be typed there.
+        now = tuple(reply.as_field(self.value(name)) for name in ("to", "cc"))
+        note = ""
 
-        return "\n".join(
-            self.message_lines(read, self.value("subject"), self.written)
+        if self.last_asked is None:
+            note = NEVER_CHECKED * any(now)
+
+        elif now != self.last_asked:
+            note = CHANGED_SINCE
+
+        stored = self.stored
+        fixed = (
+            {"bcc": stored.bcc, "headers": stored.headers} if stored else {}
         )
 
-    # ------------------------------------------------------------------------
-    @staticmethod
-    def message_lines(plan: dict, subject: str, text: str) -> list[str]:
-        subject = one_line(subject)
-
-        return [
-            *people_line("To", plan.get("to")),
-            *people_line("Cc", plan.get("cc")),
-            *([f"Subject: {subject}"] if subject else []),
-            "",
-            block(text).rstrip("\n"),
-        ]
+        return "\n".join(
+            [
+                *([note] if note else []),
+                *message_lines(
+                    self.last_read,
+                    fixed,
+                    self.value("subject"),
+                    self.written,
+                ),
+            ]
+        )
 
     # ########################################################################
     # What it shows, and commands
@@ -302,6 +325,9 @@ class MessageScreen(WriteScreen):
 
     # ------------------------------------------------------------------------
     def missing(self) -> tuple[str, str] | None:
+        if self.save_first:
+            return SAVE_FIRST, "text"
+
         if not self.sender:
             typed = self.query_one("#from", Select).value == ANOTHER
 

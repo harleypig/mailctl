@@ -7,7 +7,7 @@ import re
 from typing import Any
 
 import pytest
-from conftest import SIZE, digest, reach, settle
+from conftest import SIZE, awake, digest, reach, settle
 from mailctl_tui import replysend, retry
 from mailctl_tui.account import AccountScreen
 from mailctl_tui.app import PasswordScreen, StoppedScreen
@@ -465,8 +465,7 @@ async def test_keys_posted_together(scene):
         await form_open(pilot, app)
         await write(pilot, app, "Hello")
         type_fast(app, "ctrl+s", "y")
-        await reach(pilot, app, ReviewScreen)
-        await settle(pilot, lambda: app.screen.drawn)
+        await awake(pilot, app, ReviewScreen)
         await pilot.pause(0.1)
         assert executes(scene) == 0
         type_fast(app, "y", "y")
@@ -623,7 +622,7 @@ async def test_p_plans_again_and_sends_nothing(scene):
         await pilot.press("p")
         await settle(
             pilot,
-            lambda: screen.state == ReviewScreen.REVIEW and screen.drawn,
+            lambda: screen.state == ReviewScreen.REVIEW and not screen.rests,
         )
         first, second = scene.params(PLAN)
         assert first == second
@@ -797,7 +796,7 @@ async def test_after_a_maybe_only_capital_y_sends(scene):
         await pilot.press("p")
         await settle(
             pilot,
-            lambda: screen.state == ReviewScreen.REVIEW and screen.drawn,
+            lambda: screen.state == ReviewScreen.REVIEW and not screen.rests,
         )
         await pilot.press("y")
         await pilot.pause()
@@ -964,7 +963,7 @@ async def test_the_password_asked_for_before_it_goes(scene, monkeypatch):
         await pilot.press("p")
         await settle(
             pilot,
-            lambda: screen.state == ReviewScreen.REVIEW and screen.drawn,
+            lambda: screen.state == ReviewScreen.REVIEW and not screen.rests,
         )
         await pilot.press("y")
         await reach(pilot, app, PasswordScreen)
@@ -1075,7 +1074,7 @@ async def test_mailctl_ending_during_a_send(scene, steps, says):
     async with app.run_test(size=SIZE) as pilot:
         screen = await reviewed(pilot, app)
         await pilot.press("y")
-        await reach(pilot, app, StoppedScreen)
+        await awake(pilot, app, StoppedScreen)
         stands = words(app.screen, "stands")
         assert says in stands
         await pilot.press("ctrl+r")
@@ -1103,7 +1102,7 @@ async def test_mailctl_ending_with_the_form_up(scene):
         await write(pilot, app, "Hello")
         before = form.written
         app.client._process.kill()
-        await reach(pilot, app, StoppedScreen)
+        await awake(pilot, app, StoppedScreen)
         assert "kept" in words(app.screen, "stands")
         await pilot.press("ctrl+r")
         await settle(pilot, lambda: app.screen is form)
@@ -1114,7 +1113,7 @@ async def test_mailctl_ending_with_the_form_up(scene):
         await settle(pilot, lambda: app.started)
         await review(pilot, app)
         app.client._process.kill()
-        await reach(pilot, app, StoppedScreen)
+        await awake(pilot, app, StoppedScreen)
         await pilot.press("ctrl+r")
         await settle(pilot, lambda: app.screen is form)
         await settle(pilot, lambda: app.started)
@@ -1176,7 +1175,7 @@ async def test_quitting_asks_wherever_text_would_be_lost(scene):
         await reach(pilot, app, FiltersScreen)
         await asked("q", app.screen)
         app.client._process.kill()
-        await reach(pilot, app, StoppedScreen)
+        await awake(pilot, app, StoppedScreen)
         await asked("q", app.screen)
         await pilot.press("q")
         await question_up(pilot, app, QuitScreen)

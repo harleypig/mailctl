@@ -15,6 +15,7 @@ from check_documents import CHECKED, LOST, REFUSED, TESTED, document
 from conftest import (
     SIZE,
     api_ended,
+    awake,
     digest,
     reach,
     settle,
@@ -533,7 +534,7 @@ async def test_mailctl_stopping_and_starting_again(scene):
         await on_account(pilot, app)
         await pilot.press("c")
         await settle(pilot, lambda: bool(api_ended(app)))
-        await reach(pilot, app, StoppedScreen)
+        await awake(pilot, app, StoppedScreen)
         play(scene)
         await pilot.press("ctrl+r")
         await says(

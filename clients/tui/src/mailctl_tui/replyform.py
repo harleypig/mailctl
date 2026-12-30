@@ -24,8 +24,17 @@ from textual.widgets.input import Selection
 from . import editor, reply, retry
 from .client import ApiError, ApiGone
 from .draftask import SentAlreadyScreen
-from .drafting import EMPTIED, STILL_SAVING, Drafting
+from .drafting import (
+    EMPTIED,
+    ORIGINAL_GONE,
+    SAVE_FIRST,
+    STILL_SAVING,
+    TOO_OLD,
+    Drafting,
+    elsewhere,
+)
 from .drafts import GONE, Both, Key, Tries
+from .frame import Framed
 from .matches import OVERLAY_WIDTH, Choice, ListSelect, go_to
 from .offer import REPLY, bindings, enter_binding, key_words
 from .render import error_code, fold
@@ -91,7 +100,7 @@ class Closed:
 
 NOBODY = "nobody is in To, Cc or Bcc."
 NOT_FROM_HERE = "send it with the program that wrote it."
-SHORT = (STILL_SAVING, NOBODY, NOT_FROM_HERE)
+SHORT = (STILL_SAVING, NOBODY, NOT_FROM_HERE, SAVE_FIRST)
 
 
 class ReplyField(MailField):
@@ -797,8 +806,12 @@ class WriteScreen(Drafting):
     # ------------------------------------------------------------------------
     def on_key(self, event: events.Key) -> None:
         super().on_key(event)
+
         if event.key == "ctrl+s":
             self.to_what_is_missing()
+
+        elif event.key == "ctrl+d" and self.why("save_draft") == TOO_OLD:
+            self.why_not_saved()
 
     # ------------------------------------------------------------------------
     def dimmed_words(self, key: str, what: str, reason: str) -> str:
@@ -829,7 +842,7 @@ class WriteScreen(Drafting):
                 self.action_save_draft()
 
             else:
-                self.show_status(f"Ctrl+D: {self.why('save_draft')}")
+                self.why_not_saved()
 
         elif self.wanted("review"):
             self.action_review()
@@ -857,6 +870,9 @@ class WriteScreen(Drafting):
 
     # ------------------------------------------------------------------------
     def action_review(self) -> None:
+        if self.saving is not None or self.planning:
+            return
+
         # Leaving To is what fills Cc in, and this leaves it.
         self.refill()
 
@@ -910,9 +926,7 @@ class WriteScreen(Drafting):
         refusal: ApiError | ApiGone | None = None
 
         try:
-            plan = await self.ask(
-                self.kind.plan, draft.params, doing="Preparing the review"
-            )
+            plan = await self.plan_of(draft)
 
         except Stopped:
             pass
@@ -929,10 +943,6 @@ class WriteScreen(Drafting):
             had.focus(scroll_visible=False)
 
         self.show_all()
-
-        if isinstance(plan, dict):
-            read = (plan.get("document") or {}).get("plan")
-            self.last_read = read if isinstance(read, dict) else {}
 
         if refusal is not None:
             self.plan_refused(refusal)
@@ -956,6 +966,31 @@ class WriteScreen(Drafting):
                 ),
                 self.review_left,
             )
+
+    # ------------------------------------------------------------------------
+    async def plan_of(self, draft: Draft, asker: Framed | None = None) -> Any:
+        """The plan that sends ``draft``, asked for by ``asker``, or by the
+        form. One of a draft in another folder is of another message, so it
+        is dropped, and the draft counts as gone."""
+        asker = asker or self
+        kind = self.kind
+        made = await asker.ask(
+            kind.plan, draft.params, doing="Preparing the review"
+        )
+        found = (made.get("document") or {}).get("plan") or {}
+
+        if kind.draft and self.stored is not None:
+            if moved := elsewhere(found.get("folder"), self.stored.key):
+                self.discarding(str(made.get("plan_id") or ""))
+
+                raise moved
+
+            self.checked(found, self.stored.fields)
+
+        else:
+            self.checked(found, draft.params)
+
+        return made
 
     # ------------------------------------------------------------------------
     def review_again(self) -> None:
@@ -1192,9 +1227,6 @@ class ReplyScreen(WriteScreen):
         self.given: dict | None = None
         self.opened_text = ""
         self.copies = Copies({})
-        # Whether the message answered is known to be gone, so that nothing
-        # written here can be sent.
-        self.gone = False
 
     # ------------------------------------------------------------------------
     @property
@@ -1366,10 +1398,13 @@ class ReplyScreen(WriteScreen):
 
     # ------------------------------------------------------------------------
     def quit_words(self) -> str:
-        if self.gone and self.stored is None and self.changed():
+        if self.save_first and not self.in_store and self.changed():
             return (
-                "Your reply can't be sent, since the message it answers is "
-                "gone. Quitting prints your text in the terminal."
+                "The message you are answering is gone. Quitting without "
+                "saving prints your text in the terminal."
+                if self.mailctl.saves_drafts
+                else "Your reply can't be sent, since the message it answers "
+                "is gone. Quitting prints your text in the terminal."
             )
 
         return super().quit_words()
@@ -1390,7 +1425,7 @@ class ReplyScreen(WriteScreen):
         outcome = sending.end() if sending is not None else self.tried
         tried = outcome is not None
 
-        if not tried and self.gone and self.changed():
+        if not tried and self.save_first and self.changed():
             outcome = Outcome.NOT_SENT
 
         if outcome is None:
@@ -1406,11 +1441,16 @@ class ReplyScreen(WriteScreen):
     def show_title(self) -> None:
         given = self.given or {}
         authors = given.get("author")
-        lines = [
-            line
+        people = [
+            reply.who(each, self.columns - 9)
             for each in (authors if isinstance(authors, list) else [])
-            for line in reply.who(each, self.columns - 9)
         ]
+
+        if people and self.state_words():
+            # One row, which is cut: the rest of it would read as a person.
+            people[0] = [" ".join(people[0])]
+
+        lines = [line for each in people for line in each]
         first, *rest = lines or ["a message whose writer can't be read"]
         self.query_one("#reply-title", Static).update(
             Text(
@@ -1421,7 +1461,7 @@ class ReplyScreen(WriteScreen):
         )
         sheet = Sheet(self.columns)
 
-        if self.gone and self.stored is None:
+        if self.save_first:
             sheet.warn(self.gone_words())
 
         self.put("reply-gone", sheet.text())
@@ -1432,6 +1472,9 @@ class ReplyScreen(WriteScreen):
 
     # ------------------------------------------------------------------------
     def gone_words(self) -> str:
+        if self.mailctl.saves_drafts:
+            return ORIGINAL_GONE
+
         editing = "Ctrl+E opens it in your editor, and " * bool(
             editor.command()
         )
@@ -1494,7 +1537,10 @@ class ReplyScreen(WriteScreen):
 
     # ------------------------------------------------------------------------
     def missing(self) -> tuple[str, str] | None:
-        if self.gone and self.stored is None:
+        if self.save_first and self.mailctl.saves_drafts:
+            return SAVE_FIRST, "text"
+
+        if self.save_first:
             return (
                 "the message you are answering is gone, so this can't be "
                 "sent.",
@@ -1541,7 +1587,7 @@ class ReplyScreen(WriteScreen):
 
             return
 
-        self.gone = True
+        self.answers_none = True
         self.show_title()
         self.show_review()
         self.failed(

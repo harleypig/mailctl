@@ -605,8 +605,9 @@ class MailScreen(Framed):
         # folder mailctl refused a mark in, until it is listed again; and
         # whether the user is in another section.
         self.kept_unread: tuple | None = None
-        # The UID of a draft just saved, for the highlight to go to.
-        self.wants_row: int | None = None
+        # The message a form was opened on with e, and the UID of the draft
+        # that form left: the highlight goes from the one to the other.
+        self.wants_row: tuple[tuple, int] | None = None
         self.marks_refused: object = None
         self.away = False
         # Marks go one at a time, so each knows what the last one did.
@@ -958,6 +959,13 @@ class MailScreen(Framed):
         return f"Reply as {cut_middle(one_line(address), room)}"
 
     # ------------------------------------------------------------------------
+    def repathed(self, action: str) -> str:
+        if action == "delete_for_good" and self.discards():
+            return "mail draft discard"
+
+        return ""
+
+    # ------------------------------------------------------------------------
     def on_key(self, event: events.Key) -> None:
         """``A`` answers where it is offered nowhere too: a user who knows
         it learns why this message has no address to reply from. So do the
@@ -1058,6 +1066,7 @@ class MailScreen(Framed):
             and not self.on_draft(),
             tips.NO_DRAFT: not self.on_draft(),
             tips.DRAFTS: self.edits_drafts and key is not None,
+            tips.ON_DRAFT: self.on_draft(),
             tips.HIDDEN: folder is not None and folder.hidden,
             tips.CLOSED: folder is not None
             and bool(folder.children)
@@ -2093,12 +2102,17 @@ class MailScreen(Framed):
         row, still_listed = place or (0, False)
         top = kept_top(table, row) if place else 0
 
-        # The draft just saved, whose number is new.
-        just_saved = False
+        # Whether the user was on the draft whose form was left, and it has
+        # gone for the one saved in its place: nothing there is new to them.
+        replaced = False
 
-        for number, item in enumerate(listing.get("messages", [])):
-            if place and item.get("uid") == self.wants_row:
-                row, still_listed, just_saved = number, True, True
+        if place and self.wants_row and was_on == self.wants_row[0]:
+            uids = [each.get("uid") for each in listing.get("messages", [])]
+            left, saved = self.wants_row
+
+            if saved in uids:
+                row, still_listed = uids.index(saved), True
+                replaced = left[2] not in uids
 
         self.wants_row = None
         self.listing = listing
@@ -2133,8 +2147,7 @@ class MailScreen(Framed):
         table.move_cursor(row=row)
         now_on = self.highlighted_key()
 
-        # The user has just left the form of that draft, so has seen it.
-        if not again or just_saved:
+        if not again or replaced:
             self.moved_to = None
 
         elif was_on is not None and now_on != was_on:
@@ -3410,9 +3423,17 @@ class MailScreen(Framed):
         ) and self.held_back(action):
             return
 
-        folder, uidvalidity, uid = key
         messages = self.listing.get("messages", [])
         message = messages[self.query_one("#messages", DataTable).cursor_row]
+        self.take_out_of(key, action, message, messages)
+
+    # ------------------------------------------------------------------------
+    def take_out_of(
+        self, key: tuple, action: str, message: dict, messages: list[dict]
+    ) -> None:
+        """Start ``action`` on the message ``key``, or on all ``messages``,
+        wherever the highlight is by now."""
+        folder, uidvalidity, uid = key
         # TODO: #601 - delete_max_messages (simple): mailctl's own
         params: dict = {"folder": folder}
 
@@ -3424,7 +3445,7 @@ class MailScreen(Framed):
         self.refresh_bindings()
 
         if action == "delete_for_good" and self.discards():
-            self.discard_draft(key)
+            self.discard_draft(key, message)
 
             return
 
@@ -4675,6 +4696,9 @@ class MailScreen(Framed):
         if key is None:
             return
 
+        # Whoever opens it has seen where the highlight is.
+        self.moved_to = None
+
         if self.opening or self.follow_timer is not None:
             self.stop_reading()
 
@@ -4685,7 +4709,7 @@ class MailScreen(Framed):
                 sending if isinstance(sending, dict) else {},
                 self.mailctl.drafts.get(key),
             ),
-            self.reply_closed,
+            lambda closed: self.reply_closed(closed, key),
         )
 
     # ------------------------------------------------------------------------
@@ -4720,7 +4744,7 @@ class MailScreen(Framed):
 
     # ------------------------------------------------------------------------
     @work(group="remove")
-    async def discard_draft(self, key: tuple) -> None:
+    async def discard_draft(self, key: tuple, message: dict) -> None:
         """Delete the draft ``key`` for good, once a capital Y says so; as
         any message is, where mailctl is too old to know drafts."""
         folder, validity, uid = key
@@ -4733,9 +4757,24 @@ class MailScreen(Framed):
             )
             plan_id = str(made.get("plan_id") or "")
             plan = (made.get("document") or {}).get("plan") or {}
-            answer = await self.question(
-                DeleteDraftScreen(plan.get("draft") or {}), plan_id
-            )
+            draft = plan.get("draft") or {}
+
+            # The same number there is another message.
+            if draft.get("folder") not in (None, folder):
+                self.discarding(plan_id)
+                here, there = map(render.quoted, (folder, draft["folder"]))
+                self.app.push_screen(
+                    popup.ErrorScreen(
+                        "Delete this draft",
+                        f"Nothing was deleted. mailctl keeps drafts in {there}"
+                        f", and can't delete one in {here} for good. Delete "
+                        "moves it to the trash folder.",
+                    )
+                )
+
+                return
+
+            answer = await self.question(DeleteDraftScreen(draft), plan_id)
 
             if answer != "delete":
                 self.discarding(plan_id)
@@ -4763,7 +4802,7 @@ class MailScreen(Framed):
                 self.mailctl.old_drafts = True
                 self.refresh_bindings()
                 self.done_removing()
-                self.take_out("delete_for_good")
+                self.take_out_of(key, "delete_for_good", message, [message])
 
                 return
 
@@ -4797,9 +4836,11 @@ class MailScreen(Framed):
             self.list_again(self.listed)
 
     # ------------------------------------------------------------------------
-    def reply_closed(self, closed: Closed | None) -> None:
-        """Back from a reply or a new message: what it changed, or why none
-        was started."""
+    def reply_closed(
+        self, closed: Closed | None, edited: tuple | None = None
+    ) -> None:
+        """Back from a reply or a new message, or from the draft
+        ``edited``: what it changed, or why none was started."""
         if closed is None:
             return
 
@@ -4812,8 +4853,8 @@ class MailScreen(Framed):
             )
 
         if closed.touched and self.in_drafts:
-            if closed.draft is not None:
-                self.wants_row = closed.draft[2]
+            if closed.draft is not None and edited is not None:
+                self.wants_row = (edited, closed.draft[2])
 
             self.list_again(self.listed)
 

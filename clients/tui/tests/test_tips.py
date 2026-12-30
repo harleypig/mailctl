@@ -881,7 +881,14 @@ def test_the_states_are_the_designs_in_its_order():
             and state.tip.text().startswith(f"Tip: {start} ")
         )
         for state in tips.STATES
+        if state.tip.only != DRAFTS
     ] == list(CASES)
+    # On a draft, before any other tip of the pane's own.
+    assert [state.named for state in tips.STATES[1:3]] == [
+        "mail-list",
+        "mail-message",
+    ]
+    assert {state.tip for state in tips.STATES[1:3]} == {tips.EDIT}
 
 
 # ----------------------------------------------------------------------------

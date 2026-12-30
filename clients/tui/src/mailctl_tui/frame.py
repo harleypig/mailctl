@@ -52,6 +52,7 @@ from .offer import (
     key_words,
     offered,
 )
+from .pause import Rest
 from .scroll import ScrollPane
 from .text import one_line
 from .wait import (
@@ -111,6 +112,10 @@ class ClosesOnce(Screen):
     or ended the app where that was the last (#645). Name it after a
     Textual screen among the bases: Textual takes its styles from the
     first."""
+
+    # The second it takes no key for, where it can open under somebody
+    # typing (#544 - drafts).
+    rest: Rest | None = None
 
     # ------------------------------------------------------------------------
     def dismiss(self, result: Any = None) -> AwaitComplete:
@@ -201,6 +206,12 @@ class Gated(ClosesOnce):
     def reworded(self, action: str) -> str:
         """The words of ``action`` as the screen stands, as the address a
         reply goes from; empty where its own words do."""
+        return ""
+
+    # ------------------------------------------------------------------------
+    def repathed(self, action: str) -> str:
+        """The command path of ``action`` as the screen stands; empty where
+        its own is right."""
         return ""
 
     # ------------------------------------------------------------------------
@@ -442,10 +453,16 @@ class MenuEntry:
 
 # ----------------------------------------------------------------------------
 def described(item: Command, under: DOMNode) -> Command:
-    """``item`` in the words ``under`` has for it now."""
-    words = under.reworded(item.action) if isinstance(under, Gated) else ""
+    """``item`` in the words ``under`` has for it now, and with the command
+    line of what it does there."""
+    if not isinstance(under, Gated):
+        return item
 
-    return replace(item, description=words) if words else item
+    return replace(
+        item,
+        description=under.reworded(item.action) or item.description,
+        path=under.repathed(item.action) or item.path,
+    )
 
 
 # ----------------------------------------------------------------------------

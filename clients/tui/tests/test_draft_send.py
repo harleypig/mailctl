@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from conftest import digest, reach, settle
 from draft_support import (
+    DISCARD_PLAN,
     PLAIN,
     SAVE_PLAN,
     SEND,
@@ -25,6 +26,7 @@ from draft_support import (
     written,
 )
 from mailctl_tui.draftask import SentAlreadyScreen
+from mailctl_tui.drafts import LeftOut
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.replybox import ReplyText
 from mailctl_tui.replysend import QuitScreen
@@ -430,10 +432,14 @@ async def test_the_login_refused_once_it_went(scene):
         )
         await pilot.press("w", "r", "o", "n", "g", "enter")
         assert title(await over(pilot, app)) == "Message sent"
-        before = len(scene.seen()["methods"])
-        await pilot.pause(0.3)
-        assert len(scene.seen()["methods"]) == before
         assert "Still in Drafts" in rows(app)
+        # The list, read once the outcome was left: a try would precede it.
+        await pilot.press("enter")
+        await reach(pilot, app, MailScreen)
+        await settle(pilot, lambda: len(scene.params("mail.search")) == 3)
+
+    assert len(scene.params(SEND)) == 1
+    assert DISCARD_PLAN not in scene.seen()["methods"]
 
 
 # ----------------------------------------------------------------------------
@@ -528,8 +534,11 @@ async def test_every_line_at_once_leaves_room(scene):
         for each in ("Review Ctrl+S", "Save Ctrl+D", "Cancel Esc"):
             assert each in flat(app)
 
+        # Something left out as well, as a save without a file remembers it.
+        form.memory.left_out.append(LeftOut(("1 file (a.pdf)",), None))
         await reviewing(pilot, app)
         shown = flat(app)
+        assert "4 to check (!), 0 further down." in shown
         assert "Capital Y sends it." in shown
         assert "To ann@shop.example" in shown or "To Ann" in shown
         assert "Y" in shown.partition("Send anyway")[2]

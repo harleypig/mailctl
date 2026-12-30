@@ -168,10 +168,10 @@ REPLY = Kind(
     "know whether it was sent.",
     quit_sent="The reply was sent, but its copy may not be kept if you quit "
     "now.",
-    quit_unsent="Your reply was not sent. Quitting prints its text in the "
-    "terminal.",
-    quit_maybe="Your reply may have been sent. Quitting prints its text in "
-    "the terminal.",
+    quit_unsent="Your reply was not sent. Quitting without saving prints its "
+    "text in the terminal.",
+    quit_maybe="Your reply may have been sent. Quitting without saving prints "
+    "its text in the terminal.",
     stands="Your reply is still open, and its text is kept until you quit.",
     prompt_unsent="The reply is not sent yet. Sending it needs the password.",
     prompt_sent="Reply sent. The password is only to keep a copy and mark "
@@ -994,7 +994,7 @@ def reason_words(reason: object) -> str:
         "sent_folder_parent_only": "the folder for sent mail can only hold "
         "other folders.",
         "mark_unsupported": "this folder can't keep that mark.",
-        "original_unknown": "mailctl can't find the message it answers.",
+        "original_unknown": "the message this one answers can't be found.",
     }.get(str(reason), "")
 
 

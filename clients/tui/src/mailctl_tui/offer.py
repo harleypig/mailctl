@@ -854,7 +854,14 @@ COMMANDS: tuple[Command, ...] = (
     # menu from inside its text, where ? is a letter.
     Command(REPLY, "ctrl+s", "review", "Review...", menu="Message"),
     # Its own key too in a text field, where Delete does the same (#544).
-    Command(REPLY, "ctrl+d", "save_draft", "Save as a draft", menu="Message"),
+    Command(
+        REPLY,
+        "ctrl+d",
+        "save_draft",
+        "Save as a draft",
+        path="mail draft save",
+        menu="Message",
+    ),
     Command(REPLY, "ctrl+e", "edit", "Edit in your editor", menu="Message"),
     # The text box's own key too; how the quoted original is dropped.
     Command(
@@ -872,8 +879,10 @@ COMMANDS: tuple[Command, ...] = (
         None,
         "delete_draft",
         "Delete this draft...",
+        path="mail draft discard",
         menu="Message",
         group=1,
+        listed=True,
     ),
     # The whole of it before it goes, then what became of it. Sending is in
     # no menu and not in the command list, where Enter would do it; Y is
@@ -911,7 +920,7 @@ COMMANDS: tuple[Command, ...] = (
     Command(KEEP, "d", "discard", "Discard"),
     Command(DRAFT_TOO, "escape", "back", "Keep writing"),
     Command(DRAFT_TOO, "n", "back", "Keep writing", shown=False),
-    Command(DRAFT_TOO, "k", "keep", "Keep the stored draft"),
+    Command(DRAFT_TOO, "k", "keep", "Keep the saved draft"),
     Command(DRAFT_TOO, "Y", "delete", "Delete for good"),
     Command(DRAFT_TOO, "y", "not_that", "Says which key", shown=False),
     Command(DRAFT_DELETE, "escape", "back", "Close"),

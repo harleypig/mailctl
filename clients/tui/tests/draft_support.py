@@ -5,7 +5,7 @@ import copy
 import json
 from typing import Any
 
-from conftest import reach, settle
+from conftest import awake, reach, settle
 from mailctl_tui.draftform import DraftScreen
 from mailctl_tui.replybox import ReplyText
 from mailctl_tui.replysend import ReviewScreen
@@ -214,7 +214,8 @@ async def saved(pilot, app) -> Any:
     form = app.screen
     await pilot.press("ctrl+d")
     await settle(
-        pilot, lambda: form.saving is None and "saved" in form.note_words
+        pilot,
+        lambda: form.saving is None and "Draft saved" in form.note_words,
     )
 
     return form
@@ -253,7 +254,6 @@ async def written(pilot, app, text: str = "Hello Ann") -> Any:
 # ----------------------------------------------------------------------------
 async def reviewing(pilot, app) -> Any:
     await pilot.press("ctrl+s")
-    await reach(pilot, app, ReviewScreen)
-    await settle(pilot, lambda: app.screen.drawn)
+    await awake(pilot, app, ReviewScreen)
 
     return app.screen

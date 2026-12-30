@@ -7,9 +7,10 @@ each, with ``flags`` where they are not ``\\Draft`` alone; else each method
 is one the stub does not know, as an older mailctl's. Read afresh for each
 request, so that a test can change them on the way: ``drafts_gone``, the UIDs
 deleted elsewhere; ``drafts_uidvalidity``; ``draft_replaced``, what a save
-says became of the earlier copy; ``draft_send_plan``, laid over a send's
-plan; and ``draft_shown``, laid over what ``show`` says. What a save's
-execute, a send's, and a discard's come to otherwise is ``failures``, or
+says became of the earlier copy; ``draft_save_plan`` and
+``draft_send_plan``, laid over a save's and a send's plan; and
+``draft_shown``, laid over what ``show`` says. What a save's execute, a
+send's, and a discard's come to otherwise is ``failures``, or
 ``sends`` as for a reply. ``seen["drafts"]`` is what the folder holds.
 """
 
@@ -277,6 +278,7 @@ class Drafts:
                 "reason": None,
             },
             "lost": base["lost"],
+            **scene.get("draft_save_plan", {}),
         }
 
         if not (

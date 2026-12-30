@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 import test_delete
-from conftest import SIZE, digest, reach, settle
+from conftest import SIZE, awake, digest, reach, settle
 from mailctl_tui import client, editor, reply, replysend
 from mailctl_tui import newmessage as new
 from mailctl_tui.app import PasswordScreen, StoppedScreen
@@ -187,7 +187,7 @@ async def test_quitting_asks_from_everywhere(scene):
         await reach(pilot, app, FiltersScreen)
         await asked("q", app.screen)
         app.client._process.kill()
-        await reach(pilot, app, StoppedScreen)
+        await awake(pilot, app, StoppedScreen)
         await asked("q", app.screen)
         await pilot.press("q")
         await question_up(pilot, app, QuitScreen)
@@ -250,14 +250,15 @@ async def test_quitting_prints_a_message_not_sent(scene, from_form, since):
         await pilot.press("ctrl+q")
         await question_up(pilot, app, QuitScreen)
         assert words(app.screen, "quit-risks") == (
-            "Your message was not sent. Quitting prints it in the terminal."
+            "Your message was not sent. Quitting without saving prints it in "
+            "the terminal."
         )
         await pilot.press("d")
         await ends(pilot, app)
 
     later = (
-        "These are the addresses of the last try. Changes to them since "
-        "are not shown.\n"
+        "To and Cc as mailctl last checked them. Later changes are not "
+        "shown.\n"
         if since
         else ""
     )
@@ -542,7 +543,7 @@ async def test_the_form_outlives_mailctl(scene):
         form.query_one("#from", Select).value = SALES
         await pilot.pause()
         app.client._process.kill()
-        await reach(pilot, app, StoppedScreen)
+        await awake(pilot, app, StoppedScreen)
         assert words(app.screen, "stands") == (
             "Your message is still open, and what you wrote is kept until "
             "you quit."
@@ -785,7 +786,7 @@ async def test_a_change_that_failed_outlives_mailctl(scene):
         mark_refused(app)
         deleted_in_part(app)
         app.client._process.kill()
-        await reach(pilot, app, StoppedScreen)
+        await awake(pilot, app, StoppedScreen)
         await pilot.press("ctrl+r")
         await settle(pilot, lambda: app.screen is form and app.started)
         await pilot.press("escape")
@@ -1251,7 +1252,8 @@ async def test_the_small_screens_questions(scene):
         await back_to_form(pilot, app)
         await both_questions(
             "Your message was not sent. It is lost if you discard it.",
-            "Your message was not sent. Quitting prints it in the terminal.",
+            "Your message was not sent. Quitting without saving prints it in "
+            "the terminal.",
         )
         await review(pilot, app)
         await pilot.press("y")
@@ -1260,7 +1262,8 @@ async def test_the_small_screens_questions(scene):
         await both_questions(
             "This message may have been sent. What is here may be the only "
             "record of it.",
-            "Your message may have been sent. Quitting prints it in the "
+            "Your message may have been sent. Quitting without saving "
+            "prints it in the "
             "terminal.",
         )
         await review(pilot, app)

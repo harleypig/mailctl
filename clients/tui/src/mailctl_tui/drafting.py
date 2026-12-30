@@ -42,7 +42,7 @@ from .fit import cut
 from .frame import Framed
 from .matches import go_to
 from .popup import ErrorScreen, error_words
-from .render import error_code
+from .render import error_code, quoted
 from .reply import Kind, Outcome, Sheet
 from .replybox import Shutter
 from .wait import Stopped, Wait
@@ -60,13 +60,24 @@ DISCARD = "mail.draft.discard.execute"
 
 NOT_SAVED = "The draft was not saved."
 MAY_BE_SAVED = "The draft may have been saved."
-EMPTIED = "The draft is empty now. Discard it, or write something."
+EMPTIED = "The draft is empty now. Delete it, or write something."
 STILL_SAVING = "the draft is still being saved."
 WAITING_TO_HEAR = "Esc: waiting to hear whether the draft was saved."
 CORRECT_ADDRESS = "Not saved: correct the address, or clear it."
 HEADING = "Save as a draft"
 DELETE_HEADING = "Delete this draft"
+NOT_DELETED = "The draft was not deleted."
+KEPT_STORED = "The saved draft was kept, without your last changes."
 NOT_KEPT = "What you wrote is not kept anywhere."
+TOO_OLD = "this mailctl is too old to save drafts."
+
+# Of a reply whose original is gone, until it is saved, and then.
+ORIGINAL_GONE = (
+    "The message you are answering is gone. Ctrl+D saves your reply as a "
+    "draft, which you can then send. It will answer no message."
+)
+ANSWERS_NONE = "This answers no message: the one you were answering is gone."
+SAVE_FIRST = "the original is gone. Ctrl+D first, then send."
 
 UNEXPECTED = -32603
 
@@ -162,11 +173,25 @@ def named(people: list) -> list[str]:
             continue
 
         name = str(each.get("name") or "")
-        quoted = name.replace("\\", "\\\\").replace('"', '\\"')
+        escaped = name.replace("\\", "\\\\").replace('"', '\\"')
         address = str(each["address"])
-        found.append(f'"{quoted}" <{address}>' if name else address)
+        found.append(f'"{escaped}" <{address}>' if name else address)
 
     return found
+
+
+# ----------------------------------------------------------------------------
+def elsewhere(folder: object, key: Key) -> ApiError | None:
+    """What a plan that names another ``folder`` than the draft ``key`` is
+    in counts as: the same number there is another message."""
+    if not folder or folder == key[0]:
+        return None
+
+    return ApiError(
+        1,
+        f"mailctl keeps drafts in {quoted(folder)} now",
+        {"error": {"code": "uidvalidity_changed"}},
+    )
 
 
 class Drafting(Framed):
@@ -190,12 +215,16 @@ class Drafting(Framed):
         self.failed_save = ""
         # Whether the user has said that something may be left out.
         self.agreed = False
-        # The message a first save was to answer is gone.
+        # The message this was to answer is gone; and whether it was saved
+        # since, as a draft that answers none.
         self.answers_none = False
-        # Whether anything was done to the folder for drafts, and what the
-        # last save's plan read of whoever the mail is to.
+        self.saved_alone = False
+        # Whether anything was done to the folder for drafts.
         self.touched = False
+        # What mailctl last checked: a plan, or the draft as it was opened;
+        # and To and Cc on the form then, None before the first.
         self.last_read: dict = {}
+        self.last_asked: tuple | None = None
         self.quit_saved = False
         # A failure that waits for the typing to stop.
         self.holds_failure = False
@@ -372,22 +401,39 @@ class Drafting(Framed):
                     "received it, so it stays where it is."
                 )
 
+        if self.saved_alone:
+            lines.insert(0, ANSWERS_NONE)
+
         return lines
+
+    # ------------------------------------------------------------------------
+    @property
+    def save_first(self) -> bool:
+        """Whether this can be sent only once it is saved, since the message
+        it was to answer is gone."""
+        return self.answers_none and not self.saved_alone
+
+    # ------------------------------------------------------------------------
+    def checked(self, plan: object, fields: dict[str, Any]) -> None:
+        """``plan`` is what mailctl made of ``fields``."""
+        self.last_read = plan if isinstance(plan, dict) else {}
+        self.last_asked = (fields.get("to"), fields.get("cc"))
 
     # ------------------------------------------------------------------------
     def titled(self, title: str) -> str:
         """``title`` with how the form stands to its draft beside its first
-        line, which is cut where there is no room for both."""
+        line, which is cut where there is no room for both. Two blanks part
+        them, and the words start at one place under any short title."""
         state = self.state_words()
 
         if not state:
             return title
 
         first, *rest = title.split("\n")
-        room = max(10, self.size.width - 4 - len(state) - 2)
-        first = cut(first, room).ljust(min(room, 21))
+        room = max(1, self.size.width - 4 - len(state) - 2)
+        first = cut(first, room).ljust(min(room, 19))
 
-        return "\n".join([f"{first}{state}", *rest])
+        return "\n".join([f"{first}  {state}", *rest])
 
     # ########################################################################
     # Ctrl+D
@@ -400,7 +446,7 @@ class Drafting(Framed):
             return STILL_SAVING
 
         if self.mailctl.old_drafts:
-            return "this mailctl is too old to save drafts."
+            return TOO_OLD
 
         if self.wait is not None or self.planning:
             return "the review is being prepared."
@@ -418,13 +464,32 @@ class Drafting(Framed):
         if self.emptied():
             self.show_status(EMPTIED, attention=True)
 
+        elif not self.may_save():
+            # Claimed here, not in the worker, which starts later: a key
+            # queued behind this one would save again, or send meanwhile.
+            self.saving = Save("key", self.fields(), pause.clock())
+            self.save_by_key(self.saving)
+
+    # ------------------------------------------------------------------------
+    def why_not_saved(self) -> None:
+        """Ctrl+D while it can do nothing. That mailctl is too old is said
+        in a popup once: the line alone could go by unread."""
+        if self.mailctl.old_drafts and not self.mailctl.told_old:
+            self.tell_old()
+
         else:
-            self.save_by_key()
+            self.show_status(f"Ctrl+D: {self.why('save_draft')}")
 
     # ------------------------------------------------------------------------
     @work(group="saving")
-    async def save_by_key(self) -> None:
-        await self.save("key")
+    async def tell_old(self, waits: bool = True) -> None:
+        self.mailctl.told_old = True
+        await self.tell(ErrorScreen(HEADING, OLD_TO_SAVE), NOT_SAVED, waits)
+
+    # ------------------------------------------------------------------------
+    @work(group="saving")
+    async def save_by_key(self, claim: Save) -> None:
+        await self.save("key", claim)
 
     # ------------------------------------------------------------------------
     @work(group="saving")
@@ -474,10 +539,21 @@ class Drafting(Framed):
         return {name: value for name, value in params.items() if value != []}
 
     # ------------------------------------------------------------------------
-    async def save(self, by: str) -> bool:
-        """Save what is on the form now; whether that worked, and whoever
-        asked is still to go on."""
-        if self.emptied():
+    async def save(self, by: str, claim: Save | None = None) -> bool:
+        """Save what is on the form now, or was at the key that made
+        ``claim``; whether that worked, and whoever asked is still to go
+        on. Only one save runs at a time."""
+        if self.saving is not claim:
+            return False
+
+        if claim is not None and claim.stopped:
+            self.saving = None
+            self.show_all()
+            self.show_status(NOT_SAVED)
+
+            return False
+
+        if claim is None and self.emptied():
             self.show_status(EMPTIED, attention=True)
 
             return False
@@ -490,20 +566,25 @@ class Drafting(Framed):
             and not self.agreed
             and asks_about(stored.lost)
         ):
+            # Nothing is being saved while it asks.
+            self.saving = claim = None
+            asks = WithoutScreen(stored.lost, self.drafts_folder)
+            self.mailctl.rest_on(asks, "escape")
+
             try:
-                answer = await self.question(
-                    WithoutScreen(stored.lost, self.drafts_folder)
-                )
+                answer = await self.question(asks)
 
             except Stopped:
                 return False
 
-            if answer != "without":
+            # A key behind the answer may have started one of its own.
+            if answer != "without" or self.saving is not None:
                 return False
 
             self.agreed = True
 
-        saving = self.saving = Save(by, self.fields(), pause.clock())
+        saving = claim or Save(by, self.fields(), pause.clock())
+        self.saving = saving
         params = self.save_params(saving.fields)
         self.refused.clear()
         self.show_status("")
@@ -522,6 +603,16 @@ class Drafting(Framed):
                 SAVE_PLAN, params, doing=doing, if_stopped=NOT_SAVED
             )
             saving.plan = (made.get("document") or {}).get("plan") or {}
+            self.checked(saving.plan, saving.fields)
+
+            if stored is not None and not stored.gone:
+                moved = elsewhere(saving.plan.get("folder"), stored.key)
+
+                if moved is not None:
+                    self.discarding(str(made.get("plan_id") or ""))
+
+                    raise moved
+
             saving.writing = True
             document = await self.ask(
                 SAVE, {"plan_id": made.get("plan_id")}, doing=doing, write=True
@@ -588,7 +679,7 @@ class Drafting(Framed):
         )
         now = datetime.now().strftime("%H:%M")
         self.stored = Stored.read(key, plan, saving.fields, now)
-        self.last_read = plan
+        self.saved_alone = self.answers_none
         self.failed_save = ""
         self.touched = True
         drafts = self.mailctl.drafts
@@ -692,7 +783,11 @@ class Drafting(Framed):
 
         elif exc.code == NO_METHOD:
             self.mailctl.old_drafts = True
-            self.say(OLD_TO_SAVE, True)
+            self.mailctl.told_old = True
+            self.show_all()
+            await self.tell(
+                ErrorScreen(HEADING, OLD_TO_SAVE), NOT_SAVED, self.typing_on
+            )
 
         elif exc.code == CANCELLED or code == "password_declined":
             self.say(NOT_SAVED, True)
@@ -735,13 +830,8 @@ class Drafting(Framed):
             if self.stored is not None:
                 self.stored.answers = None
 
-            await self.tell_failure(
-                exc,
-                HEADING,
-                NOT_SAVED,
-                "The message it answers is gone. Ctrl+D saves it as a draft "
-                "that answers none.",
-            )
+            self.show_all()
+            await self.tell_failure(exc, HEADING, NOT_SAVED, ORIGINAL_GONE)
 
         elif code == "no_drafts_folder":
             await self.tell_failure(
@@ -811,8 +901,13 @@ class Drafting(Framed):
         popup = ErrorScreen(
             heading, why, then or next_step, retry.may_be_silent(exc)
         )
+        await self.tell(popup, lead, self.typing_on)
+
+    # ------------------------------------------------------------------------
+    async def tell(self, popup: ErrorScreen, lead: str, waits: bool) -> None:
+        """Open ``popup``, ``lead`` its first line; once nobody types, where
+        it ``waits``."""
         popup.lines.insert(0, ("error-lead", lead))
-        waits = self.typing_on
 
         if waits:
             await self.mailctl.wait_for_pause()
@@ -821,7 +916,7 @@ class Drafting(Framed):
         self.mailctl.open_or_owe(popup, self)
 
         if waits:
-            self.mailctl.pause_guard(popup)
+            self.mailctl.rest_on(popup)
 
     # ########################################################################
     # Leaving
@@ -873,8 +968,7 @@ class Drafting(Framed):
                 KeepScreen(
                     self.KIND.discard,
                     self.keep_words(),
-                    saves=not self.mailctl.old_drafts
-                    and self.mailctl.capabilities.get("send") is True,
+                    saves=self.mailctl.saves_drafts,
                 )
             )
 
@@ -888,7 +982,9 @@ class Drafting(Framed):
                 return
 
             if self.stored is None or not self.in_store:
-                self.close(self.closed())
+                self.close(
+                    self.closed(f"Your {self.KIND.noun} was discarded.")
+                )
 
                 return
 
@@ -902,7 +998,7 @@ class Drafting(Framed):
             return
 
         if answer == "keep":
-            self.close(self.closed())
+            self.close(self.closed(KEPT_STORED))
 
         elif answer == "delete":
             await self.delete_stored(asks=False)
@@ -931,12 +1027,16 @@ class Drafting(Framed):
             )
             plan_id = str(made.get("plan_id") or "")
             plan = (made.get("document") or {}).get("plan") or {}
+            draft = plan.get("draft") or {}
+
+            if moved := elsewhere(draft.get("folder"), key):
+                self.discarding(plan_id)
+
+                raise moved
 
             if asks:
                 answer = await self.question(
-                    DeleteDraftScreen(
-                        plan.get("draft") or {}, bool(self.since_saved())
-                    ),
+                    DeleteDraftScreen(draft, bool(self.since_saved())),
                     plan_id,
                 )
 
@@ -981,14 +1081,19 @@ class Drafting(Framed):
 
         if code in GONE:
             self.found_gone(str(code))
-            self.show_status("The draft was gone already.", True)
+            self.show_status(
+                "The draft was gone already."
+                if code == "no_such_message"
+                else NOT_DELETED,
+                True,
+            )
 
             return
 
         await self.tell_failure(
             exc,
             DELETE_HEADING,
-            "The draft was not deleted.",
+            NOT_DELETED,
             "Delete in the list moves it to the trash folder."
             if code == "remove_unsupported"
             else "",

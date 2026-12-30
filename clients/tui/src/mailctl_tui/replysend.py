@@ -30,6 +30,7 @@ from .draftask import Question
 from .drafts import GONE, NOT_KNOWN, Memory, Tries, stays_words
 from .frame import Framed
 from .offer import QUIT_ASK, REPLY_REVIEW, bindings
+from .pause import LOOK, Rest, ReviewRest
 from .render import error_code, error_message
 from .reply import Caution, Draft, Kind, Outcome, Past, Sheet
 from .replybox import Shutter
@@ -518,6 +519,10 @@ class ReviewScreen(Framed):
         # Whether the review has been on the screen: a y typed ahead of it
         # sends nothing.
         self.drawn = False
+        # How long the review has been left alone, once it is seen: the y of
+        # a word typed on would send the mail.
+        self.rest: Rest | None = None
+        self.looking: Timer | None = None
         self.marks: list[int] = []
         self.sending: Sending | None = None
         self.ticking: Timer | None = None
@@ -562,6 +567,9 @@ class ReviewScreen(Framed):
         self.state = self.REVIEW
         self.held_by = self.mailctl.client
         self.drawn = False
+        self.rest = ReviewRest(
+            lambda key: key in ("y", "Y") or key in self.active_bindings
+        )
         self.draw(top=True)
         self.query_one("#review-pane").focus(scroll_visible=False)
         self.call_after_refresh(self.now_drawn)
@@ -569,7 +577,46 @@ class ReviewScreen(Framed):
     # ------------------------------------------------------------------------
     def now_drawn(self) -> None:
         self.drawn = True
-        self.count_marks()
+
+        if self.app.screen is self:
+            self.rests_on()
+
+        else:
+            self.count_marks()
+            self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    @property
+    def rests(self) -> bool:
+        """Whether the review takes no key that sends yet."""
+        return self.rest is not None and not self.rest.over
+
+    # ------------------------------------------------------------------------
+    def rests_on(self) -> None:
+        """The review was seen now, or dropped a key: draw it as it is until
+        it has rested."""
+        if self.rest is None:
+            return
+
+        if self.rest.since is None:
+            self.rest.begin()
+
+        if self.looking is None:
+            self.looking = self.set_interval(LOOK, self.look)
+
+        self.draw()
+        self.refresh_bindings()
+
+    # ------------------------------------------------------------------------
+    def look(self) -> None:
+        if self.rests:
+            return
+
+        if self.looking is not None:
+            self.looking.stop()
+            self.looking = None
+
+        self.draw()
         self.refresh_bindings()
 
     # ------------------------------------------------------------------------
@@ -591,6 +638,14 @@ class ReviewScreen(Framed):
             return
 
         super().on_screen_resume()
+
+        if (
+            self.drawn
+            and self.rest is not None
+            and self.rest.since is None
+            and self.app.screen is self
+        ):
+            self.rests_on()
 
         if self.unseen and self.app.screen is self:
             self.now_seen()
@@ -626,6 +681,7 @@ class ReviewScreen(Framed):
         self.query_one("#do-try_to_stop").set_class(
             self.sending is not None and self.sending.stopping, "-not-now"
         )
+        self.query_one("#do-send").set_class(self.rests, "-not-now")
 
         if top:
             self.query_one("#review-pane").scroll_home(animate=False)
@@ -678,7 +734,29 @@ class ReviewScreen(Framed):
 
             return
 
-        send = f"{'Y' if self.shift else 'y'} sends, Esc goes back."
+        key = "Y" if self.shift else "y"
+        dropped = self.rest is not None and self.rest.dropped
+
+        if self.rests and dropped:
+            self.show_prompt(f"Not sent yet. Wait a second, then press {key}.")
+
+            return
+
+        # With cautions there is no room at 60 columns for Esc as well.
+        if self.rests:
+            send = f"{key} works in a second" + (
+                "." if self.marks else ", Esc goes back."
+            )
+
+        elif dropped:
+            send = (
+                f"Not sent yet: {key} sends."
+                if self.marks
+                else f"Not sent yet. {key} sends, Esc goes back."
+            )
+
+        else:
+            send = f"{key} sends, Esc goes back."
 
         if self.marks:
             pane = self.query_one("#review-pane", ScrollPane)
@@ -789,7 +867,12 @@ class ReviewScreen(Framed):
         )
         cautioned(rows.copy)
 
-        if self.kind.marks:
+        if self.form.answers_none:
+            sheet.words(
+                "Answered", "No message: the one you were answering is gone"
+            )
+
+        elif self.kind.marks:
             reason = (self.plan.get("answered") or {}).get("reason")
             sheet.words(
                 "Answered",
@@ -1177,10 +1260,13 @@ class ReviewScreen(Framed):
             if self.state != self.REVIEW or not self.drawn:
                 return False
 
-            if action == "send_again":
-                return self.shift
+            if action == "send_again" and not self.shift:
+                return False
 
-            return None if self.shift else True
+            if self.rests:
+                return None
+
+            return None if self.shift and action == "send" else True
 
         if action == "try_to_stop":
             if self.state != self.SENDING or sending is None:
@@ -1229,6 +1315,9 @@ class ReviewScreen(Framed):
 
     # ------------------------------------------------------------------------
     def why(self, action: str) -> str | None:
+        if action in ("send", "send_again") and self.rests:
+            return "not in the first second."
+
         if action == "send":
             return self.kind.needs_shift
 
@@ -1248,6 +1337,13 @@ class ReviewScreen(Framed):
         if action == "send" and self.shift:
             action = "send_again"
 
+        if action in ("send", "send_again") and self.rests:
+            assert self.rest is not None
+            self.rest.dropped = True
+            self.count_marks()
+
+            return
+
         if self.check_action(action, ()) is True:
             getattr(self, f"action_{action}")()
 
@@ -1258,6 +1354,7 @@ class ReviewScreen(Framed):
     # ------------------------------------------------------------------------
     def action_send(self) -> None:
         self.state = self.SENDING
+        self.rest = None
         self.sending = Sending(self.plan_id, self.plan, self.past, self.kind)
         self.form.last = Tried(self.plan, self.draft.fields)
         self.mailctl.send_mail(self.sending, self)
@@ -1400,7 +1497,7 @@ class ReviewScreen(Framed):
             and self.memory.another()
             and (not self.kind.draft or sending.done)
         ):
-            words = "Sent. Another copy may be in Drafts. Don't send that one."
+            words = "Sent. The drafts folder may hold a copy. Don't send it."
 
         self.dismiss(
             Left(
@@ -1437,11 +1534,7 @@ class ReviewScreen(Framed):
     async def plan_again(self) -> None:
         """A fresh plan of the same mail, reviewed as the first was."""
         try:
-            made = await self.ask(
-                self.kind.plan,
-                self.draft.params,
-                doing="Preparing the review",
-            )
+            made = await self.form.plan_of(self.draft, self)
 
         except Stopped:
             return

@@ -13,7 +13,7 @@ from textual.widgets import Static
 
 from . import reply
 from .client import ApiError, ApiGone
-from .drafting import Stored
+from .drafting import ORIGINAL_GONE, Stored
 from .drafts import Both, Key, Memory, Tries
 from .newmessage import MESSAGE, MessageFields, MessageScreen
 from .render import quoted
@@ -139,11 +139,11 @@ class DraftScreen(MessageScreen):
         held = held if isinstance(held, dict) else {}
 
         if held.get("folder") != folder:
+            there = quoted(held.get("folder") or "")
             self.close(
                 Closed(
-                    elsewhere=f"mailctl keeps drafts in "
-                    f"{quoted(held.get('folder') or '')}, not in "
-                    f"{quoted(folder)}. Open that folder, and press e there."
+                    elsewhere=f"mailctl keeps drafts in {there}, not in "
+                    f"{quoted(folder)}. Open {there}, and press e there."
                 )
             )
 
@@ -176,9 +176,14 @@ class DraftScreen(MessageScreen):
         self.stored.lost = (
             lost if isinstance(lost, dict) and lost.get("any") else {}
         )
+        self.checked(held, self.stored.fields)
         self.filled = False
         self.mailctl.drafts[self.key] = self.memory
-        self.opened(self.query_one(ReplyText))
+        text = self.query_one(ReplyText)
+        # The top of the form says what is wrong with the draft, so the form
+        # opens there, though the focus may be further down.
+        text.sight.on = False
+        self.opened(text)
 
     # ------------------------------------------------------------------------
     def show_title(self) -> None:
@@ -204,6 +209,12 @@ class DraftScreen(MessageScreen):
         self.put("draft-answers", sheet.text())
         self.put("draft-bcc", "\n".join(self.bcc_lines()))
         self.put("draft-headers", "\n".join(self.header_lines()))
+
+    # ------------------------------------------------------------------------
+    def draft_lines(self) -> list[str]:
+        lines = super().draft_lines()
+
+        return [ORIGINAL_GONE, *lines] if self.save_first else lines
 
     # ------------------------------------------------------------------------
     def bcc_lines(self) -> list[str]:

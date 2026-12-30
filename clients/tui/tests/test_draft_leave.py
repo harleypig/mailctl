@@ -2,11 +2,10 @@
 a key does that comes too early (#544 - drafts in the TUI). DR numbers are
 those of ``design/drafts.md`` section 8."""
 
-import asyncio
 from typing import Any
 
 import pytest
-from conftest import digest, reach, settle
+from conftest import awake, digest, reach, settle
 from draft_support import (
     DISCARD,
     DISCARD_PLAN,
@@ -37,7 +36,7 @@ from mailctl_tui.draftask import (
 from mailctl_tui.pause import NEEDS_YOU
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.replybox import ReplyText
-from mailctl_tui.replysend import QuitScreen
+from mailctl_tui.replysend import QuitScreen, ReviewScreen
 from mailctl_tui.screens import MailScreen
 from message_support import message_open
 from reply_support import (
@@ -293,13 +292,28 @@ async def test_quitting_during_a_save(scene):
 
 
 # ----------------------------------------------------------------------------
+async def let_go(pilot, app, scene) -> None:
+    """Release the save held while the app ends, over again until it has:
+    the stub notes each cancel by writing the scene whole, which can undo a
+    release written meanwhile."""
+
+    def ended() -> bool:
+        if app.is_running:
+            scene.release()
+
+        return not app.is_running
+
+    await settle(pilot, ended, tries=400)
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize("comes", [False, True])
 async def test_quitting_now_during_a_save(scene, monkeypatch, comes):
     """DR73. Break: say that it was not saved, or print the text of one
     that was."""
     from mailctl_tui import client
 
-    monkeypatch.setattr(client, "CLOSE_WRITE", 2.0 if comes else 0.2)
+    monkeypatch.setattr(client, "CLOSE_WRITE", 20.0 if comes else 0.2)
     drafting(scene, hold=SAVE, hold_deaf=True)
     app: Any = scene.app()
 
@@ -312,8 +326,7 @@ async def test_quitting_now_during_a_save(scene, monkeypatch, comes):
         type_fast(app, "d")
 
         if comes:
-            await asyncio.sleep(0.3)
-            scene.release()
+            await let_go(pilot, app, scene)
 
         await settle(pilot, lambda: not app.is_running, tries=400)
 
@@ -342,7 +355,7 @@ async def test_quitting_once_mailctl_stopped(scene, unsaved):
             await type_more(pilot, app, "x")
 
         app.client._process.kill()
-        await reach(pilot, app, StoppedScreen)
+        await awake(pilot, app, StoppedScreen)
         await pilot.press("q")
 
         if unsaved:
@@ -621,7 +634,7 @@ async def test_a_prompt_waits_for_a_pause(scene, monkeypatch):
         assert field.value == ""
         await settle(pilot, lambda: form.note_words == NEEDS_YOU)
         await typist.rests(pilot, 1.1)
-        await settle(pilot, lambda: not app.pause.still_deaf())
+        await settle(pilot, lambda: app.screen.rest.over)
         await pilot.press(
             *("space" if each == " " else each for each in SECRET), "enter"
         )
@@ -655,7 +668,7 @@ async def test_a_failure_waits_for_a_pause(scene, monkeypatch):
         await pilot.pause()
         assert isinstance(app.screen, ErrorScreen)
         await typist.rests(pilot, 1.1)
-        await settle(pilot, lambda: not app.pause.still_deaf())
+        await settle(pilot, lambda: app.screen.rest.over)
         await pilot.press("escape")
         await settle(pilot, lambda: app.screen is form)
         assert form.written == "Hello Annabcd"
@@ -730,6 +743,8 @@ async def test_mailctl_stopping_waits_for_a_pause(scene, monkeypatch):
         assert form.written == "Hello Annaq"
         await pilot.press("escape")
         await reach(pilot, app, StoppedScreen)
+        await typist.rests(pilot, 1.1)
+        await awake(pilot, app, StoppedScreen)
 
 
 # ----------------------------------------------------------------------------
@@ -793,17 +808,21 @@ async def test_by_keys_alone(scene):
         screen = app.screen
         await settle(
             pilot,
-            lambda: (
-                (key := screen.highlighted_key()) is not None
-                and key[2] == 21
-                and not screen.busy
-            ),
+            lambda: len(screen.listing["messages"]) == 6 and not screen.busy,
         )
         screen.query_one("#messages").focus()
+
+        for _ in range(5):
+            await pilot.press("down")
+
+        await settle(
+            pilot,
+            lambda: screen.highlighted_key()[2] == 21 and not screen.busy,
+        )
         await pilot.press("e")
         await settle(pilot, lambda: getattr(app.screen, "filled", False))
         await pilot.press("m", "ctrl+s")
-        await settle(pilot, lambda: getattr(app.screen, "drawn", False))
+        await awake(pilot, app, ReviewScreen)
         await pilot.press("y")
         await over(pilot, app)
         await pilot.press("enter")
@@ -827,3 +846,241 @@ async def test_by_keys_alone(scene):
         await reach(pilot, app, MailScreen)
 
     assert len(scene.params(SEND)) == len(scene.params(DISCARD)) == 1
+
+
+# ----------------------------------------------------------------------------
+async def test_what_was_typed_during_a_save_is_printed(scene, monkeypatch):
+    """7.5. Break: print the saved line alone, which would lose it."""
+    from mailctl_tui import client
+
+    monkeypatch.setattr(client, "CLOSE_WRITE", 20.0)
+    drafting(scene, hold=SAVE, hold_deaf=True)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await written(pilot, app)
+        await pilot.press("ctrl+d")
+        await settle(pilot, lambda: scene.seen().get("held") == SAVE)
+        await pilot.press("x", "y")
+        await pilot.press("ctrl+q")
+        await question_up(pilot, app, QuitScreen)
+        # Not by the pilot, which waits for the key to be done with.
+        type_fast(app, "d")
+        await let_go(pilot, app, scene)
+        await ends(pilot, app)
+
+    assert app.last_words.startswith(
+        "What you wrote last is not in the draft in Drafts."
+    )
+    assert "Hello Annxy" in app.last_words
+
+
+# ----------------------------------------------------------------------------
+CHANGED = (
+    "To and Cc as mailctl last checked them. Later changes are not shown."
+)
+NEVER = "What you typed in To and Cc is not printed: mailctl never checked it."
+
+
+@pytest.mark.parametrize(
+    ("case", "note", "to"),
+    [
+        ("refused", NEVER, False),
+        ("empty", "", False),
+        ("saved, then refused", CHANGED, True),
+        ("opened, then stopped", CHANGED, True),
+        ("written, then failed", "", True),
+    ],
+)
+async def test_what_is_printed_of_to_and_cc(scene, case, note, to):
+    """DR96, and DR23. Break: print what stands in To, which may be a
+    password typed in the wrong place."""
+    typed = "hunter2"
+    refusals = {"refused": (SAVE_PLAN, 1), "empty": (SAVE_PLAN, 1)}
+    refusals |= {
+        "saved, then refused": (SAVE_PLAN, 2),
+        "written, then failed": (SAVE, 1),
+    }
+    method, nth = refusals.get(case, ("", 1))
+    drafting(
+        scene,
+        failures={method: [{**failure("append_failed"), "from": nth}]}
+        if method
+        else {},
+    )
+    app: Any = scene.app()
+
+    async def fails() -> None:
+        await pilot.press("ctrl+d")
+        await awake(pilot, app, ErrorScreen)
+        await pilot.press("escape")
+        await settle(pilot, lambda: app.screen is form)
+
+    async with app.run_test(size=SIZE) as pilot:
+        if case == "opened, then stopped":
+            form = await draft_open(pilot, app)
+
+        else:
+            form = await written(pilot, app)
+
+        if case == "empty":
+            await put(pilot, app, "to", "")
+
+        elif case == "saved, then refused":
+            await saved(pilot, app)
+
+        if case not in ("empty", "written, then failed"):
+            await put(pilot, app, "to", f"ann@shop.example, {typed}")
+
+        if case == "opened, then stopped":
+            app.client._process.kill()
+            await awake(pilot, app, StoppedScreen)
+            await pilot.press("q")
+
+        else:
+            await fails()
+            await pilot.press("ctrl+q")
+
+        await question_up(pilot, app, QuitScreen)
+        await pilot.press("d")
+        await ends(pilot, app)
+
+    said = app.last_words.splitlines()
+    leaked = typed in app.last_words
+    assert not leaked
+    assert [each for each in said if each in (CHANGED, NEVER)] == (
+        [note] if note else []
+    )
+    assert any(each.startswith("To: ") for each in said) is to
+    assert not [each for each in said if each.startswith("Cc: ")]
+    assert "Hello Ann" in app.last_words
+
+
+# ----------------------------------------------------------------------------
+async def test_a_draft_is_printed_whole(scene):
+    """DR108. Break: leave out the Bcc and the added header, which nothing
+    else has where the draft is gone."""
+    drafting(scene, failures={SAVE: [failure("append_failed")]})
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        form = await draft_open(pilot, app, 14)
+        await type_more(pilot, app, "x")
+        await pilot.press("ctrl+d")
+        await awake(pilot, app, ErrorScreen)
+        await pilot.press("escape")
+        await settle(pilot, lambda: app.screen is form)
+        await pilot.press("ctrl+q")
+        await question_up(pilot, app, QuitScreen)
+        await pilot.press("d")
+        await ends(pilot, app)
+
+    said = app.last_words.splitlines()
+    starts = ("To: ", "Bcc: ", "X-Order: 40 units", "Subject: ", "Hello Annx")
+    places = [
+        next(n for n, line in enumerate(said) if line.startswith(each))
+        for each in starts
+    ]
+    assert places == sorted(places)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("key", ["k", "d"])
+async def test_mail_says_what_became_of_it(scene, key):
+    """DR17 and DR20. Break: go back without a word."""
+    drafting(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        if key == "k":
+            await draft_open(pilot, app)
+            await type_more(pilot, app, "x")
+
+        else:
+            await written(pilot, app)
+
+        await pilot.press("escape")
+        await question_up(pilot, app, KeepScreen)
+        await pilot.press("d")
+
+        if key == "k":
+            await question_up(pilot, app, DeleteTooScreen)
+            assert "Keep the saved draft k" in flat(app)
+            await pilot.press("k")
+
+        await reach(pilot, app, MailScreen)
+        said = (
+            "The saved draft was kept, without your last changes."
+            if key == "k"
+            else "Your message was discarded."
+        )
+        await settle(pilot, lambda: app.screen.note_words == said)
+
+
+# ----------------------------------------------------------------------------
+async def test_deleting_a_changed_draft_from_its_form(scene):
+    """4.6, and 7.3's line on an earlier copy. Break: leave out that what was
+    written since goes too, or that another copy stays."""
+    drafting(
+        scene, draft_replaced={"removed": False, "reason": "draft_not_removed"}
+    )
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await draft_open(pilot, app)
+        await type_more(pilot, app, "x")
+        await saved(pilot, app)
+        await type_more(pilot, app, "y")
+        await app.run_action("screen.delete_draft")
+        await question_up(pilot, app, DeleteDraftScreen)
+        assert "What you wrote since it was saved is lost." in flat(app)
+        await pilot.press("Y")
+        await reach(pilot, app, MailScreen)
+        assert app.screen.note_words == (
+            "Draft deleted. An earlier copy is still there."
+        )
+
+
+# ----------------------------------------------------------------------------
+async def test_an_old_quit_question_goes_when_mailctl_does(scene):
+    """5.9. Break: leave the one that offers ``s``, which could save
+    nothing."""
+    drafting(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await written(pilot, app)
+        await pilot.press("ctrl+q")
+        old = await question_up(pilot, app, QuitScreen)
+        assert "and quit s" in flat(app)
+        app.client._process.kill()
+        await settle(
+            pilot,
+            lambda: (
+                isinstance(app.screen, QuitScreen) and app.screen is not old
+            ),
+        )
+        assert old not in app.screen_stack
+        await pilot.pause()
+        assert "mailctl stopped, so this can't be saved now." in flat(app)
+        assert "and quit s" not in flat(app)
+
+
+# ----------------------------------------------------------------------------
+async def test_a_save_to_quit_that_failed_over_the_keep_question(scene):
+    """Escape, Ctrl+Q, ``s``. Break: go back to the keep question, which
+    hides why nothing was saved."""
+    drafting(scene, failures={SAVE: [failure("append_failed")]})
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        form = await written(pilot, app)
+        await pilot.press("escape")
+        await question_up(pilot, app, KeepScreen)
+        await pilot.press("ctrl+q")
+        await question_up(pilot, app, QuitScreen)
+        await pilot.press("s")
+        await awake(pilot, app, ErrorScreen)
+        assert "The draft was not saved." in flat(app)
+        await pilot.press("escape")
+        await settle(pilot, lambda: app.screen is form)

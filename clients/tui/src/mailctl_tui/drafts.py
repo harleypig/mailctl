@@ -131,8 +131,8 @@ def holds_words(lost: dict) -> str:
         return ""
 
     ending = (
-        "It can't be sent from here. Ctrl+D saves a new draft without that, "
-        "which can."
+        "It can't be sent from here. Ctrl+D saves a draft you can send, "
+        "without that."
         if lost.get("sendable") is False
         else "It is sent as plain text, and this draft stays."
     )
@@ -466,7 +466,11 @@ class Memory:
 
 # ----------------------------------------------------------------------------
 def left_out_words(start: str, left: LeftOut, folder: str) -> str:
-    has = f" The draft that has it was left in {folder}." if left.key else ""
+    has = (
+        f" The earlier draft has that, and was left in {folder}."
+        if left.key
+        else ""
+    )
 
     return f"{start}: {listed(list(left.what))}.{has}"
 

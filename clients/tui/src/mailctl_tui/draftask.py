@@ -47,7 +47,9 @@ UNMARKED = "It is not marked as a draft, so it may be a message you received."
 
 
 class Question(Popup):
-    """A popup that takes no key for its first half second. Its words
+    """A popup that takes no key for its first half second; or, where it
+    can open under somebody typing, none but Escape until it has stood a
+    second without one (``rest``). Its words
     scroll where they are too long, so the buttons are always seen."""
 
     DEFAULT_CSS = """
@@ -89,6 +91,9 @@ class Question(Popup):
     @property
     def resting(self) -> bool:
         """Whether it still takes no key."""
+        if self.rest is not None:
+            return not self.rest.over
+
         return self.RESTS and (
             clock() - getattr(self, "opened_at", clock()) < QUESTION_REST
         )
@@ -197,7 +202,7 @@ class DeleteTooScreen(ForGood):
         super().__init__(
             "Delete the draft too?",
             lines,
-            (("keep", "Keep the stored draft  k"),),
+            (("keep", "Keep the saved draft  k"),),
         )
 
     # ------------------------------------------------------------------------
@@ -264,7 +269,7 @@ class WithoutScreen(Question):
             ),
             (
                 "without-stays",
-                f"The draft that has it stays in {short(folder)}.",
+                f"The earlier draft has that, and stays in {short(folder)}.",
             ),
         ]
 
@@ -272,7 +277,7 @@ class WithoutScreen(Question):
             lines.append(
                 (
                     "without-reach",
-                    "To reach them, type the address on the form.",
+                    "To write to that address, type it on the form.",
                 )
             )
 
@@ -290,6 +295,14 @@ class SentAlreadyScreen(Question):
     asks nothing, so it takes a key at once."""
 
     RESTS = False
+
+    # As wide as it is drawn, so that it is whole at 60x20.
+    DEFAULT_CSS = """
+    SentAlreadyScreen > Vertical {
+        width: 58;
+        max-width: 100%;
+    }
+    """
 
     SCREEN = DRAFT_SENT
     BINDINGS: ClassVar[list[BindingType]] = [*bindings(DRAFT_SENT)]

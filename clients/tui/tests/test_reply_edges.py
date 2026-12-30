@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 import test_delete
-from conftest import API_CHILD, SIZE, digest, reach, settle
+from conftest import API_CHILD, SIZE, awake, digest, reach, settle
 from mailctl_tui import replyform, replysend
 from mailctl_tui.app import PasswordScreen, StoppedScreen
 from mailctl_tui.draftask import KeepScreen
@@ -251,7 +251,7 @@ async def test_mailctl_stopped_says_text_is_kept_only_if_it_is(
     async with app.run_test(size=SIZE) as pilot:
         await reviewed(pilot, app)
         await pilot.press("y")
-        await reach(pilot, app, StoppedScreen)
+        await awake(pilot, app, StoppedScreen)
         assert ("is kept" in words(app.screen, "stands")) is kept
 
 
@@ -825,7 +825,7 @@ async def test_the_cursor_is_drawn_on_coming_back(
         if way == "gone":
             shown = " ".join(drawn(app).split())
             assert "! The message you are answering is gone" in shown
-            assert "in the terminal." in shown
+            assert "is gone. Ctrl+D saves your reply as a draft" in shown
 
 
 # ----------------------------------------------------------------------------
@@ -886,7 +886,7 @@ async def test_a_message_gone_while_writing(scene, size, code):
         assert len(scene.params(PLAN)) == asked
         await pilot.press("ctrl+q")
         await question_up(pilot, app, QuitScreen)
-        assert "prints your text" in " ".join(drawn(app).split())
+        assert "prints your text" in words(app.screen, "quit-risks")
         await pilot.press("d")
         await settle(pilot, lambda: not app.is_running)
 

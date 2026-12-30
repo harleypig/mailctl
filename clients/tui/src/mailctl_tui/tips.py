@@ -75,6 +75,7 @@ READ = "message read"
 REPLY_AS = "sent to an address to reply from"
 DRAFTS = "drafts listed"
 NO_DRAFT = "not on a draft"
+ON_DRAFT = "on a draft"
 HIDDEN = "folder hidden in webmail"
 CLOSED = "folder closed"
 BROKEN = "a filter broken"
@@ -380,6 +381,8 @@ class State:
 # The first that holds, and whose tip may still come, wins.
 STATES: tuple[State, ...] = (
     State(MAIL, (LIST_PANE, TREE_PANE), EMPTY, "mail", FIND),
+    State(MAIL, (LIST_PANE,), ON_DRAFT, "mail-list", EDIT),
+    State(MAIL, (READER_PANE,), ON_DRAFT, "mail-message", EDIT),
     State(MAIL, (LIST_PANE,), SEARCH, "mail-list", MOVE_ALL),
     State(MAIL, (LIST_PANE,), UNREAD, "mail-list", MOVING),
     State(MAIL, (READER_PANE,), READ, "mail-message", MARK_UNREAD),

@@ -5,7 +5,7 @@ of them (#544 - drafts in the TUI). DR numbers are those of
 from typing import Any
 
 import pytest
-from conftest import CAPABILITIES, reach, settle
+from conftest import CAPABILITIES, awake, reach, settle
 from draft_support import (
     DISCARD,
     DISCARD_PLAN,
@@ -17,9 +17,11 @@ from draft_support import (
     SEND_PLAN,
     SHOW,
     calls,
+    change,
     draft_open,
     drafting,
     failure,
+    flat,
     held,
     listed,
     on_row,
@@ -28,7 +30,7 @@ from draft_support import (
     under_title,
 )
 from mailctl_tui import tips
-from mailctl_tui.draftask import DeleteDraftScreen
+from mailctl_tui.draftask import DeleteDraftScreen, WithoutScreen
 from mailctl_tui.draftform import DraftScreen
 from mailctl_tui.folders import FolderNameScreen
 from mailctl_tui.frame import MenuList, MenuScreen
@@ -39,10 +41,12 @@ from mailctl_tui.replybox import ReplyText
 from mailctl_tui.replyform import ANOTHER, ReplyScreen
 from mailctl_tui.replysend import ReviewScreen
 from mailctl_tui.screens import MailScreen
+from mailctl_tui.tips import Turns
 from message_support import message_open
 from reply_support import (
     drawn,
     over,
+    put,
     question_up,
     start,
     value,
@@ -59,6 +63,19 @@ def highlighted(screen: MailScreen) -> int | None:
     key = screen.highlighted_key()
 
     return key[2] if key is not None else None
+
+
+# ----------------------------------------------------------------------------
+def listed_now(screen: MailScreen) -> set[int]:
+    return {each["uid"] for each in screen.listing["messages"]}
+
+
+# ----------------------------------------------------------------------------
+def uids_of(params: dict) -> list[int]:
+    """The messages a delete was asked for."""
+    found: Any = params.get("uids", params.get("uid"))
+
+    return found if isinstance(found, list) else [found]
 
 
 # ----------------------------------------------------------------------------
@@ -92,7 +109,7 @@ async def test_the_folder_offers_its_own_commands(scene):
         assert tips.DRAFTS in screen.tip_states()
         assert tips.EDIT in tips.LISTS["mail-list"]
 
-        for key in ("r", "R"):
+        for key in ("r", "R", "A"):
             await pilot.press(key)
             await pilot.pause()
             assert app.screen is screen
@@ -169,7 +186,8 @@ async def test_the_probe_is_silent(scene, code):
     async with app.run_test(size=SIZE) as pilot:
         screen = await listed(pilot, app)
         await settle(pilot, lambda: SHOW in scene.seen()["methods"])
-        await pilot.pause(0.1)
+        # Asked after the probe, so answered after it.
+        await on_row(pilot, app, 14)
         assert app.screen is screen
         assert "refused" not in screen.note_words
         assert not app.old_drafts
@@ -424,11 +442,9 @@ async def test_a_key_on_the_draft_just_saved_acts_at_once(scene):
     app: Any = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
-        screen = await listed(pilot, app, 15)
-        form = await message_open(pilot, app)
-        await pilot.press(
-            *"ann@shop.example", "tab", "tab", *"Second", "tab", *"words"
-        )
+        screen = await listed(pilot, app, 14)
+        form = await draft_open(pilot, app, 14)
+        await put(pilot, app, "subject", "Second")
         await saved(pilot, app)
         uid = form.stored.key[2]
         await pilot.press("escape")
@@ -536,10 +552,20 @@ async def test_an_older_mailctl(scene):
         await settle(pilot, lambda: not screen.busy)
         form = await message_open(pilot, app)
         form.query_one(ReplyText).insert("Hello")
+        # A popup first, though nothing was sent: only the TUI knew it.
         await pilot.press("ctrl+d")
-        await pilot.pause()
-        assert form.note_words == (
-            "Ctrl+D: this mailctl is too old to save drafts."
+        await awake(pilot, app, ErrorScreen)
+        assert "too old to save drafts. Update mailctl." in flat(app)
+        assert SAVE_PLAN not in scene.seen()["methods"]
+        await pilot.press("escape")
+        await settle(pilot, lambda: app.screen is form)
+        await pilot.press("ctrl+d")
+        await settle(
+            pilot,
+            lambda: (
+                form.note_words
+                == "Ctrl+D: this mailctl is too old to save drafts."
+            ),
         )
 
     assert DISCARD_PLAN not in scene.seen()["methods"]
@@ -580,7 +606,8 @@ async def test_the_list_after_the_form(scene):
         await draft_open(pilot, app)
         await pilot.press("escape")
         await reach(pilot, app, MailScreen)
-        await pilot.pause(0.1)
+        # The message there, asked for after any list.
+        await on_row(pilot, app, 14)
         assert len(scene.params(SEARCH)) == before
 
         await draft_open(pilot, app)
@@ -596,8 +623,7 @@ async def test_the_list_after_the_form(scene):
         await settle(pilot, lambda: app.screen.filled)
         app.screen.query_one(ReplyText).focus()
         await pilot.press("ctrl+s")
-        await reach(pilot, app, ReviewScreen)
-        await settle(pilot, lambda: app.screen.drawn)
+        await awake(pilot, app, ReviewScreen)
         await pilot.press("y")
         await over(pilot, app)
         await pilot.press("enter")
@@ -616,8 +642,10 @@ async def test_the_list_after_the_form(scene):
         await saved(pilot, app)
         await pilot.press("escape")
         await reach(pilot, app, MailScreen)
-        await pilot.pause(0.1)
-        assert len(scene.params(SEARCH)) == count
+        # One more read, which any by itself would have come before.
+        screen.search({"folder": "Drafts"})
+        await settle(pilot, lambda: screen.listing.get("folder") == "Drafts")
+        assert len(scene.params(SEARCH)) == count + 1
 
 
 # ----------------------------------------------------------------------------
@@ -630,7 +658,7 @@ async def test_an_earlier_copy_deleted_in_mail(scene):
         form = await draft_open(pilot, app, 16)
         await type_more(pilot, app)
         await saved(pilot, app)
-        assert "The draft that has it was left" in under_title(form)
+        assert "The earlier draft has that, and was left" in under_title(form)
         await pilot.press("escape")
         screen = app.mail_screen()
         await reach(pilot, app, MailScreen)
@@ -674,3 +702,284 @@ async def test_a_reply_and_a_message_list_the_save(scene):
         await saved(pilot, app)
         found = await listed_there()
         assert found[-1] == "Delete this draft..."
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("key", ["delete", "D"])
+async def test_a_new_draft_leaves_the_highlight_alone(scene, key):
+    """DR93. Break: put it on the draft just saved, so that the next key
+    deletes that one."""
+    drafting(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        screen = await listed(pilot, app, 14)
+        await message_open(pilot, app)
+        app.screen.query_one(ReplyText).insert("Hello")
+        await pilot.pause()
+        await pilot.press("escape")
+        await question_up(pilot, app)
+        await pilot.press("s")
+        await reach(pilot, app, MailScreen)
+        await settle(pilot, lambda: 21 in listed_now(screen))
+        await settle(pilot, lambda: not screen.busy)
+        assert highlighted(screen) == 14
+        await pilot.press(key)
+
+        if key == "D":
+            await question_up(pilot, app, DeleteDraftScreen)
+            assert calls(scene, DISCARD_PLAN)[-1]["uid"] == 14
+
+        else:
+            await settle(
+                pilot, lambda: "mail.delete.plan" in scene.seen()["methods"]
+            )
+            assert 14 in uids_of(scene.params("mail.delete.plan")[-1])
+
+    assert 21 in held(scene)
+
+
+# ----------------------------------------------------------------------------
+async def test_a_user_who_moved_on_is_left_where_they_are(scene):
+    """DR94: the list read again answers after Down. Break: take the
+    highlight to the saved draft under the next key."""
+    # The third: after the one the TUI starts with, and that of Drafts.
+    drafting(scene, hold=SEARCH, hold_from=3)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        screen = await listed(pilot, app, 14)
+        await draft_open(pilot, app, 14)
+        await type_more(pilot, app, "x")
+        await saved(pilot, app)
+        assert len(scene.params(SEARCH)) == 2
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
+        await settle(pilot, lambda: scene.seen().get("held") == SEARCH)
+        await pilot.press("down")
+        await settle(pilot, lambda: highlighted(screen) == 15)
+        scene.release()
+        await settle(pilot, lambda: 21 in listed_now(screen))
+        await settle(pilot, lambda: not screen.busy)
+        assert highlighted(screen) == 15
+        await pilot.press("delete")
+        await settle(
+            pilot, lambda: "mail.delete.plan" in scene.seen()["methods"]
+        )
+        assert 15 in uids_of(scene.params("mail.delete.plan")[-1])
+
+    assert 21 in held(scene)
+
+
+# ----------------------------------------------------------------------------
+async def test_a_list_not_read_again_forgets_the_draft(scene):
+    """Break: leave the move to the saved draft waiting for a later Ctrl+R,
+    by when the user is on another row."""
+    drafting(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        screen = await listed(pilot, app, 13)
+        await draft_open(pilot, app, 13)
+        await type_more(pilot, app, "x")
+        await saved(pilot, app)
+        count = len(scene.params(SEARCH)) + 1
+        change(
+            scene,
+            failures={
+                SEARCH: [
+                    {**failure("search_failed"), "from": count, "until": count}
+                ]
+            },
+        )
+        await pilot.press("escape")
+        await awake(pilot, app, ErrorScreen)
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
+        await on_row(pilot, app, 15)
+        await pilot.press("ctrl+r")
+        await settle(pilot, lambda: 21 in listed_now(screen))
+        await settle(pilot, lambda: not screen.busy)
+        assert highlighted(screen) == 15
+        assert screen.wants_row is None
+
+
+# ----------------------------------------------------------------------------
+async def test_opening_a_draft_says_where_the_highlight_is(scene):
+    """DR95. Break: go on holding back the keys after the user has had that
+    draft's form open."""
+    drafting(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        screen = await listed(pilot, app, 13)
+        change(scene, drafts_gone=[13])
+        await pilot.press("ctrl+r")
+        await settle(pilot, lambda: 13 not in listed_now(screen))
+        await settle(pilot, lambda: not screen.busy)
+        assert highlighted(screen) == 14
+        await pilot.press("e")
+        await reach(pilot, app, DraftScreen)
+        await settle(pilot, lambda: app.screen.filled)
+        await pilot.press("escape")
+        await reach(pilot, app, MailScreen)
+        await pilot.press("D")
+        await question_up(pilot, app, DeleteDraftScreen)
+        assert calls(scene, DISCARD_PLAN)[-1]["uid"] == 14
+
+
+# ----------------------------------------------------------------------------
+async def test_the_guard_holds_in_the_folder_for_drafts(scene):
+    """DR95's other side, #591 - a moved highlight. Break: turn the guard off
+    for the whole folder, since a draft just saved needs none."""
+    drafting(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        screen = await listed(pilot, app, 13)
+        change(scene, drafts_gone=[13])
+        await pilot.press("ctrl+r")
+        await settle(pilot, lambda: 13 not in listed_now(screen))
+        await settle(pilot, lambda: not screen.busy)
+        assert highlighted(screen) == 14
+        await pilot.press("D")
+        await settle(pilot, lambda: "highlight" in screen.note_words)
+        assert app.screen is screen
+        assert calls(scene, DISCARD_PLAN) == []
+        # The second press is meant for it.
+        await pilot.press("D")
+        await question_up(pilot, app, DeleteDraftScreen)
+        assert calls(scene, DISCARD_PLAN)[-1]["uid"] == 14
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("uid", [15, 16])
+async def test_a_copy_left_behind_holds_the_first_key_back(scene, uid):
+    """DR106. Break: waive the guard though the row the user was on is
+    listed still."""
+    drafting(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        screen = await listed(pilot, app, uid)
+        await draft_open(pilot, app, uid)
+        await type_more(pilot, app, "x")
+        await pilot.press("escape")
+        await question_up(pilot, app)
+        await pilot.press("s")
+
+        if uid == 15:
+            await question_up(pilot, app, WithoutScreen)
+            await pilot.press("y")
+
+        await reach(pilot, app, MailScreen)
+        await settle(pilot, lambda: {uid, 21} <= listed_now(screen))
+        await settle(pilot, lambda: not screen.busy)
+        assert highlighted(screen) == 21
+        await pilot.press("delete")
+        await settle(pilot, lambda: "highlight" in screen.note_words)
+        assert "mail.delete.plan" not in scene.seen()["methods"]
+        await pilot.press("delete")
+        await settle(
+            pilot, lambda: "mail.delete.plan" in scene.seen()["methods"]
+        )
+        assert 21 in uids_of(scene.params("mail.delete.plan")[-1])
+
+
+# ----------------------------------------------------------------------------
+async def test_a_draft_in_a_folder_it_is_not_kept_in(scene):
+    """DR101, by ``D``. Break: ask about the draft that has that number in
+    the folder mailctl keeps them in."""
+    drafting(scene, draft_shown={"folder": "Old drafts"})
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await listed(pilot, app)
+        await pilot.press("D")
+        await reach(pilot, app, ErrorScreen)
+        await pilot.pause()
+        shown = flat(app)
+        assert "Delete this draft" in shown
+        assert "Nothing was deleted. mailctl keeps drafts in" in shown
+        assert "Old drafts" in shown and "Drafts" in shown
+        assert "Delete moves it to the trash folder." in shown
+        await settle(pilot, lambda: "plan.discard" in scene.seen()["methods"])
+
+    assert DISCARD not in scene.seen()["methods"]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("old", [False, True])
+async def test_a_delete_is_of_the_row_it_was_pressed_on(scene, old):
+    """DR102. Break: read the highlight again once mailctl has answered."""
+    drafting(
+        scene,
+        hold=DISCARD_PLAN,
+        failures={DISCARD_PLAN: [{"code": -32601, "message": "no"}]}
+        if old
+        else {},
+    )
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        screen = await listed(pilot, app)
+        await pilot.press("D")
+        await settle(pilot, lambda: scene.seen().get("held") == DISCARD_PLAN)
+        await pilot.press("down")
+        await settle(pilot, lambda: highlighted(screen) == 14)
+        scene.release()
+
+        if old:
+            await reach(pilot, app, DeleteScreen)
+            assert uids_of(scene.params("mail.delete.plan")[-1]) == [13]
+
+            return
+
+        await question_up(pilot, app, DeleteDraftScreen)
+        await pilot.press("Y")
+        await settle(pilot, lambda: 13 not in listed_now(screen))
+
+    assert 14 in held(scene)
+
+
+# ----------------------------------------------------------------------------
+async def test_the_tip_of_a_draft_comes_first(scene):
+    """DR105. Break: leave it to its place in the list."""
+    drafting(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        screen = await listed(pilot, app)
+        screen.query_one("#messages").focus()
+        await pilot.pause()
+        app.turns.turn = Turns.PANE
+        app.action_show_tip()
+        await pilot.pause()
+        assert app.notice == "Tip: e opens this draft to go on writing."
+        screen.search({"folder": "INBOX"})
+        await settle(pilot, lambda: screen.listing.get("folder") != "Drafts")
+        seen = set()
+
+        for _ in range(20):
+            app.turns.turn = Turns.PANE
+            app.action_show_tip()
+            await pilot.pause()
+            seen.add(app.notice)
+
+        assert not [each for each in seen if "opens this draft" in each]
+
+
+# ----------------------------------------------------------------------------
+async def test_the_list_is_read_again_after_a_delete_from_the_form(scene):
+    """DR63. Break: read it only where the form saved something."""
+    drafting(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        screen = await listed(pilot, app)
+        await draft_open(pilot, app)
+        await app.run_action("screen.delete_draft")
+        await question_up(pilot, app, DeleteDraftScreen)
+        await pilot.press("Y")
+        await reach(pilot, app, MailScreen)
+        await settle(pilot, lambda: 13 not in listed_now(screen))

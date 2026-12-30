@@ -6,7 +6,7 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
-from conftest import SIZE, digest, reach, settle
+from conftest import SIZE, awake, digest, reach, settle
 from mailctl_tui import replysend
 from mailctl_tui.app import PasswordScreen, StoppedScreen
 from mailctl_tui.draftask import KeepScreen
@@ -263,7 +263,7 @@ async def collect_ends(scene, seen: dict[str, list[str]]) -> None:
                 await pilot.press("n")
                 await reach(pilot, app, MessageScreen)
                 app.client._process.kill()
-                await reach(pilot, app, StoppedScreen)
+                await awake(pilot, app, StoppedScreen)
                 seen[f"stopped, {name}"] = words_on(app.screen)
 
             await pilot.press("ctrl+q")

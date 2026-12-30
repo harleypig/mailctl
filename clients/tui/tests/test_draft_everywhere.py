@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import reach, settle
+from conftest import awake, reach, settle
 from draft_support import (
     PLAIN,
     SAVE,
@@ -44,6 +44,7 @@ from mailctl_tui.scroll import ScrollPane
 from message_support import ANN, fill_in, message_open
 from reply_support import drawn, over, question_up, title, words
 from test_wording import provider_words, words_on
+from textual.command import CommandList, CommandPalette
 from textual.widgets import Button, DataTable
 
 SIZE = (80, 24)
@@ -181,7 +182,7 @@ async def collect(scene) -> dict[str, list[str]]:
         await pilot.press("ctrl+d")
         await reach(pilot, app, ErrorScreen)
         seen["failed"] = words_on(app.screen)
-        await settle(pilot, lambda: not app.pause.still_deaf(), tries=400)
+        await settle(pilot, lambda: app.screen.rest.over, tries=400)
         await pilot.press("escape")
         await settle(pilot, lambda: app.screen is form)
 
@@ -195,7 +196,7 @@ async def collect(scene) -> dict[str, list[str]]:
             await settle(pilot, lambda: app.screen is form)
 
         app.client._process.kill()
-        await reach(pilot, app, StoppedScreen)
+        await awake(pilot, app, StoppedScreen)
         seen["stopped"] = words_on(app.screen)
 
     drafting(scene)
@@ -306,3 +307,57 @@ async def test_a_draft_through_the_real_api(tmp_path):
     (message,) = held["sent"]
     assert message.count(", and more") == 1
     assert message.count("The first text") == 1
+
+
+# ----------------------------------------------------------------------------
+async def found_by(pilot, app, asked: str) -> str:
+    """What the command palette shows for ``asked``."""
+    await pilot.press("ctrl+p")
+    await reach(pilot, app, CommandPalette)
+    await pilot.press(*("space" if each == " " else each for each in asked))
+    await settle(pilot, lambda: app.screen.query_one(CommandList).option_count)
+    await pilot.pause()
+
+    return flat(app)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("at", "asked", "named"),
+    [
+        ("form", "mail draft save", "Save as a draft"),
+        ("form", "mail draft discard", "Delete this draft..."),
+        ("form", "Delete this draft", "Delete this draft..."),
+        ("list", "mail draft show", "Edit draft..."),
+        ("list", "mail draft discard", "Delete this draft for good..."),
+        ("old", "mail delete --discard", "Delete for good..."),
+    ],
+)
+async def test_a_draft_in_the_palette(scene, at, asked, named):
+    """DR99. Break: show the command another folder's delete runs."""
+    drafting(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await listed(pilot, app)
+
+        if at == "form":
+            await draft_open(pilot, app)
+            # Ctrl+D has nothing to do, and is not listed, before that.
+            await type_more(pilot, app, "x")
+
+        elif at == "old":
+            app.old_drafts = True
+
+        shown = await found_by(pilot, app, asked)
+        assert named in shown
+
+        if at == "old":
+            assert "mail delete --discard" in shown
+
+        else:
+            assert "--discard" not in shown.replace(asked, "")
+
+        if asked == "Delete this draft":
+            await pilot.press("enter")
+            await question_up(pilot, app, DeleteDraftScreen)

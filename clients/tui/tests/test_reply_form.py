@@ -555,7 +555,7 @@ async def test_a_refused_plan_leaves_the_text(scene, code, row, focus):
 
             if code != "unforeseen":
                 said = words(app.screen, "error-then")
-                assert "Save its text elsewhere" in said
+                assert "Ctrl+D saves your reply as a draft" in said
 
             await pilot.press("escape")
             await reach(pilot, app, ReplyScreen)

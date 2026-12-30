@@ -4,7 +4,7 @@ to the form, the review and the outcome. Not a test module."""
 import copy
 from typing import Any
 
-from conftest import CAPABILITIES, MESSAGE, find, opened, reach, settle
+from conftest import CAPABILITIES, MESSAGE, awake, find, opened, reach, settle
 from mailctl_tui.draftask import KeepScreen, Question
 from mailctl_tui.replybox import ReplyText
 from mailctl_tui.replyform import ReplyScreen
@@ -146,8 +146,7 @@ async def write(pilot, app, text: str) -> None:
 async def review(pilot, app) -> None:
     """Ctrl+S on the form, and the review drawn."""
     await pilot.press("ctrl+s")
-    await reach(pilot, app, ReviewScreen)
-    await settle(pilot, lambda: app.screen.drawn)
+    await awake(pilot, app, ReviewScreen)
 
 
 # ----------------------------------------------------------------------------
