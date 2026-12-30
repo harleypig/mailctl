@@ -1,0 +1,35 @@
+$ mailctl mail reply 5 --text - --bcc eve@shop.example --header X-Tag=one --header X-Tag=two --dry-run
+exit: 0
+--- stdout
+Replying to message 5 in 'INBOX':
+  From:    user@example.com
+  To:      Ann Buyer <ann@shop.example>
+  Bcc:     eve@shop.example
+  Subject: Re: Quote for 40 units
+  X-Tag:   one
+  X-Tag:   two
+
+Hi Ann,
+
+40 units are 12.00 each.
+
+On Tue 03 Feb 2026 04:05, Ann Buyer wrote:
+> Could you quote 40 units?
+
+A copy will be kept in 'Sent'.
+The message is sent without its Bcc line, which only your copy has.
+Message 5 will be marked as answered.
+The reply goes to:
+  To:      Ann Buyer <ann@shop.example>
+  Bcc:     eve@shop.example
+[dry-run] would send this reply from user@example.com to 2 recipients; nothing was sent.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'INBOX', True)
+('fetch', (5,))
+('logout',)
+--- smtp calls

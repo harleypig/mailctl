@@ -168,3 +168,126 @@ def test_the_api_sends_a_new_message_as_planned(account, api, subject):
 
     assert password not in b"".join(api.lines)
     assert password not in api.close()[1]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("to_someone", [True, False])
+def test_bcc_is_delivered_and_only_the_senders_copy_says_so(
+    account, text, subject, to_someone
+):
+    """Also with nobody in To (#785 - Bcc and added headers). Red if the
+    Bcc address is not delivered to, or is anywhere in what the To address
+    gets."""
+    ann, eve = new_user(), new_user()
+    hidden = eve.encode()
+
+    result = account.run(
+        *("mail", "send", *(["--to", ann] if to_someone else [])),
+        *("--bcc", f"Eve Hidden <{eve}>", "--subject", subject),
+        *("--text", text, "--yes"),
+    )
+
+    assert (result.code, result.err) == (0, "")
+    assert f"Bcc:     Eve Hidden <{eve}>" in result.out
+
+    (hers,) = received(account, eve, subject)
+
+    assert message_from_bytes(hers)["Bcc"] is None
+
+    if to_someone:
+        (source,) = received(account, ann, subject)
+        arrived = message_from_bytes(source)
+
+        assert arrived["To"] == ann
+        assert arrived["Bcc"] is None
+        assert hidden not in source
+        assert b"Eve Hidden" not in source
+
+    else:
+        assert message_from_bytes(hers)["To"] is None
+
+    ((copy, _),) = held(account, SENT)
+
+    assert message_from_bytes(copy)["Bcc"] == f"Eve Hidden <{eve}>"
+
+
+# ----------------------------------------------------------------------------
+def test_added_headers_arrive_whole(account, text, subject):
+    """Red if the server or the folding changes a value (#785 - Bcc and
+    added headers)."""
+    ann = new_user()
+    link = f"<https://shop.example.test/{'x' * 300}?a=b>"
+    given = {
+        "X-Campaign": "für alle, " + "sehr lang " * 20 + "ende",
+        "List-Unsubscribe": link,
+        "Reply-To": "Zoë <zoe@example.test>",
+    }
+
+    result = account.run(
+        *("mail", "send", "--to", ann, "--subject", subject),
+        *("--text", text, "--yes"),
+        *(
+            word
+            for name, value in given.items()
+            for word in ("--header", f"{name}={value}")
+        ),
+    )
+
+    assert (result.code, result.err) == (0, "")
+
+    (source,) = received(account, ann, subject)
+    arrived = message_from_bytes(source, policy=email.policy.default)
+
+    assert {name: str(arrived[name]) for name in given} == given
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "header", ["X-Tag=a\r\nX-Evil: b", "X-Tag=a\rb", "Bcc=eve@example.test"]
+)
+def test_a_header_refused_sends_nothing(account, text, subject, header):
+    ann = new_user()
+    given = [
+        *("mail", "send", "--to", ann, "--subject", subject),
+        *("--text", text, "--yes"),
+    ]
+
+    with pytest.raises(SystemExit) as ended:
+        account.run(*given, "--header", header)
+
+    assert ended.value.code == 2
+    assert held(account, SENT) == []
+
+    # One that is taken shows the first had its time to arrive.
+    assert account.run(*given).code == 0
+    assert len(received(account, ann, subject)) == 1
+
+
+# ----------------------------------------------------------------------------
+def test_the_api_sends_to_bcc_with_headers(account, api, subject):
+    ann, eve = new_user(), new_user()
+
+    assert "result" in api.request("initialize")
+
+    plan = api.request(
+        "mail.send.plan",
+        {
+            **{"to": [ann], "bcc": [eve], "subject": subject, "text": TEXT},
+            "headers": ["X-Tag=a=b"],
+        },
+    )["result"]
+    result = api.request("mail.send.execute", {"plan_id": plan["plan_id"]})[
+        "result"
+    ]["result"]
+
+    assert result["recipients"] == [ann, eve]
+
+    (source,) = received(account, ann, subject)
+
+    assert message_from_bytes(source)["X-Tag"] == "a=b"
+    assert eve.encode() not in source
+    assert len(received(account, eve, subject)) == 1
+
+    ((copy, _),) = held(account, SENT)
+
+    assert message_from_bytes(copy)["Bcc"] == eve

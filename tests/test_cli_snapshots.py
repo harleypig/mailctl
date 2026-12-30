@@ -2055,6 +2055,14 @@ SCENARIOS = {
         ["mail", "reply", "10", "--text", "-", "--yes"],
         REPLIES,
     ),
+    # Bcc adds people; it does not stand in for the author.
+    "mail-reply-no-readable-recipient-bcc": (
+        [
+            *("mail", "reply", "10", "--text", "-"),
+            *("--bcc", "eve@shop.example", "--yes"),
+        ],
+        REPLIES,
+    ),
     "mail-reply-interrupted-sending": (
         [*REPLY, "--yes"],
         {**REPLIES, "stop": ("send", KeyboardInterrupt())},
@@ -2122,6 +2130,71 @@ SCENARIOS = {
     # What "$A, $B" becomes where the second is unset.
     "mail-send-empty-entry": (
         [*SEND, "--cc", "bob@shop.example, ", "--yes"],
+        REPLIES,
+    ),
+    # #785 - Bcc and added headers: Bob is in Cc too, so he is not in Bcc.
+    # What is sent names Eve nowhere, and the copy does.
+    "mail-send-bcc-headers-yes": (
+        [
+            *(*SEND, "--cc", "bob@shop.example"),
+            *("--bcc", "Eve <eve@shop.example>, bob@shop.example"),
+            *("--header", "Reply-To=Zoë <zoe@shop.example>"),
+            *("--header", "X-Campaign=für \u202ealle", "--yes"),
+        ],
+        REPLIES,
+    ),
+    "mail-send-bcc-headers-dry-json": (
+        [
+            *(*SEND, "--bcc", "eve@shop.example"),
+            *("--header", "X-Tag=a=b", "--dry-run", "--json"),
+        ],
+        REPLIES,
+    ),
+    "mail-send-bcc-only-dry": (
+        [
+            *("mail", "send", "--bcc", "eve@shop.example"),
+            *("--subject", "40 units", "--text", "-", "--dry-run"),
+        ],
+        REPLIES,
+    ),
+    # With no copy kept, nothing says a copy has the Bcc line. One person
+    # gets it, and where answers go is still said again at the end.
+    "mail-send-bcc-reply-to-no-copy": (
+        [
+            *("mail", "send", "--bcc", "eve@shop.example"),
+            *("--header", "Reply-To=Zoë <zoe@shop.example>"),
+            *("--subject", "40 units", "--text", "-", "--dry-run"),
+        ],
+        {**REPLIES, "folders": []},
+    ),
+    "mail-send-nobody": (
+        [
+            *("mail", "send", "--cc", "bob@shop.example"),
+            *("--subject", "40 units", "--text", "-", "--yes"),
+        ],
+        REPLIES,
+    ),
+    "mail-send-header-reserved": (
+        [*SEND, "--header", "bcc=eve@shop.example", "--yes"],
+        REPLIES,
+    ),
+    "mail-send-header-reserved-json": (
+        [*SEND, "--header", "Date=x", "--dry-run", "--json"],
+        REPLIES,
+    ),
+    "mail-send-header-family": (
+        [*SEND, "--header", "Content-Anything=x", "--yes"],
+        REPLIES,
+    ),
+    "mail-send-header-line-break": (
+        [*SEND, "--header", "X-Tag=a\r\nBcc: eve@shop.example", "--yes"],
+        REPLIES,
+    ),
+    "mail-reply-bcc-headers-dry": (
+        [
+            *(*REPLY, "--bcc", "eve@shop.example"),
+            *("--header", "X-Tag=one", "--header", "X-Tag=two", "--dry-run"),
+        ],
         REPLIES,
     ),
     "mail-send-no-options": (["mail", "send"], REPLIES),

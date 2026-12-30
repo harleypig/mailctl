@@ -3,6 +3,7 @@ the exit status of a process whose output cannot be written, and values that
 may be a password (#538, #541). Both keep the same promises.
 """
 
+import base64
 import os
 import subprocess
 import sys
@@ -267,6 +268,59 @@ def test_nothing_was_sent_is_said_once(message, told):
 
 
 MODES = [["--dry-run"], ["--yes"], ["--dry-run", "--json"]]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(
+    "given",
+    [
+        SENTINEL,
+        f"{SENTINEL}=",
+        f"content-{SENTINEL}=x",
+        f"X {SENTINEL}=a",
+        f"X-Tag={SENTINEL}\nBcc: eve@hidden.example",
+        f"X-Tag={SENTINEL}\rx",
+        f"Date={SENTINEL}",
+        f"Reply-To={SENTINEL}",
+    ],
+)
+def test_a_header_refused_exits_2_unquoted_before_anything_runs(
+    command, account, capfd, given, mode
+):
+    """Red if it is refused once the text is read or a server asked, which
+    exits 1, or if what was typed is repeated."""
+    with pytest.raises(SystemExit) as ended:
+        cli.main([*command, "--text", "-", "--header", given, *mode])
+
+    out, err = capfd.readouterr()
+
+    assert (ended.value.code, out) == (2, "")
+    assert "added header 1 " in err
+    assert SENTINEL not in err
+    assert ('"code": "added_header_invalid"' in err) is ("--json" in mode)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("ending", ["=", "==", "==="])
+def test_a_base64_password_given_as_a_header_is_refused_unquoted(
+    command, account, capfd, ending, mode
+):
+    """Red if it is taken as a header's name with ``=`` for its value, and
+    so mailed."""
+    secret = base64.b64encode(b"made up for this test").decode().rstrip("=")
+
+    with pytest.raises(SystemExit) as ended:
+        cli.main([*command, "--text", "-", "--header", secret + ending, *mode])
+
+    out, err = capfd.readouterr()
+    # Compared first, so that no failure prints it.
+    repeated = secret in out + err
+
+    assert not repeated
+    assert (ended.value.code, out) == (2, "")
+    assert "added header 1 has no value" in err
 
 
 # ----------------------------------------------------------------------------

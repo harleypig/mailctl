@@ -1,0 +1,26 @@
+$ mailctl mail send --bcc eve@shop.example --header Reply-To=Zoë <zoe@shop.example> --subject 40 units --text - --dry-run
+exit: 0
+--- stdout
+New message:
+  From:    user@example.com
+  Bcc:     eve@shop.example
+  Subject: 40 units
+  Reply-To: Zoë <zoe@shop.example>
+
+Hi Ann,
+
+40 units are 12.00 each.
+
+No copy will be kept: the account has no folder for sent mail that mailctl knows of. Name one with the sent_folder setting.
+The message is sent without its Bcc line.
+The message has no To or Cc.
+Answers to the message go to Zoë <zoe@shop.example>.
+[dry-run] would send this message from user@example.com to eve@shop.example; nothing was sent.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('logout',)
+--- smtp calls

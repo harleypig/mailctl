@@ -19,6 +19,7 @@ from .compose import (
     body_text,
     build_reply,
     given_recipients,
+    read_headers,
     read_reply_parts,
 )
 from .identities import (
@@ -134,6 +135,8 @@ def plan_reply(
     to_all: bool = False,
     to: Sequence[str] | None = None,
     cc: Sequence[str] | None = None,
+    bcc: Sequence[str] = (),
+    headers: Sequence[str] = (),
     quote: bool = True,
 ) -> ReplyPlan:
     """Plan a reply saying ``text`` to message ``uid`` of ``folder``.
@@ -148,14 +151,19 @@ def plan_reply(
 
     ``to`` and ``cc``, where given, take the place of whom the original
     would fill in, ``to_all`` included; each item is one address or several,
-    as :func:`compose.read_recipients` takes them. With ``quote`` false
-    ``text`` is the whole body, and is refused as empty where it is only the
-    quoted original.
+    as :func:`compose.read_recipients` takes them. ``bcc``, given the same
+    way, only adds to them. Each of ``headers`` is one to add, as
+    :func:`compose.read_headers` takes it. With ``quote`` false ``text`` is
+    the whole body, and is refused as empty where it is only the quoted
+    original.
 
     Refused before anything is read where ``text`` is blank, ``sender`` is
-    no address, a recipient given cannot be read, or ``to`` names nobody. An
-    error finding the folder for the copy is raised, so that a message never
-    goes out with its copy silently given up.
+    no address, a recipient or a header given cannot be read, or neither
+    ``to``, where given, nor ``bcc`` names anybody. Refused too where
+    ``to`` is not given and the original names nobody to answer, whoever is
+    in ``bcc``: the original would be marked as answered with nobody
+    answered. An error finding the folder for the copy is raised, so that a
+    message never goes out with its copy silently given up.
     """
     require_capability(session, "send")
 
@@ -166,11 +174,12 @@ def plan_reply(
         raise _text_empty()
 
     given = None if sender is None else read_sender(sender)
-    to_read, cc_read = given_recipients(to or (), cc or ())
+    to_read, cc_read, bcc_read = given_recipients(to or (), cc or (), bcc)
+    added = read_headers(headers)
 
-    if to is not None and not to_read:
+    if to is not None and not to_read and not bcc_read:
         raise MailctlError(
-            "the reply has nobody in its To",
+            "the reply has nobody in its To or Bcc",
             code="no_recipients",
             fields={"unreadable": ()},
         )
@@ -204,10 +213,20 @@ def plan_reply(
         to_all=to_all,
         to=None if to is None else to_read,
         cc=None if cc is None else cc_read,
+        bcc=bcc_read,
         text=text,
         quote=quote,
+        headers=added,
     )
-    goes_to = {person.key for person in (*message.to, *message.cc)}
+
+    if to is None and not message.to and not message.cc:
+        raise MailctlError(
+            "the message has nobody to go to",
+            code="no_recipients",
+            fields={"unreadable": message.unreadable},
+        )
+
+    goes_to = {recipient.lower() for recipient in message.recipients}
     header = next(
         (
             choice.header
@@ -230,7 +249,9 @@ def plan_reply(
         left_out=tuple(
             person
             for person in _left_out(parts, choices, message.to)
-            if to_all and cc is None and person.key != address.key
+            if to_all
+            and cc is None
+            and person.key not in {address.key, *goes_to}
         ),
     )
 

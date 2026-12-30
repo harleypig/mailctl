@@ -16,6 +16,7 @@ from .compose import (
     body_text,
     build_message,
     given_recipients,
+    read_headers,
 )
 from .identities import (
     FromChoice,
@@ -52,19 +53,22 @@ def plan_new_message(
     to: Sequence[str],
     subject: str,
     cc: Sequence[str] = (),
+    bcc: Sequence[str] = (),
+    headers: Sequence[str] = (),
     sender: str | None = None,
 ) -> NewMessagePlan:
     """Plan a message saying ``text``.
 
-    Each of ``to`` and ``cc`` is one address or several, as
-    :func:`compose.read_recipients` takes them. It is from ``sender``, a bare
-    address, where one is given, and otherwise from the mailbox's own;
-    neither is refused for what the host documents of it, as for a reply.
-    ``subject`` may be empty.
+    Each of ``to``, ``cc`` and ``bcc`` is one address or several, as
+    :func:`compose.read_recipients` takes them, and each of ``headers`` is
+    one to add, as :func:`compose.read_headers` takes it. It is from
+    ``sender``, a bare address, where one is given, and otherwise from the
+    mailbox's own; neither is refused for what the host documents of it, as
+    for a reply. ``subject`` may be empty.
 
-    Refused before anything is read where ``text`` is blank, an address
-    cannot be read, or To names nobody. An error finding the folder for the
-    copy is raised, as for a reply.
+    Refused before anything is read where ``text`` is blank, an address or
+    a header cannot be read, or neither To nor Bcc names anybody. An error
+    finding the folder for the copy is raised, as for a reply.
     """
     require_capability(session, "send")
 
@@ -75,11 +79,12 @@ def plan_new_message(
         raise MailctlError("the message has no text", code="text_empty")
 
     given = None if sender is None else read_sender(sender)
-    to_read, cc_read = given_recipients(to, cc)
+    to_read, cc_read, bcc_read = given_recipients(to, cc, bcc)
+    added = read_headers(headers)
 
-    if not to_read:
+    if not to_read and not bcc_read:
         raise MailctlError(
-            "the message has nobody in its To",
+            "the message has nobody in its To or Bcc",
             code="no_recipients",
             fields={"unreadable": ()},
         )
@@ -87,7 +92,13 @@ def plan_new_message(
     account = send_as_addresses(session, config)
     address = given or own_sender(account)
     message = build_message(
-        address, to_read, cc=cc_read, subject=subject, text=text
+        address,
+        to_read,
+        cc=cc_read,
+        bcc=bcc_read,
+        subject=subject,
+        text=text,
+        headers=added,
     )
 
     return NewMessagePlan(

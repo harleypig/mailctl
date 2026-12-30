@@ -55,21 +55,25 @@
   is refused, since `\Seen` and `\Flagged` are set by name and no other
   system flag is.
 * `mail reply` **sends the message once, and never tries again by itself.** It
-  shows the whole message first — who it is from and to, the subject, and all
-  of the text — with the folder its copy goes to and whether the original
-  will be marked as answered. Then `--dry-run` stops, or you confirm. If the
-  copy or the mark then fails, it says that the message was sent and what
-  went wrong, and exits 0, so a script that repeats a failed command does not
-  send it twice. If the connection is lost before the server answers, it says
-  the message may have been sent and exits 5, not 0: do not repeat the command
-  before checking with the recipient. Press Ctrl-C while it is sending, and it
-  says the message may have been sent; press it after the server took the
-  message, and it says the message was sent, but not whether the copy was kept
-  or the original marked. It is refused, with nothing sent, where the review
-  cannot be written out, where `--text` names a file this run reads the
-  password from, where `--as-recipient` finds no header saying which
-  address the message was sent to, and where any `--to` or `--cc` address
-  cannot be read, rather than sent to the others.
+  shows the whole message first — who it is from and to, anyone in Bcc, the
+  subject, each header you add, and all of the text — with the folder its copy
+  goes to and whether the original will be marked as answered. Then
+  `--dry-run` stops, or you confirm. If the copy or the mark then fails, it
+  says that the message was sent and what went wrong, and exits 0, so a script
+  that repeats a failed command does not send it twice. If the connection is
+  lost before the server answers, it says the message may have been sent and
+  exits 5, not 0: do not repeat the command before checking with the
+  recipient. Press Ctrl-C while it is sending, and it says the message may
+  have been sent; press it after the server took the message, and it says the
+  message was sent, but not whether the copy was kept or the original marked.
+  It is refused, with nothing sent, where the review cannot be written out,
+  where `--text` names a file this run reads the password from, where
+  `--as-recipient` finds no header saying which address the message was sent
+  to, where a `--header` holds a line break or is one only mailctl or a mail
+  server may write, where nobody would be in the reply's To or Cc, whoever is
+  in `--bcc`, and where any `--to`, `--cc`, or `--bcc` address cannot be read,
+  rather than sent to the others. mailctl never writes a `--bcc` address in
+  the message it sends: only the review and your own copy name it.
 * `mail send` **makes the same promises for a new message**, apart from those
   about the original.
 * `mail move` and `mail delete` act on **only the messages you name by

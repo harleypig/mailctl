@@ -6,7 +6,8 @@ exit: SystemExit(2)
 usage: mailctl mail reply [-h] [--verbose] [--debug] [--dry-run] [--yes]
                           [--json] [--folder FOLDER] [--uidvalidity N]
                           --text FILE|- [--from ADDRESS | --as-recipient]
-                          [--to ADDRESS] [--cc ADDRESS | --all] [--no-quote]
+                          [--to ADDRESS] [--cc ADDRESS | --all]
+                          [--bcc ADDRESS] [--header NAME=VALUE] [--no-quote]
                           uid
 mailctl mail reply: error: argument --as-recipient: not allowed with argument --from
 

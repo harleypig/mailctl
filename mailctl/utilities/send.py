@@ -134,7 +134,9 @@ class Message(Protocol):
     Every address is bare, already checked, and safe to give a server;
     ``recipients`` holds each once. ``unreadable`` is any recipient left
     out because it could not be read. ``as_bytes`` is the whole message,
-    ASCII with CRLF line ends. ``answers`` is the message it replies to,
+    ASCII with CRLF line ends, and ``copy_bytes`` the same as its sender
+    keeps it, which may name a recipient the message sent must not.
+    ``answers`` is the message it replies to,
     None where it is no reply or the original was not read from a folder.
     """
 
@@ -151,6 +153,8 @@ class Message(Protocol):
     def answers(self) -> Original | None: ...
 
     def as_bytes(self) -> bytes: ...
+
+    def copy_bytes(self) -> bytes: ...
 
 
 @dataclass(frozen=True)
@@ -219,6 +223,7 @@ class SendPlan:
 
     ``sender`` is the address the server is told it comes from,
     ``recipients`` everyone it goes to, and ``source`` its exact bytes.
+    ``kept`` is what the copy holds: ``source``, and who is in Bcc.
     ``unreadable`` is who it will not go to, for a front-end to show before
     asking: untrusted text, never sent. ``copy`` is where a copy
     will go, or why none will be kept, and ``answered`` which message will
@@ -228,6 +233,7 @@ class SendPlan:
     sender: str
     recipients: tuple[str, ...]
     source: bytes
+    kept: bytes
     unreadable: tuple[str, ...] = ()
     copy: CopyPlan = CopyPlan()
     answered: AnsweredPlan = AnsweredPlan()
@@ -311,6 +317,7 @@ def plan_send(
         _envelope_sender(message),
         message.recipients,
         message.as_bytes(),
+        message.copy_bytes(),
         message.unreadable,
         copy or CopyPlan(),
         _plan_answered(session, message),
@@ -379,7 +386,7 @@ def _keep_copy(session: Session, plan: SendPlan) -> CopyResult:
         return CopyResult(False, folder, reason)
 
     try:
-        session.transport.append_message(folder, plan.source, [SEEN])
+        session.transport.append_message(folder, plan.kept, [SEEN])
 
     except Exception as error:
         told = _copy_error(folder, error)

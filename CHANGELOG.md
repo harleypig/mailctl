@@ -79,6 +79,15 @@ FEATURES:
   statuses, the same `--from`, and the same refusals. An address mailctl
   cannot read stops the message, with the new error code
   `recipient_unreadable`, rather than being left out of it.
+* **`--bcc` and `--header` on `mail send` and `mail reply`** ([#785]).
+  `--bcc ADDRESS` sends the message to someone it does not name; only the copy
+  kept for you does. A new message can go to `--bcc` alone, without `--to`.
+  `--header 'NAME=VALUE'` adds a header, such as `Reply-To`; one that mailctl
+  or a mail server writes, or a value with a line break, is refused with exit
+  status 2 and the new error code `added_header_invalid`. What you confirm
+  shows both. On a reply, `--bcc` adds people and never stands in for whom it
+  answers. In the API they are `bcc` and `headers`, for `mail.send.plan` and
+  `mail.reply.plan`, and every plan from those two now has both.
 * **The API can send a new message too: `mail.send.plan` and
   `mail.send.execute`** ([#541]). See *Sending a new message* in
   [docs/API.md][api].
@@ -3157,6 +3166,7 @@ NOTES:
 [#540]: https://github.com/harleypig/mailctl/issues/540
 [#541]: https://github.com/harleypig/mailctl/issues/541
 [#542]: https://github.com/harleypig/mailctl/issues/542
+[#785]: https://github.com/harleypig/mailctl/issues/785
 [#747]: https://github.com/harleypig/mailctl/issues/747
 [#503]: https://github.com/harleypig/mailctl/issues/503
 [#502]: https://github.com/harleypig/mailctl/issues/502

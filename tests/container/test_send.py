@@ -189,7 +189,7 @@ def test_a_send_leaves_one_read_copy_in_the_sent_folder(
     result = send_and_copy(made)
 
     assert result.copy == send.CopyResult(True, folder, "")
-    assert held(account, folder) == [(made.as_bytes(), (b"\\Seen",))]
+    assert held(account, folder) == [(made.copy_bytes(), (b"\\Seen",))]
     assert held(account, "INBOX") == []
     assert delivered(account.server, recipient, made.subject)
 

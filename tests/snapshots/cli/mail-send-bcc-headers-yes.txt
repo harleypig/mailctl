@@ -1,0 +1,38 @@
+$ mailctl mail send --to Ann Buyer <ann@shop.example> --subject 40 units --text - --cc bob@shop.example --bcc Eve <eve@shop.example>, bob@shop.example --header Reply-To=Zoë <zoe@shop.example> --header X-Campaign=für ‮alle --yes
+exit: 0
+--- stdout
+New message:
+  From:    user@example.com
+  To:      Ann Buyer <ann@shop.example>
+  Cc:      bob@shop.example
+  Bcc:     Eve <eve@shop.example>
+  Subject: 40 units
+  Reply-To: Zoë <zoe@shop.example>
+  X-Campaign: für \u202ealle
+
+Hi Ann,
+
+40 units are 12.00 each.
+
+A copy will be kept in 'Sent'.
+The message is sent without its Bcc line, which only your copy has.
+The message goes to:
+  To:      Ann Buyer <ann@shop.example>
+  Cc:      bob@shop.example
+  Bcc:     Eve <eve@shop.example>
+Answers to the message go to Zoë <zoe@shop.example>.
+Sent from user@example.com to 3 recipients.
+Kept a copy in 'Sent'.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('append', 'Sent', b'From: user@example.com\r\nTo: Ann Buyer <ann@shop.example>\r\nCc: bob@shop.example\r\nBcc: Eve <eve@shop.example>\r\nSubject: 40 units\r\nDate: <DATE>\r\nMessage-ID: <<ID>@example.com>\r\nReply-To: =?utf-8?q?Zo=C3=AB?= <zoe@shop.example>\r\nX-Campaign: =?utf-8?b?ZsO8ciDigK5hbGxl?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset="utf-8"\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHi Ann,\r\n\r\n40 units are 12.00 each.\r\n', (b'\\Seen',))
+('logout',)
+--- smtp calls
+('connect', 'mail.example.com', 465)
+('login',)
+('send', 'user@example.com', ('ann@shop.example', 'bob@shop.example', 'eve@shop.example'), b'From: user@example.com\r\nTo: Ann Buyer <ann@shop.example>\r\nCc: bob@shop.example\r\nSubject: 40 units\r\nDate: <DATE>\r\nMessage-ID: <<ID>@example.com>\r\nReply-To: =?utf-8?q?Zo=C3=AB?= <zoe@shop.example>\r\nX-Campaign: =?utf-8?b?ZsO8ciDigK5hbGxl?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset="utf-8"\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHi Ann,\r\n\r\n40 units are 12.00 each.\r\n')
+('close',)

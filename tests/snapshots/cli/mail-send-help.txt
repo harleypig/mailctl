@@ -2,7 +2,8 @@ $ mailctl mail send --help
 exit: SystemExit(0)
 --- stdout
 usage: mailctl mail send [-h] [--verbose] [--debug] [--dry-run] [--yes]
-                         [--json] --to ADDRESS [--cc ADDRESS]
+                         [--json] [--to ADDRESS] [--cc ADDRESS]
+                         [--bcc ADDRESS] [--header NAME=VALUE]
                          --subject SUBJECT --text FILE|- [--from ADDRESS]
 
 Send a new plain-text message, one that is not a reply ('mail reply' sends
@@ -14,32 +15,38 @@ status, read the error before running it again: the message may have been
 sent.
 
 options:
-  -h, --help         show this help message and exit
-  --verbose, -v      step-by-step progress
-  --debug            show a full traceback on failure (never prints
-                     credentials)
-  --to ADDRESS       who it goes to: an address, with or without a name ('Ann
-                     Buyer <ann@example.com>'), or several separated by
-                     commas; repeatable
-  --cc ADDRESS       who gets a copy, given as for --to; everyone who gets the
-                     message sees these addresses
-  --subject SUBJECT  the subject; '' sends the message without one
-  --text FILE|-      the file holding your text, or '-' to read it from
-                     standard input; if that is a pipe or a file, you cannot
-                     be asked to confirm, so add --yes or --dry-run
-  --from ADDRESS     the address to send from, without a display name;
-                     default: your mailbox's own
+  -h, --help           show this help message and exit
+  --verbose, -v        step-by-step progress
+  --debug              show a full traceback on failure (never prints
+                       credentials)
+  --to ADDRESS         who it goes to: an address, with or without a name
+                       ('Ann Buyer <ann@example.com>'), or several separated
+                       by commas; repeatable; required unless --bcc is given
+  --cc ADDRESS         who gets a copy, given as for --to; everyone who gets
+                       the message sees these addresses
+  --bcc ADDRESS        who gets the message without being named in it, given
+                       as for --to; the copy kept for you does name them
+  --header NAME=VALUE  a header to add to the message, such as
+                       'Organization=Example Ltd'; repeatable. A header that
+                       mailctl or a mail server writes, such as Date, is
+                       refused
+  --subject SUBJECT    the subject; '' sends the message without one
+  --text FILE|-        the file holding your text, or '-' to read it from
+                       standard input; if that is a pipe or a file, you cannot
+                       be asked to confirm, so add --yes or --dry-run
+  --from ADDRESS       the address to send from, without a display name;
+                       default: your mailbox's own
 
 connection:
   the options naming the server, the account, and its password are taken
   here too; 'mailctl help connection' lists them
 
 safety:
-  --dry-run          show the whole message and what sending it would do; send
-                     nothing
-  --yes              skip confirmation prompts
-  --json             with --dry-run, print the plan as a JSON document, and
-                     nothing else on stdout; refused without --dry-run
+  --dry-run            show the whole message and what sending it would do;
+                       send nothing
+  --yes                skip confirmation prompts
+  --json               with --dry-run, print the plan as a JSON document, and
+                       nothing else on stdout; refused without --dry-run
 
 --- stderr
 

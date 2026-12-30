@@ -95,25 +95,30 @@ exit status. `server probe --json` prints its own versioned document (see
     `null`; `documented` what the mail host's documentation says of sending as
     it, `allowed`, `needs_host_setting`, `not_allowed`, or `undocumented`; and
     `reference` the page saying so.
-  * `to` and `cc` are whom it goes to. `unreadable` is the recipients left out
-    because their address cannot be read, with `unreadable_in`, a list in the
-    same order saying whether each would have been in `to` or `cc`. `left_out`
-    is whom `--all` left out of `cc` only because a delivery header, such as
-    `Envelope-to`, says that the original was sent to them; an address in
-    `send_as`, or the one the reply is from, is not listed.
+  * `to` and `cc` are whom it goes to. `bcc` is who else gets the reply,
+    without being named in the message sent. `unreadable` is the recipients
+    left out because their address cannot be read, with `unreadable_in`, a
+    list in the same order saying whether each would have been in `to` or
+    `cc`. `left_out` is whom `--all` left out of `cc` only because a delivery
+    header, such as `Envelope-to`, says that the original was sent to them; an
+    address in `send_as`, or the one the reply is from, is not listed.
     `reply_to_unreadable` is `true` where the original asks for replies at an
     address mailctl cannot read, so that the reply goes to its From instead,
     and `only_to_self` where every recipient is one of your own addresses.
-    `author`, `to`, `cc`, and `left_out` are lists of `{"name", "address"}`.
+    `author`, `to`, `cc`, `bcc`, and `left_out` are lists of
+    `{"name", "address"}`.
+  * `headers` is the headers added with `--header`, in order, each
+    `{"name", "value"}`.
   * `copy` is `{"folder", "reason"}` and `answered` `{"reason"}`: a `reason`
     of `null` means the copy will be kept, or the original marked; any other
     value says why not.
   * `changes` is always `true`, since a reply always has something to send.
     The dry run itself sends nothing.
-* A `mail send` plan holds `from`, `from_choices`, `to`, `cc`, `subject`,
-  `body`, and `copy`, each as in a `mail reply` plan. `header` is always
-  `null`, `subject` is `""` where there is none, and `changes` is always
-  `true`.
+* A `mail send` plan holds `from`, `from_choices`, `to`, `cc`, `bcc`,
+  `subject`, `headers`, `body`, and `copy`, each as in a `mail reply` plan.
+  `header` in `from` and `from_choices` is always `null`. `to` is empty only
+  where `bcc` is not, `subject` is `""` where there is none, and `changes` is
+  always `true`.
 * A `mail move` plan holds `folder`, `uidvalidity`, `destination`, and
   `message`, the one message, as in `search`; with several UIDs, `count`
   and `messages` take the place of `message`. A `mail delete` plan holds
@@ -204,7 +209,7 @@ the error line.
 |--------|-------|
 | 0 | done, including "nothing to change"; for `mail send` and `mail reply`, the message was sent, or it was a dry run, or you answered no; if the copy or the mark failed after sending, stderr says so |
 | 1 | a failure or a refusal, with the reason on stderr (one JSON line under `--json`) |
-| 2 | the command line was rejected before anything ran — an unknown command or option, a value that cannot be read, `--no-subscribe` without `--create-folder`; the usage and the reason are text, and under `--json` one coded JSON line follows them |
+| 2 | the command line was rejected before anything ran — an unknown command or option, a value that cannot be read, `--no-subscribe` without `--create-folder`, a `--header` that cannot be added to a message; the usage and the reason are text, and under `--json` one coded JSON line follows them |
 | 3, 4 | `server baseline check` only: informational, or serious, drift |
 | 5 | `mail send` and `mail reply` only: the message may have been sent, and the command could not finish; stderr says what is known |
 | 130 | interrupted |

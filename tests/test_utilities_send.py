@@ -269,15 +269,18 @@ def test_a_session_without_mail_plans_no_copy():
 
 
 # ----------------------------------------------------------------------------
-def test_the_copy_is_the_bytes_sent_marked_read_and_made_once(session):
+def test_the_copy_is_the_senders_own_marked_read_and_made_once(session):
+    """Red if the copy is the bytes sent, which lack Bcc, or the bytes sent
+    are the copy."""
     copy = send.CopyPlan(SENT, "")
 
     result = send.execute_send(session, send.plan_send(session, MESSAGE, copy))
 
     assert result.copy == send.CopyResult(True, SENT, "")
     assert session.connection.appended == [
-        (SENT, MESSAGE.as_bytes(), ("\\Seen",))
+        (SENT, MESSAGE.copy_bytes(), ("\\Seen",))
     ]
+    assert session.connection.sent == [(ME, (ANN, BOB), MESSAGE.as_bytes())]
     assert session.opened == (SEND, MAIL)
 
 
