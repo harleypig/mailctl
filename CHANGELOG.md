@@ -91,6 +91,21 @@ FEATURES:
 * **The API can send a new message too: `mail.send.plan` and
   `mail.send.execute`** ([#541]). See *Sending a new message* in
   [docs/API.md][api].
+* **Save a message and finish it later: `mailctl mail draft`** ([#543]).
+  `save` puts it in your drafts folder, where your other mail programs see it;
+  `show` reads a draft back, whichever program wrote it; `send` sends one, once,
+  and removes it; and `discard` deletes one for good. Saving again with
+  `--replace` leaves one copy, and `--answers` saves a reply. An earlier copy
+  is removed only once the new one is seen in the folder, and a draft holding
+  something mailctl cannot keep, such as an attached file, is never removed by
+  a save or a send. If the draft cannot be removed after it was sent, mailctl
+  says that the message was sent, and exits 0. The `drafts_folder` setting
+  names the folder where your mail server marks none. In the API these are
+  `mail.draft.show`, `mail.draft.save`, `mail.draft.send`, and
+  `mail.draft.discard`: see *Drafts* in [docs/API.md][api]. The new error codes
+  are in [docs/ERROR-CODES.md][codes].
+* **`--header` refuses a name that starts with `X-Mailctl-`** ([#543]), which
+  mailctl keeps for its own notes in a draft.
 * **`mail view --json`, and the API's `mail.view`, say which address a
   message was sent to** ([#539]), in `sent_to`, so a program can offer to
   reply from it.
@@ -3166,6 +3181,7 @@ NOTES:
 [#540]: https://github.com/harleypig/mailctl/issues/540
 [#541]: https://github.com/harleypig/mailctl/issues/541
 [#542]: https://github.com/harleypig/mailctl/issues/542
+[#543]: https://github.com/harleypig/mailctl/issues/543
 [#785]: https://github.com/harleypig/mailctl/issues/785
 [#747]: https://github.com/harleypig/mailctl/issues/747
 [#503]: https://github.com/harleypig/mailctl/issues/503

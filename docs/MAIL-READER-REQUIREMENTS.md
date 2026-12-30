@@ -127,7 +127,7 @@ Marks: `[built]` built, `[partial]` partly built, `[—]` not built;
 * SHOULD — **Forward**: forward a message, inline or attached. Common practice; [RFC 1820 §3.5][1820] `[—]` `[planned]`
 * SHOULD — **Submission over TLS**: send through the submission port with TLS. [RFC 8314 §3.3][8314-3.3] `[built]`
 * SHOULD — **Read receipts**: send a read receipt only with the user's consent. [RFC 8098 §2.1][8098-2.1] `[—]` `[out]`
-* MAY — **Drafts**: save an unfinished message and resume it. `[—]` `[planned]`
+* MAY — **Drafts**: save an unfinished message and resume it. `[partial]` `[planned]`
 * MAY — **Signatures**: add a signature block. `[—]` `[planned]`
 * MAY — **Attach files**: attach files to an outgoing message. `[—]` `[planned]`
 

@@ -1,0 +1,75 @@
+$ mailctl mail draft send 1 --dry-run --json
+exit: 0
+--- stdout
+{
+  "version": 2,
+  "plan": {
+    "command": "mail draft send",
+    "changes": true,
+    "folder": "Drafts",
+    "uid": 1,
+    "uidvalidity": 1727000000,
+    "from": {
+      "address": "user@example.com",
+      "own": true,
+      "configured": true,
+      "header": null,
+      "documented": "allowed",
+      "reference": "https://docs.mxroute.com/docs/troubleshooting/smtp-rejections.html"
+    },
+    "to": [
+      {
+        "name": "Ann",
+        "address": "ann@shop.example"
+      }
+    ],
+    "cc": [],
+    "bcc": [
+      {
+        "name": "",
+        "address": "eve@shop.example"
+      }
+    ],
+    "subject": "Re: Quote",
+    "headers": [
+      {
+        "name": "X-Tag",
+        "value": "a"
+      }
+    ],
+    "body": "Forty.\n",
+    "in_reply_to": "<q1@shop.example>",
+    "references": [],
+    "answers": null,
+    "copy": {
+      "folder": "Sent",
+      "reason": null
+    },
+    "answered": {
+      "reason": "original_unknown"
+    },
+    "draft": {
+      "reason": null
+    },
+    "lost": {
+      "any": false,
+      "sendable": true,
+      "attachments": [],
+      "unreadable": [],
+      "formatting": false,
+      "characters": false,
+      "headers": []
+    }
+  }
+}
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'Drafts', True)
+('fetch', (1,))
+('select_folder', 'Sent', True)
+('search', [['HEADER', 'Message-ID', '<d1@example.com>']])
+('logout',)

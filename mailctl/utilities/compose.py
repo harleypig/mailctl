@@ -110,7 +110,8 @@ RESERVED_HEADERS = frozenset(
 )
 
 # Every other header that begins so is refused too.
-RESERVED_FAMILIES = ("ARC-", "Content-", "Resent-")
+# The last is mailctl's own, for what it keeps in a draft.
+RESERVED_FAMILIES = ("ARC-", "Content-", "Resent-", "X-Mailctl-")
 
 # Spacing, and what would end a header line or is no character at all.
 SPACING = re.compile("[\x00-\x20\x7f-\x9f\u2028\u2029]+")
@@ -562,7 +563,17 @@ class OutgoingMessage:
         return self._written(self.bcc)
 
     # ------------------------------------------------------------------------
-    def _written(self, bcc: tuple[Address, ...] = ()) -> bytes:
+    def draft_bytes(self, notes: Iterable[tuple[str, str]] = ()) -> bytes:
+        """The message as a draft holds it: :meth:`copy_bytes`, with
+        ``notes``, headers mailctl writes for itself. Never to be sent."""
+        return self._written(self.bcc, notes)
+
+    # ------------------------------------------------------------------------
+    def _written(
+        self,
+        bcc: tuple[Address, ...] = (),
+        notes: Iterable[tuple[str, str]] = (),
+    ) -> bytes:
         fields = (
             ("From", _address_list([self.sender])),
             ("To", _address_list(self.to)),
@@ -574,6 +585,7 @@ class OutgoingMessage:
             ("In-Reply-To", self.in_reply_to),
             ("References", " ".join(self.references)),
             *((header.name, header.encoded) for header in self.headers),
+            *notes,
             ("MIME-Version", "1.0"),
             ("Content-Type", 'text/plain; charset="utf-8"'),
             ("Content-Transfer-Encoding", "quoted-printable"),

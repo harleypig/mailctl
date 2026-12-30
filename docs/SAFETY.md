@@ -6,7 +6,8 @@
   `filter rename`; the list of matching messages for `filter apply`; each
   message's flags and what would change for `mail mark`; the messages and
   where they would go for `mail move` and `mail delete`; the whole message,
-  and what else sending it would do, for `mail send` and `mail reply`; the
+  and what else sending it would do, for `mail send`, `mail reply`, and `mail
+  draft send`; the draft, for `mail draft save` and `mail draft discard`; the
   file that would have been written for `filterset backup`; the folders that
   would move, and the diff, for `folder rename`; each proposed change, and the
   diff, for `filter optimize`.
@@ -76,6 +77,24 @@
   the message it sends: only the review and your own copy name it.
 * `mail send` **makes the same promises for a new message**, apart from those
   about the original.
+* `mail draft save` **never loses the earlier copy of a draft**. With
+  `--replace` it adds the new copy, reads it back from the folder, and only
+  then removes the earlier one, so a failure leaves two copies, not none. It
+  does not ask to confirm.
+* **Only the one draft is ever removed, by its UID**, by `mail draft save
+  --replace`, `mail draft send`, and `mail draft discard`. Each checks first
+  that the server has not renumbered the folder. Mail another program marked
+  as deleted there is left alone, and where the server cannot promise that,
+  mailctl removes nothing and says so.
+* **A draft that holds something mailctl cannot keep**, such as an attached
+  file or formatting, is not removed by saving over it or by sending it. `mail
+  draft discard` deletes any draft for good, once you confirm.
+* `mail draft send` **makes the same promises as `mail reply`**, and builds the
+  message from the draft's fields, checked as those of `mail send` are, so
+  nothing another program stored in the draft is sent without being shown. It
+  looks for the draft again just before sending, and refuses one that has gone
+  or that your sent folder already has. If removing the draft then fails, it
+  says that the message was sent and the draft is still there, and exits 0.
 * `mail move` and `mail delete` act on **only the messages you name by
   UID**. Each shows them first — date, sender, and subject, the first 20 of
   a long list — then `--dry-run` stops, or you confirm. A UID the folder

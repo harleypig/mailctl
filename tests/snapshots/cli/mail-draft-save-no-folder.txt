@@ -1,0 +1,11 @@
+$ mailctl mail draft save --subject Hi
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: the server marks no folder as the one for drafts, and the drafts_folder setting names none. Set drafts_folder to the folder drafts are kept in. 'mailctl folder list' lists the folders.
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('logout',)

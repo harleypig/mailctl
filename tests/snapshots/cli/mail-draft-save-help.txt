@@ -1,0 +1,59 @@
+$ mailctl mail draft save --help
+exit: SystemExit(0)
+--- stdout
+usage: mailctl mail draft save [-h] [--verbose] [--debug] [--to ADDRESS]
+                               [--cc ADDRESS] [--bcc ADDRESS]
+                               [--header NAME=VALUE] [--subject SUBJECT]
+                               [--text FILE|-] [--from ADDRESS]
+                               [--replace UID | --answers UID]
+                               [--folder FOLDER] [--uidvalidity N] [--dry-run]
+                               [--json]
+
+Save a message in your drafts folder, where your other mail programs see it,
+without sending it. Every option may be left out, but a draft needs a text, a
+subject, or somebody to go to. With --replace the draft takes the place of an
+earlier one: each option you leave out keeps what the earlier one has, and
+that one is removed once the new one is safely saved. An earlier draft that
+holds something mailctl cannot keep, such as an attached file, is not removed.
+It does not ask to confirm.
+
+options:
+  -h, --help           show this help message and exit
+  --verbose, -v        step-by-step progress
+  --debug              show a full traceback on failure (never prints
+                       credentials)
+  --to ADDRESS         who it goes to: an address, with or without a name
+                       ('Ann Buyer <ann@example.com>'), or several separated
+                       by commas; repeatable
+  --cc ADDRESS         who gets a copy, given as for --to
+  --bcc ADDRESS        who gets it without being named in it, given as for
+                       --to; the draft does name them
+  --header NAME=VALUE  a header to add, as for 'mail send'; repeatable
+  --subject SUBJECT    the subject
+  --text FILE|-        the file holding your text, or '-' to read it from
+                       standard input
+  --from ADDRESS       the address to send from, without a display name;
+                       default: your mailbox's own
+  --replace UID        the earlier draft this one takes the place of
+  --answers UID        the message in --folder this is a reply to: it goes to
+                       that message's sender and has its subject unless --to
+                       and --subject say otherwise; the original is not quoted
+  --folder FOLDER      folder holding the --answers message; default:
+                       source_folder from the config, else INBOX
+  --uidvalidity N      the UIDVALIDITY the --replace or --answers UID was
+                       listed under, as 'mail search' shows it; if the
+                       folder's is now another, its UIDs have been renumbered
+                       and the command is refused, using none of them
+  --dry-run            show the whole draft and what saving it would do;
+                       change nothing
+  --json               with --dry-run, print the plan as a JSON document, and
+                       nothing else on stdout; refused without --dry-run
+
+connection:
+  the options naming the server, the account, and its password are taken
+  here too; 'mailctl help connection' lists them
+
+--- stderr
+
+--- sieve calls
+--- imap calls

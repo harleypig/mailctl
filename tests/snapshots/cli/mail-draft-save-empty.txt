@@ -1,0 +1,11 @@
+$ mailctl mail draft save
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: the draft has no text, no subject, and nobody to go to, so there is nothing to save -- use --text, --subject, or --to
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('logout',)

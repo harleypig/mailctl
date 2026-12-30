@@ -13,8 +13,8 @@ do not know as an ordinary failure.
   the last on stderr: `{"version", "error": {"message", "code",
   "fields"}}`. `fields` holds the values the refusal carries, as the API's
   does, and is left out where it carries none. Exit status 1 is a failure
-  or refusal, and 5 a `mail send` or `mail reply` whose message was sent or
-  may have been, and which could not finish. Exit status 2 is a command line
+  or refusal, and 5 a `mail send`, `mail reply`, or `mail draft send` whose
+  message was sent or may have been, and which could not finish. Exit status 2 is a command line
   rejected before anything ran: the usage and the error come first, as text,
   and the coded line follows them. See [Output for scripts][out].
 * **The API.** A refusal is answered with JSON-RPC error `1`, and its
@@ -43,7 +43,7 @@ and 1 where one of the command's own checks refuses it after parsing.
 | `filter_file_not_utf8` | the `--filter` file is not UTF-8 |
 | `text_file_unreadable` | the `--text` file, or standard input, cannot be read |
 | `text_file_not_utf8` | the `--text` file, or standard input, is not UTF-8 |
-| `output_closed` | `mail send` or `mail reply` was run with standard output closed, so the message could not be shown; nothing was sent |
+| `output_closed` | `mail send`, `mail reply`, or `mail draft send` was run with standard output closed, so the message could not be shown; nothing was sent |
 | `nothing_to_derive` | the `--like` message has none of the headers asked for |
 
 A bad `--imap-port`, `--sieve-port`, `--sieve-tls`, or `--smtp-port` is
@@ -196,10 +196,11 @@ A bad `--imap-port`, `--sieve-port`, `--sieve-tls`, or `--smtp-port` is
 
 ## Sending a message
 
-`mail send` and `mail reply` can meet these, and so can the API's `.plan` and
-`.execute` methods for each. Once sending has begun, an error from
-`mail.send.execute` or `mail.reply.execute` also says whether the message was
-sent, in `data.sent` (see [docs/API.md][api-reply]).
+`mail send`, `mail reply`, and `mail draft send` can meet these, and so can
+the API's `.plan` and `.execute` methods for each. Once sending has begun, an
+error from one of those `.execute` methods also says whether the message was
+sent, in `data.sent` (see [docs/API.md][api-reply]). `mail draft save` refuses
+the same addresses and headers.
 
 | Code | Means |
 |------|-------|
@@ -227,6 +228,22 @@ A server's answer that repeats part of the login is not shown:
 all come before the message is handed over, so it was not sent. So do
 `password_declined`, `no_password`, and `prompt_input_full`, which mean that
 the API asked its client for a password and did not get one.
+
+## Drafts
+
+| Code | Means |
+|------|-------|
+| `no_drafts_folder` | no folder that can hold mail is known to be for drafts; nothing was saved, and none was made. `fields.setting` names the setting that says which it is |
+| `draft_empty` | the draft to save has no text, no subject, and nobody to go to; nothing was saved |
+| `draft_unconfirmed` | the server took the draft, but it could not be found in the folder afterwards, so it may not be there. An earlier copy was left as it was |
+| `draft_incomplete` | the draft holds attached files, or an address or characters that cannot be read, so sending it would leave something out; nothing was sent |
+| `draft_already_sent` | the sent folder holds a copy of this draft, so it was sent before; it was not sent again |
+| `draft_not_removed` | **the message was sent**, or the draft was saved, and the stored draft could not be removed, so it is still there. Never a failure of the command: a warning on stderr, or in the API the `error` in `draft` or `replaced` |
+| `draft_removal_unconfirmed` | the same, where it is not known whether the draft was removed |
+| `remove_unsupported` | the mail server cannot remove one message without also removing any other marked as deleted; nothing was removed |
+| `remove_failed` | the server refused to remove the message; it may be there still, marked as deleted |
+| `remove_unconfirmed` | the connection was lost, or the folder could not be read, before it was known whether the message was removed |
+| `remove_not_kept` | the server accepted the removal, and the message is still there |
 
 ## Backups, baselines, and the migration
 

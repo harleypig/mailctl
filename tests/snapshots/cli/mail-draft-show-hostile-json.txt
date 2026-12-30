@@ -1,0 +1,55 @@
+$ mailctl mail draft show 2 --json
+exit: 0
+--- stdout
+{
+  "version": 2,
+  "draft": {
+    "folder": "Drafts",
+    "uid": 2,
+    "uidvalidity": 1727000000,
+    "from": {
+      "name": "",
+      "address": "user@example.com"
+    },
+    "to": [],
+    "cc": [],
+    "bcc": [],
+    "subject": "]0;owned h\u202ei",
+    "headers": [],
+    "body": "[2Jgo\u202ene\n",
+    "in_reply_to": null,
+    "references": [],
+    "answers": null,
+    "lost": {
+      "any": true,
+      "sendable": false,
+      "attachments": [
+        {
+          "name": "a.pdf",
+          "content_type": "application/pdf",
+          "size": 1
+        }
+      ],
+      "unreadable": [
+        {
+          "field": "to",
+          "text": "[2JAnn\u202e at shop"
+        }
+      ],
+      "formatting": false,
+      "characters": false,
+      "headers": [
+        "X-Other"
+      ]
+    }
+  }
+}
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'Drafts', True)
+('fetch', (2,))
+('logout',)

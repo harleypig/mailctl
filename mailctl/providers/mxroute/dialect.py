@@ -398,6 +398,11 @@ class MxrouteDialect(Dialect):
 
     # ------------------------------------------------------------------------
     @classmethod
+    def removes_one_message(cls, capabilities: list[str]) -> bool:
+        return "UIDPLUS" in {item.upper() for item in capabilities}
+
+    # ------------------------------------------------------------------------
+    @classmethod
     def drift_terms(cls) -> DriftTerms:
         """ManageSieve lists the extensions in its ``SIEVE`` capability and
         names the logged-in user in ``OWNER`` (RFC 5804). IMAP's relied-on

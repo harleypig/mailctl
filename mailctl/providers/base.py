@@ -721,6 +721,13 @@ class Dialect(ABC):
 
     @classmethod
     @abstractmethod
+    def removes_one_message(cls, capabilities: list[str]) -> bool:
+        """Whether a mail half advertising ``capabilities`` can remove one
+        message and no other, so :meth:`Transport.remove_message` may be
+        asked."""
+
+    @classmethod
+    @abstractmethod
     def drift_terms(cls) -> DriftTerms:
         """How to read a change between two probes of this host."""
 
@@ -1043,6 +1050,21 @@ class Transport(ABC):
         An error coded ``append_unconfirmed`` means the message may be in
         the folder. Not undone by running it again: a second call puts a
         second copy there.
+        """
+
+    @abstractmethod
+    @classified(Operation(WRITE, MAIL))
+    def remove_message(
+        self, folder: str, uid: int, uidvalidity: int | None = None
+    ) -> None:
+        """Remove message ``uid`` from ``folder`` for good, and no other,
+        whatever else there is marked to be deleted. ``uidvalidity`` is held
+        as :meth:`apply_mail` holds a plan's.
+
+        A host that cannot do that refuses, coded ``remove_unsupported``,
+        having changed nothing. ``remove_failed`` means the message may be
+        there still, marked as deleted, and ``remove_unconfirmed`` that it
+        may be gone. A message already gone is no error.
         """
 
     @abstractmethod

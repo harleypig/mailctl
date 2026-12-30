@@ -443,6 +443,10 @@ class FakeDialect(Dialect):
         return CountSupport(sizes=True)
 
     @classmethod
+    def removes_one_message(cls, capabilities):
+        return "REMOVE-ONE" in capabilities
+
+    @classmethod
     def sorts_messages(cls, capabilities):
         return "ORDERED" in capabilities
 
@@ -625,6 +629,9 @@ class FakeTransport(Transport):
 
     def append_message(self, folder, source, flags):
         self.appended.append((folder, source, tuple(flags)))
+
+    def remove_message(self, folder, uid, uidvalidity=None):
+        self.messages.pop(uid, None)
 
     def add_flags(self, folder, uids, flags, uidvalidity=None):
         for uid in uids:

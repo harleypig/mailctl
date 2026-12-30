@@ -67,8 +67,8 @@ not a file. `config migrate` reads no settings and takes neither option;
 
 ## Sending mail
 
-`mail send` and `mail reply` send mail (see [*Send a new message*][send] and
-[*Reply to a message*][reply]). Four settings are about sending:
+`mail send`, `mail reply`, and `mail draft send` send mail (see [*Send a new
+message*][send] and [*Reply to a message*][reply]). Four settings are about sending:
 
 * `smtp_host` is the server that sends mail. Left unset, it is `host`,
   which is right for MXroute.

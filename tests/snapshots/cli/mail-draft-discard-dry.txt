@@ -1,0 +1,22 @@
+$ mailctl mail draft discard 2 --dry-run
+exit: 0
+--- stdout
+Draft 2 in 'Drafts':
+  From:    user@example.com
+  Subject: ]0;owned h\u202ei
+
+[2Jgo\u202ene
+
+It holds an attached file mailctl cannot keep: a.pdf
+It holds an address mailctl cannot read, in To: [2JAnn\u202e at shop
+Headers another program wrote, not carried over: X-Other
+[dry-run] would PERMANENTLY DELETE draft 2 from 'Drafts'; nothing was changed.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'Drafts', True)
+('fetch', (2,))
+('logout',)

@@ -21,7 +21,7 @@ An error met after the send must never read as a send to try again, however
 a front-end shows it. So it has a code of its own, never the one it met: a
 front-end adds advice, or tries again, by the code and the fields. The code
 it met is the field ``met``, and none of that error's fields or advice is
-passed on (:func:`_after_send`, :func:`_detail`).
+passed on (:func:`after_send`, :func:`_detail`).
 
 Building the message, and checking the addresses in it, is not done here.
 """
@@ -72,6 +72,8 @@ ANSWERED_BY_SERVER = frozenset(
         "flags_failed",
         "folder_select_failed",
         "folder_unopenable",
+        "remove_failed",
+        "remove_unconfirmed",
     }
 )
 DETAILS = {
@@ -82,6 +84,13 @@ DETAILS = {
     "no_uidvalidity": (
         "the server does not say how the folder is numbered, so the "
         "message's UID may now name another message."
+    ),
+    "remove_not_kept": (
+        "the server accepted the removal but did not carry it out."
+    ),
+    "remove_unsupported": (
+        "the mail server cannot remove one message without also removing "
+        "any other that is marked as deleted."
     ),
     "tls_failed": "no secure connection to the mail server could be made.",
     "uidvalidity_changed": (
@@ -114,6 +123,7 @@ NOT_TAKEN = frozenset(
 # Why no message is marked as answered, known before anything is sent.
 # After a send the reason can also be the code of the result's error.
 NOT_A_REPLY = "not_a_reply"
+ORIGINAL_UNKNOWN = "original_unknown"
 MARK_UNSUPPORTED = "mark_unsupported"
 
 # The server's answer to the mark: refused, or accepted and then not kept.
@@ -196,7 +206,8 @@ class AnsweredPlan:
     """Which message will be marked as answered, or why none will be.
 
     ``reason`` is empty where one will be, and otherwise ``NOT_A_REPLY``,
-    ``NO_MAIL_CONNECTION``, or ``MARK_UNSUPPORTED``.
+    ``NO_MAIL_CONNECTION``, ``MARK_UNSUPPORTED``, or, for a draft whose
+    original cannot be found, ``ORIGINAL_UNKNOWN``.
     """
 
     original: Original | None = None
@@ -405,7 +416,7 @@ def _copy_error(folder: str, error: Exception) -> MailctlError:
     gone. Its codes are literals, and not the constants they equal, for the
     test that finds every code by reading the source."""
     if not isinstance(error, MailctlError):
-        return _after_send(
+        return after_send(
             f"mailctl met an unexpected error while keeping a copy in "
             f"{folder!r}, so the copy may be there",
             error,
@@ -413,7 +424,7 @@ def _copy_error(folder: str, error: Exception) -> MailctlError:
         )
 
     if error.code == UNCONFIRMED:
-        return _after_send(
+        return after_send(
             f"the connection was lost before the server said whether it kept "
             f"a copy in {folder!r}, so the copy may be there",
             error,
@@ -423,15 +434,22 @@ def _copy_error(folder: str, error: Exception) -> MailctlError:
     text = f"no copy was kept in {folder!r}"
 
     if error.code == REFUSED:
-        return _after_send(text, error, code="append_failed")
+        return after_send(text, error, code="append_failed")
 
-    return _after_send(text, error, code="copy_not_kept")
+    return after_send(text, error, code="copy_not_kept")
 
 
 # ----------------------------------------------------------------------------
-def _after_send(text: str, error: BaseException, *, code: str) -> MailctlError:
+def after_send(
+    text: str,
+    error: BaseException,
+    *,
+    code: str,
+    done: str = "the message was sent",
+) -> MailctlError:
     """The error for a step after the send that met ``error``: ``text``
-    behind the news that the message went, then what went wrong.
+    behind the news that the message went, then what went wrong. ``done`` is
+    that news, for a step that follows something else.
 
     ``met`` is the only field. The met error's own would have a front-end
     advise, or do, what was right before the send: ``login_sent`` false says
@@ -439,7 +457,7 @@ def _after_send(text: str, error: BaseException, *, code: str) -> MailctlError:
     """
     met = error.code if isinstance(error, MailctlError) else None
     told = MailctlError(
-        f"the message was sent, but {text} -- {_detail(error)}",
+        f"{done}, but {text} -- {_detail(error)}",
         code=code,
         fields={} if met is None else {"met": met},
     )
@@ -573,7 +591,7 @@ def _not_marked(
     subject = f"the message it answers, in {original.folder!r},"
 
     if not isinstance(error, MailctlError):
-        told = _after_send(
+        told = after_send(
             f"mailctl met an unexpected error while marking {subject} as "
             f"answered, so the mark may be there",
             error,
@@ -583,7 +601,7 @@ def _not_marked(
         return AnsweredResult(None, "answered_unexpected", told)
 
     if unknown:
-        told = _after_send(
+        told = after_send(
             f"mailctl could not tell whether {subject} was marked as "
             f"answered, so the mark may be there",
             error,
@@ -595,10 +613,10 @@ def _not_marked(
     text = f"{subject} was not marked as answered"
 
     if error.code == ANSWERED_NOT_KEPT:
-        told = _after_send(text, error, code="answered_not_kept")
+        told = after_send(text, error, code="answered_not_kept")
 
     else:
-        told = _after_send(text, error, code="answered_failed")
+        told = after_send(text, error, code="answered_failed")
 
     return AnsweredResult(False, told.code or "", told)
 

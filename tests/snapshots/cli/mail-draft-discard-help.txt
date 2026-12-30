@@ -1,0 +1,38 @@
+$ mailctl mail draft discard --help
+exit: SystemExit(0)
+--- stdout
+usage: mailctl mail draft discard [-h] [--verbose] [--debug] [--dry-run]
+                                  [--yes] [--json] [--uidvalidity N]
+                                  uid
+
+Delete one draft from your drafts folder for good, whatever it holds. The
+draft is shown first, then --dry-run stops, or you are asked to confirm (--yes
+skips the question). To move it to the trash folder instead, use 'mail delete'
+with --folder.
+
+positional arguments:
+  uid              the draft's UID in your drafts folder
+
+options:
+  -h, --help       show this help message and exit
+  --verbose, -v    step-by-step progress
+  --debug          show a full traceback on failure (never prints credentials)
+  --uidvalidity N  the UIDVALIDITY the UID was listed under, as 'mail search'
+                   shows it; if the folder's is now another, its UIDs have
+                   been renumbered and the command is refused, using none of
+                   them
+
+connection:
+  the options naming the server, the account, and its password are taken
+  here too; 'mailctl help connection' lists them
+
+safety:
+  --dry-run        show the draft; change nothing
+  --yes            skip confirmation prompts
+  --json           with --dry-run, print the plan as a JSON document, and
+                   nothing else on stdout; refused without --dry-run
+
+--- stderr
+
+--- sieve calls
+--- imap calls
