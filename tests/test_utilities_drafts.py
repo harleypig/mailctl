@@ -1,5 +1,5 @@
 """``utilities.drafts``, and ``mail draft`` in the CLI and the API over it
-(#543), on a mailbox of folders held in memory.
+(#543 - drafts), on a mailbox of folders held in memory.
 
 What a real server keeps and removes is ``tests/container/test_drafts.py``.
 """
@@ -710,6 +710,58 @@ def test_a_file_in_a_part_that_is_not_read_stops_the_send(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "content",
+    [
+        in_the_rich_half("Content-Type: text/plain\r\n\r\nTERMS"),
+        in_the_rich_half(
+            "Content-Type: text/plain\r\n"
+            "Content-Disposition: attachment filename=terms.txt\r\n\r\nTERMS"
+        ),
+        "Content-Type: multipart/alternative; boundary=a\r\n\r\n"
+        "--a\r\nContent-Type: text/plain\r\n\r\nCome.\r\n"
+        "--a\r\nContent-Type: text/plain\r\n\r\nTERMS\r\n--a--\r\n",
+    ],
+    ids=["beside-the-html", "malformed-disposition", "two-plain"],
+)
+def test_a_second_text_that_is_not_read_stops_the_send(
+    box, session, run, content
+):
+    """Red if a text the message would lack is called formatting."""
+    uid = box.put(
+        DRAFTS,
+        f"To: {ANN}\r\nMIME-Version: 1.0\r\n{content}".encode(),
+        ["\\Draft"],
+    )
+
+    assert (
+        code_of(drafts.plan_draft_send, session, CONFIG, uid)
+        == "draft_incomplete"
+    )
+    assert "cannot keep: (no name, text/plain)" in run("show", uid)[1]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "content",
+    [
+        in_the_rich_half("Content-Type: text/html\r\n\r\n<p>More.</p>"),
+        "Content-Type: multipart/mixed; boundary=a\r\n\r\n"
+        "--a\r\nContent-Type: text/plain\r\n\r\nOne.\r\n"
+        "--a\r\nContent-Type: text/plain\r\n\r\nTwo.\r\n--a--\r\n",
+    ],
+    ids=["html-only", "both-read"],
+)
+def test_a_draft_whose_texts_are_all_read_can_be_sent(box, session, content):
+    """Red if HTML beside the text, or a second text that is read, stops
+    the send."""
+    uid = by_another(box, f"To: {ANN}\r\nMIME-Version: 1.0\r\n{content}")
+
+    assert drafts.read_draft(session, CONFIG, uid).losses.attachments == ()
+    assert drafts.plan_draft_send(session, CONFIG, uid)
+
+
+# ----------------------------------------------------------------------------
 def nested(depth: int) -> bytes:
     opening = "".join(
         f"Content-Type: multipart/mixed; boundary=b{n}\r\n\r\n--b{n}\r\n"
@@ -730,6 +782,9 @@ def test_a_draft_nested_too_deep_is_refused_and_can_be_discarded(
 
     assert status == 1
     assert "inside one another too many times" in err
+    assert f"'mailctl mail draft discard {uid}' can still delete it." in err
+    assert "Nothing was saved." not in err
+    assert "Nothing was saved." in run("save", "--replace", uid)[2]
     assert (
         code_of(drafts.plan_draft_send, session, CONFIG, uid)
         == "draft_too_deep"
@@ -914,6 +969,57 @@ def test_a_draft_stays_where_its_copy_is_not_known_to_be_kept(
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "missing", [False, True], ids=["none-known", "named-and-missing"]
+)
+def test_a_draft_stays_where_there_is_no_sent_folder(missing):
+    """Red if the draft, which may be all there is of the text, is removed
+    though no copy of it was kept."""
+    box = Mailbox(folders=("INBOX", DRAFTS))
+    live = opened(box)
+    config = Config(user=ME, sent_folder="Gone" if missing else "")
+    uid = save(live, to=[ANN], text="x\n").uid
+    box.log.clear()
+
+    plan = drafts.plan_draft_send(live, config, uid)
+    _, removal = drafts.execute_draft_send(live, plan)
+
+    assert plan.send.copy.reason == (
+        send.SENT_FOLDER_MISSING if missing else send.NO_SENT_FOLDER
+    )
+    assert plan.removal.reason == "no_copy_planned"
+    assert (removal.removed, removal.reason) == (False, "no_copy_planned")
+    assert box.log == ["send"]
+    assert uid in box.mail[DRAFTS]
+
+
+# ----------------------------------------------------------------------------
+def test_sending_a_message_not_marked_as_a_draft_keeps_it(box, run):
+    """Red if a message the user received is destroyed. It is said before the
+    send and after, and the copy stops a second send."""
+    uid = box.put(DRAFTS, QUESTION, ["\\Seen"])
+    stays = "in 'Drafts': it is not marked as a draft"
+
+    status, out, err = run("send", uid, "--yes")
+
+    assert status == 0
+    assert f"The draft will stay {stays}" in out
+    assert f"the message was sent, and draft {uid} is still {stays}" in err
+    assert "Do not send the draft again." in err
+    assert box.mail[DRAFTS][uid] == (QUESTION, ("\\Seen",))
+
+    (copy,) = box.mail[SENT]
+    status, _, err = run("send", uid, "--yes")
+
+    assert status == 1
+    assert (
+        f"'mailctl mail view {copy} --folder {SENT}' and 'mailctl mail draft "
+        f"show {uid}'"
+    ) in err
+    assert len(box.sent) == 1
+
+
+# ----------------------------------------------------------------------------
 @pytest.mark.parametrize("ident", ["<{1}@x>", "<a(b)c@x>", '<a"b%*@x>'])
 def test_an_id_a_search_cannot_carry_is_searched_for_in_part(
     box, session, ident
@@ -1039,6 +1145,9 @@ def test_a_draft_that_could_never_be_sent_is_not_saved(
 
     assert caught.value.code == "draft_characters"
     assert caught.value.fields == {"part": part}
+    assert ("a name in From, To, Cc, or Bcc" in str(caught.value)) == (
+        part == "names"
+    )
     assert box.log == []
 
 
@@ -1347,6 +1456,14 @@ def test_an_error_before_the_message_goes_says_nothing_was_sent(
         (
             ("INBOX", DRAFTS),
             True,
+            [],
+            "x\r\n",
+            {},
+            "there is no sent folder to keep a copy in",
+        ),
+        (
+            ("INBOX", DRAFTS),
+            True,
             ["Message-ID: <h@x>", "Content-Type: text/html"],
             HTML,
             {},
@@ -1362,7 +1479,7 @@ def test_an_error_before_the_message_goes_says_nothing_was_sent(
             "no copy of the message is known",
         ),
     ],
-    ids=["no-sent-folder", "no-uidplus", "no-copy"],
+    ids=["no-sent-folder", "html-no-sent-folder", "no-uidplus", "no-copy"],
 )
 def test_a_draft_still_there_after_its_send_is_always_said_to_be(
     run, monkeypatch, folders, one, headers, body, fails, why
@@ -1386,9 +1503,11 @@ def test_a_draft_still_there_after_its_send_is_always_said_to_be(
     assert f"the message was sent, and draft {uid} is still in 'Drafts'" in err
     assert why in err
     assert "Do not send the draft again." in err
-    assert ("cannot tell whether this draft was sent before" in out) == (
-        SENT not in folders
-    )
+    assert (
+        "cannot tell whether this draft was sent before, or keep it from "
+        "being sent again" in out
+    ) == (SENT not in folders)
+    assert ("The draft will stay" in out) == (not fails)
 
 
 # ----------------------------------------------------------------------------
@@ -1429,10 +1548,34 @@ def test_a_message_not_marked_as_a_draft_is_said_to_be(box, run, monkeypatch):
     run("discard", uid)
     run("discard", marked)
 
-    assert ["not marked as a draft" in question for question in asked] == [
+    assert ["It is not marked as a draft." in item for item in asked] == [
         True,
         False,
     ]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("stop", ["asked", "removing"])
+def test_a_discard_cut_short_says_the_draft_may_be_gone(
+    box, run, monkeypatch, stop
+):
+    """Only once the user has confirmed: until then nothing was done."""
+    uid = by_another(box, f"To: {ANN}")
+    box.fails["remove"] = KeyboardInterrupt()
+
+    if stop == "asked":
+
+        def ask(*_):
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(cli, "confirm", ask)
+
+    status, _, err = run("discard", uid, "--yes")
+
+    assert status == 130
+    assert (f"Draft {uid} may have been deleted from 'Drafts'." in err) == (
+        stop == "removing"
+    )
 
 
 # ----------------------------------------------------------------------------

@@ -795,19 +795,24 @@ too.** What differs:
   `lost`: a draft where `any` is true is not removed by a save or a send, and
   one where `sendable` is false is refused by `mail.draft.send.plan`
   (`draft_incomplete`). Say too where `marked_as_draft` is false: the message
-  may be one the user received, and a save over it leaves it there.
+  may be one the user received, so a save over it or a send leaves it there.
 * **`mail.draft.send` sends what is stored.** Save an edited draft first. All
   that *Sending a reply* says of the plan, `sent`, the `message_sent` event,
   and cancelling holds here too. Where the plan's `from` has `configured`
   false, the address comes from the draft and not from the settings: say so
-  before you ask. Where `copy` has a `reason`, no copy will be kept, so a
-  second send of the draft could not be caught: say that too.
+  before you ask. Where `copy` has a `reason`, no copy will be kept, so the
+  draft will stay, and a second send of it could not be caught: say that too.
+* **A draft is removed only once its copy is known to be in the sent
+  folder.** Where the plan knows that it will stay, `draft` has a `reason`:
+  `holds_more`, `not_marked_as_draft`, `no_copy_planned`, or
+  `remove_unsupported` (see [*Output for scripts*][scripting]).
 * **After the send**, the result's `draft` is `{"removed", "reason", "error",
   "notice"}`, the first three as in `replaced`. **Whatever they say, the
   message was sent.** Where the draft is still there, or may be, `notice` is
   the text to show the user, which says not to send it again; otherwise it is
   `null`. A `reason` of `no_copy_kept` means that the copy in the sent folder
-  failed or is not known to be there, so the draft was left as the only one.
+  failed or is not known to be there, so the draft was left, since it may be
+  the only copy.
 * **`mail.draft.discard` deletes a draft for good**, so ask the user first.
 
 ## The password

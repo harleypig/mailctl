@@ -1145,8 +1145,9 @@ def mail_draft_send_execute(
     server: Server, params: Params, ident: object
 ) -> dict:
     """Carry out a ``mail.draft.send.plan``: send the message once, keep its
-    copy, mark the message it answers, and remove the draft. A result means
-    it was sent; whatever failed after that is in it, never an error."""
+    copy, mark the message it answers, and remove the draft if the copy was
+    kept. A result means it was sent; whatever failed after that is in it,
+    never an error."""
     record, (result, removal) = _send_planned(
         server,
         params,

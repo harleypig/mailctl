@@ -11,7 +11,7 @@ positional arguments:
   {show,save,send,discard}
     show                show a draft, whichever mail program wrote it
     save                save a message to finish later, or save a draft again
-    send                send a draft, then remove it from the drafts folder
+    send                send a draft, and remove it once a copy is kept
     discard             delete a draft for good
 
 options:

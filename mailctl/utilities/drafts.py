@@ -12,8 +12,8 @@ is found, and how a draft that was sent but is still there is known, by the
 copy in the sent folder. A draft with no usable ID is sent under one made from
 its bytes, for the same reason.
 
-**A draft is removed after a send only where the copy planned is known to have
-been kept**: until then it may be the only one left.
+**A draft is removed after a send only once its copy is known to be in the
+sent folder**: until then it may be all there is of the text.
 
 **Removing is of one message, by UID**, held to the folder's UIDVALIDITY, by
 a transport write that never takes another message with it. A host that
@@ -23,8 +23,7 @@ cannot promise that removes nothing, and the draft stays.
 program's draft may hold formatting, attachments, or addresses mailctl has
 no field for. :class:`Losses` says which, and a draft with any is never
 removed by saving over it or by sending it, only by discarding it. Nor is a
-message removed by saving over it that is not marked as a draft: it may be
-one the user received.
+message that is not marked as a draft: it may be one the user received.
 
 A stored draft is untrusted: another program wrote it, or anybody who can
 reach the mailbox. Its addresses and added headers go through the checks a
@@ -114,6 +113,7 @@ ANSWERS_NOTE = "X-Mailctl-Answers"
 # that the reason can also be the code of the result's error.
 HOLDS_MORE = "holds_more"
 NOT_MARKED = "not_marked_as_draft"
+NO_COPY_PLANNED = "no_copy_planned"
 REMOVE_UNSUPPORTED = "remove_unsupported"
 
 # Why a draft was left, or was not there to remove, known only once the
@@ -138,7 +138,7 @@ class Losses:
     """What a stored draft holds that its fields do not.
 
     ``unreadable`` is each address that could not be read, as the field it
-    was in and its text. ``attachments`` is every part that is not text,
+    was in and its text. ``attachments`` is every part that is not the text,
     marked as a file or not. ``formatting`` says there is more to the text
     than plain text, and ``characters`` that some could not be decoded.
     ``too_deep`` says its parts are inside one another too many times for the
@@ -210,7 +210,8 @@ class RemovalPlan:
     """The stored draft to remove once what replaces it is safe.
 
     ``reason`` is empty where it will be removed, and otherwise
-    ``HOLDS_MORE``, ``NOT_MARKED``, or ``REMOVE_UNSUPPORTED``.
+    ``HOLDS_MORE``, ``NOT_MARKED``, ``REMOVE_UNSUPPORTED``, or, for a send
+    with no sent folder to keep a copy in, ``NO_COPY_PLANNED``.
     """
 
     folder: str
@@ -330,16 +331,20 @@ def read_draft(
     Anything else that cannot be read back is in ``losses``.
     """
     draft = _read(session, config, uid, uidvalidity)
+    _refuse_too_deep(draft)
 
+    return draft
+
+
+# ----------------------------------------------------------------------------
+def _refuse_too_deep(draft: Draft, more: str = "") -> None:
     if draft.losses.too_deep:
         raise MailctlError(
             f"draft {draft.uid} cannot be read: its parts are inside one "
-            f"another too many times. It was left as it was.",
+            f"another too many times. It was left as it was.{more}",
             code="draft_too_deep",
             fields={"folder": draft.folder, "uid": draft.uid},
         )
-
-    return draft
 
 
 # ----------------------------------------------------------------------------
@@ -645,7 +650,8 @@ def plan_save(
     earlier: Draft | None = None
 
     if replaces is not None:
-        earlier = read_draft(session, config, replaces, uidvalidity)
+        earlier = _read(session, config, replaces, uidvalidity)
+        _refuse_too_deep(earlier, " Nothing was saved.")
         where = earlier.folder
         message = replace(
             build_message(
@@ -730,10 +736,16 @@ def _refuse_unreadable(message: OutgoingMessage) -> None:
 
     for part, text in held.items():
         if UNREADABLE in text:
+            where, what = (
+                ("a name in From, To, Cc, or Bcc", "name")
+                if part == "names"
+                else (f"its {part}", part)
+            )
+
             raise MailctlError(
-                f"the draft was not saved: its {part} would hold U+FFFD, the "
+                f"the draft was not saved: {where} would hold U+FFFD, the "
                 f"mark left where a character could not be read, and mailctl "
-                f"does not send a draft that has one. Give the {part} without "
+                f"does not send a draft that has one. Give the {what} without "
                 f"it",
                 code="draft_characters",
                 fields={"part": part},
@@ -1084,10 +1096,19 @@ def plan_draft_send(
         references=draft.references,
         answers=draft.answers,
     )
-    send = plan_send(session, message, plan_copy(session, config))
+    copy = plan_copy(session, config)
+    send = plan_send(session, message, copy)
 
     if draft.in_reply_to and draft.answers is None:
         send = replace(send, answered=AnsweredPlan(None, ORIGINAL_UNKNOWN))
+
+    stays = ""
+
+    if not draft.marked:
+        stays = NOT_MARKED
+
+    elif copy.reason:
+        stays = NO_COPY_PLANNED
 
     plan = DraftSendPlan(
         draft,
@@ -1095,7 +1116,7 @@ def plan_draft_send(
         FromChoice(send_as(session, config, address)),
         tuple(FromChoice(known) for known in account),
         send,
-        _plan_removal(session, draft),
+        _plan_removal(session, draft, stays),
     )
     _refuse_sent(session, plan)
 
@@ -1169,8 +1190,8 @@ def execute_draft_send(
     message goes, so an error raised before it means nothing was sent. A
     failure after the send raises nothing, and is in the results.
 
-    Where a copy was to be kept and is not known to have been, the draft
-    stays: it may be all that is left of the text.
+    The draft is removed only once its copy is known to be in the sent
+    folder: until then it may be all that is left of the text.
     """
     _recheck(session, plan.removal)
     _refuse_sent(session, plan)
@@ -1180,7 +1201,7 @@ def execute_draft_send(
 
     sent = execute_send(session, plan.send, on_accepted)
 
-    if not (plan.removal.reason or plan.send.copy.reason or sent.copy.kept):
+    if not (plan.removal.reason or sent.copy.kept):
         return sent, RemovalResult(False, NO_COPY_KEPT)
 
     login = _login_failure(sent)
@@ -1250,8 +1271,8 @@ def execute_discard(session: Session, plan: DiscardPlan) -> None:
 
     if not _remove(session, plan.removal):
         raise MailctlError(
-            f"draft {plan.removal.uid} was gone from {plan.removal.folder!r} "
-            f"before mailctl removed it",
+            f"draft {plan.removal.uid} was already gone from "
+            f"{plan.removal.folder!r}, so mailctl deleted nothing",
             code="no_such_message",
             fields={
                 "folder": plan.removal.folder,

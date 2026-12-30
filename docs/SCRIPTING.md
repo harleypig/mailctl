@@ -129,7 +129,8 @@ exit status. `server probe --json` prints its own versioned document (see
     is, `{"folder", "uid", "uidvalidity"}`, or `null` where mailctl does not
     know.
   * `lost` is what the draft holds that the fields above do not:
-    `attachments`, each `{"name", "content_type", "size"}`; `unreadable`, each
+    `attachments`, each `{"name", "content_type", "size"}`, with any plain
+    text beside the one in `body`; `unreadable`, each
     address that cannot be read, `{"field", "text"}`; `formatting`, whether it
     has more than plain text; `characters`, whether some cannot be read;
     `too_deep`, whether its parts are too deep inside one another to be read,
@@ -149,10 +150,11 @@ exit status. `server probe --json` prints its own versioned document (see
   plan, where `configured` false means that the address comes from the draft
   and not from your settings; `copy` and `answered`, as there, with
   `original_unknown` for a message mailctl cannot find; `draft`, whose
-  `reason` is `null`, `holds_more`, or `remove_unsupported`, as in `replaces`;
-  and `lost`. Where `copy` has a `reason`, mailctl cannot tell whether the
-  draft was sent before. A `mail draft discard` plan holds `draft`, as `mail
-  draft show` prints it.
+  `reason` is as in `replaces`, or `no_copy_planned` (there is no sent folder
+  to keep a copy in, and a draft is removed only once its copy is known to be
+  there); and `lost`. Where `copy` has a `reason`, mailctl cannot tell whether
+  the draft was sent before. A `mail draft discard` plan holds `draft`, as
+  `mail draft show` prints it.
 * A `mail move` plan holds `folder`, `uidvalidity`, `destination`, and
   `message`, the one message, as in `search`; with several UIDs, `count`
   and `messages` take the place of `message`. A `mail delete` plan holds
@@ -241,7 +243,7 @@ the error line.
 
 | Status | Means |
 |--------|-------|
-| 0 | done, including "nothing to change"; for `mail send`, `mail reply`, and `mail draft send`, the message was sent, or it was a dry run, or you answered no; if the copy or the mark failed after sending, or the draft is still there, stderr says so |
+| 0 | done, including "nothing to change"; for `mail send`, `mail reply`, and `mail draft send`, the message was sent, or it was a dry run, or you answered no; if the copy or the mark failed after sending, or the draft is, or may be, still there, stderr says so |
 | 1 | a failure or a refusal, with the reason on stderr (one JSON line under `--json`) |
 | 2 | the command line was rejected before anything ran — an unknown command or option, a value that cannot be read, `--no-subscribe` without `--create-folder`, a `--header` that cannot be added to a message; the usage and the reason are text, and under `--json` one coded JSON line follows them |
 | 3, 4 | `server baseline check` only: informational, or serious, drift |
@@ -249,24 +251,23 @@ the error line.
 | 130 | interrupted |
 
 **Before you repeat a `mail send`, `mail reply`, or `mail draft send` that
-exited non-zero, read its stderr.**
-Status 1 or 2 means that nothing was sent; so does 120, which Python gives
-where the output cannot be written. Status 5 means that it may have been sent:
-the connection was lost before the server answered, or mailctl itself failed
-while sending or after the server took the message. A copy not kept, an
-original not marked, or a draft that is still there, whether or not the plan
-said that it would be, is status 0 with a warning. Status 130 can mean either,
-and stderr says `Nothing was sent.`, that the message may have been sent, or
-that it was sent.
+exited non-zero, read its stderr.** Status 1 or 2 means that nothing was sent;
+so does 120, which Python gives where the output cannot be written. Status 5
+means that it may have been sent: the connection was lost before the server
+answered, or mailctl itself failed while sending or after the server took the
+message. A copy not kept, an original not marked, or a draft that is, or may
+be, still there, whether or not the plan said that it would be, is status 0
+with a warning. Status 130 can mean either, and stderr says `Nothing was
+sent.`, that the message may have been sent, or that it was sent.
 
 Any other status, such as one from `timeout` or a signal, says nothing about
 the message: treat it as status 5. **A script may repeat the command by itself
 only after 1, 2, or 120.** Under `--json`, these commands only ever make a dry
 run.
 
-`mail draft save` exits 0 once the draft is saved. If the earlier copy is
-still there, for any reason, that is a warning on stderr. So is one that
-something else had already removed.
+`mail draft save` exits 0 once the draft is saved. If the earlier copy is,
+or may be, still there, or something else had already removed it, a warning on
+stderr says so.
 
 A folder that exists only as the parent of others cannot hold mail, so `mail
 move` and `filter apply` into it, and `folder subscribe` on it, exit 1 with

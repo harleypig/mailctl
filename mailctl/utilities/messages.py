@@ -586,12 +586,7 @@ def _collect_parts(part, bodies: list, attachments: list) -> None:
         attachments.append(_attachment(part))
 
     elif kind == "multipart/alternative" and part.is_multipart():
-        children = part.get_payload() or []
-
-        chosen = next(
-            (c for c in children if c.get_content_type() == "text/plain"),
-            children[-1] if children else None,
-        )
+        chosen = _alternative_read(part.get_payload() or [])
 
         if chosen is not None:
             _collect_parts(chosen, bodies, attachments)
@@ -611,26 +606,44 @@ def _collect_parts(part, bodies: list, attachments: list) -> None:
 
 
 # ----------------------------------------------------------------------------
-def every_file(source: bytes) -> list[Attachment]:
-    """Every part of a message that is not its text, plain or HTML, wherever
-    it is.
+def _alternative_read(children: list):
+    """The one child of a multipart/alternative that is read, or None."""
+    return next(
+        (c for c in children if c.get_content_type() == "text/plain"),
+        children[-1] if children else None,
+    )
 
-    ``MessageContent.attachments`` leaves out a file inside a branch of a
-    multipart/alternative that was not read, and such a file is nowhere else
-    in the message.
+
+# ----------------------------------------------------------------------------
+def every_file(source: bytes) -> list[Attachment]:
+    """Every part of a message that is not its text, wherever it is.
+
+    ``MessageContent.attachments`` leaves out what is inside a branch of a
+    multipart/alternative that was not read. A file there is nowhere else in
+    the message, and a plain text there may not be either, so both are here.
+    HTML there is not: it is taken for another form of the text.
     """
 
-    def files(part) -> Iterator[Attachment]:
+    def files(part, read: bool = True) -> Iterator[Attachment]:
         if part.get_content_maintype() == "message" or _marked_attachment(
             part
         ):
             yield _attachment(part)
 
         elif part.is_multipart():
-            for child in part.get_payload():
-                yield from files(child)
+            children = part.get_payload()
+            only = (
+                _alternative_read(children)
+                if part.get_content_type() == "multipart/alternative"
+                else None
+            )
 
-        elif part.get_content_type() not in ("text/plain", "text/html"):
+            for child in children:
+                yield from files(child, read and only in (None, child))
+
+        elif part.get_content_type() != "text/html" and not (
+            read and part.get_content_type() == "text/plain"
+        ):
             yield _attachment(part)
 
     return list(files(email.message_from_bytes(source)))

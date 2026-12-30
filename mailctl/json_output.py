@@ -394,8 +394,10 @@ DRAFT_KEPT = {
     "you received",
     drafts.REMOVE_UNSUPPORTED: "the mail server cannot remove one message "
     "alone",
+    drafts.NO_COPY_PLANNED: "there is no sent folder to keep a copy in, so "
+    "the draft may be all you have of the text",
     drafts.NO_COPY_KEPT: "no copy of the message is known to have been kept, "
-    "so mailctl did not remove it",
+    "so mailctl left the draft there",
 }
 
 # An error that already says so of the message. One that says it of a login

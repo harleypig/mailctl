@@ -1,4 +1,4 @@
-"""``mailctl mail draft`` against a real mail server (#543): what the
+"""``mailctl mail draft`` against a real mail server (#543 - drafts): what the
 drafts folder holds after a save, a send, and a discard.
 
 IMAPClient, not mailctl, reads the folders back and plays the other mail
@@ -468,6 +468,32 @@ def test_a_file_beside_the_html_stops_the_send(drafts, sends):
     assert sends == []
 
 
+# A second text, in the half mailctl does not read.
+TERMS = IN_THE_RICH_HALF.replace(
+    """Content-Type: application/pdf; name=contract.pdf
+Content-Disposition: attachment; filename=contract.pdf
+Content-Transfer-Encoding: base64
+
+AAAA""",
+    "Content-Type: text/plain\n\nTERMS",
+)
+
+
+# ----------------------------------------------------------------------------
+def test_a_second_text_beside_the_html_stops_the_send(drafts, sends):
+    """Red if the message goes without it, as if it were formatting."""
+    uid = by_another_program(
+        drafts, "multipart/alternative; boundary=b", TERMS
+    )
+
+    refused = do(drafts, "send", str(uid), "--yes", code=1)
+
+    assert "attached files" in refused.err
+    assert "(no name, text/plain)" in do(drafts, "show", str(uid)).out
+    assert sends == []
+    assert uids(drafts) == [uid]
+
+
 # ----------------------------------------------------------------------------
 def in_html(account, recipient: str, subject: str, ident: str) -> int:
     """Another program's draft, which stays once it is sent."""
@@ -519,6 +545,60 @@ def test_with_no_sent_folder_both_warnings_are_given(account, sends):
     assert "Do not send the draft again." in result.err
     assert uids(account) == [uid]
     assert sends == [account.user]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("named", ["", "Gone"])
+def test_a_draft_stays_where_there_is_no_sent_folder(
+    account, sends, text, monkeypatch, named
+):
+    """Red if a draft of mailctl's own, which nothing else keeps, is removed
+    though no copy of it was kept: ``sent_folder`` unset, or naming a folder
+    that is not there."""
+    with account.imap() as client:
+        client.create_folder(DRAFTS)
+
+    monkeypatch.setenv("MAILCTL_SENT_FOLDER", named)
+    options = ("--to", new_user(), "--subject", "no sent")
+    do(account, "save", *options, "--text", text("x\n"))
+    before = held(account, DRAFTS)
+    (uid,) = uids(account)
+
+    result = do(account, "send", str(uid), "--yes")
+
+    assert "No copy will be kept" in result.out
+    assert f"The draft will stay in {DRAFTS!r}" in result.out
+    assert "Do not send the draft again." in result.err
+    assert held(account, DRAFTS) == before
+    assert sends == [account.user]
+
+
+# ----------------------------------------------------------------------------
+def test_sending_a_received_message_keeps_it(drafts, sends):
+    """Red if a message filed in Drafts, and not marked as a draft, is
+    destroyed by sending it, or can be sent twice."""
+    recipient, subject = new_user(), f"received {uuid.uuid4().hex}"
+    uid = drafts.append(
+        DRAFTS,
+        (
+            f"Received: from shop.example\r\nFrom: {drafts.user}\r\n"
+            f"To: {recipient}\r\nSubject: {subject}\r\n"
+            f"Message-ID: <{uuid.uuid4().hex}@shop.example>\r\n\r\nx\r\n"
+        ).encode(),
+    )
+    before = held(drafts, DRAFTS)
+
+    result = do(drafts, "send", str(uid), "--yes")
+
+    assert "will stay" in result.out
+    assert "is not marked as a draft" in result.err
+    assert "Do not send the draft again." in result.err
+
+    again = do(drafts, "send", str(uid), "--yes", code=1)
+
+    assert "seems to have been sent already" in again.err
+    assert held(drafts, DRAFTS) == before
+    assert sends == [drafts.user]
 
 
 # ----------------------------------------------------------------------------

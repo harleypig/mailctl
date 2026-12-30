@@ -238,11 +238,11 @@ the API asked its client for a password and did not get one.
 | `draft_empty` | the draft to save has no text, no subject, and nobody to go to; nothing was saved |
 | `draft_characters` | the draft to save would hold U+FFFD, the mark left where a character could not be read, and one that does is never sent; nothing was saved. `fields.part` names what holds it: `subject`, `text`, `names`, or `added headers` |
 | `draft_unconfirmed` | the server took the draft, but it could not be found in the folder afterwards, so it may not be there. An earlier copy was left as it was |
-| `draft_incomplete` | the draft holds attached files, or an address or characters that cannot be read, so sending it would leave something out; nothing was sent |
+| `draft_incomplete` | the draft holds attached files, a second text beside the one mailctl reads, or an address or characters that cannot be read, so sending it would leave something out; nothing was sent |
 | `draft_too_deep` | the draft's parts are inside one another too many times to be read, so it cannot be shown, saved over, or sent; `mail draft discard` can still delete it |
 | `draft_already_sent` | the sent folder holds a message with this draft's Message-ID, so it seems to have been sent already; it was not sent again. `fields` names that message, in `sent_folder` and `sent_uid`: compare the two before you discard the draft |
-| `draft_not_removed` | **the message was sent**, or the draft was saved, and the stored draft could not be removed, so it is still there. Never a failure of the command: a warning on stderr, or in the API the `error` in `draft` or `replaced` |
-| `draft_removal_unconfirmed` | **the message was sent**, or the draft was saved, and it is not known whether the stored draft was removed, so it may still be there. Reported as `draft_not_removed` is |
+| `draft_not_removed` | **the message was sent**, or the draft was saved, and the stored draft (after a save, the earlier copy) could not be removed, so it is still there. Never a failure of the command: a warning on stderr, or in the API the `error` in `draft` or `replaced` |
+| `draft_removal_unconfirmed` | **the message was sent**, or the draft was saved, and it is not known whether the stored draft (after a save, the earlier copy) was removed, so it may still be there. Reported as `draft_not_removed` is |
 | `remove_unsupported` | the mail server cannot remove one message without also removing any other marked as deleted; nothing was removed |
 | `remove_failed` | the server refused to remove the message; it is still there, and may now be marked as deleted |
 | `remove_unconfirmed` | the connection was lost, or the folder could not be read, before it was known whether the message was removed |

@@ -8,7 +8,8 @@ usage: mailctl mail draft send [-h] [--verbose] [--debug] [--dry-run] [--yes]
 Send a draft as it is stored; 'mail draft save --replace' changes it first.
 The whole message is shown first, with what else sending it will do: a copy is
 kept in the sent folder, the message it answers, if any, is marked as
-answered, and the draft is removed. Then --dry-run stops, or you are asked to
+answered, and the draft is removed once its copy is in the sent folder. If the
+draft will stay, you are told why. Then --dry-run stops, or you are asked to
 confirm (--yes skips the question). A draft with attached files, or with an
 address or a character mailctl cannot read, is refused, and so is one that is
 in the sent folder already. The message is sent once and never tried again.

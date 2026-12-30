@@ -578,9 +578,9 @@ and mailctl does not make one.
 
 **Saving a draft again leaves one copy.** mailctl puts the new copy in the
 folder, checks that it is there, and only then removes the earlier one. If
-something fails between the two, or you interrupt it, you have both, and
-mailctl says which UID the earlier one has. It also leaves the earlier one
-where it is not marked as a draft, since it may be a message you received.
+something fails between the two, or you interrupt it, you may have both, and
+mailctl says which UID the earlier one has. It also leaves the earlier one if
+that one is not marked as a draft, since it may be a message you received.
 
 `--to`, `--cc`, `--bcc`, `--header`, and `--from` are as for `mail send`,
 above, and an address mailctl cannot read is refused in the same way. So is
@@ -592,19 +592,26 @@ a field, save a new draft and discard the old one. Unlike `mail reply`,
 `--answers` does not quote the original: put what you want to quote in your
 text.
 
-**Sending a draft sends it once, keeps a copy, marks the message it answers
-as answered, and then removes the draft.** The answered message is found by a
-note mailctl keeps in the draft, so for a draft another program saved, or
-where the message has since been moved, it is not marked, and mailctl says so
-first. If the draft's From address is not in your settings, mailctl warns you,
-even with `--yes`, and sends it.
+**Sending a draft sends it once, keeps a copy, and marks the message it
+answers as answered. The draft is removed only once its copy is known to be in
+your sent folder.** The answered message is found by a note mailctl keeps in
+the draft, so for a draft another program saved, or where the message has
+since been moved, it is not marked, and mailctl says so first. If the draft's
+From address is not in your settings, mailctl warns you, even with `--yes`,
+and sends it.
 
-**A draft can still be there after it was sent**: mailctl leaves one that
-holds something it cannot keep, one whose copy could not be kept in your sent
-folder, since it may be all you have of the text, and one the server does not
-remove. It then warns you that **the message was sent** and the draft is, or
-may be, still there, and exits 0. Do not send it again: discard it once you
-have what you need from it.
+**A draft can still be there after it was sent.** mailctl leaves one:
+
+* that holds something it cannot keep;
+* that is not marked as a draft, since it may be a message you received;
+* that has no copy in your sent folder, because putting it there failed or
+  because you have no sent folder: the draft may be all you have of the text;
+* that the server does not remove.
+
+Where it knows before sending that the draft will stay, it says so then. After
+sending, it warns you that **the message was sent** and the draft is, or may
+be, still there, and exits 0. Do not send it again: discard it once you have
+what you need from it.
 
 mailctl refuses to send a draft when your sent folder already holds a message
 with its Message-ID. It cannot catch a second send where no copy was kept, and
@@ -614,9 +621,10 @@ sends of one draft started at the same moment: both can go.
 **A draft from another program may hold more than mailctl can keep**, and
 `mail draft show` says what:
 
-* attached files, pictures in the text included, and an address or a character
-  mailctl cannot read. Such a draft is not sent, so that nobody gets a message
-  with something missing. Send it with the program that wrote it.
+* attached files, pictures in the text included, a second text beside the one
+  mailctl reads, and an address or a character it cannot read. Such a draft is
+  not sent, so that nobody gets a message with something missing. Send it with
+  the program that wrote it.
 * formatting, such as bold text. Only the text is kept and sent.
 * headers that program wrote, mostly notes for itself. They are not sent.
   `Reply-To` is kept.

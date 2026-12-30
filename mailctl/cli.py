@@ -4640,7 +4640,7 @@ def cmd_draft_save(args) -> int:
 # ----------------------------------------------------------------------------
 def cmd_draft_send(args) -> int:
     """Send a draft as it is stored, once, after showing the whole of it,
-    then remove it."""
+    then remove it if its copy was kept."""
 
     def plan(sessions, config: Config, _text):
         return utilities.drafts.plan_draft_send(
@@ -4685,14 +4685,18 @@ def cmd_draft_discard(args) -> int:
 
             return 0
 
-        doubt = "" if draft.marked else ", which is not marked as a draft"
-        question = f"PERMANENTLY DELETE {where}{doubt}? This cannot be undone"
+        doubt = "" if draft.marked else " It is not marked as a draft."
+        question = f"PERMANENTLY DELETE {where}?{doubt} This cannot be undone"
 
         if not confirm(question, args.yes):
             print("Aborted; nothing was changed.")
 
             return 0
 
+        args.interrupted = (
+            f"Draft {draft.uid} may have been deleted from "
+            f"{safe_line(draft.folder)!r}."
+        )
         utilities.drafts.execute_discard(sessions, plan)
 
     print(f"Deleted {where}, for good.")
@@ -4832,8 +4836,8 @@ def print_draft_send(plan) -> None:
 
     if plan.send.copy.reason:
         print(
-            "With no copy to look for, mailctl cannot tell whether this "
-            "draft was sent before."
+            "With no sent folder to look in, mailctl cannot tell whether "
+            "this draft was sent before, or keep it from being sent again."
         )
 
     original, reason = plan.send.answered.original, plan.send.answered.reason
@@ -4884,9 +4888,9 @@ def report_removal(removal, plan) -> None:
 
     elif removal.reason == utilities.drafts.ALREADY_GONE:
         warn(
-            f"draft {plan.uid}, the earlier copy, was already gone. Another "
-            f"mail program may have saved the draft again, so look for a "
-            f"second one."
+            f"the draft was saved, but draft {plan.uid}, the earlier copy, "
+            f"was already gone. Another mail program may have saved the "
+            f"draft again, so look for another copy of it."
         )
 
     else:
@@ -6309,8 +6313,9 @@ def build_parser(
         "With --replace the draft takes the place of an earlier one: each "
         "option you leave out keeps what the earlier one has, and that one "
         "is removed once the new one is safely saved. An earlier draft that "
-        "holds something mailctl cannot keep, such as an attached file, is "
-        "not removed. This command does not ask to confirm.",
+        "holds something mailctl cannot keep, such as an attached file, or "
+        "that is not marked as a draft, is not removed. This command does not "
+        "ask to confirm.",
     )
     save.add_argument(
         "--to",
@@ -6396,19 +6401,20 @@ def build_parser(
                 "nothing"
             ),
         ],
-        help="send a draft, then remove it from the drafts folder",
+        help="send a draft, and remove it once a copy is kept",
         description="Send a draft as it is stored; 'mail draft save "
         "--replace' changes it first. The whole message is shown first, with "
         "what else sending it will do: a copy is kept in the sent folder, "
         "the message it answers, if any, is marked as answered, and the "
-        "draft is removed. Then --dry-run stops, or you are asked to confirm "
-        "(--yes skips the question). A draft with attached files, or with an "
-        "address or a character mailctl cannot read, is refused, and so is "
-        "one that is in the sent folder already. The message is sent once "
-        "and never tried again. Exit status 0 means it was sent, that you "
-        "answered no, or that this was a dry run. After any other status, "
-        "read the error before running it again: the message may have been "
-        "sent.",
+        "draft is removed once its copy is in the sent folder. If the draft "
+        "will stay, you are told why. Then --dry-run stops, or you are "
+        "asked to confirm (--yes skips the question). A draft with attached "
+        "files, or with an address or a character mailctl cannot read, is "
+        "refused, and so is one that is in the sent folder already. The "
+        "message is sent once and never tried again. Exit status 0 means it "
+        "was sent, that you answered no, or that this was a dry run. After "
+        "any other status, read the error before running it again: the "
+        "message may have been sent.",
     )
     add_draft_uid(send_draft, offer)
     send_draft.set_defaults(handler=cmd_draft_send, sending=NOTHING_SENT)
@@ -8235,9 +8241,19 @@ ERROR_TEXT = {
     "no_uidvalidity": lambda message, _: message,
     "noop_failed": lambda message, _: message,
     "nothing_to_change": lambda message, _: message,
-    "draft_already_sent": lambda message, _: (
-        f"{message}. Compare the two, with 'mailctl mail view' and 'mailctl "
-        f"mail draft show', before you discard the draft."
+    "draft_already_sent": lambda message, fields: (
+        f"{message}. Compare the two, with '"
+        + command_for(
+            "mail view",
+            (
+                str(fields["sent_uid"]),
+                "--folder",
+                safe_line(fields["sent_folder"]),
+            ),
+        )
+        + "' and '"
+        + command_for("mail draft show", (str(fields["uid"]),))
+        + "', before you discard the draft."
     ),
     "draft_characters": lambda message, _: message,
     "draft_empty": lambda message, _: (
@@ -8246,7 +8262,11 @@ ERROR_TEXT = {
     "draft_incomplete": lambda message, _: message,
     "draft_not_removed": lambda message, _: message,
     "draft_removal_unconfirmed": lambda message, _: message,
-    "draft_too_deep": lambda message, _: message,
+    "draft_too_deep": lambda message, fields: (
+        f"{message} '"
+        + command_for("mail draft discard", (str(fields["uid"]),))
+        + "' can still delete it."
+    ),
     "draft_unconfirmed": lambda message, _: message,
     "remove_failed": lambda message, _: message,
     "remove_not_kept": lambda message, _: message,
