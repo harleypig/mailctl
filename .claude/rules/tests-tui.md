@@ -125,10 +125,10 @@ checking nothing.
   `own_config` gives each test directories of its own on top.
   `monkeypatch.undo()` is refused; `with monkeypatch.context() as patch:` is
   the scoped form. There is no connection guard here, because the TUI opens
-  no connection and the only APIs its tests run are the stub and
-  `api_child.py`, whose protocol clients are doubles. **So never start the
-  installed `mailctl-api` from a test**, never call the undo, and never work
-  round its refusal: the test is wrong, not the suite.
+  no connection and the only APIs its tests run are the stub, and
+  `api_child.py` and `draft_child.py`, whose protocol clients are doubles.
+  **So never start the installed `mailctl-api` from a test**, never call the
+  undo, and never work round its refusal: the test is wrong, not the suite.
 - **The frame** (`test_frame.py`, [#513][i513]) — the acceptance checks
   of the agreed design for the screens the frame has, against the stub:
   the sections (`offer.SECTIONS`) named in every section's Go menu, with the
@@ -212,13 +212,41 @@ checking nothing.
   to `mail.send.plan` from the scene's `account.sending` and what was asked,
   and the scene's `send_plan` overrides any part of it. `sends` says what
   each `mail.send.execute` does, as for a reply.
+- **Drafts** ([#544 - TUI drafts][i544]) — six files. A check number such as
+  DR12 is an acceptance check of `clients/tui/design/drafts.md`, section 8.
+  - `test_draft_save.py` — `Ctrl+D`: only what changed sent, typing on during
+    a save, what became of the earlier copy, what a save would leave out asked
+    about first, a draft or an answered message found gone, and each way a
+    save fails.
+  - `test_draft_leave.py` — Escape and quitting: kept, discarded, or deleted;
+    a save that fails on the way out keeping the form; what quitting prints,
+    To and Cc never as typed; and the prompts and popups that wait for a pause
+    in the typing.
+  - `test_draft_rest.py` — what the next keys do on a screen that opened under
+    somebody typing: the review, the stopped screen, the quit question, and
+    the one on a file left out.
+  - `test_draft_list.py` — drafts in Mail: the commands the folder for drafts
+    offers, a draft opened and deleted, the highlight after the form closes,
+    and a mailctl too old to know drafts.
+  - `test_draft_send.py` — a stored draft reviewed and sent: a changed one
+    saved first, what became of the draft, and what warns of a second send.
+  - `test_draft_everywhere.py` — what holds on every screen of drafts: small
+    terminals, no colour, no provider word, the command list, the README
+    listing every key of a draft, and a draft through the real API.
+
+  `draft_support.py` holds the folder for drafts and the steps to a form, a
+  save, and a question. `stub_draft.py` is the stub API's part: a scene has
+  drafts where it has `drafts`, and without it the stub refuses the methods as
+  an older mailctl does. `draft_child.py` is the real API over a mailbox held
+  in memory whose folder for drafts changes as it is saved to.
 
 **Every other file is one subject, most against the stub.** Its docstring says
 what it holds and which design's checks its tests number; read it before
 adding to it. Some checks cover every place through a list kept by hand, so
 add each new place to its list: a screen or popup to what `test_wording.py`
-visits, anything that scrolls to `PLACES` in `test_quick_places.py`, and a
-list searched by typing to `LISTS` in `test_no_match.py`.
+visits, or `collect` in `test_draft_everywhere.py` for one of drafts; anything
+that scrolls to `PLACES` in `test_quick_places.py`; and a list searched by
+typing to `LISTS` in `test_no_match.py`.
 
 Add a new file to its row.
 
@@ -233,6 +261,7 @@ Add a new file to its row.
 | Changing mail | `mark_read`, `flag`, `delete`, `delete_all`, `move_all` |
 | Replying | `reply_form`, `reply_opening`, `reply_editor`, `reply_send`, `reply_edges`, `reply_parts` |
 | Writing a new message | `message_form`, `message_send`, `message_leaving`, `message_wording` |
+| Drafts | `draft_save`, `draft_leave`, `draft_rest`, `draft_list`, `draft_send`, `draft_everywhere` |
 | Filters | `filter_view`, `filter_change`, `form`, `radio`, `save_apply` |
 | Account and the connection checks | `account`, `checks`, `config_test`; the first two take their documents from `check_documents.py` |
 | A real terminal | `bad_input` |
@@ -246,7 +275,8 @@ Add a new file to its row.
   ([#597 - tips][i597], [#670 - countdown by hand][i670]).
   `test_retry.py`'s `pauses` holds each pause before a retry until the test
   ends it, and what was sent is counted from the stub's own record
-  ([#599 - retries][i599]).
+  ([#599 - retries][i599]). `test_draft_leave.py`'s `Typist` moves the clock
+  of `pause.py`, for a test of somebody typing on.
 - **Only `test_refresh_folders.py` lets the TUI refresh the folders by
   itself.** Everywhere else `conftest.py`'s `no_refresh` stops the refresh,
   so a test that counts requests has only its own. `test_refresh_folders.py`
@@ -265,6 +295,16 @@ Add a new file to its row.
 - **Wait with `conftest.settle`.** It draws the screen once before it
   returns, so a widget put up as the wait ends has its place and can be
   clicked or reached by Tab ([#705 - a wait draws the screen][i705]).
+- **Before pressing a key on a screen that rests, wait until it takes one.**
+  A review, the stopped screen, and the questions on leaving drop the keys
+  that come too early, so `reach` alone is not enough: use `conftest.awake`
+  for a review or the stopped screen, and `reply_support.question_up` for a
+  question ([#544 - TUI drafts][i544]).
+- **Look for a timing fault with more processes than cores.** Run the file
+  over and over with, say, `-n 24` on eight cores: a wait that is too short
+  can pass every time on a machine with room to spare. Long loops can use up
+  the temporary directory's inodes, and then tests fail for that alone, so
+  check `df -i` before believing a failure ([#544 - TUI drafts][i544]).
 - **Wait for the state, not for a pause.** Mail reads the highlighted
   message by itself soon after the list is up, so a test that needs no
   read in flight waits for the message to show
@@ -313,6 +353,7 @@ Add a new file to its row.
 [i674]: https://github.com/harleypig/mailctl/issues/674
 [i540]: https://github.com/harleypig/mailctl/issues/540
 [i542]: https://github.com/harleypig/mailctl/issues/542
+[i544]: https://github.com/harleypig/mailctl/issues/544
 [i597]: https://github.com/harleypig/mailctl/issues/597
 [i599]: https://github.com/harleypig/mailctl/issues/599
 [i600]: https://github.com/harleypig/mailctl/issues/600
