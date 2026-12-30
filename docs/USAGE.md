@@ -422,6 +422,8 @@ refused, with exit status 2 and nothing sent:
   `Delivered-To`, `Envelope-To`, `X-Original-To`, `Received-SPF`,
   `DKIM-Signature`, `DomainKey-Signature`, `Authentication-Results`, and any
   `ARC-` or `Resent-` header.
+* one that starts with `X-Mailctl-`, which mailctl keeps for its own notes in
+  a draft.
 * one that is not `NAME=VALUE`, or has a name no header can have.
 * a value that is empty or only `=`, or holds a line break or another control
   character.
@@ -540,6 +542,101 @@ When you send or reply from an alias:
 * **From an alias on another of your domains, the mail passes DMARC only if
   that domain's SPF record covers the mail host.** The mail host signs for
   your mailbox's domain, not for the other one.
+
+## Save a draft and finish it later
+
+```bash
+# Save a message without sending it. Every option may be left out, but a
+# draft needs a text, a subject, or somebody to go to. It prints the UID the
+# draft has.
+mailctl mail draft save --to ann@example.com --subject 'Tuesday' \
+  --text note.txt
+
+# Save it again: this text replaces the earlier one, and the rest is kept.
+# The draft has a new UID each time.
+mailctl mail draft save --replace 12 --text note.txt
+
+# A reply to message 4127 in your inbox, to finish later. It goes to that
+# message's sender, with its subject, unless you say otherwise.
+mailctl mail draft save --answers 4127 --text answer.txt
+
+# List your drafts, then read one.
+mailctl mail search --folder Drafts
+mailctl mail draft show 13
+
+# Send it as it is stored, or delete it for good. Both show it first, then
+# you confirm; --yes and --dry-run work as they do for 'mail send'.
+mailctl mail draft send 13
+mailctl mail draft discard 13
+```
+
+A draft is kept in the drafts folder of your account, so your other mail
+programs see it, and mailctl reads the ones they save. The folder is the one
+the server marks for drafts, else the one [`drafts_folder`][folders] names,
+else one your mail host documents for drafts. Without one, nothing is saved,
+and mailctl does not make one.
+
+**Saving a draft again leaves one copy.** mailctl puts the new copy in the
+folder, checks that it is there, and only then removes the earlier one. If
+something fails between the two, or you interrupt it, you may have both, and
+mailctl says which UID the earlier one has. It also leaves the earlier one if
+that one is not marked as a draft, since it may be a message you received.
+
+`--to`, `--cc`, `--bcc`, `--header`, and `--from` are as for `mail send`,
+above, and an address mailctl cannot read is refused in the same way. So is
+text with the character U+FFFD, `�`, in it: that is the mark left where a
+character could not be read, and mailctl would not send the draft. With
+`--replace`, an option you give takes the place of what the draft has, so
+`--cc` names everyone in Cc. `--cc ''` is refused, as in `mail send`; to empty
+a field, save a new draft and discard the old one. Unlike `mail reply`,
+`--answers` does not quote the original: put what you want to quote in your
+text.
+
+**Sending a draft sends it once, keeps a copy, and marks the message it
+answers as answered. The draft is removed only once its copy is known to be in
+your sent folder.** The answered message is found by a note mailctl keeps in
+the draft, so for a draft another program saved, or where the message has
+since been moved, it is not marked, and mailctl says so first. If the draft's
+From address is not in your settings, mailctl warns you, even with `--yes`,
+and sends it.
+
+**A draft can still be there after it was sent.** mailctl leaves one:
+
+* that holds something it cannot keep;
+* that is not marked as a draft, since it may be a message you received;
+* that has no copy in your sent folder, because putting it there failed or
+  because you have no sent folder: the draft may be all you have of the text;
+* that the server does not remove.
+
+Where it knows before sending that the draft will stay, it says so then. After
+sending, it warns you that **the message was sent** and the draft is, or may
+be, still there, and exits 0. Do not send it again: discard it once you have
+what you need from it.
+
+mailctl refuses to send a draft when your sent folder already holds a message
+with its Message-ID. It cannot catch a second send where no copy was kept, and
+says so before sending where there is no sent folder. Nor can it catch two
+sends of one draft started at the same moment: both can go.
+
+**A draft from another program may hold more than mailctl can keep**, and
+`mail draft show` says what:
+
+* attached files, pictures in the text included, a second text beside the one
+  mailctl reads, and an address or a character it cannot read. Such a draft is
+  not sent, so that nobody gets a message with something missing. Send it with
+  the program that wrote it.
+* formatting, such as bold text. Only the text is kept and sent.
+* headers that program wrote, mostly notes for itself. They are not sent.
+  `Reply-To` is kept.
+
+A draft that holds anything of the first two kinds is **never removed by
+saving over it or by sending it**; only `mail draft discard` deletes it.
+
+`mail draft discard` deletes the draft for good. To move it to the trash
+folder instead, use `mailctl mail delete 13 --folder Drafts`. If your mail
+server cannot delete one message without also deleting others marked as
+deleted, mailctl deletes no draft: `mail draft discard` is refused, and saving
+or sending a draft leaves the stored one where it is and says so.
 
 ## Mark messages
 

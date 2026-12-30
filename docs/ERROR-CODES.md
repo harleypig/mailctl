@@ -13,10 +13,11 @@ do not know as an ordinary failure.
   the last on stderr: `{"version", "error": {"message", "code",
   "fields"}}`. `fields` holds the values the refusal carries, as the API's
   does, and is left out where it carries none. Exit status 1 is a failure
-  or refusal, and 5 a `mail send` or `mail reply` whose message was sent or
-  may have been, and which could not finish. Exit status 2 is a command line
-  rejected before anything ran: the usage and the error come first, as text,
-  and the coded line follows them. See [Output for scripts][out].
+  or refusal, and 5 a `mail send`, `mail reply`, or `mail draft send` whose
+  message was sent or may have been, and which could not finish. Exit status 2
+  is a command line rejected before anything ran: the usage and the error come
+  first, as text, and the coded line follows them. See [Output for
+  scripts][out].
 * **The API.** A refusal is answered with JSON-RPC error `1`, and its
   `data` is the same document, `fields` always present: the values a
   client needs, such as a setting's name. See [Errors][api-errors] in
@@ -43,7 +44,7 @@ and 1 where one of the command's own checks refuses it after parsing.
 | `filter_file_not_utf8` | the `--filter` file is not UTF-8 |
 | `text_file_unreadable` | the `--text` file, or standard input, cannot be read |
 | `text_file_not_utf8` | the `--text` file, or standard input, is not UTF-8 |
-| `output_closed` | `mail send` or `mail reply` was run with standard output closed, so the message could not be shown; nothing was sent |
+| `output_closed` | `mail send`, `mail reply`, or `mail draft send` was run with standard output closed, so the message could not be shown; nothing was sent |
 | `nothing_to_derive` | the `--like` message has none of the headers asked for |
 
 A bad `--imap-port`, `--sieve-port`, `--sieve-tls`, or `--smtp-port` is
@@ -196,14 +197,15 @@ A bad `--imap-port`, `--sieve-port`, `--sieve-tls`, or `--smtp-port` is
 
 ## Sending a message
 
-`mail send` and `mail reply` can meet these, and so can the API's `.plan` and
-`.execute` methods for each. Once sending has begun, an error from
-`mail.send.execute` or `mail.reply.execute` also says whether the message was
-sent, in `data.sent` (see [docs/API.md][api-reply]).
+`mail send`, `mail reply`, and `mail draft send` can meet these, and so can
+the API's `.plan` and `.execute` methods for each. Once sending has begun, an
+error from one of those `.execute` methods also says whether the message was
+sent, in `data.sent` (see [docs/API.md][api-reply]). `mail draft save` refuses
+the same addresses and headers.
 
 | Code | Means |
 |------|-------|
-| `text_empty` | the new message has no text, or the reply has no text of its own: it is blank or, with `--no-quote` (`quote` false in the API), only the quoted original; nothing was sent |
+| `text_empty` | the new message or the draft has no text, or the reply has no text of its own: it is blank or, with `--no-quote` (`quote` false in the API), only the quoted original; nothing was sent |
 | `address_invalid` | the address to send from is not a plain e-mail address, such as `sales@example.com`; nothing was sent |
 | `added_header_invalid` | a header given for a new message or a reply cannot be added: it is not `NAME=VALUE`, it has a name no header can have or one only mailctl or a mail server may write, its value is empty, is only `=`, or holds a line break or another control character, or it is a second Reply-To or one with an address that cannot be read. Nothing was sent. `fields.place` says which, counted from 1, and `fields.name` is its name where mailctl knows the whole of it. The error does not repeat anything else, since it may be a misplaced password. On the command line the exit status is 2; the API answers the `.plan` request with this error, as with any other |
 | `recipient_unreadable` | a To, Cc, or Bcc address given for a new message or a reply cannot be read as an e-mail address, is empty, or is two addresses with no comma between them; nothing was sent to anyone. `fields.to`, `fields.cc`, and `fields.bcc` list which, by their places counted from 1. The error does not repeat the address, since it may be a misplaced password |
@@ -227,6 +229,24 @@ A server's answer that repeats part of the login is not shown:
 all come before the message is handed over, so it was not sent. So do
 `password_declined`, `no_password`, and `prompt_input_full`, which mean that
 the API asked its client for a password and did not get one.
+
+## Drafts
+
+| Code | Means |
+|------|-------|
+| `no_drafts_folder` | no folder that can hold mail is known to be for drafts; nothing was saved, and none was made. `fields.setting` names the setting that says which it is |
+| `draft_empty` | the draft to save has no text, no subject, and nobody to go to; nothing was saved |
+| `draft_characters` | the draft to save would hold U+FFFD, the mark left where a character could not be read, and one that does is never sent; nothing was saved. `fields.part` names what holds it: `subject`, `text`, `names`, or `added headers` |
+| `draft_unconfirmed` | the server took the draft, but it could not be found in the folder afterwards, so it may not be there. An earlier copy was left as it was |
+| `draft_incomplete` | the draft holds attached files, a second text beside the one mailctl reads, or an address or characters that cannot be read, so sending it would leave something out; nothing was sent |
+| `draft_too_deep` | the draft's parts are inside one another too many times to be read, so it cannot be shown, saved over, or sent; `mail draft discard` can still delete it |
+| `draft_already_sent` | the sent folder holds a message with this draft's Message-ID, so it seems to have been sent already; it was not sent again. `fields` names that message, in `sent_folder` and `sent_uid`: compare the two before you discard the draft |
+| `draft_not_removed` | **the message was sent**, or the draft was saved, and the stored draft (after a save, the earlier copy) could not be removed, so it is still there. Never a failure of the command: a warning on stderr, or in the API the `error` in `draft` or `replaced` |
+| `draft_removal_unconfirmed` | **the message was sent**, or the draft was saved, and it is not known whether the stored draft (after a save, the earlier copy) was removed, so it may still be there. Reported as `draft_not_removed` is |
+| `remove_unsupported` | the mail server cannot remove one message without also removing any other marked as deleted; nothing was removed |
+| `remove_failed` | the server refused to remove the message; it is still there, and may now be marked as deleted |
+| `remove_unconfirmed` | the connection was lost, or the folder could not be read, before it was known whether the message was removed |
+| `remove_not_kept` | the server accepted the removal, and the message is still there |
 
 ## Backups, baselines, and the migration
 
@@ -279,8 +299,8 @@ the API asked its client for a password and did not get one.
 | `flags_failed` | setting or clearing flags failed |
 | `move_failed` | moving messages failed |
 | `copy_failed` | copying messages failed |
-| `append_failed` | the message was sent, but the server refused to put a copy of it in the sent folder. Do not send the message again |
-| `append_unconfirmed` | the message was sent, but the connection was lost before the server said whether it put a copy in the sent folder, so the copy may be there. Do not send the message again |
+| `append_failed` | the message was sent, but the server refused to put a copy of it in the sent folder. Do not send the message again. From `mail draft save`: the server refused the draft, so it was not saved, and nothing was sent |
+| `append_unconfirmed` | the message was sent, but the connection was lost before the server said whether it put a copy in the sent folder, so the copy may be there. Do not send the message again. From `mail draft save`: the draft may have been saved, and nothing was sent |
 | `copy_not_kept` | the message was sent, but no copy of it was kept in the sent folder, for a reason other than the server refusing the copy; `fields.met` is the code of what went wrong. Do not send the message again |
 | `copy_unexpected` | the message was sent, but mailctl met an error it did not expect while putting a copy in the sent folder, so the copy may be there. Do not send the message again |
 | `answered_failed` | the message was sent, but the message it answers could not be marked as answered; `fields.met` is the code of what went wrong. Do not send the message again |

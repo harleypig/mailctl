@@ -1,0 +1,20 @@
+$ mailctl mail draft save --to Ann <ann@shop.example> --bcc eve@shop.example --header X-Tag=a --subject 40 units --text - --dry-run
+exit: 0
+--- stdout
+Draft:
+  From:    user@example.com
+  To:      Ann <ann@shop.example>
+  Bcc:     eve@shop.example
+  Subject: 40 units
+  X-Tag:   a
+
+Hi Ann.
+
+[dry-run] would save this draft in 'Drafts'; nothing was changed.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('logout',)

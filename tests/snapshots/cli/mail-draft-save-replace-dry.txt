@@ -1,0 +1,23 @@
+$ mailctl mail draft save --replace 2 --dry-run
+exit: 0
+--- stdout
+Draft:
+  From:    user@example.com
+  Subject: ]0;owned h\u202ei
+
+[2Jgo\u202ene
+
+The earlier copy holds an attached file, which is not in this draft: a.pdf
+The earlier copy holds an address mailctl cannot read, in To: [2JAnn\u202e at shop
+The earlier copy has headers another program wrote, which are not in this draft: X-Other
+Draft 2, the earlier copy, will stay in 'Drafts': it holds something mailctl cannot keep.
+[dry-run] would save this draft in 'Drafts'; nothing was changed.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'Drafts', True)
+('fetch', (2,))
+('logout',)

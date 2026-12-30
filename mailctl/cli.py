@@ -50,6 +50,7 @@ from .json_output import (
     NOTHING_SENT,
     SENT,
     SENT_COPY_UNKNOWN,
+    SENT_DRAFT_UNKNOWN,
     SENT_REST_UNKNOWN,
 )
 from .rules import CERTAIN
@@ -4528,14 +4529,402 @@ def cmd_reply(args) -> int:
 
 
 # ----------------------------------------------------------------------------
+def cmd_draft_show(args) -> int:
+    """Show one draft as the fields it was written in."""
+    config = configure(args)
+
+    with connect(config, args, rules=False, mail=True) as sessions:
+        draft = utilities.drafts.read_draft(
+            sessions, config, args.uid, args.uidvalidity
+        )
+
+    if args.json:
+        return emit_json(args, json_output.draft(draft))
+
+    print(f"Draft {draft.uid} in {safe_line(draft.folder)!r}:")
+    print_draft(draft)
+
+    return 0
+
+
+# ----------------------------------------------------------------------------
+def cmd_draft_save(args) -> int:
+    """Save a draft: a new one, or an earlier one over again."""
+    if args.folder is not None and args.answers is None:
+        raise MailctlError("--folder needs --answers UID", code=ARGUMENTS)
+
+    if (
+        args.uidvalidity is not None
+        and args.answers is None
+        and args.replaces is None
+    ):
+        raise MailctlError(
+            "--uidvalidity needs --replace UID or --answers UID",
+            code=ARGUMENTS,
+        )
+
+    config = configure(args)
+    text = None
+
+    if args.text_file is not None:
+        text = read_text(args.text_file, config)
+
+    with connect(config, args, rules=False, mail=True) as sessions:
+        plan = utilities.drafts.plan_save(
+            sessions,
+            config,
+            text=text,
+            to=args.to,
+            cc=args.cc,
+            bcc=args.bcc,
+            subject=args.subject,
+            headers=args.headers,
+            sender=args.sender,
+            replaces=args.replaces,
+            answers=args.answers,
+            folder=config.source_folder,
+            uidvalidity=args.uidvalidity,
+        )
+
+        if args.json:
+            return emit_json(args, json_output.draft_save_plan(plan))
+
+        folder = safe_line(plan.folder)
+        earlier = plan.replaces
+
+        print("Draft:")
+        print_outgoing(plan.message)
+        print_answers(plan.message)
+
+        if earlier is not None:
+            print_earlier_losses(plan.losses)
+            print(
+                f"Draft {earlier.uid}, the earlier copy, "
+                f"{describe_removal(earlier)}."
+            )
+
+        if args.dry_run:
+            print(
+                f"[dry-run] would save this draft in {folder!r}; nothing was "
+                f"changed."
+            )
+
+            return 0
+
+        args.interrupted = f"The draft may have been saved in {folder!r}."
+
+        if earlier is not None:
+            args.interrupted += (
+                f" The earlier copy, draft {earlier.uid}, was left as it was."
+            )
+
+        def saved(uid: int) -> None:
+            args.interrupted = f"The draft was saved, as draft {uid}."
+
+            if earlier is not None:
+                args.interrupted += (
+                    f" The earlier copy, draft {earlier.uid}, may still be "
+                    f"in {folder!r}."
+                )
+
+        result = utilities.drafts.execute_save(sessions, plan, saved)
+
+    print(f"Saved as draft {result.uid} in {folder!r}.")
+
+    if earlier is not None and result.replaced is not None:
+        report_removal(result.replaced, earlier)
+
+    return 0
+
+
+# ----------------------------------------------------------------------------
+def cmd_draft_send(args) -> int:
+    """Send a draft as it is stored, once, after showing the whole of it,
+    then remove it if its copy was kept."""
+
+    def plan(sessions, config: Config, _text):
+        return utilities.drafts.plan_draft_send(
+            sessions, config, args.uid, args.uidvalidity
+        )
+
+    return send_once(
+        args,
+        "draft",
+        plan,
+        json_output.draft_send_plan,
+        print_draft_send,
+        SENT_DRAFT_UNKNOWN,
+        utilities.drafts.execute_draft_send,
+    )
+
+
+# ----------------------------------------------------------------------------
+def cmd_draft_discard(args) -> int:
+    """Delete one draft for good."""
+    config = configure(args)
+
+    with connect(config, args, rules=False, mail=True) as sessions:
+        plan = utilities.drafts.plan_discard(
+            sessions, config, args.uid, args.uidvalidity
+        )
+
+        if args.json:
+            return emit_json(args, json_output.draft_discard_plan(plan))
+
+        draft = plan.draft
+        where = f"draft {draft.uid} from {safe_line(draft.folder)!r}"
+
+        print(f"Draft {draft.uid} in {safe_line(draft.folder)!r}:")
+        print_draft(draft)
+
+        if args.dry_run:
+            print(
+                f"[dry-run] would PERMANENTLY DELETE {where}; nothing was "
+                f"changed."
+            )
+
+            return 0
+
+        doubt = "" if draft.marked else " It is not marked as a draft."
+        question = f"PERMANENTLY DELETE {where}?{doubt} This cannot be undone"
+
+        if not confirm(question, args.yes):
+            print("Aborted; nothing was changed.")
+
+            return 0
+
+        args.interrupted = (
+            f"Draft {draft.uid} may have been deleted from "
+            f"{safe_line(draft.folder)!r}."
+        )
+        utilities.drafts.execute_discard(sessions, plan)
+
+    print(f"Deleted {where}, for good.")
+
+    return 0
+
+
+# ----------------------------------------------------------------------------
+def print_draft(draft) -> None:
+    """Print a stored draft in full, and what its fields leave out."""
+    print_outgoing(draft)
+    print_answers(draft)
+    print_losses(
+        draft.losses,
+        "It has formatting, such as bold text, which mailctl cannot save or "
+        "send.",
+    )
+    print_unmarked(draft)
+
+
+# ----------------------------------------------------------------------------
+def print_unmarked(draft) -> None:
+    """Say where a message in the drafts folder is not marked as a draft."""
+    if not draft.marked:
+        print(
+            "It is not marked as a draft, so it may be a message you received."
+        )
+
+
+# ----------------------------------------------------------------------------
+def print_answers(message) -> None:
+    """Say which message a draft replies to, if any."""
+    original = message.answers
+
+    if original is not None:
+        print(
+            f"It is a reply to message {original.uid} in "
+            f"{safe_line(original.folder)!r}."
+        )
+
+    elif message.in_reply_to:
+        print(
+            f"It is a reply to {safe_line(message.in_reply_to)}, a message "
+            f"mailctl cannot find."
+        )
+
+
+# ----------------------------------------------------------------------------
+def file_name(item) -> str:
+    """An attached file's name, or its kind where it has none."""
+    return safe_line(item.name or f"(no name, {item.content_type})")
+
+
+# ----------------------------------------------------------------------------
+def print_losses(losses, formatting: str) -> None:
+    """Say what a stored draft holds that mailctl cannot carry over;
+    ``formatting`` is what to say of that."""
+    if losses.too_deep:
+        print(
+            "Its text and any attached files cannot be read: its parts are "
+            "inside one another too many times."
+        )
+
+    for item in losses.attachments:
+        print(
+            f"It holds an attached file mailctl cannot keep: {file_name(item)}"
+        )
+
+    for field, text in losses.unreadable:
+        print(
+            f"It holds an address mailctl cannot read, in "
+            f"{field.title()}: {safe_line(text)}"
+        )
+
+    if losses.characters:
+        print("Some of its characters cannot be read.")
+
+    if losses.formatting:
+        print(formatting)
+
+    if losses.headers:
+        print(
+            f"Headers another program wrote, not carried over: "
+            f"{safe_line(', '.join(losses.headers))}"
+        )
+
+
+# ----------------------------------------------------------------------------
+def print_earlier_losses(losses) -> None:
+    """Say what the earlier copy of a draft holds that the new one, just
+    shown, does not."""
+    for item in losses.attachments:
+        print(
+            f"The earlier copy holds an attached file, which is not in this "
+            f"draft: {file_name(item)}"
+        )
+
+    for field, text in losses.unreadable:
+        print(
+            f"The earlier copy holds an address mailctl cannot read, in "
+            f"{field.title()}: {safe_line(text)}"
+        )
+
+    if losses.characters:
+        print("Some characters in the earlier copy cannot be read.")
+
+    if losses.formatting:
+        print(
+            "The earlier copy has formatting, such as bold text, which is "
+            "not in this draft."
+        )
+
+    if losses.headers:
+        print(
+            f"The earlier copy has headers another program wrote, which are "
+            f"not in this draft: {safe_line(', '.join(losses.headers))}"
+        )
+
+
+# ----------------------------------------------------------------------------
+def print_draft_send(plan) -> None:
+    """Print a draft in full, then what sending it will do."""
+    print(f"Draft {plan.draft.uid} in {safe_line(plan.draft.folder)!r}:")
+    print_outgoing(plan.message)
+    print_answers(plan.message)
+    print_losses(
+        plan.draft.losses,
+        "It has formatting, such as bold text, which will not be sent: only "
+        "the plain text goes.",
+    )
+    print_unmarked(plan.draft)
+
+    if not plan.message.subject:
+        print("The message has no subject.")
+
+    print_from_and_copy(plan, choose=False)
+
+    if plan.send.copy.reason:
+        print(
+            "With no sent folder to look in, mailctl cannot tell whether "
+            "this draft was sent before, or keep it from being sent again."
+        )
+
+    original, reason = plan.send.answered.original, plan.send.answered.reason
+
+    if original is not None and not reason:
+        print(f"Message {original.uid} will be marked as answered.")
+
+    elif reason in NO_MARK:
+        print(
+            f"The message it answers will not be marked as answered: "
+            f"{NO_MARK[reason]}."
+        )
+
+    print(f"The draft {describe_removal(plan.removal)}.")
+    print_caution(plan.sender.send_as)
+    print_recipients("message", plan.message)
+
+    # Last, since anybody who can put a message in the folder can write it.
+    if not plan.sender.send_as.configured:
+        warn(
+            f"the From address, {safe_line(str(plan.message.sender))}, comes "
+            f"from the draft, not from your settings. Check that it is one "
+            f"you mean to send from."
+        )
+
+
+# ----------------------------------------------------------------------------
+def describe_removal(removal) -> str:
+    """What will become of a stored draft, after its name."""
+    if not removal.reason:
+        return f"will be removed from {safe_line(removal.folder)!r}"
+
+    return (
+        f"will stay in {safe_line(removal.folder)!r}: "
+        f"{json_output.DRAFT_KEPT[removal.reason]}"
+    )
+
+
+# ----------------------------------------------------------------------------
+def report_removal(removal, plan) -> None:
+    """Say what became of an earlier copy, by its ``plan``, once the new one
+    is saved. One that is still there is a warning: the draft was saved."""
+    if removal.error is not None:
+        warn(error_text(removal.error))
+
+    elif removal.removed:
+        print(f"Removed draft {plan.uid}, the earlier copy.")
+
+    elif removal.reason == utilities.drafts.ALREADY_GONE:
+        warn(
+            f"the draft was saved, but draft {plan.uid}, the earlier copy, "
+            f"was already gone. Another mail program may have saved the "
+            f"draft again, so look for another copy of it."
+        )
+
+    else:
+        warn(
+            f"the draft was saved, and draft {plan.uid}, the earlier copy, "
+            f"is still in {safe_line(plan.folder)!r}: "
+            f"{json_output.DRAFT_KEPT[removal.reason]}"
+        )
+
+
+# ----------------------------------------------------------------------------
+def execute_plain(sessions, plan, on_sending, on_accepted):
+    """``execute_send`` in the shape of ``execute_draft_send``."""
+    on_sending()
+
+    return utilities.send.execute_send(sessions, plan.send, on_accepted), None
+
+
+# ----------------------------------------------------------------------------
 def send_once(
-    args, noun: str, make_plan, document, show, rest_unknown: str
+    args,
+    noun: str,
+    make_plan,
+    document,
+    show,
+    rest_unknown: str,
+    execute=execute_plain,
 ) -> int:
     """Plan a message, a ``noun`` to its user, show it, ask, and send it
     once. ``make_plan`` is given the session, the settings, and the text;
     ``document`` and ``show`` are given its plan. ``rest_unknown`` is what an
     interrupt says from when the server has the message until the rest is
-    done.
+    done. ``execute`` carries the plan out, calling what it is given just
+    before the message goes and as soon as the server has it.
 
     Once the server has the message the exit is 0 whatever became of the
     copy and the mark, or of what is printed about them: a script that
@@ -4550,7 +4939,10 @@ def send_once(
         )
 
     config = configure(args)
-    text = read_text(args.text_file, config)
+
+    # A draft has its text already.
+    path = getattr(args, "text_file", None)
+    text = None if path is None else read_text(path, config)
 
     with connect(config, args, rules=False, mail=True) as sessions:
         plan = make_plan(sessions, config, text)
@@ -4587,17 +4979,19 @@ def send_once(
         # Unflushed, it would fail as the interpreter exits, after the send.
         sys.stdout.flush()
 
-        args.sending = MAYBE_SENT
+        def begun() -> None:
+            args.sending = MAYBE_SENT
 
         def accepted() -> None:
             args.sending = rest_unknown
 
-        result = utilities.send.execute_send(sessions, plan.send, accepted)
+        result, removal = execute(sessions, plan, begun, accepted)
         args.sending = SENT
         report_sent(
             f"Sent from {sender} to {whom}.",
             result,
             plan.send.answered.original,
+            None if removal is None else (plan.removal, removal),
         )
 
     return 0
@@ -4794,7 +5188,7 @@ def recipient_fields(message) -> tuple[tuple[str, str], ...]:
 def print_outgoing(message) -> None:
     """Print the headers and the whole text of a message to be sent."""
     print_fields(
-        ("From", str(message.sender)),
+        ("From", str(message.sender or "")),
         *recipient_fields(message),
         ("Subject", message.subject),
         *((header.name, header.value) for header in message.headers),
@@ -4804,10 +5198,10 @@ def print_outgoing(message) -> None:
 
 
 # ----------------------------------------------------------------------------
-def print_from_and_copy(plan) -> None:
+def print_from_and_copy(plan, choose: bool = True) -> None:
     """Print what there is to know of the address a message is from, and
-    where its copy will go."""
-    if len(plan.choices) > 1:
+    where its copy will go. ``choose`` is whether the command takes --from."""
+    if choose and len(plan.choices) > 1:
         print(
             "Addresses to choose from, with --from (your mail host may "
             "refuse some):"
@@ -4889,11 +5283,13 @@ def describe_from_choice(choice) -> str:
 
 
 # ----------------------------------------------------------------------------
-def report_sent(sent: str, result, original) -> None:
-    """Say ``sent``, that the message was, then what became of its copy and
-    of the mark on ``original``, the message it answers, if any. A failure
-    of either is a warning, not a failure of the command, and its text opens
-    by saying the message was sent.
+def report_sent(sent: str, result, original, draft=None) -> None:
+    """Say ``sent``, that the message was, then what became of its copy, of
+    the mark on ``original``, the message it answers, if any, and of the
+    ``draft`` it was, as the plan to remove it and the result. A failure of
+    any is a warning, not a failure of the command, and its text opens by
+    saying the message was sent. So is a draft that is still there, whatever
+    the reason: it could be sent again.
 
     Neither stream's failing raises, or keeps the other from being written.
     """
@@ -4910,6 +5306,18 @@ def report_sent(sent: str, result, original) -> None:
 
     if answered.marked:
         done.append(f"Marked message {original.uid} as answered.")
+
+    if draft is not None:
+        plan, removal = draft
+
+        if removal.removed:
+            done.append("Removed the draft.")
+
+        elif left := json_output.draft_left(plan, removal):
+            failed.append(left)
+
+        else:
+            done.append("The draft was already gone.")
 
     try:
         print("\n".join(done), flush=True)
@@ -4955,6 +5363,7 @@ NO_COPY = {
 # Why the original will not be marked, by the plan's reason; as above.
 NO_MARK = {
     utilities.send.MARK_UNSUPPORTED: "the mail host cannot mark messages",
+    utilities.send.ORIGINAL_UNKNOWN: "mailctl does not know where it is",
 }
 
 # What a host's documentation can say against sending as an address. It is
@@ -5358,6 +5767,15 @@ def add_hidden_and_headers(parser, noun: str) -> None:
         "'Organization=Example Ltd'; repeatable. A header that mailctl or a "
         "mail server writes, such as Date, is refused",
     )
+
+
+# ----------------------------------------------------------------------------
+def add_draft_uid(parser, offer: engine.ProviderCapabilities) -> None:
+    """Attach the UID of a draft, and --uidvalidity for it."""
+    parser.add_argument(
+        "uid", type=int, help="the draft's UID in your drafts folder"
+    )
+    add_uidvalidity(parser, offer, "the UID")
 
 
 # ----------------------------------------------------------------------------
@@ -5865,6 +6283,158 @@ def build_parser(
         help="do not add the quoted original: your text is the whole reply",
     )
     reply.set_defaults(handler=cmd_reply, sending=NOTHING_SENT)
+
+    branch("mail draft", "save, show, send, and discard drafts")
+
+    show = command(
+        "mail draft show",
+        offer.send,
+        parents=[common, connection],
+        help="show a draft, whichever mail program wrote it",
+        description="Show one draft from your drafts folder: who it is from "
+        "and to, its subject, its headers, its text, and which message it "
+        "answers. It also names whatever the draft holds that mailctl cannot "
+        "keep, such as attached files. Nothing is changed. 'mail search "
+        "--folder' with your drafts folder lists the drafts; 'folder list' "
+        "shows which folder that is.",
+    )
+    add_draft_uid(show, offer)
+    show.add_argument("--json", action="store_true", help=JSON_HELP)
+    show.set_defaults(handler=cmd_draft_show)
+
+    save = command(
+        "mail draft save",
+        offer.send,
+        parents=[common, connection],
+        help="save a message to finish later, or save a draft again",
+        description="Save a message in your drafts folder, where your other "
+        "mail programs see it, without sending it. Every option may be left "
+        "out, but a draft needs a text, a subject, or somebody to go to. "
+        "With --replace the draft takes the place of an earlier one: each "
+        "option you leave out keeps what the earlier one has, and that one "
+        "is removed once the new one is safely saved. An earlier draft that "
+        "holds something mailctl cannot keep, such as an attached file, or "
+        "that is not marked as a draft, is not removed. This command does not "
+        "ask to confirm.",
+    )
+    save.add_argument(
+        "--to",
+        action="append",
+        metavar="ADDRESS",
+        help="who it goes to: an address, with or without a name ('Ann Buyer "
+        "<ann@example.com>'), or several separated by commas; repeatable",
+    )
+    save.add_argument(
+        "--cc",
+        action="append",
+        metavar="ADDRESS",
+        help="who gets a copy, given as for --to",
+    )
+    save.add_argument(
+        "--bcc",
+        action="append",
+        metavar="ADDRESS",
+        help="who gets it without being named in it, given as for --to; the "
+        "draft does name them",
+    )
+    save.add_argument(
+        "--header",
+        dest="headers",
+        action="append",
+        metavar="NAME=VALUE",
+        help="a header to add, as for 'mail send'; repeatable",
+    )
+    save.add_argument("--subject", help="the subject")
+    save.add_argument(
+        "--text",
+        dest="text_file",
+        metavar="FILE|-",
+        help="the file holding your text, or '-' to read it from standard "
+        "input",
+    )
+    save.add_argument(
+        "--from",
+        dest="sender",
+        metavar="ADDRESS",
+        help="the address to send from, without a display name; default: "
+        "your mailbox's own",
+    )
+    about = save.add_mutually_exclusive_group()
+    about.add_argument(
+        "--replace",
+        dest="replaces",
+        type=int,
+        metavar="UID",
+        help="the earlier draft this one takes the place of",
+    )
+    about.add_argument(
+        "--answers",
+        type=int,
+        metavar="UID",
+        help="the message in --folder this is a reply to: it goes to that "
+        "message's sender and has its subject unless --to and --subject say "
+        "otherwise; the original is not quoted",
+    )
+    save.add_argument(
+        "--folder",
+        help=f"folder holding the --answers message; {FOLDER_DEFAULT_HELP}",
+    )
+    add_uidvalidity(save, offer, "the --replace or --answers UID")
+    save.add_argument(
+        "--dry-run",
+        dest="dry_run",
+        action="store_true",
+        help="show the whole draft and what saving it would do; change "
+        "nothing",
+    )
+    save.add_argument("--json", action="store_true", help=JSON_PLAN_HELP)
+    save.set_defaults(handler=cmd_draft_save)
+
+    send_draft = command(
+        "mail draft send",
+        offer.send,
+        parents=[
+            common,
+            connection,
+            safety_parser(
+                "show the whole message and what sending it would do; send "
+                "nothing"
+            ),
+        ],
+        help="send a draft, and remove it once a copy is kept",
+        description="Send a draft as it is stored; 'mail draft save "
+        "--replace' changes it first. The whole message is shown first, with "
+        "what else sending it will do: a copy is kept in the sent folder, "
+        "the message it answers, if any, is marked as answered, and the "
+        "draft is removed once its copy is in the sent folder. If the draft "
+        "will stay, you are told why. Then --dry-run stops, or you are "
+        "asked to confirm (--yes skips the question). A draft with attached "
+        "files, or with an address or a character mailctl cannot read, is "
+        "refused, and so is one that is in the sent folder already. The "
+        "message is sent once and never tried again. Exit status 0 means it "
+        "was sent, that you answered no, or that this was a dry run. After "
+        "any other status, read the error before running it again: the "
+        "message may have been sent.",
+    )
+    add_draft_uid(send_draft, offer)
+    send_draft.set_defaults(handler=cmd_draft_send, sending=NOTHING_SENT)
+
+    discard = command(
+        "mail draft discard",
+        offer.send,
+        parents=[
+            common,
+            connection,
+            safety_parser("show the draft; change nothing"),
+        ],
+        help="delete a draft for good",
+        description="Delete one draft from your drafts folder for good, "
+        "whatever it holds. The draft is shown first, then --dry-run stops, "
+        "or you are asked to confirm (--yes skips the question). To move it "
+        "to the trash folder instead, use 'mail delete' with --folder.",
+    )
+    add_draft_uid(discard, offer)
+    discard.set_defaults(handler=cmd_draft_discard)
 
     mark = command(
         "mail mark",
@@ -7079,7 +7649,9 @@ def main(argv: list[str] | None = None) -> int:
 
         else:
             # A bare "Interrupted." would invite sending a message again.
-            said = getattr(args, "sending", "")
+            said = getattr(args, "sending", "") or getattr(
+                args, "interrupted", ""
+            )
 
             with contextlib.suppress(OSError):
                 print(f"\nInterrupted. {said}".rstrip(), file=sys.stderr)
@@ -7669,6 +8241,40 @@ ERROR_TEXT = {
     "no_uidvalidity": lambda message, _: message,
     "noop_failed": lambda message, _: message,
     "nothing_to_change": lambda message, _: message,
+    "draft_already_sent": lambda message, fields: (
+        f"{message}. Compare the two, with '"
+        + command_for(
+            "mail view",
+            (
+                str(fields["sent_uid"]),
+                "--folder",
+                safe_line(fields["sent_folder"]),
+            ),
+        )
+        + "' and '"
+        + command_for("mail draft show", (str(fields["uid"]),))
+        + "', before you discard the draft."
+    ),
+    "draft_characters": lambda message, _: message,
+    "draft_empty": lambda message, _: (
+        f"{message} -- use --text, --subject, or --to"
+    ),
+    "draft_incomplete": lambda message, _: message,
+    "draft_not_removed": lambda message, _: message,
+    "draft_removal_unconfirmed": lambda message, _: message,
+    "draft_too_deep": lambda message, fields: (
+        f"{message} '"
+        + command_for("mail draft discard", (str(fields["uid"]),))
+        + "' can still delete it."
+    ),
+    "draft_unconfirmed": lambda message, _: message,
+    "remove_failed": lambda message, _: message,
+    "remove_not_kept": lambda message, _: message,
+    "remove_unconfirmed": lambda message, _: message,
+    "remove_unsupported": lambda message, _: message,
+    "no_drafts_folder": lambda message, fields: (
+        f"{message} '{command_for(fields['operation'])}' lists the folders."
+    ),
     "optimize_defect": lambda message, _: message,
     "parser_mismatch": lambda message, _: message,
     "partial_execution": lambda message, _: message,
@@ -7708,9 +8314,11 @@ ERROR_TEXT = {
     "unknown_provider": lambda message, _: message,
     "unknown_sort_key": lambda message, _: message,
     # What the original gives instead of an address is a sender's to write.
-    "no_recipients": lambda _, fields: (
-        f"the reply has nobody to go to, since mailctl cannot read these as "
-        f"addresses: {', '.join(map(safe_line, fields['unreadable']))}"
+    "no_recipients": lambda message, fields: (
+        message
+        if "uid" in fields
+        else f"the reply has nobody to go to, since mailctl cannot read these "
+        f"as addresses: {', '.join(map(safe_line, fields['unreadable']))}"
         if fields["unreadable"]
         else "the reply has nobody to go to"
     ),

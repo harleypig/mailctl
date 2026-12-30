@@ -1,0 +1,35 @@
+$ mailctl mail draft show --help
+exit: SystemExit(0)
+--- stdout
+usage: mailctl mail draft show [-h] [--verbose] [--debug] [--uidvalidity N]
+                               [--json]
+                               uid
+
+Show one draft from your drafts folder: who it is from and to, its subject,
+its headers, its text, and which message it answers. It also names whatever
+the draft holds that mailctl cannot keep, such as attached files. Nothing is
+changed. 'mail search --folder' with your drafts folder lists the drafts;
+'folder list' shows which folder that is.
+
+positional arguments:
+  uid              the draft's UID in your drafts folder
+
+options:
+  -h, --help       show this help message and exit
+  --verbose, -v    step-by-step progress
+  --debug          show a full traceback on failure (never prints credentials)
+  --uidvalidity N  the UIDVALIDITY the UID was listed under, as 'mail search'
+                   shows it; if the folder's is now another, its UIDs have
+                   been renumbered and the command is refused, using none of
+                   them
+  --json           print the result as a JSON document, and nothing else on
+                   stdout
+
+connection:
+  the options naming the server, the account, and its password are taken
+  here too; 'mailctl help connection' lists them
+
+--- stderr
+
+--- sieve calls
+--- imap calls

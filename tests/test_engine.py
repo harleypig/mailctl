@@ -874,6 +874,7 @@ EXPECTED_KINDS = {
     "apply_mail": (WRITE, MAIL),
     "copy_messages": (WRITE, MAIL),
     "append_message": (WRITE, MAIL),
+    "remove_message": (WRITE, MAIL),
     "add_flags": (WRITE, MAIL),
     "remove_flags": (WRITE, MAIL),
     "message_headers": (READ, MAIL),

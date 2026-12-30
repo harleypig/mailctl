@@ -1,0 +1,28 @@
+$ mailctl mail draft send 3 --dry-run
+exit: 0
+--- stdout
+Draft 3 in 'Drafts':
+  From:    ceo@victim.example
+  To:      Ann <ann@shop.example>
+  Subject: Quote
+
+For you.
+
+It has formatting, such as bold text, which will not be sent: only the plain text goes.
+Your mailbox's own address is still in the message: the mail host adds it to every message you send, in a header the recipient can read.
+A copy will be kept in 'Sent'.
+The draft will stay in 'Drafts': it holds something mailctl cannot keep.
+[dry-run] would send this draft from ceo@victim.example to ann@shop.example; nothing was sent.
+
+--- stderr
+warning: your mail host may refuse ceo@victim.example: its documentation says a login may not send as an address on another domain. You can still try; if it is refused, nothing is sent. See https://docs.mxroute.com/docs/send-as-alias.html
+warning: the From address, ceo@victim.example, comes from the draft, not from your settings. Check that it is one you mean to send from.
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'Drafts', True)
+('fetch', (3,))
+('select_folder', 'Sent', True)
+('search', [['HEADER', 'Message-ID', '<draft.9bc6a1ba04fb23d6d1e8c641a69a20971bc11fb3@victim.example>']])
+('logout',)

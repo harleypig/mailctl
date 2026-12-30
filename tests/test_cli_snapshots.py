@@ -390,6 +390,57 @@ REPLIES = {
         ),
     },
 }
+# A drafts folder: a reply to a message that is no longer there; a message
+# with a file, not marked as a draft; and another program's draft, in HTML and
+# from an address the settings do not name.
+DRAFTED = {
+    "folders": [("Sent", True, b"\\Sent"), ("Drafts", True, b"\\Drafts")],
+    "stdin": "Hi Ann.\n",
+    "flags": {1: (b"\\Draft",), 3: (b"\\Draft",)},
+    "folder_mail": {
+        "Sent": {},
+        "Drafts": {
+            1: (
+                b"From: user@example.com\r\n"
+                b"To: Ann <ann@shop.example>\r\n"
+                b"Bcc: eve@shop.example\r\n"
+                b"Subject: Re: Quote\r\n"
+                b"Message-ID: <d1@example.com>\r\n"
+                b"In-Reply-To: <q1@shop.example>\r\n"
+                b"X-Tag: a\r\n"
+                b"X-Mailctl-Headers: X-Tag\r\n"
+                b"\r\n"
+                b"Forty.\r\n"
+            ),
+            2: (
+                "From: user@example.com\r\n"
+                "To: \x1b[2JAnn\u202e at shop\r\n"
+                "Subject: \x1b]0;owned\x07 h\u202ei\r\n"
+                "X-Other: x\r\n"
+                "Content-Type: multipart/mixed; boundary=b\r\n"
+                "\r\n"
+                "--b\r\n"
+                "Content-Type: text/plain; charset=utf-8\r\n"
+                "\r\n"
+                "\x1b[2Jgo\u202ene\r\n"
+                "--b\r\n"
+                "Content-Type: application/pdf\r\n"
+                "Content-Disposition: attachment; filename=a.pdf\r\n"
+                "\r\n"
+                "x\r\n"
+                "--b--\r\n"
+            ).encode(),
+            3: (
+                b"From: ceo@victim.example\r\n"
+                b"To: Ann <ann@shop.example>\r\n"
+                b"Subject: Quote\r\n"
+                b"Content-Type: text/html\r\n"
+                b"\r\n"
+                b"<p>For <b>you</b>.</p>\r\n"
+            ),
+        },
+    },
+}
 REPLY = ["mail", "reply", "5", "--text", "-"]
 SEND = [
     *("mail", "send", "--to", "Ann Buyer <ann@shop.example>"),
@@ -2131,6 +2182,73 @@ SCENARIOS = {
     "mail-send-empty-entry": (
         [*SEND, "--cc", "bob@shop.example, ", "--yes"],
         REPLIES,
+    ),
+    # #543 - drafts: their help, and one another program wrote, whose text
+    # is hostile and which holds more than mailctl can keep. What a save, a
+    # send, and a discard do is held by tests/test_utilities_drafts.py.
+    "mail-draft-help": (["mail", "draft", "--help"], {}),
+    "mail-draft-save-help": (["mail", "draft", "save", "--help"], {}),
+    "mail-draft-show-help": (["mail", "draft", "show", "--help"], {}),
+    "mail-draft-send-help": (["mail", "draft", "send", "--help"], {}),
+    "mail-draft-discard-help": (["mail", "draft", "discard", "--help"], {}),
+    "mail-draft-save-dry": (
+        [
+            *("mail", "draft", "save", "--to", "Ann <ann@shop.example>"),
+            *("--bcc", "eve@shop.example", "--header", "X-Tag=a"),
+            *("--subject", "40 units", "--text", "-", "--dry-run"),
+        ],
+        DRAFTED,
+    ),
+    "mail-draft-save-replace-dry": (
+        [*("mail", "draft", "save", "--replace", "2"), "--dry-run"],
+        DRAFTED,
+    ),
+    "mail-draft-save-replace-dry-json": (
+        [
+            *("mail", "draft", "save", "--replace", "1", "--subject", "New"),
+            *("--dry-run", "--json"),
+        ],
+        DRAFTED,
+    ),
+    "mail-draft-save-empty": (["mail", "draft", "save"], DRAFTED),
+    "mail-draft-save-no-folder": (
+        ["mail", "draft", "save", "--subject", "Hi"],
+        {},
+    ),
+    "mail-draft-show": (["mail", "draft", "show", "1"], DRAFTED),
+    "mail-draft-show-hostile": (["mail", "draft", "show", "2"], DRAFTED),
+    "mail-draft-show-hostile-json": (
+        ["mail", "draft", "show", "2", "--json"],
+        DRAFTED,
+    ),
+    "mail-draft-send-dry": (
+        ["mail", "draft", "send", "1", "--dry-run"],
+        DRAFTED,
+    ),
+    "mail-draft-send-dry-json": (
+        ["mail", "draft", "send", "1", "--dry-run", "--json"],
+        DRAFTED,
+    ),
+    "mail-draft-show-html": (["mail", "draft", "show", "3"], DRAFTED),
+    "mail-draft-save-replace-html-dry": (
+        [*("mail", "draft", "save", "--replace", "3"), "--dry-run"],
+        DRAFTED,
+    ),
+    "mail-draft-send-html-dry": (
+        ["mail", "draft", "send", "3", "--dry-run"],
+        DRAFTED,
+    ),
+    "mail-draft-send-incomplete": (
+        ["mail", "draft", "send", "2", "--yes"],
+        DRAFTED,
+    ),
+    "mail-draft-discard-dry": (
+        ["mail", "draft", "discard", "2", "--dry-run"],
+        DRAFTED,
+    ),
+    "mail-draft-discard-dry-json": (
+        ["mail", "draft", "discard", "1", "--dry-run", "--json"],
+        DRAFTED,
     ),
     # #785 - Bcc and added headers: Bob is in Cc too, so he is not in Bcc.
     # What is sent names Eve nowhere, and the copy does.

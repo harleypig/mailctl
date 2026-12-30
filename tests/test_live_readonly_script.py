@@ -77,6 +77,9 @@ MUTATING = [
     "folder subscribe",
     "folder unsubscribe",
     "mail delete",
+    "mail draft discard",
+    "mail draft save",
+    "mail draft send",
     "mail mark",
     "mail move",
     "mail reply",
@@ -547,6 +550,27 @@ def test_the_scripts_guard_list_is_this_one():
 
     assert listed
     assert re.findall(r"'([^']+)'", listed.group(1)) == MUTATING
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("line", "changed"),
+    [
+        ("Saved as draft 5 in 'Drafts'.", True),
+        ("Removed draft 4, the earlier copy.", True),
+        ("Deleted draft 5 from 'Drafts', for good.", True),
+        ("Sent from me@example.com to ann@shop.example.", True),
+        ("Removed 'x' from the subscription list", True),
+        ("The draft will be removed from 'Drafts'.", False),
+        ("[dry-run] would save this draft in 'Drafts'", False),
+    ],
+)
+def test_the_backstop_knows_a_line_that_reports_a_change(line, changed):
+    """``CHANGED_RE``, which reads the output of a dry run that was let
+    through."""
+    parts = re.findall(r"^CHANGED_RE\+?='(.*)'$", SCRIPT.read_text(), re.M)
+
+    assert bool(re.search("".join(parts), line)) is changed
 
 
 # ----------------------------------------------------------------------------

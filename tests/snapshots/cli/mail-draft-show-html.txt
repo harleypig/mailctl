@@ -1,0 +1,20 @@
+$ mailctl mail draft show 3
+exit: 0
+--- stdout
+Draft 3 in 'Drafts':
+  From:    ceo@victim.example
+  To:      Ann <ann@shop.example>
+  Subject: Quote
+
+For you.
+
+It has formatting, such as bold text, which mailctl cannot save or send.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'Drafts', True)
+('fetch', (3,))
+('logout',)

@@ -89,6 +89,9 @@ readonly MUTATING=(
   'folder subscribe'
   'folder unsubscribe'
   'mail delete'
+  'mail draft discard'
+  'mail draft save'
+  'mail draft send'
   'mail mark'
   'mail move'
   'mail reply'
@@ -338,7 +341,8 @@ readonly OPTIMIZE_CHECK
 # Lines mailctl prints only when it has actually changed something.
 CHANGED_RE='^(Backed up|Created folder|Uploaded|Moved [0-9]|Flagged [0-9]'
 CHANGED_RE+='|Deleted [0-9]|Marked [0-9]|Subscribed|Unsubscribed|Restored'
-CHANGED_RE+='|Renamed folder|Removed .* from the subscription list)'
+CHANGED_RE+='|Renamed folder|Removed .* from the subscription list'
+CHANGED_RE+='|Saved as draft|Deleted draft|Sent from|Removed draft)'
 readonly CHANGED_RE
 
 ##############################################################################

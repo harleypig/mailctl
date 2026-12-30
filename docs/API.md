@@ -84,6 +84,7 @@ anything connects, as the command line refuses the option it hides.
 | `folder.list` | `counts?` | the `folder list --json` document, each folder's `role` and `parent_only` included, with `counts` as `--counts` gives it |
 | `mail.search` | `folder?`, `filter?`, `raw?`, `limit?`, `sort?`, `like?`, `build_filter?`, `previews?` | the `mail search --json` document, each message with its `preview`, or with `build_filter` a filter document |
 | `mail.view` | `uid`, `folder?`, `uidvalidity?`, `raw?`, `max_bytes?` | the `mail view --json` document, `sent_to` included, or with `raw` `{"version", "source"}` (both below) |
+| `mail.draft.show` | `uid`, `uidvalidity?` | the `mail draft show --json` document (see *Drafts*) |
 | `mail.reply.start` | `uid`, `folder?`, `uidvalidity?` | `{"version", "reply"}`: how a reply would begin (see *Starting a reply*) |
 | `mail.senders` | `folder?`, `filter?`, `by?`, `top?`, `minimum?`, `max_messages?` | the `mail senders --json` document |
 | `server.test` | | `{"version", "test": {…}}` (below) |
@@ -114,6 +115,9 @@ The pairs. Every `.plan` returns `{"plan_id", "document"}`, and every
 | `folder.subscribe`, `folder.unsubscribe` | `folder` | `{"command", "folder", "subscribed"}` |
 | `mail.reply` | `uid`, `text`, `folder?`, `uidvalidity?`, `from?`, `as_recipient?`, `to_all?`, `to?`, `cc?`, `bcc?`, `headers?`, `quote?` | `{"command", "folder", "uid", "from", "recipients", "sent", "copy", "answered"}` (see *Sending a reply*) |
 | `mail.send` | `to`, `subject`, `text`, `cc?`, `bcc?`, `headers?`, `from?` | `{"command", "from", "recipients", "sent", "copy"}` (see *Sending a new message*) |
+| `mail.draft.save` | `text?`, `to?`, `cc?`, `bcc?`, `subject?`, `headers?`, `from?`, `replaces?` or `answers?`, `folder?`, `uidvalidity?` | `{"command", "folder", "uid", "uidvalidity", "replaced"}` (see *Drafts*) |
+| `mail.draft.send` | `uid`, `uidvalidity?` | `{"command", "folder", "uid", "from", "recipients", "sent", "copy", "answered", "draft"}` (see *Drafts*) |
+| `mail.draft.discard` | `uid`, `uidvalidity?` | `{"command", "folder", "uid", "removed"}` |
 | `mail.mark` | `uids`, `folder?`, `uidvalidity?`, `read?`, `flagged?`, `keywords?`, `no_keywords?` | `{"command", "folder", "added", "removed"}` |
 | `mail.move` | `uid` or `uids`, `destination`, `folder?`, `uidvalidity?`, `max_messages?` | `{"command", "folder", "destination", "uid", "moved"}`; for `uids`, `uid` gives way to `uids` |
 | `mail.delete` | `uids`, `folder?`, `uidvalidity?`, `discard?`, `max_messages?` | `{"command", "folder", "destination", "uids", "moved", "deleted"}` |
@@ -759,6 +763,58 @@ too.** What differs:
   original, and the result has no `answered`: nothing is marked. `header` in
   `from` and `from_choices` is always `null`.
 
+### Drafts
+
+`mail.draft.save` puts an unfinished message in the account's drafts folder,
+`mail.draft.show` reads one back, whichever program wrote it, and
+`mail.draft.send` and `mail.draft.discard` end it. Offer them only where
+`capabilities` has `send` true. The documents are those of the commands, in
+[*Output for scripts*][scripting].
+
+* **To save**, give whichever of a new message's parameters you have; each is
+  as in *Sending a new message*, and at least one of `text`, `subject`, and
+  the recipients must hold something (`draft_empty`). None may hold U+FFFD,
+  since such a draft is never sent (`draft_characters`). Saving is not
+  something to ask the user about: execute the plan at once.
+* **To save it again, give the earlier copy's `uid` as `replaces`**, with its
+  `uidvalidity`. A parameter you leave out keeps what that copy has, and an
+  empty list or string clears it. The result's `uid` is the draft's from then
+  on. `replaced` is `null` for a new draft, and otherwise `{"removed",
+  "reason", "error"}`. `removed` is `true` only where this save removed the
+  earlier copy. Where it is `null`, that copy may still be there. Where it is
+  `false`, that copy is still there, unless `reason` is `already_gone`: then
+  something else removed it since the plan was made, and may have saved a
+  draft of its own. The draft was saved all the same.
+* **For a reply, give the message's UID as `answers`**, and its `folder`, on
+  the first save only. `to` and `subject` then default to what a reply would
+  have, and nothing is quoted: `mail.reply.start` gives the quoted text.
+* **An error from `mail.draft.save.execute` means the earlier copy was not
+  touched.** With `draft_unconfirmed` or `append_unconfirmed` the new one may
+  be in the folder too.
+* **To resume**, fill a form from `mail.draft.show`. Show the user what is in
+  `lost`: a draft where `any` is true is not removed by a save or a send, and
+  one where `sendable` is false is refused by `mail.draft.send.plan`
+  (`draft_incomplete`). Say too where `marked_as_draft` is false: the message
+  may be one the user received, so a save over it or a send leaves it there.
+* **`mail.draft.send` sends what is stored.** Save an edited draft first. All
+  that *Sending a reply* says of the plan, `sent`, the `message_sent` event,
+  and cancelling holds here too. Where the plan's `from` has `configured`
+  false, the address comes from the draft and not from the settings: say so
+  before you ask. Where `copy` has a `reason`, no copy will be kept, so the
+  draft will stay, and a second send of it could not be caught: say that too.
+* **A draft is removed only once its copy is known to be in the sent
+  folder.** Where the plan knows that it will stay, `draft` has a `reason`:
+  `holds_more`, `not_marked_as_draft`, `no_copy_planned`, or
+  `remove_unsupported` (see [*Output for scripts*][scripting]).
+* **After the send**, the result's `draft` is `{"removed", "reason", "error",
+  "notice"}`, the first three as in `replaced`. **Whatever they say, the
+  message was sent.** Where the draft is still there, or may be, `notice` is
+  the text to show the user, which says not to send it again; otherwise it is
+  `null`. A `reason` of `no_copy_kept` means that the copy in the sent folder
+  failed or is not known to be there, so the draft was left, since it may be
+  the only copy.
+* **`mail.draft.discard` deletes a draft for good**, so ask the user first.
+
 ## The password
 
 No method takes a password, and a request with a `password` parameter is
@@ -786,8 +842,8 @@ the client, with a request of its own, the first time a server needs it:
   could not send the password because of a character the login cannot carry
   (`credentials_not_ascii`, `credentials_not_utf8`). Both hold too where
   `config.test` with `partial` reports the failure in its document, and
-  where the result of `mail.send.execute` or `mail.reply.execute` does, in
-  its `copy` or `answered`.
+  where the result of `mail.send.execute`, `mail.reply.execute`, or
+  `mail.draft.send.execute` does, in its `copy`, `answered`, or `draft`.
 * An empty password in the answer is refused as `no_password`, and the next
   request asks again.
 * Cancelling the request that needed the password ends the wait (see
@@ -849,7 +905,7 @@ it came from: `filter` or `mail`.
 | `filterset_uploaded` | `filterset`, `activated` | the same, once it has uploaded |
 | `filterset_activated` | `filterset` | `filterset.activate` and `filterset.deactivate`, once the switch is made; `filterset` is `null` where none runs |
 | `folder_created` | `folder`, `subscribed`, `subscribe_error`, `by_subscription` | `filter.add`, and `filter.apply` before it touches a message |
-| `message_sent` | `recipients` | `mail.send` and `mail.reply`, once the server has taken the message |
+| `message_sent` | `recipients` | `mail.send`, `mail.reply`, and `mail.draft.send`, once the server has taken the message |
 | `folder_renamed` | `old`, `new`, `children` | `folder.rename` |
 | `subscription_changed` | `folder`, `subscribed` | `folder.rename` |
 | `file_moved` | `source`, `destination` | `config.migrate` |
@@ -874,9 +930,9 @@ was sent, though a read, such as the server's check of a filter set, may
 already have sent it text. Where the request wrote a backup before it
 stopped, `data` also carries `backup`, the backup's path.
 
-An error from `mail.send.execute` or `mail.reply.execute` can carry `sent` in
-its `data`, beside `error`: whether the message was sent (see *Sending a
-reply*).
+An error from `mail.send.execute`, `mail.reply.execute`, or
+`mail.draft.send.execute` can carry `sent` in its `data`, beside `error`:
+whether the message was sent (see *Sending a reply*).
 
 A refusal's `data` is the error document from [*Output for
 scripts*][scripting], `{"version", "error": {"message", "code", "fields"}}`,

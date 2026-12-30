@@ -1296,6 +1296,8 @@ WRITE_OPERATIONS = frozenset(
 # entry cannot outlive the reason it is here.
 WRITE_STEPS = frozenset(
     {
+        "drafts._remove",
+        "drafts._try_remove",
         "folders.create_folder",
         "folders.realize_folder",
         "scripts.upload_script",
@@ -1309,6 +1311,10 @@ WRITE_STEPS = frozenset(
 KNOWN_READERS = (
     "backup.plan_backup",
     "backup.plan_restore",
+    "drafts.plan_discard",
+    "drafts.plan_draft_send",
+    "drafts.plan_save",
+    "drafts.read_draft",
     "flags.plan_mark",
     "folders.list_folder_counts",
     "folder_rename.plan_folder_rename",

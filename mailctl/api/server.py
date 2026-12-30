@@ -973,7 +973,7 @@ def mail_reply_execute(server: Server, params: Params, ident: object) -> dict:
     """Carry out a ``mail.reply.plan``: send the reply once, then keep its
     copy and mark the original as answered. A result means it was sent; a
     copy or a mark that failed is in it, never an error."""
-    record, result = _send_planned(
+    record, (result, _) = _send_planned(
         server, params, ident, "mail reply", json_output.SENT_REST_UNKNOWN
     )
 
@@ -1022,7 +1022,7 @@ def mail_send_execute(server: Server, params: Params, ident: object) -> dict:
     """Carry out a ``mail.send.plan``: send the message once, then keep its
     copy. A result means it was sent; a copy that failed is in it, never an
     error."""
-    record, result = _send_planned(
+    record, (result, _) = _send_planned(
         server, params, ident, "mail send", json_output.SENT_COPY_UNKNOWN
     )
 
@@ -1030,12 +1030,199 @@ def mail_send_execute(server: Server, params: Params, ident: object) -> dict:
 
 
 # ----------------------------------------------------------------------------
+def mail_draft_show(server: Server, params: Params, _ident: object) -> dict:
+    """``mail draft show``: draft ``uid`` read back into the fields it was
+    written in, without marking it read. ``uidvalidity`` as for
+    ``mail.view``."""
+    session, config = server._open()
+    uid = params.take("uid", int)
+    uidvalidity = params.take("uidvalidity", int, None)
+    params.done()
+
+    return json_output.draft(
+        utilities.drafts.read_draft(session, config, uid, uidvalidity)
+    )
+
+
+# ----------------------------------------------------------------------------
+def mail_draft_save_plan(
+    server: Server, params: Params, _ident: object
+) -> dict:
+    """Plan ``mail draft save``: a draft put in the folder for drafts.
+
+    Each field is as for ``mail.send.plan``, and may be left out.
+    ``replaces`` is the UID of an earlier copy to save over, which gives each
+    field left out, and ``answers`` the UID in ``folder`` of the message this
+    is a reply to. ``uidvalidity`` is for whichever is given."""
+    session, config = server._open()
+    text = params.take("text", str, None)
+    to = params.take("to", list, None)
+    cc = params.take("cc", list, None)
+    bcc = params.take("bcc", list, None)
+    subject = params.take("subject", str, None)
+    headers = params.take("headers", list, None)
+    sender = params.take("from", str, None)
+    replaces = params.take("replaces", int, None)
+    answers = params.take("answers", int, None)
+    folder = params.take("folder", str, None)
+    uidvalidity = params.take("uidvalidity", int, None)
+    params.done()
+
+    if replaces is not None and answers is not None:
+        raise RpcError(
+            INVALID_PARAMS, "give either 'replaces' or 'answers', not both"
+        )
+
+    if folder is not None and answers is None:
+        raise RpcError(INVALID_PARAMS, "give 'folder' only with 'answers'")
+
+    if uidvalidity is not None and replaces is None and answers is None:
+        raise RpcError(
+            INVALID_PARAMS,
+            "give 'uidvalidity' only with 'replaces' or 'answers'",
+        )
+
+    plan = utilities.drafts.plan_save(
+        session,
+        config,
+        text=text,
+        to=to,
+        cc=cc,
+        bcc=bcc,
+        subject=subject,
+        headers=headers,
+        sender=sender,
+        replaces=replaces,
+        answers=answers,
+        folder=folder or config.source_folder,
+        uidvalidity=uidvalidity,
+    )
+
+    return {
+        "plan_id": server._keep("mail draft save", plan),
+        "document": json_output.draft_save_plan(plan),
+    }
+
+
+# ----------------------------------------------------------------------------
+def mail_draft_save_execute(
+    server: Server, params: Params, _ident: object
+) -> dict:
+    """Carry out a ``mail.draft.save.plan``. A result means the draft was
+    saved; an earlier copy that could not be removed is in it, never an
+    error."""
+    session, _config = server._open()
+    plan_id = params.take("plan_id", str)
+    params.done()
+    record = server._take_plan(plan_id, "mail draft save").record
+
+    return json_output.draft_save_result(
+        utilities.drafts.execute_save(session, record)
+    )
+
+
+# ----------------------------------------------------------------------------
+def mail_draft_send_plan(
+    server: Server, params: Params, _ident: object
+) -> dict:
+    """Plan ``mail draft send``: draft ``uid`` sent as it is stored, and
+    nothing sent yet. To send one that was edited, save it first."""
+    session, config = server._open()
+    uid = params.take("uid", int)
+    uidvalidity = params.take("uidvalidity", int, None)
+    params.done()
+
+    plan = utilities.drafts.plan_draft_send(session, config, uid, uidvalidity)
+
+    return {
+        "plan_id": server._keep("mail draft send", plan),
+        "document": json_output.draft_send_plan(plan),
+    }
+
+
+# ----------------------------------------------------------------------------
+def mail_draft_send_execute(
+    server: Server, params: Params, ident: object
+) -> dict:
+    """Carry out a ``mail.draft.send.plan``: send the message once, keep its
+    copy, mark the message it answers, and remove the draft if the copy was
+    kept. A result means it was sent; whatever failed after that is in it,
+    never an error."""
+    record, (result, removal) = _send_planned(
+        server,
+        params,
+        ident,
+        "mail draft send",
+        json_output.SENT_DRAFT_UNKNOWN,
+        utilities.drafts.execute_draft_send,
+    )
+
+    return json_output.draft_send_result(record, result, removal)
+
+
+# ----------------------------------------------------------------------------
+def mail_draft_discard_plan(
+    server: Server, params: Params, _ident: object
+) -> dict:
+    """Plan ``mail draft discard``: draft ``uid`` deleted for good."""
+    session, config = server._open()
+    uid = params.take("uid", int)
+    uidvalidity = params.take("uidvalidity", int, None)
+    params.done()
+
+    plan = utilities.drafts.plan_discard(session, config, uid, uidvalidity)
+
+    return {
+        "plan_id": server._keep("mail draft discard", plan),
+        "document": json_output.draft_discard_plan(plan),
+    }
+
+
+# ----------------------------------------------------------------------------
+def mail_draft_discard_execute(
+    server: Server, params: Params, _ident: object
+) -> dict:
+    """Carry out a ``mail.draft.discard.plan``."""
+    session, _config = server._open()
+    plan_id = params.take("plan_id", str)
+    params.done()
+    record = server._take_plan(plan_id, "mail draft discard").record
+
+    utilities.drafts.execute_discard(session, record)
+
+    return json_output.draft_discard_result(record)
+
+
+# ----------------------------------------------------------------------------
+def _execute_send(
+    session: engine.Session,
+    record: Any,
+    on_sending: Callable[[], None],
+    on_accepted: Callable[[], None],
+) -> tuple[utilities.send.SendResult, None]:
+    """``execute_send`` in the shape of ``execute_draft_send``."""
+    on_sending()
+
+    return utilities.send.execute_send(session, record.send, on_accepted), None
+
+
+# ----------------------------------------------------------------------------
 def _send_planned(
-    server: Server, params: Params, ident: object, command: str, taken: str
-) -> tuple[Any, utilities.send.SendResult]:
-    """Send the message ``command`` planned, once: its plan, and what became
-    of it. ``taken`` is what an error says from when the server has the
-    message until the rest is done."""
+    server: Server,
+    params: Params,
+    ident: object,
+    command: str,
+    taken: str,
+    execute: Callable[..., tuple[utilities.send.SendResult, Any]] = (
+        _execute_send
+    ),
+) -> tuple[
+    Any,
+    tuple[utilities.send.SendResult, utilities.drafts.RemovalResult | None],
+]:
+    """Send the message ``command`` planned, once: its plan, what became of
+    it, and of the draft it was stored as, if any. ``taken`` is what an error
+    says from when the server has the message until the rest is done."""
     session, config = server._open()
     plan_id = params.take("plan_id", str)
     params.done()
@@ -1050,19 +1237,27 @@ def _send_planned(
                 utilities.events.MessageSent(record.send.recipients)
             )
 
-    server._sending = json_output.MAYBE_SENT
-    result = utilities.send.execute_send(session, record.send, accepted)
+    def begun() -> None:
+        server._sending = json_output.MAYBE_SENT
+
+    server._sending = json_output.NOTHING_SENT
+    result, removal = execute(session, record, begun, accepted)
     server._sending = json_output.SENT
 
     # A login refused after the send raises nothing, so ``handle`` never
     # sees it; its password would fail every later request.
-    for error in (result.copy.error, result.answered.error):
+    errors = [result.copy.error, result.answered.error]
+
+    if removal is not None:
+        errors.append(removal.error)
+
+    for error in errors:
         met = None if error is None else error.__cause__
 
         if isinstance(met, MailctlError) and password_refused(met):
             config.forget_prompted_password()
 
-    return record, result
+    return record, (result, removal)
 
 
 # ----------------------------------------------------------------------------
@@ -2402,6 +2597,13 @@ METHODS: dict[str, Callable[[Server, Params, object], Any]] = {
     "mail.reply.execute": mail_reply_execute,
     "mail.send.plan": mail_send_plan,
     "mail.send.execute": mail_send_execute,
+    "mail.draft.show": mail_draft_show,
+    "mail.draft.save.plan": mail_draft_save_plan,
+    "mail.draft.save.execute": mail_draft_save_execute,
+    "mail.draft.send.plan": mail_draft_send_plan,
+    "mail.draft.send.execute": mail_draft_send_execute,
+    "mail.draft.discard.plan": mail_draft_discard_plan,
+    "mail.draft.discard.execute": mail_draft_discard_execute,
     "mail.mark.plan": mail_mark_plan,
     "mail.mark.execute": mail_mark_execute,
     "mail.move.plan": mail_move_plan,

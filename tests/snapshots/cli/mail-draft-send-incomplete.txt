@@ -1,0 +1,13 @@
+$ mailctl mail draft send 2 --yes
+exit: 1
+--- stdout
+
+--- stderr
+mailctl: draft 2 holds attached files and addresses that cannot be read, which mailctl cannot send, so nothing was sent. Send it with the mail program that wrote it.
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('select_folder', 'Drafts', True)
+('fetch', (2,))
+('logout',)

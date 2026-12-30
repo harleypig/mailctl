@@ -1588,6 +1588,66 @@ def test_an_append_with_no_answer_is_told_apart_from_a_refused_one(
 
 
 # ----------------------------------------------------------------------------
+def test_removing_one_message_expunges_that_uid_alone(imap_session, fake_imap):
+    """Red if a plain EXPUNGE is sent, which takes every message marked as
+    deleted with it."""
+    before = len(fake_imap.calls)
+
+    imap_session.remove_message("INBOX.Drafts", 7, None)
+
+    assert fake_imap.calls[before:] == [
+        ("select_folder", "INBOX.Drafts", False),
+        ("add_flags", (7,), (b"\\Deleted",)),
+        ("uid_expunge", (7,)),
+    ]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("caps", "validity", "code"),
+    [
+        ({"MOVE"}, None, "remove_unsupported"),
+        ({"UIDPLUS"}, 1, "uidvalidity_changed"),
+    ],
+)
+def test_a_removal_that_cannot_be_exact_marks_nothing(
+    imap_session, fake_imap, caps, validity, code
+):
+    """Red if the message is marked as deleted first: the next client to
+    expunge the folder would remove it."""
+    fake_imap.caps = caps
+
+    with pytest.raises(MailctlError) as caught:
+        imap_session.remove_message("INBOX.Drafts", 7, validity)
+
+    assert caught.value.code == code
+    assert not {"add_flags", "uid_expunge", "expunge"} & set(fake_imap.names())
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (IMAPClientError("NO not allowed"), "remove_failed"),
+        (IMAPClientAbortError("socket error: EOF"), "remove_unconfirmed"),
+        (TimeoutError("timed out"), "remove_unconfirmed"),
+    ],
+)
+def test_a_removal_with_no_answer_is_told_apart_from_a_refused_one(
+    imap_session, fake_imap, monkeypatch, error, code
+):
+    def refuse(_uids):
+        raise error
+
+    monkeypatch.setattr(fake_imap, "uid_expunge", refuse)
+
+    with pytest.raises(MailctlError) as caught:
+        imap_session.remove_message("INBOX.Drafts", 7, None)
+
+    assert caught.value.code == code
+
+
+# ----------------------------------------------------------------------------
 def test_one_message_s_flags_are_read_on_a_fresh_selection(
     imap_session, fake_imap
 ):

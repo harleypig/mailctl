@@ -913,7 +913,12 @@ def test_a_header_mailctl_or_a_server_writes_is_refused_by_name(name):
 # ----------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("start", "family"),
-    [("content-", "Content-"), ("Resent-", "Resent-"), ("aRC-", "ARC-")],
+    [
+        ("content-", "Content-"),
+        ("Resent-", "Resent-"),
+        ("aRC-", "ARC-"),
+        ("x-mailctl-", "X-Mailctl-"),
+    ],
 )
 def test_the_rest_of_a_name_of_a_reserved_family_is_not_repeated(
     start, family

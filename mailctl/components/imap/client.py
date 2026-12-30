@@ -1736,6 +1736,59 @@ class ImapSession:
         return len(uids)
 
     # ------------------------------------------------------------------------
+    def remove_message(
+        self, folder: str, uid: int, uidvalidity: int | None
+    ) -> None:
+        """Remove message ``uid`` from ``folder`` for good, and no other,
+        refused where the folder's UIDVALIDITY is not ``uidvalidity``. None
+        checks nothing.
+
+        Unlike :meth:`delete`, never a plain EXPUNGE, which removes every
+        message another client has marked ``\\Deleted`` too. A server
+        without ``UIDPLUS`` offers nothing else, so there it is refused,
+        coded ``remove_unsupported``, before the message is marked.
+
+        Coded ``remove_unconfirmed`` where the connection was lost, since
+        the message may be gone, and ``remove_failed`` where the server
+        refused, which may leave the message there marked ``\\Deleted``.
+        """
+        client = self._require_client()
+        self._select_for_write(folder, uidvalidity)
+
+        if not client.has_capability("UIDPLUS"):
+            raise MailctlError(
+                "the mail server cannot remove one message without also "
+                "removing any other that is marked as deleted, so nothing "
+                "was removed",
+                code="remove_unsupported",
+                fields={"folder": folder, "uid": uid},
+            )
+
+        self._log(f"removing message {uid} from {folder!r}")
+
+        try:
+            with self._waiting(self.write_timeout):
+                client.add_flags([uid], [b"\\Deleted"])
+                client.uid_expunge([uid])
+
+        except (IMAPClientError, OSError) as exc:
+            if connection_lost(exc):
+                raise MailctlError(
+                    f"the connection was lost before the server said whether "
+                    f"it removed message {uid} from {folder!r}, so it may be "
+                    f"gone -- {exc}",
+                    code="remove_unconfirmed",
+                    fields={"folder": folder, "uid": uid},
+                ) from exc
+
+            raise MailctlError(
+                f"could not remove message {uid} from {folder!r}. It is "
+                f"still there, and may now be marked as deleted -- {exc}",
+                code="remove_failed",
+                fields={"folder": folder, "uid": uid},
+            ) from exc
+
+    # ------------------------------------------------------------------------
     def fetch_message_headers(self, folder: str, uid: int):
         """Return one message's headers, for ``--like``."""
         data = self._fetch_one(folder, uid, ["BODY.PEEK[HEADER]"])

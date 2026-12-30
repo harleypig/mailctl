@@ -359,6 +359,12 @@ class MxrouteTransport(Transport):
         self._imap().append_message(folder, source, flags)
 
     # ------------------------------------------------------------------------
+    def remove_message(
+        self, folder: str, uid: int, uidvalidity: int | None = None
+    ) -> None:
+        self._imap().remove_message(folder, uid, uidvalidity)
+
+    # ------------------------------------------------------------------------
     def add_flags(
         self,
         folder: str,
