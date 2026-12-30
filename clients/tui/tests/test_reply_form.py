@@ -230,6 +230,10 @@ async def test_keys_typed_as_it_opens_reach_nothing(scene):
 
     async with app.run_test(size=SIZE) as pilot:
         await read_it(pilot, app)
+        # Opening the message marks it read, which no key here did.
+        await settle(
+            pilot, lambda: "mail.mark.execute" in scene.seen()["methods"]
+        )
         await pilot.press("r")
         await reach(pilot, app, ReplyScreen)
         await settle(
