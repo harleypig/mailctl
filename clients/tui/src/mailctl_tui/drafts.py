@@ -31,7 +31,8 @@ __all__ = [
     "Try",
     "anew",
     "asks_about",
-    "copy_there",
+    "copies_there",
+    "copy_unsure",
     "files",
     "holds",
     "holds_words",
@@ -409,7 +410,7 @@ class Memory:
             lines.append(f"An earlier copy may still be in {folder}.")
 
         if any(not each.earlier for each in self.copies):
-            lines.append(copy_there(folder, sure=False))
+            lines.append(copy_unsure(folder))
 
         return lines
 
@@ -444,11 +445,13 @@ class Memory:
     # ------------------------------------------------------------------------
     def copy_lines(self, folder: str) -> list[str]:
         """Caution 16."""
-        return [
-            copy_there(folder, sure)
-            for sure in (True, False)
-            if any(each.sure is sure for each in self.copies)
-        ]
+        known = sum(each.sure for each in self.copies)
+        lines = [copies_there(folder, known)] if known else []
+
+        if known < len(self.copies):
+            lines.append(copy_unsure(folder))
+
+        return lines
 
     # ------------------------------------------------------------------------
     def outcome_lines(self, folder: str) -> list[str]:
@@ -459,7 +462,7 @@ class Memory:
         if not any(each.sure for each in self.copies) and any(
             each.key for each in self.left_out
         ):
-            lines.insert(0, copy_there(folder, sure=True))
+            lines.insert(0, copies_there(folder, 1))
 
         return lines
 
@@ -476,13 +479,17 @@ def left_out_words(start: str, left: LeftOut, folder: str) -> str:
 
 
 # ----------------------------------------------------------------------------
-def copy_there(folder: str, sure: bool) -> str:
-    if sure:
+def copies_there(folder: str, count: int) -> str:
+    if count > 1:
         return (
-            f"An earlier copy of this draft is still in {folder}. Don't send "
-            "that one."
+            f"{count} earlier drafts are still in {folder}. Don't send those."
         )
 
+    return f"The earlier draft is still in {folder}. Don't send that one."
+
+
+# ----------------------------------------------------------------------------
+def copy_unsure(folder: str) -> str:
     return f"A copy of this may be in {folder}. Don't send that one."
 
 

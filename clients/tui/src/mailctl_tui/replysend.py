@@ -529,6 +529,8 @@ class ReviewScreen(Framed):
         # An outcome not seen yet, or seen for less than ``OUTCOME_REST``.
         self.unseen = False
         self.fresh = False
+        # How it closes once it is the one in front again.
+        self.leaving: Left | None = None
         # The mailctl that holds the plan.
         self.held_by: object = None
 
@@ -626,6 +628,11 @@ class ReviewScreen(Framed):
 
     # ------------------------------------------------------------------------
     def on_screen_resume(self) -> None:
+        if self.leaving is not None:
+            self.dismiss(self.leaving)
+
+            return
+
         if (
             self.state == self.REVIEW
             and self.held_by is not None
@@ -1434,9 +1441,16 @@ class ReviewScreen(Framed):
 
         self.past.unsent = False
         self.mailctl.sending = None
-        self.dismiss(Left(reviewed=True, refusal=sending.answer))
+        self.leave_with(Left(reviewed=True, refusal=sending.answer))
 
         return True
+
+    # ------------------------------------------------------------------------
+    def leave_with(self, left: Left) -> None:
+        """Back to the form, once whatever is over the review has gone: an
+        answer can come under another section, or under a popup."""
+        self.leaving = left
+        self.dismiss(left)
 
     # ------------------------------------------------------------------------
     def note_draft(self, sending: Sending) -> None:
@@ -1517,7 +1531,7 @@ class ReviewScreen(Framed):
         ):
             words = "Sent. The drafts folder may hold a copy. Don't send it."
 
-        self.dismiss(
+        self.leave_with(
             Left(
                 tried=sending.outcome,
                 sent=self.went,

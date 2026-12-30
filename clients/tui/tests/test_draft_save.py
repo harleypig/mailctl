@@ -263,25 +263,25 @@ async def test_escape_during_a_save(scene):
             "holds_more",
             "An earlier copy is still in Drafts",
             STILL,
-            "is still in",
+            "The earlier draft is still in Drafts. Don't send that one.",
         ),
         (
             "not_marked_as_draft",
             "An earlier copy is still in Drafts",
             STILL,
-            "is still in",
+            "The earlier draft is still in Drafts. Don't send that one.",
         ),
         (
             "remove_unsupported",
             "An earlier copy is still in Drafts",
             STILL,
-            "is still in",
+            "2 earlier drafts are still in Drafts. Don't send those.",
         ),
         (
             "draft_not_removed",
             "An earlier copy is still in Drafts",
             STILL,
-            "is still in",
+            "The earlier draft is still in Drafts. Don't send that one.",
         ),
         (
             None,
@@ -337,7 +337,10 @@ async def test_what_became_of_the_earlier_copy(
         assert title(await over(pilot, app)) == "Message sent"
 
         if replaced != "already_gone":
-            assert "Don't send that one." in flat(app)
+            several = replaced == "remove_unsupported"
+            assert (
+                "Don't send those." if several else "Don't send that one."
+            ) in flat(app)
             await pilot.press("enter")
             await reach(pilot, app, MailScreen)
             await settle(pilot, lambda: "may hold a copy" in flat(app))
@@ -1255,7 +1258,7 @@ def test_the_cautions_stand_in_order():
         "This draft was sent already",
         "An earlier copy of this draft was gone",
         "Not in this message: a file.",
-        "An earlier copy of this draft is still in",
+        "The earlier draft is still in",
         "A copy of this may be in",
     )
     lines = memory.review_lines("Drafts")
@@ -1266,13 +1269,28 @@ def test_the_cautions_stand_in_order():
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("known", [1, 2, 3])
+def test_the_earlier_drafts_are_counted(known):
+    """7.4, caution 16. Break: count one that only may be there."""
+    copies = [Copy(("Drafts", 900, 13 + each)) for each in range(known)]
+    memory = Memory(copies=[*copies, Copy(None, sure=False)])
+    lines = [
+        "The earlier draft is still in Drafts. Don't send that one."
+        if known == 1
+        else f"{known} earlier drafts are still in Drafts. Don't send those.",
+        "A copy of this may be in Drafts. Don't send that one.",
+    ]
+    assert memory.review_lines("Drafts") == lines
+    assert memory.outcome_lines("Drafts") == lines
+
+
+# ----------------------------------------------------------------------------
 def test_the_outcome_names_the_copy_with_the_file():
     """5.6. Break: warn of copies alone, where all that is known is which
     draft has what was left out."""
     left = ("1 file (quote.pdf)",)
     known = Memory(left_out=[LeftOut(left, ("Drafts", 900, 15))])
     assert known.outcome_lines("Drafts") == [
-        "An earlier copy of this draft is still in Drafts. Don't send that "
-        "one."
+        "The earlier draft is still in Drafts. Don't send that one."
     ]
     assert Memory(left_out=[LeftOut(left, None)]).outcome_lines("Drafts") == []

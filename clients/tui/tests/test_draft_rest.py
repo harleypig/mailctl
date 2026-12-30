@@ -13,6 +13,7 @@ from draft_support import (
     draft_open,
     drafting,
     flat,
+    reviewing,
     type_more,
     written,
 )
@@ -342,7 +343,9 @@ async def test_a_review_first_drawn_under_another_screen(scene, monkeypatch):
 
 
 # ----------------------------------------------------------------------------
-@pytest.mark.parametrize("late", ["count_marks", "draw", "now_drawn", "look"])
+@pytest.mark.parametrize(
+    "late", ["count_marks", "draw", "now_drawn", "look", "rested"]
+)
 async def test_what_comes_late_to_a_closed_review(scene, late):
     """Textual runs what waits for a refresh on whichever screen is up by
     then. Break: look for the review's widgets once they are gone, which ends
@@ -555,6 +558,33 @@ async def test_the_stopped_screen_counts_what_was_typed_last(
         )
 
 
+# ----------------------------------------------------------------------------
+async def test_a_change_undone_during_the_save_it_was_in(scene, monkeypatch):
+    """5.12. Break: say that the message is saved as a draft, when the save
+    cut off may have put the text undone since in its place."""
+    drafting(scene, hold=SAVE)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        form = await draft_open(pilot, app)
+        typist = Typist(app, monkeypatch)
+        before = form.written
+        await type_more(pilot, app, "x")
+        await pilot.press("ctrl+d")
+        await settle(pilot, lambda: scene.seen().get("held") == SAVE)
+        await pilot.press("backspace")
+        assert form.written == before
+        app.client._process.kill()
+        await settle(pilot, lambda: app.pause.holding, tries=400)
+        await typist.rests(pilot, 1.1)
+        await reach(pilot, app, StoppedScreen)
+        said = " ".join(words(app.screen, "stands").split())
+        assert said == (
+            "The draft may not have been saved. Your message is still open, "
+            "and what you wrote is kept until you quit."
+        )
+
+
 # ############################################################################
 # The questions
 # ############################################################################
@@ -598,6 +628,40 @@ async def test_a_plain_q_asks_and_then_waits(scene, monkeypatch, where):
         await reach(pilot, app, QuitScreen)
         await typist.rests(pilot, 1.2)
         await settle(pilot, lambda: app.screen.rest.over)
+        await pilot.press("d")
+        await ends(pilot, app)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("before", ["asked by q", "q typed"])
+async def test_ctrl_q_after_a_q_waits_its_own_time(scene, monkeypatch, before):
+    """DR107's end. Break: go on from the ``q`` before, and hold back the
+    keys of a question that Ctrl+Q opened for a second."""
+    drafting(scene)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        await written(pilot, app)
+        asked = before == "asked by q"
+
+        if asked:
+            await reviewing(pilot, app)
+
+        # The clock stands still, so a question that waits a second for no
+        # key never takes one; and the half second is over at once.
+        Typist(app, monkeypatch)
+        monkeypatch.setattr(draftask, "QUESTION_REST", 0)
+        await pilot.press("q")
+
+        if asked:
+            await reach(pilot, app, QuitScreen)
+            assert app.screen.resting
+            await pilot.press("escape")
+            await reach(pilot, app, ReviewScreen)
+
+        await pilot.press("ctrl+q")
+        await reach(pilot, app, QuitScreen)
+        assert not app.screen.resting
         await pilot.press("d")
         await ends(pilot, app)
 

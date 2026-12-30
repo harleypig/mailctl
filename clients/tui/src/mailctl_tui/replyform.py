@@ -766,7 +766,7 @@ class WriteScreen(Drafting):
             return STILL_SAVING
 
         if action == "delete_draft":
-            return "nothing is saved yet."
+            return "the review is being prepared."
 
         if action == "review":
             missing = self.missing()
@@ -1054,6 +1054,9 @@ class WriteScreen(Drafting):
                     fields.get("sent_folder"), fields.get("sent_uid")
                 )
             )
+
+        else:
+            self.review_again()
 
     # ------------------------------------------------------------------------
     def refuse(self, refused: dict[str, str], first: str = "") -> None:

@@ -27,6 +27,7 @@ from draft_support import (
 )
 from mailctl_tui.draftask import SentAlreadyScreen
 from mailctl_tui.drafts import LeftOut
+from mailctl_tui.frame import KeyMapScreen
 from mailctl_tui.popup import ErrorScreen
 from mailctl_tui.replybox import ReplyText
 from mailctl_tui.replysend import QuitScreen
@@ -296,14 +297,14 @@ async def test_a_failure_after_it_went(scene):
     assert len(scene.params(SEND)) == 1
 
 
+ALREADY = failure("draft_already_sent", sent_folder="INBOX.Sent", sent_uid=77)
+
+
 # ----------------------------------------------------------------------------
 @pytest.mark.parametrize("at", [SEND_PLAN, SEND])
 async def test_a_draft_sent_already(scene, at):
     """DR44. Break: count it among the tries."""
-    refused = failure(
-        "draft_already_sent", sent_folder="INBOX.Sent", sent_uid=77
-    )
-    drafting(scene, failures={at: [refused]})
+    drafting(scene, failures={at: [ALREADY]})
     app: Any = scene.app()
 
     async with app.run_test(size=SIZE) as pilot:
@@ -328,6 +329,96 @@ async def test_a_draft_sent_already(scene, at):
         assert form.written == "Hello Ann"
         assert "not sent" not in under_title(form)
         assert "may have been sent" not in under_title(form)
+
+
+# ----------------------------------------------------------------------------
+async def cover(pilot, app, by: str) -> None:
+    """Something else in front of Mail's screen, as a user or an error
+    would put it there."""
+    if by == "filters":
+        await pilot.press("2")
+        await settle(pilot, lambda: app.current_mode == "filters")
+
+    elif by == "popup":
+        app.push_screen(ErrorScreen("Couldn't read the filters", "it failed"))
+        await reach(pilot, app, ErrorScreen)
+
+    else:
+        await app.run_action("keys")
+        await reach(pilot, app, KeyMapScreen)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("by", ["filters", "popup", "keys"])
+async def test_sent_already_said_under_another_screen(scene, by):
+    """DR44. Break: close the review only as the answer comes, which leaves
+    it at "Sending", with no key that does anything but Ctrl+Q."""
+    drafting(scene, hold=SEND, failures={SEND: [ALREADY]})
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        form = await draft_open(pilot, app)
+        review = await reviewing(pilot, app)
+        await pilot.press("y")
+        await settle(pilot, lambda: scene.seen().get("held") == SEND)
+        await cover(pilot, app, by)
+        scene.release()
+        await settle(pilot, lambda: app.sending is None)
+        assert app.screen is not review
+        await pilot.press("1" if by == "filters" else "escape")
+        await reach(pilot, app, SentAlreadyScreen)
+        await pilot.press("escape")
+        await settle(pilot, lambda: app.screen is form)
+        await settle(pilot, lambda: not review.is_attached)
+        assert "not sent" not in under_title(form)
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("by", ["popup", "keys"])
+async def test_a_second_review_refused_under_another_screen(scene, by):
+    """Break: close the outcome only as the refusal comes: it is never told,
+    and the outcome stays as though ``p`` had done nothing."""
+    drafting(scene, sends=[[NOT_SENT]], hold=SEND_PLAN, hold_from=2)
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        form = await draft_open(pilot, app)
+        review = await reviewing(pilot, app)
+        await pilot.press("y")
+        await over(pilot, app)
+        change(scene, failures={SEND_PLAN: [ALREADY]})
+        await pilot.press("p")
+        await settle(pilot, lambda: scene.seen().get("held") == SEND_PLAN)
+        await cover(pilot, app, by)
+        scene.release()
+        await settle(pilot, lambda: review.wait is None)
+        await pilot.press("escape")
+        await reach(pilot, app, SentAlreadyScreen)
+        await pilot.press("escape")
+        await settle(pilot, lambda: app.screen is form)
+        assert form.tried is not None
+
+
+# ----------------------------------------------------------------------------
+async def test_a_first_review_refused_under_another_screen(scene):
+    """Break: say nothing of "sent already" where its popup may not open."""
+    drafting(scene, hold=SEND_PLAN, failures={SEND_PLAN: [ALREADY]})
+    app: Any = scene.app()
+
+    async with app.run_test(size=SIZE) as pilot:
+        form = await draft_open(pilot, app)
+        await pilot.press("ctrl+s")
+        await settle(pilot, lambda: scene.seen().get("held") == SEND_PLAN)
+        assert form.why("delete_draft") == "the review is being prepared."
+        await cover(pilot, app, "keys")
+        scene.release()
+        await settle(pilot, lambda: not form.planning)
+        await pilot.press("escape")
+        await settle(pilot, lambda: app.screen is form)
+        await settle(
+            pilot,
+            lambda: form.note_words == "Not reviewed yet: press Ctrl+S again.",
+        )
 
 
 # ----------------------------------------------------------------------------
