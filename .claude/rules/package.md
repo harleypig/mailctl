@@ -350,15 +350,16 @@ layer may call.
   layer guards walk `mailctl/` only, so they do not reach it; its own
   guards are `clients/tui/tests/test_guards.py`, and its wording guard
   `test_wording.py` beside it (TESTS.md › *The TUI*). Each module's
-  docstring says what it holds. Replying and writing a new message are
-  six of them:
+  docstring says what it holds. These hold replying and writing a new
+  message:
   - `reply.py` — what is written and the words said of it, with no screen.
     `Kind` holds as data the API methods and the words that differ between
     a reply and a new message.
   - `replyform.py` — the form. `WriteScreen` is what the two share, and
     `ReplyScreen` is the reply's.
   - `newmessage.py` — the new message's: its `Kind`, its form
-    (`MessageScreen`), and whom each earlier try was to (`Tries`).
+    (`MessageScreen`), and who each earlier try to send was addressed to
+    (`Tries`).
   - `replybox.py` — the text box and the one-line fields, what drops the
     keys pressed while a screen waits, and `InSight`, which keeps the part
     with the focus on the screen.
@@ -366,9 +367,9 @@ layer may call.
   - `replysend.py` — the review, the send, and its outcome, for both.
 
   So a change to a shared part changes both; put what differs in `Kind` or
-  in the subclass. The design specs are `clients/tui/design/reply.md` and
-  `new-message.md` beside it, which wins over `reply.md` for a new message.
-  `docs/API.md` wins over both.
+  in the subclass. The design specs are `clients/tui/design/reply.md` and,
+  beside it, `new-message.md`. For a new message, `new-message.md` wins over
+  `reply.md`; `docs/API.md` wins over both.
 
 The split is deliberate: the **offline** logic (criteria translation, Sieve
 generation, folder-name normalization, script merging) is exercisable with no
