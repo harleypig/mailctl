@@ -917,8 +917,9 @@ def mail_reply_plan(server: Server, params: Params, _ident: object) -> dict:
     is read for it. ``from`` is the address to reply from; ``as_recipient``
     true takes the one the message was sent to. ``to_all`` adds its other
     recipients. ``to`` and ``cc``, lists as for ``mail.send.plan``, take the
-    place of whom the original would fill in, and ``quote`` false makes
-    ``text`` the whole body. ``uidvalidity`` as for ``mail.move.plan``."""
+    place of whom the original would fill in; ``bcc`` and ``headers`` are as
+    for ``mail.send.plan``; and ``quote`` false makes ``text`` the whole
+    body. ``uidvalidity`` as for ``mail.move.plan``."""
     session, config = server._open()
     uid = params.take("uid", int)
     text = params.take("text", str)
@@ -929,6 +930,8 @@ def mail_reply_plan(server: Server, params: Params, _ident: object) -> dict:
     to_all = params.take("to_all", bool, False)
     to = params.take("to", list, None)
     cc = params.take("cc", list, None)
+    bcc = params.take("bcc", list, [])
+    headers = params.take("headers", list, [])
     quote = params.take("quote", bool, True)
     params.done()
 
@@ -954,6 +957,8 @@ def mail_reply_plan(server: Server, params: Params, _ident: object) -> dict:
         to_all=to_all,
         to=to,
         cc=cc,
+        bcc=bcc,
+        headers=headers,
         quote=quote,
     )
 
@@ -980,19 +985,30 @@ def mail_send_plan(server: Server, params: Params, _ident: object) -> dict:
     """Plan ``mail send``: a new message saying ``text``, with ``subject``,
     and nothing sent.
 
-    ``to`` and ``cc`` are lists whose every item is one address or several
-    separated by commas. ``text`` and ``from`` are as for
+    ``to``, ``cc`` and ``bcc`` are lists whose every item is one address or
+    several separated by commas. ``headers`` is a list of headers to add,
+    each ``NAME=VALUE``. ``text`` and ``from`` are as for
     ``mail.reply.plan``."""
     session, config = server._open()
     to = params.take("to", list)
     subject = params.take("subject", str)
     text = params.take("text", str)
     cc = params.take("cc", list, [])
+    bcc = params.take("bcc", list, [])
+    headers = params.take("headers", list, [])
     sender = params.take("from", str, None)
     params.done()
 
     plan = utilities.new_message.plan_new_message(
-        session, config, text, to=to, cc=cc, subject=subject, sender=sender
+        session,
+        config,
+        text,
+        to=to,
+        cc=cc,
+        bcc=bcc,
+        headers=headers,
+        subject=subject,
+        sender=sender,
     )
 
     return {

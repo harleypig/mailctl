@@ -4,9 +4,10 @@ exit: SystemExit(2)
 
 --- stderr
 usage: mailctl mail send [-h] [--verbose] [--debug] [--dry-run] [--yes]
-                         [--json] --to ADDRESS [--cc ADDRESS]
+                         [--json] [--to ADDRESS] [--cc ADDRESS]
+                         [--bcc ADDRESS] [--header NAME=VALUE]
                          --subject SUBJECT --text FILE|- [--from ADDRESS]
-mailctl mail send: error: the following arguments are required: --to, --subject, --text
+mailctl mail send: error: the following arguments are required: --subject, --text
 
 --- sieve calls
 --- imap calls

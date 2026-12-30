@@ -1,0 +1,14 @@
+$ mailctl mail send --to Ann Buyer <ann@shop.example> --subject 40 units --text - --header X-Tag=a\r
+Bcc: eve@shop.example --yes
+exit: SystemExit(2)
+--- stdout
+
+--- stderr
+usage: mailctl [-h] [--version] [--verbose] [--debug] [--provider PROVIDER]
+               [--env-file [PATH]]
+               {mail,folder,filter,filterset,server,config,version,help} ...
+mailctl: error: added header 1 has a line break or a control character in its value
+
+--- sieve calls
+--- imap calls
+--- smtp calls

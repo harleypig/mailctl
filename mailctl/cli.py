@@ -4477,8 +4477,10 @@ def cmd_send(args) -> int:
             sessions,
             config,
             text,
-            to=args.to,
+            to=args.to or (),
             cc=args.cc or (),
+            bcc=args.bcc or (),
+            headers=args.headers or (),
             subject=args.subject,
             sender=args.sender,
         )
@@ -4510,6 +4512,8 @@ def cmd_reply(args) -> int:
             to_all=args.to_all,
             to=args.to,
             cc=args.cc,
+            bcc=args.bcc or (),
+            headers=args.headers or (),
             quote=args.quote,
         )
 
@@ -4773,15 +4777,16 @@ def print_fields(*fields: tuple[str, str]) -> None:
     """Print headers, except any that is empty."""
     for name, value in fields:
         if value:
-            print(f"  {name + ':':<9}{safe_line(value)}")
+            print(f"  {name + ':':<8} {safe_line(value)}")
 
 
 # ----------------------------------------------------------------------------
-def recipient_fields(message) -> tuple[tuple[str, str], tuple[str, str]]:
-    """The To and Cc of a message to be sent, each as one line."""
+def recipient_fields(message) -> tuple[tuple[str, str], ...]:
+    """The To, Cc and Bcc of a message to be sent, each as one line."""
     return (
         ("To", ", ".join(map(str, message.to))),
         ("Cc", ", ".join(map(str, message.cc))),
+        ("Bcc", ", ".join(map(str, message.bcc))),
     )
 
 
@@ -4792,6 +4797,7 @@ def print_outgoing(message) -> None:
         ("From", str(message.sender)),
         *recipient_fields(message),
         ("Subject", message.subject),
+        *((header.name, header.value) for header in message.headers),
     )
 
     print(f"\n{safe_text(message.body.rstrip())}\n")
@@ -4824,6 +4830,15 @@ def print_from_and_copy(plan) -> None:
         if copy.reason
         else f"A copy will be kept in {safe_line(copy.folder)!r}."
     )
+
+    if plan.message.bcc:
+        print(
+            "The message is sent without its Bcc line"
+            + ("." if copy.reason else ", which only your copy has.")
+        )
+
+    if not plan.message.to and not plan.message.cc:
+        print("The message has no To or Cc.")
 
 
 # ----------------------------------------------------------------------------
@@ -5320,6 +5335,27 @@ def add_uidvalidity(
 
 
 # ----------------------------------------------------------------------------
+def add_hidden_and_headers(parser, noun: str) -> None:
+    """Attach --bcc and --header, of a command that sends a ``noun``."""
+    parser.add_argument(
+        "--bcc",
+        action="append",
+        metavar="ADDRESS",
+        help=f"who gets the {noun} without being named in it, given as for "
+        "--to; the copy kept for you does name them",
+    )
+    parser.add_argument(
+        "--header",
+        dest="headers",
+        action="append",
+        metavar="NAME=VALUE",
+        help=f"a header to add to the {noun}, such as "
+        "'Organization=Example Ltd'; repeatable. One mailctl or a mail "
+        "server writes, such as Date, is refused",
+    )
+
+
+# ----------------------------------------------------------------------------
 def add_text_file(parser) -> None:
     """Attach --text, the text of a message to send."""
     parser.add_argument(
@@ -5718,10 +5754,10 @@ def build_parser(
     send.add_argument(
         "--to",
         action="append",
-        required=True,
         metavar="ADDRESS",
         help="who it goes to: an address, with or without a name ('Ann Buyer "
-        "<ann@example.com>'), or several separated by commas; repeatable",
+        "<ann@example.com>'), or several separated by commas; repeatable; "
+        "required unless --bcc is given",
     )
     send.add_argument(
         "--cc",
@@ -5730,6 +5766,7 @@ def build_parser(
         help="who gets a copy, given as for --to; everyone who gets the "
         "message sees these addresses",
     )
+    add_hidden_and_headers(send, "message")
     send.add_argument(
         "--subject",
         required=True,
@@ -5815,6 +5852,7 @@ def build_parser(
         "mailctl knows of: your mailbox's own, those in send_as, and the one "
         "the message was sent to",
     )
+    add_hidden_and_headers(reply, "reply")
     reply.add_argument(
         "--no-quote",
         dest="quote",
@@ -7129,6 +7167,15 @@ def parse_command_line(
             code="subscribe_needs_create",
         )
 
+    if args.command == "mail send" and not (args.to or args.bcc):
+        parser.refuse("--to is required unless --bcc is given")
+
+    try:
+        utilities.compose.read_headers(getattr(args, "headers", None) or ())
+
+    except MailctlError as exc:
+        parser.refuse(error_text(exc), exc.code or ARGUMENTS, exc.fields)
+
     return args
 
 
@@ -7410,10 +7457,16 @@ class Parser(argparse.ArgumentParser):
         self._reject(*json_output.rejection(message, known=known))
 
     # ------------------------------------------------------------------------
-    def refuse(self, message: str, code: str = ARGUMENTS) -> NoReturn:
+    def refuse(
+        self,
+        message: str,
+        code: str = ARGUMENTS,
+        fields: Mapping[str, object] | None = None,
+    ) -> NoReturn:
         """Refuse the command line in mailctl's own words, which quote
-        nothing a user typed but a command or an option's name."""
-        self._reject(message, code, None)
+        nothing a user typed but the name of a command, an option, or a mail
+        header mailctl knows."""
+        self._reject(message, code, None if fields is None else dict(fields))
 
     # ------------------------------------------------------------------------
     def _reject(
@@ -7514,6 +7567,11 @@ ERROR_TEXT = {
         f"{message}; --no-subscribe only applies with --create-folder"
     ),
     # The message says all there is: no flag of this front-end acts on it.
+    "added_header_invalid": lambda message, fields: (
+        f"{message}. Use --{fields['name'].lower()}."
+        if fields.get("name", "").lower() in ("from", "to", "cc", "bcc")
+        else message
+    ),
     "address_invalid": lambda message, _: f"--from: {message}",
     "age_invalid": lambda message, _: message,
     "answered_failed": lambda message, _: message,
@@ -7622,8 +7680,9 @@ ERROR_TEXT = {
     "raw_query_failed": lambda message, _: message,
     "rearrangement_repeats": lambda message, _: message,
     "recipient_unreadable": lambda message, _: (
-        f"{message}. Give --to and --cc addresses such as ann@example.com or "
-        f"'Ann Buyer <ann@example.com>', with commas between them."
+        f"{message}. Give --to, --cc, and --bcc addresses such as "
+        f"ann@example.com or 'Ann Buyer <ann@example.com>', with commas "
+        f"between them."
     ),
     "rename_into_itself": lambda message, _: message,
     "rename_not_started": lambda message, _: message,

@@ -270,6 +270,36 @@ MODES = [["--dry-run"], ["--yes"], ["--dry-run", "--json"]]
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(
+    "given",
+    [
+        SENTINEL,
+        f"{SENTINEL}=",
+        f"X {SENTINEL}=a",
+        f"X-Tag={SENTINEL}\nBcc: eve@hidden.example",
+        f"X-Tag={SENTINEL}\rx",
+        f"Date={SENTINEL}",
+        f"Reply-To={SENTINEL}",
+    ],
+)
+def test_a_header_refused_exits_2_unquoted_before_anything_runs(
+    command, account, capfd, given, mode
+):
+    """Red if it is refused once the text is read or a server asked, which
+    exits 1, or if what was typed is repeated."""
+    with pytest.raises(SystemExit) as ended:
+        cli.main([*command, "--text", "-", "--header", given, *mode])
+
+    out, err = capfd.readouterr()
+
+    assert (ended.value.code, out) == (2, "")
+    assert "added header 1 " in err
+    assert SENTINEL not in err
+    assert ('"code": "added_header_invalid"' in err) is ("--json" in mode)
+
+
+# ----------------------------------------------------------------------------
 def assert_refused(status, out: str, err: str, mode: list[str]) -> None:
     """The run was refused for the file, and showed nothing of it."""
     assert status == 1

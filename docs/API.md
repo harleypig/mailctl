@@ -112,8 +112,8 @@ The pairs. Every `.plan` returns `{"plan_id", "document"}`, and every
 | `folder.create` | `folder`, `subscribe?` | `{"command", "folder", "subscribed", "subscribe_error", "by_subscription"}` |
 | `folder.rename` | `old`, `new` | `{"command", "old", "new", "filterset", "backup", "subscribed", "unsubscribed", "subscription_errors", "subscriptions_not_attempted", "ok", "checks"}` |
 | `folder.subscribe`, `folder.unsubscribe` | `folder` | `{"command", "folder", "subscribed"}` |
-| `mail.reply` | `uid`, `text`, `folder?`, `uidvalidity?`, `from?`, `as_recipient?`, `to_all?`, `to?`, `cc?`, `quote?` | `{"command", "folder", "uid", "from", "recipients", "sent", "copy", "answered"}` (see *Sending a reply*) |
-| `mail.send` | `to`, `subject`, `text`, `cc?`, `from?` | `{"command", "from", "recipients", "sent", "copy"}` (see *Sending a new message*) |
+| `mail.reply` | `uid`, `text`, `folder?`, `uidvalidity?`, `from?`, `as_recipient?`, `to_all?`, `to?`, `cc?`, `bcc?`, `headers?`, `quote?` | `{"command", "folder", "uid", "from", "recipients", "sent", "copy", "answered"}` (see *Sending a reply*) |
+| `mail.send` | `to`, `subject`, `text`, `cc?`, `bcc?`, `headers?`, `from?` | `{"command", "from", "recipients", "sent", "copy"}` (see *Sending a new message*) |
 | `mail.mark` | `uids`, `folder?`, `uidvalidity?`, `read?`, `flagged?`, `keywords?`, `no_keywords?` | `{"command", "folder", "added", "removed"}` |
 | `mail.move` | `uid` or `uids`, `destination`, `folder?`, `uidvalidity?`, `max_messages?` | `{"command", "folder", "destination", "uid", "moved"}`; for `uids`, `uid` gives way to `uids` |
 | `mail.delete` | `uids`, `folder?`, `uidvalidity?`, `discard?`, `max_messages?` | `{"command", "folder", "destination", "uids", "moved", "deleted"}` |
@@ -632,12 +632,14 @@ the `quote` it gave.
   says, and refused the same way, with `recipient_unreadable`, before anything
   is read from the server. Everyone given is kept, even the user's own
   address. An empty `cc` means nobody. An empty `to` is refused with
-  `no_recipients`. So for a field the user left blank send `[]`, never `[""]`,
+  `no_recipients`, unless `bcc` names someone. So for a field the user left blank send `[]`, never `[""]`,
   which is an address that cannot be read. `cc` with `to_all: true` is refused
   with `-32602`. With `to` and `to_all: true`, Cc is everyone in the original's
   To and Cc, less the user's own addresses and whoever is in the new To. That
   includes someone the message asked for replies to, but not somebody who is
   only in its Reply-To or From.
+* `bcc` and `headers` are as for a new message. `bcc` adds to whom the reply
+  goes to, and takes nobody's place.
 * **`quote: false` makes `text` the whole reply**: the original is not added
   under it. A `text` that is only the quoted original, as `mail.reply.start`
   gives it, is then refused with `text_empty`, whatever blank lines are around
@@ -724,18 +726,30 @@ an error. An error without it stopped before the send began.
 `sent`, a copy that fails, the `message_sent` event, and cancelling holds here
 too.** What differs:
 
-* `to` and `cc` are lists of strings. Each string is one address, with or
+* `to`, `cc`, and `bcc` are lists of strings. Each string is one address, with or
   without a name (`Ann Buyer <ann@example.com>`), or several separated by
   commas. So what a user typed into one field can be sent as it is, as a list
-  of one string. `to` must name someone, or the plan is refused with
-  `no_recipients`. Someone named twice is in the plan once, and in `to` if
-  named in both; addresses that differ only in capital letters count as one.
+  of one string. `to` or `bcc` must name someone, or the plan is refused with
+  `no_recipients`; `to` is required, and is `[]` for a message to `bcc` alone.
+  Someone named twice is in the plan once, in the first of `to`, `cc`, and
+  `bcc` that names them; addresses that differ only in capital letters count
+  as one.
+* **The message sent does not name whom `bcc` does.** The copy kept does, and
+  so does the plan: show them to the user with the other recipients. The
+  result's `recipients`, and the `message_sent` event's, hold them too.
+* **`headers` is a list of strings, each a header to add, as `NAME=VALUE`**,
+  such as `"Reply-To=sales@example.com"`. The first `=` ends the name. Which
+  are refused is in [docs/USAGE.md][usage-send]; the code is
+  `added_header_invalid`, with `fields.place`, counted from 1, and
+  `fields.name` where the name is one mailctl knows. The plan's `headers` is
+  each one as it will be read, `{"name", "value"}`: show them all, since one
+  such as `Reply-To` changes where an answer goes.
 * **An address that cannot be read refuses the plan**, with
-  `recipient_unreadable`. Its `fields` are `{"to", "cc"}`, each a list of
-  places counted from 1 across all of that parameter's addresses, so
-  `{"to": [2], "cc": []}` is the second To address. An empty string counts as
+  `recipient_unreadable`. Its `fields` are `{"to", "cc", "bcc"}`, each a list
+  of places counted from 1 across all of that parameter's addresses, so
+  `{"to": [2], "cc": [], "bcc": []}` is the second To address. An empty string counts as
   one that cannot be read, and so does nothing before or after a comma; for no
-  Cc, give an empty list or leave it out.
+  Cc or Bcc, give an empty list or leave it out.
 * `subject` is required, and may be `""`. A line break or another control
   character in it becomes a space.
 * The plan has no `answered`, no `unreadable`, and nothing else about an
@@ -907,3 +921,4 @@ start `<`, and `…` marks what is left out.
 [mxfilter]: CONFIGURATION.md#coming-from-mxfilter
 [password]: CONFIGURATION.md#the-password
 [scripting]: SCRIPTING.md
+[usage-send]: USAGE.md#send-a-new-message

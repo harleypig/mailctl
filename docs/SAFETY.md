@@ -68,8 +68,11 @@
   or the original marked. It is refused, with nothing sent, where the review
   cannot be written out, where `--text` names a file this run reads the
   password from, where `--as-recipient` finds no header saying which
-  address the message was sent to, and where any `--to` or `--cc` address
-  cannot be read, rather than sent to the others.
+  address the message was sent to, where a `--header` could add more than
+  itself or is one mailctl writes, and where any `--to`, `--cc`, or `--bcc`
+  address cannot be read, rather than sent to the others. mailctl never
+  writes a `--bcc` address in the message it sends: only the review and your
+  own copy name it.
 * `mail send` **makes the same promises for a new message**, apart from those
   about the original.
 * `mail move` and `mail delete` act on **only the messages you name by

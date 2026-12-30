@@ -303,3 +303,27 @@ def test_a_reply_goes_to_whom_the_user_names_without_the_original(
             "Ja, für 40.",
             ".a line starting with a dot",
         ]
+
+
+# ----------------------------------------------------------------------------
+def test_a_reply_with_bcc_and_a_header(account, text):
+    """Red if the customer's copy names whom Bcc does, or Bcc takes the
+    customer's place (#785)."""
+    customer, subject = ask(account, account.user)
+    eve = new_user()
+
+    result = reply(
+        account, text, "--bcc", eve, "--header", "X-Tag=a=b", "--yes"
+    )
+
+    assert (result.code, result.err) == (0, "")
+
+    (source,) = received(account, customer, subject)
+
+    assert message_from_bytes(source)["X-Tag"] == "a=b"
+    assert eve.encode() not in source
+    assert len(received(account, eve, subject)) == 1
+
+    ((copy, _),) = held(account, SENT)
+
+    assert message_from_bytes(copy)["Bcc"] == eve

@@ -1375,6 +1375,7 @@ def reply_plan(record) -> dict:
         from_choices=[_from_choice(choice) for choice in record.choices],
         to=_people(message.to),
         cc=_people(message.cc),
+        bcc=_people(message.bcc),
         unreadable=list(message.unreadable),
         unreadable_in=list(message.unreadable_in),
         left_out=_people(record.left_out),
@@ -1383,6 +1384,7 @@ def reply_plan(record) -> dict:
         subject=message.subject,
         in_reply_to=message.in_reply_to or None,
         references=list(message.references),
+        headers=_headers(message.headers),
         body=message.body,
         copy=_copy_plan(record.send.copy),
         answered={"reason": record.send.answered.reason or None},
@@ -1402,7 +1404,9 @@ def new_message_plan(record) -> dict:
         from_choices=[_from_choice(choice) for choice in record.choices],
         to=_people(message.to),
         cc=_people(message.cc),
+        bcc=_people(message.bcc),
         subject=message.subject,
+        headers=_headers(message.headers),
         body=message.body,
         copy=_copy_plan(record.send.copy),
     )
@@ -1411,6 +1415,12 @@ def new_message_plan(record) -> dict:
 # ----------------------------------------------------------------------------
 def _people(addresses) -> list[dict]:
     return [{"name": item.name, "address": item.address} for item in addresses]
+
+
+# ----------------------------------------------------------------------------
+def _headers(added) -> list[dict]:
+    """The headers a user added to a message."""
+    return [{"name": item.name, "value": item.value} for item in added]
 
 
 # ----------------------------------------------------------------------------

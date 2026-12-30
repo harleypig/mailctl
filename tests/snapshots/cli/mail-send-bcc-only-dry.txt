@@ -1,0 +1,24 @@
+$ mailctl mail send --bcc eve@shop.example --subject 40 units --text - --dry-run
+exit: 0
+--- stdout
+New message:
+  From:    user@example.com
+  Bcc:     eve@shop.example
+  Subject: 40 units
+
+Hi Ann,
+
+40 units are 12.00 each.
+
+A copy will be kept in 'Sent'.
+The message is sent without its Bcc line, which only your copy has.
+The message has no To or Cc.
+[dry-run] would send this message from user@example.com to eve@shop.example; nothing was sent.
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('logout',)
+--- smtp calls

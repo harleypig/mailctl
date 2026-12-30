@@ -36,7 +36,9 @@ exit: 0
         "address": "bob@shop.example"
       }
     ],
+    "bcc": [],
     "subject": "40 units",
+    "headers": [],
     "body": "Hi Ann,\n\n40 units are 12.00 each.\n",
     "copy": {
       "folder": "Sent",

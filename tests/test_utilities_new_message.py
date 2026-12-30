@@ -104,6 +104,27 @@ def test_what_is_shown_is_what_is_sent(session):
 
 
 # ----------------------------------------------------------------------------
+@pytest.mark.parametrize("to", [[ANN], []])
+def test_bcc_is_sent_to_kept_and_not_in_what_is_sent(session, to):
+    """With nobody in To as well. Red if the plan's own bytes, which are
+    what go to the server, name whom Bcc does."""
+    made = plan(session, to=to, bcc=[f"Bob <{BOB}>, {BOB}"])
+
+    assert made.send.recipients == (*to, BOB)
+    assert [str(address) for address in made.message.bcc] == [f"Bob <{BOB}>"]
+    assert b"bob" not in made.send.source.lower()
+    assert message_from_bytes(made.send.kept)["Bcc"] == f"Bob <{BOB}>"
+
+
+# ----------------------------------------------------------------------------
+def test_headers_are_added(session):
+    made = plan(session, headers=["X-Tag=a=b", f"Reply-To={BOB}"])
+    read = message_from_bytes(made.send.source)
+
+    assert (read["X-Tag"], read["Reply-To"]) == ("a=b", BOB)
+
+
+# ----------------------------------------------------------------------------
 def test_an_empty_subject_is_left_out(session):
     made = plan(session, subject=" ")
 
@@ -196,6 +217,10 @@ def test_a_quote_never_closed_does_not_stall_the_reading():
         ({"to": [], "cc": [BOB]}, "no_recipients"),
         ({"to": [SENTINEL]}, "recipient_unreadable"),
         ({"cc": [SENTINEL]}, "recipient_unreadable"),
+        ({"bcc": [SENTINEL]}, "recipient_unreadable"),
+        ({"bcc": [f"{BOB}\r\nX-A: {SENTINEL}"]}, "recipient_unreadable"),
+        ({"to": [], "bcc": [""]}, "recipient_unreadable"),
+        ({"headers": [f"X-A={SENTINEL}\r\nBcc: a"]}, "added_header_invalid"),
         ({"user": "mailbox"}, "no_sender"),
     ],
 )
@@ -213,12 +238,12 @@ def test_what_cannot_be_sent_is_refused_before_anything_is_read(
 # ----------------------------------------------------------------------------
 def test_a_refusal_says_which_addresses_cannot_be_read(session):
     with pytest.raises(MailctlError) as refused:
-        plan(session, to=[f"{ANN}, no", "none"], cc=["nobody"])
+        plan(session, to=[f"{ANN}, no", "none"], cc=["nobody"], bcc=[""])
 
-    assert refused.value.fields == {"to": (2, 3), "cc": (1,)}
+    assert refused.value.fields == {"to": (2, 3), "cc": (1,), "bcc": (1,)}
     assert str(refused.value) == (
         "no e-mail address could be read at To address 2, To address 3, "
-        "Cc address 1"
+        "Cc address 1, Bcc address 1"
     )
 
 

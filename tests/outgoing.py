@@ -33,3 +33,8 @@ class Outgoing:
         )
 
         return text.replace("\n", "\r\n").encode("ascii")
+
+    # ------------------------------------------------------------------------
+    def copy_bytes(self) -> bytes:
+        """Unlike what is sent, so that a test sees which one was used."""
+        return b"X-Kept: yes\r\n" + self.as_bytes()

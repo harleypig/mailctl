@@ -59,6 +59,35 @@ MESSAGE_ID = re.compile(r"<[!-;=?-~]{1,900}>")
 
 REPLY_PREFIX = re.compile(r"(?:re\s*:\s*)+", re.IGNORECASE)
 
+# A header's name, bounded so that a value always fits on the line after it.
+HEADER_NAME = re.compile(r"[!-9;-~]{1,900}")
+
+# What an added header's value may not hold. A tab is written as a space.
+HEADER_CONTROLS = re.compile("[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]")
+
+# The headers a user may not add, in lower case: those mailctl writes or has
+# an option for, and those only a mail server on the way should write.
+RESERVED_HEADERS = frozenset(
+    {
+        "authentication-results",
+        "bcc",
+        "cc",
+        "date",
+        "dkim-signature",
+        "from",
+        "in-reply-to",
+        "message-id",
+        "mime-version",
+        "received",
+        "references",
+        "return-path",
+        "sender",
+        "subject",
+        "to",
+    }
+)
+RESERVED_PREFIXES = ("arc-", "content-", "resent-")
+
 # Spacing, and what would end a header line or is no character at all.
 SPACING = re.compile("[\x00-\x20\x7f-\x9f\u2028\u2029]+")
 
@@ -67,6 +96,9 @@ BODY_CONTROLS = re.compile("[\x00-\x08\x0b-\x1f\x7f]")
 
 # The longest line RFC 5322 recommends, without its CRLF.
 LINE_LENGTH = 78
+
+# The longest line RFC 5322 allows, without its CRLF.
+LINE_LIMIT = 998
 
 # The longest encoded word written: one fits beside any header's name.
 ENCODED_LENGTH = 60
@@ -179,9 +211,9 @@ def read_recipients(
 
 # ----------------------------------------------------------------------------
 def given_recipients(
-    to: Iterable[str], cc: Iterable[str]
-) -> tuple[tuple[Address, ...], tuple[Address, ...]]:
-    """The To and Cc a user gave, as :func:`read_recipients` reads each;
+    to: Iterable[str], cc: Iterable[str], bcc: Iterable[str]
+) -> tuple[tuple[Address, ...], tuple[Address, ...], tuple[Address, ...]]:
+    """The To, Cc and Bcc a user gave, as :func:`read_recipients` reads each;
     refused, naming the place of each that cannot be read.
 
     By place and never quoted: it may be a password given to the wrong
@@ -189,9 +221,14 @@ def given_recipients(
     """
     to_read, to_unreadable = read_recipients(to)
     cc_read, cc_unreadable = read_recipients(cc)
+    bcc_read, bcc_unreadable = read_recipients(bcc)
     places = [
         f"{field} address {place}"
-        for field, found in (("To", to_unreadable), ("Cc", cc_unreadable))
+        for field, found in (
+            ("To", to_unreadable),
+            ("Cc", cc_unreadable),
+            ("Bcc", bcc_unreadable),
+        )
         for place in found
     ]
 
@@ -199,10 +236,14 @@ def given_recipients(
         raise MailctlError(
             f"no e-mail address could be read at {', '.join(places)}",
             code="recipient_unreadable",
-            fields={"to": to_unreadable, "cc": cc_unreadable},
+            fields={
+                "to": to_unreadable,
+                "cc": cc_unreadable,
+                "bcc": bcc_unreadable,
+            },
         )
 
-    return to_read, cc_read
+    return to_read, cc_read, bcc_read
 
 
 # ----------------------------------------------------------------------------
@@ -320,6 +361,97 @@ def one_line(text: str) -> str:
 
 
 # ############################################################################
+# Headers a user adds
+# ############################################################################
+
+
+@dataclass(frozen=True)
+class AddedHeader:
+    """A header a user added, from :func:`read_headers`: its ``value`` as a
+    person reads it, and ``encoded`` as the message holds it."""
+
+    name: str
+    value: str
+    encoded: str
+
+
+# ----------------------------------------------------------------------------
+def read_headers(values: Iterable[str]) -> tuple[AddedHeader, ...]:
+    """The headers a user gave, each as ``NAME=VALUE``, in that order.
+
+    Refused where one is not that, has a name no header can have, one in
+    ``RESERVED_HEADERS`` or ``RESERVED_PREFIXES``, or a value that is empty
+    or could end the header; and where Reply-To is given twice or holds an
+    address that cannot be read.
+
+    A refusal gives the header's place, counted from 1, and its name only
+    where that is one mailctl knows: anything else may be a password given
+    to the wrong option.
+    """
+    added: list[AddedHeader] = []
+
+    for place, given in enumerate(values, 1):
+        name, pair, value = given.partition("=")
+        known = name.lower()
+
+        if not pair:
+            raise _header_refused(place, "is not NAME=VALUE")
+
+        if not HEADER_NAME.fullmatch(name):
+            raise _header_refused(place, "has a name no header can have")
+
+        if known in RESERVED_HEADERS or known.startswith(RESERVED_PREFIXES):
+            raise _header_refused(
+                place,
+                f"is {name}, which only mailctl or a mail server may write",
+                name,
+            )
+
+        if HEADER_CONTROLS.search(value):
+            raise _header_refused(
+                place, "has a line break or a control character in its value"
+            )
+
+        shown = one_line(value)
+
+        if not shown:
+            raise _header_refused(place, "has no value")
+
+        if known == "reply-to":
+            if any(header.name.lower() == known for header in added):
+                raise _header_refused(place, "is a second Reply-To", name)
+
+            addresses, unreadable = read_recipients([value])
+
+            if unreadable:
+                raise _header_refused(
+                    place, "is a Reply-To with an unreadable address", name
+                )
+
+            addresses = _distinct(addresses)
+            shown = ", ".join(map(str, addresses))
+            encoded = _address_list(addresses)
+
+        else:
+            # Its reader may take no encoded word, so one that is not needed
+            # is not used: a long link in List-Unsubscribe goes as it is.
+            encoded = _encoded(shown, LINE_LIMIT - len(f"{name}: "))
+
+        added.append(AddedHeader(name, shown, encoded))
+
+    return tuple(added)
+
+
+# ----------------------------------------------------------------------------
+def _header_refused(place: int, why: str, name: str = "") -> MailctlError:
+    return MailctlError(
+        f"added header {place} {why}",
+        code="added_header_invalid",
+        fields={"place": place, **({"name": name} if name else {})},
+    )
+
+
+# ############################################################################
 # The message
 # ############################################################################
 
@@ -337,10 +469,14 @@ class Original:
 @dataclass(frozen=True)
 class OutgoingMessage:
     """A plain-text message to be sent, as fields a front-end can show and
-    change; :meth:`as_bytes` is what is sent.
+    change; :meth:`as_bytes` is what is sent, and :meth:`copy_bytes` what
+    its sender keeps.
 
-    ``message_id`` and ``date`` are fixed when it is built, so the bytes
-    reviewed, sent, and kept in Sent are the same ones. ``in_reply_to``
+    ``bcc`` is who gets the message without being named in it. ``headers``
+    is what a user added, in order.
+
+    ``message_id`` and ``date`` are fixed when it is built, so the message
+    reviewed, sent, and kept in Sent is the same one. ``in_reply_to``
     and ``references`` are message IDs with their angle brackets.
 
     ``to`` may be empty, where the original names nobody who can be written
@@ -367,28 +503,44 @@ class OutgoingMessage:
     unreadable: tuple[str, ...] = ()
     unreadable_in: tuple[str, ...] = ()
     answers: Original | None = None
+    bcc: tuple[Address, ...] = ()
+    headers: tuple[AddedHeader, ...] = ()
 
     # ------------------------------------------------------------------------
     @property
     def recipients(self) -> tuple[str, ...]:
         """Every address the message goes to, each once."""
         return tuple(
-            address.address for address in _distinct((*self.to, *self.cc))
+            address.address
+            for address in _distinct((*self.to, *self.cc, *self.bcc))
         )
 
     # ------------------------------------------------------------------------
     def as_bytes(self) -> bytes:
         """The message as RFC 5322 bytes, ASCII throughout, with CRLF line
-        endings. The same bytes every time."""
+        endings. The same bytes every time. No header names whom ``bcc``
+        does."""
+        return self._written()
+
+    # ------------------------------------------------------------------------
+    def copy_bytes(self) -> bytes:
+        """The message as its sender keeps it: :meth:`as_bytes`, with a Bcc
+        header where there is anyone in ``bcc``. Never to be sent."""
+        return self._written(self.bcc)
+
+    # ------------------------------------------------------------------------
+    def _written(self, bcc: tuple[Address, ...] = ()) -> bytes:
         fields = (
             ("From", _address_list([self.sender])),
             ("To", _address_list(self.to)),
             ("Cc", _address_list(self.cc)),
+            ("Bcc", _address_list(bcc)),
             ("Subject", _encoded(one_line(self.subject))),
             ("Date", format_datetime(self.date)),
             ("Message-ID", self.message_id),
             ("In-Reply-To", self.in_reply_to),
             ("References", " ".join(self.references)),
+            *((header.name, header.encoded) for header in self.headers),
             ("MIME-Version", "1.0"),
             ("Content-Type", 'text/plain; charset="utf-8"'),
             ("Content-Transfer-Encoding", "quoted-printable"),
@@ -447,11 +599,11 @@ def _address_list(addresses: Iterable[Address]) -> str:
 
 
 # ----------------------------------------------------------------------------
-def _encoded(text: str) -> str:
+def _encoded(text: str, longest: int = LINE_LENGTH) -> str:
     """``text`` as RFC 2047 encoded words where a header needs them: it is
-    not ASCII, would itself be read as an encoded word, or has a word too
-    long for a line, which only encoding can split."""
-    too_long = any(len(word) > LINE_LENGTH for word in text.split(" "))
+    not ASCII, would itself be read as an encoded word, or has a word over
+    ``longest``, too long for a line, which only encoding can split."""
+    too_long = any(len(word) > longest for word in text.split(" "))
 
     if text.isascii() and "=?" not in text and not too_long:
         return text
@@ -477,24 +629,26 @@ def build_message(
     to: Iterable[Address],
     *,
     cc: Iterable[Address] = (),
+    bcc: Iterable[Address] = (),
     subject: str = "",
     text: str = "",
+    headers: tuple[AddedHeader, ...] = (),
     now: datetime | None = None,
 ) -> OutgoingMessage:
     """A new message, ready to edit or send. Each recipient is in it once,
-    and in To where it was given for both. ``now`` is its date, the current
-    time unless given."""
+    in the first of To, Cc and Bcc it was given for. ``now`` is its date,
+    the current time unless given."""
     to = _distinct(to)
-    in_to = {address.key for address in to}
+    cc = _besides(cc, to)
 
     return OutgoingMessage(
         sender=sender,
         to=to,
-        cc=tuple(
-            address for address in _distinct(cc) if address.key not in in_to
-        ),
+        cc=cc,
+        bcc=_besides(bcc, (*to, *cc)),
         subject=one_line(subject),
         body=text,
+        headers=headers,
         message_id=_new_message_id(sender),
         date=now or datetime.now().astimezone(),
     )
@@ -614,8 +768,10 @@ def build_reply(
     to_all: bool = False,
     to: Iterable[Address] | None = None,
     cc: Iterable[Address] | None = None,
+    bcc: Iterable[Address] = (),
     text: str = "",
     quote: bool = True,
+    headers: tuple[AddedHeader, ...] = (),
     now: datetime | None = None,
 ) -> OutgoingMessage:
     """A reply from ``sender`` to the message ``parts`` was read from, ready
@@ -625,7 +781,7 @@ def build_reply(
     sent to is in Cc, less ``sender`` and the account's own addresses.
     ``to`` and ``cc``, where given, each take the place of what would be
     filled in, and are never left out, even an address of the account's own;
-    someone in both is in To.
+    someone in both is in To. ``bcc`` adds whoever is in neither.
 
     ``text`` is placed above the quoted original, or is the whole body where
     ``quote`` is false. ``now`` is the reply's date, the current time unless
@@ -650,15 +806,14 @@ def build_reply(
             for entry in parts.others_unreadable:
                 unreadable.setdefault(entry, "cc")
 
-    in_to = {address.key for address in to}
+    cc = _besides(cc, to)
     in_reply_to, references = _thread(original)
 
     return OutgoingMessage(
         sender=sender,
         to=to,
-        cc=tuple(
-            address for address in _distinct(cc) if address.key not in in_to
-        ),
+        cc=cc,
+        bcc=_besides(bcc, (*to, *cc)),
         subject=parts.subject,
         body=(
             "\n".join([text.rstrip("\n"), "", parts.quote])
@@ -669,6 +824,7 @@ def build_reply(
         date=now or datetime.now().astimezone(),
         in_reply_to=in_reply_to,
         references=references,
+        headers=headers,
         unreadable=tuple(unreadable),
         unreadable_in=tuple(unreadable.values()),
         # A message parsed from bytes alone has no UID.
@@ -709,6 +865,18 @@ def _distinct(addresses: Iterable[Address]) -> tuple[Address, ...]:
         first.setdefault(address.key, address)
 
     return tuple(first.values())
+
+
+# ----------------------------------------------------------------------------
+def _besides(
+    addresses: Iterable[Address], others: Iterable[Address]
+) -> tuple[Address, ...]:
+    """Each address once, less those among ``others``."""
+    taken = {address.key for address in others}
+
+    return tuple(
+        address for address in _distinct(addresses) if address.key not in taken
+    )
 
 
 # ----------------------------------------------------------------------------

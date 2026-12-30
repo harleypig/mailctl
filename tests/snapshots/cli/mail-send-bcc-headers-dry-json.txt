@@ -1,0 +1,61 @@
+$ mailctl mail send --to Ann Buyer <ann@shop.example> --subject 40 units --text - --bcc eve@shop.example --header X-Tag=a=b --dry-run --json
+exit: 0
+--- stdout
+{
+  "version": 2,
+  "plan": {
+    "command": "mail send",
+    "changes": true,
+    "from": {
+      "address": "user@example.com",
+      "own": true,
+      "configured": true,
+      "header": null,
+      "documented": "allowed",
+      "reference": "https://docs.mxroute.com/docs/troubleshooting/smtp-rejections.html"
+    },
+    "from_choices": [
+      {
+        "address": "user@example.com",
+        "own": true,
+        "configured": true,
+        "header": null,
+        "documented": "allowed",
+        "reference": "https://docs.mxroute.com/docs/troubleshooting/smtp-rejections.html"
+      }
+    ],
+    "to": [
+      {
+        "name": "Ann Buyer",
+        "address": "ann@shop.example"
+      }
+    ],
+    "cc": [],
+    "bcc": [
+      {
+        "name": "",
+        "address": "eve@shop.example"
+      }
+    ],
+    "subject": "40 units",
+    "headers": [
+      {
+        "name": "X-Tag",
+        "value": "a=b"
+      }
+    ],
+    "body": "Hi Ann,\n\n40 units are 12.00 each.\n",
+    "copy": {
+      "folder": "Sent",
+      "reason": null
+    }
+  }
+}
+
+--- stderr
+
+--- sieve calls
+--- imap calls
+('login', 'user@example.com')
+('logout',)
+--- smtp calls

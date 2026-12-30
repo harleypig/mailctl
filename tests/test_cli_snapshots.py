@@ -2124,6 +2124,57 @@ SCENARIOS = {
         [*SEND, "--cc", "bob@shop.example, ", "--yes"],
         REPLIES,
     ),
+    # #785: Bob is in Cc too, so he is not in Bcc. What is sent names Eve
+    # nowhere, and the copy does.
+    "mail-send-bcc-headers-yes": (
+        [
+            *(*SEND, "--cc", "bob@shop.example"),
+            *("--bcc", "Eve <eve@shop.example>, bob@shop.example"),
+            *("--header", "Reply-To=Zoë <zoe@shop.example>"),
+            *("--header", "X-Campaign=für \u202ealle", "--yes"),
+        ],
+        REPLIES,
+    ),
+    "mail-send-bcc-headers-dry-json": (
+        [
+            *(*SEND, "--bcc", "eve@shop.example"),
+            *("--header", "X-Tag=a=b", "--dry-run", "--json"),
+        ],
+        REPLIES,
+    ),
+    "mail-send-bcc-only-dry": (
+        [
+            *("mail", "send", "--bcc", "eve@shop.example"),
+            *("--subject", "40 units", "--text", "-", "--dry-run"),
+        ],
+        REPLIES,
+    ),
+    "mail-send-nobody": (
+        [
+            *("mail", "send", "--cc", "bob@shop.example"),
+            *("--subject", "40 units", "--text", "-", "--yes"),
+        ],
+        REPLIES,
+    ),
+    "mail-send-header-reserved": (
+        [*SEND, "--header", "bcc=eve@shop.example", "--yes"],
+        REPLIES,
+    ),
+    "mail-send-header-reserved-json": (
+        [*SEND, "--header", "Date=x", "--dry-run", "--json"],
+        REPLIES,
+    ),
+    "mail-send-header-line-break": (
+        [*SEND, "--header", "X-Tag=a\r\nBcc: eve@shop.example", "--yes"],
+        REPLIES,
+    ),
+    "mail-reply-bcc-headers-dry": (
+        [
+            *(*REPLY, "--bcc", "eve@shop.example"),
+            *("--header", "X-Tag=one", "--header", "X-Tag=two", "--dry-run"),
+        ],
+        REPLIES,
+    ),
     "mail-send-no-options": (["mail", "send"], REPLIES),
     "mail-send-text-empty": ([*SEND, "--yes"], {**REPLIES, "stdin": "\n"}),
     "mail-send-no-sender": ([*SEND, "--user", "mailbox", "--yes"], REPLIES),

@@ -4,7 +4,8 @@ exit: SystemExit(0)
 usage: mailctl mail reply [-h] [--verbose] [--debug] [--dry-run] [--yes]
                           [--json] [--folder FOLDER] [--uidvalidity N]
                           --text FILE|- [--from ADDRESS | --as-recipient]
-                          [--to ADDRESS] [--cc ADDRESS | --all] [--no-quote]
+                          [--to ADDRESS] [--cc ADDRESS | --all]
+                          [--bcc ADDRESS] [--header NAME=VALUE] [--no-quote]
                           uid
 
 Send a reply to one message, by UID ('mail search' lists them), with the
@@ -18,48 +19,55 @@ a dry run. After any other status, read the error before running it again: the
 reply may have been sent.
 
 positional arguments:
-  uid              the message UID
+  uid                  the message UID
 
 options:
-  -h, --help       show this help message and exit
-  --verbose, -v    step-by-step progress
-  --debug          show a full traceback on failure (never prints credentials)
-  --folder FOLDER  folder holding it; default: source_folder from the config,
-                   else INBOX
-  --uidvalidity N  the UIDVALIDITY the UID was listed under, as 'mail search'
-                   shows it; if the folder's is now another, its UIDs have
-                   been renumbered and the command is refused, using none of
-                   them
-  --text FILE|-    the file holding your text, or '-' to read it from standard
-                   input; if that is a pipe or a file, you cannot be asked to
-                   confirm, so add --yes or --dry-run
-  --from ADDRESS   the address to reply from, without a display name; default:
-                   your mailbox's own
-  --as-recipient   reply from the address the message was sent to; refused
-                   where no header says which that was
-  --to ADDRESS     who it goes to, instead of the original's Reply-To or From
-                   address: an address, with or without a name ('Ann Buyer
-                   <ann@example.com>'), or several separated by commas;
-                   repeatable
-  --cc ADDRESS     who gets a copy, given as for --to; everyone who gets the
-                   reply sees these addresses
-  --all            send it to everyone else in the original's To and Cc too,
-                   in Cc, with or without --to, leaving out the addresses of
-                   yours mailctl knows of: your mailbox's own, those in
-                   send_as, and the one the message was sent to
-  --no-quote       do not add the quoted original: your text is the whole
-                   reply
+  -h, --help           show this help message and exit
+  --verbose, -v        step-by-step progress
+  --debug              show a full traceback on failure (never prints
+                       credentials)
+  --folder FOLDER      folder holding it; default: source_folder from the
+                       config, else INBOX
+  --uidvalidity N      the UIDVALIDITY the UID was listed under, as 'mail
+                       search' shows it; if the folder's is now another, its
+                       UIDs have been renumbered and the command is refused,
+                       using none of them
+  --text FILE|-        the file holding your text, or '-' to read it from
+                       standard input; if that is a pipe or a file, you cannot
+                       be asked to confirm, so add --yes or --dry-run
+  --from ADDRESS       the address to reply from, without a display name;
+                       default: your mailbox's own
+  --as-recipient       reply from the address the message was sent to; refused
+                       where no header says which that was
+  --to ADDRESS         who it goes to, instead of the original's Reply-To or
+                       From address: an address, with or without a name ('Ann
+                       Buyer <ann@example.com>'), or several separated by
+                       commas; repeatable
+  --cc ADDRESS         who gets a copy, given as for --to; everyone who gets
+                       the reply sees these addresses
+  --all                send it to everyone else in the original's To and Cc
+                       too, in Cc, with or without --to, leaving out the
+                       addresses of yours mailctl knows of: your mailbox's
+                       own, those in send_as, and the one the message was sent
+                       to
+  --bcc ADDRESS        who gets the reply without being named in it, given as
+                       for --to; the copy kept for you does name them
+  --header NAME=VALUE  a header to add to the reply, such as
+                       'Organization=Example Ltd'; repeatable. One mailctl or
+                       a mail server writes, such as Date, is refused
+  --no-quote           do not add the quoted original: your text is the whole
+                       reply
 
 connection:
   the options naming the server, the account, and its password are taken
   here too; 'mailctl help connection' lists them
 
 safety:
-  --dry-run        show the whole reply and what sending it would do; send
-                   nothing
-  --yes            skip confirmation prompts
-  --json           with --dry-run, print the plan as a JSON document, and
-                   nothing else on stdout; refused without --dry-run
+  --dry-run            show the whole reply and what sending it would do; send
+                       nothing
+  --yes                skip confirmation prompts
+  --json               with --dry-run, print the plan as a JSON document, and
+                       nothing else on stdout; refused without --dry-run
 
 --- stderr
 

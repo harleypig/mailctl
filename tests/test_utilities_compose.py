@@ -18,10 +18,14 @@ import pytest
 
 from mailctl import MailctlError
 from mailctl.utilities.compose import (
+    HEADER_NAME,
+    RESERVED_HEADERS,
     Address,
     Original,
+    build_message,
     build_reply,
     read_addresses,
+    read_headers,
     read_reply_parts,
 )
 from mailctl.utilities.messages import parse_message
@@ -685,3 +689,226 @@ def test_a_reply_says_which_message_it_answers_and_never_sends_it():
 # ----------------------------------------------------------------------------
 def test_a_reply_to_a_message_from_no_folder_answers_none():
     assert reply(ann()).answers is None
+
+
+# ############################################################################
+# Bcc, and headers a user adds (#785)
+# ############################################################################
+
+SENTINEL = "s3ntinel-not-a-real-password"
+ANN = Address("ann@shop.example", "Ann")
+BOB = Address("bob@shop.example")
+EVE = Address("eve@hidden.example", "Eve Secret")
+
+
+# ----------------------------------------------------------------------------
+def with_headers(*given: str):
+    return build_message(ME, [ANN], text="Hi.", headers=read_headers(given))
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("answers", [False, True])
+def test_who_is_in_bcc_is_in_the_copy_and_nowhere_in_what_is_sent(answers):
+    """Red if a Bcc line is in the bytes for the server, or is not in the
+    sender's own copy."""
+    made = (
+        reply(ann(), cc=[BOB], bcc=[EVE])
+        if answers
+        else build_message(ME, [ANN], cc=[BOB], bcc=[EVE], text="Hi.")
+    )
+    source, copy = made.as_bytes(), made.copy_bytes()
+
+    assert made.recipients == (ANN.address, BOB.address, EVE.address)
+    assert b"bcc" not in source.lower()
+    assert b"eve" not in source.lower()
+    assert b"hidden" not in source.lower()
+    assert copy.replace(b"Bcc: Eve Secret <eve@hidden.example>\r\n", b"") == (
+        source
+    )
+    assert copy != source
+
+
+# ----------------------------------------------------------------------------
+def test_without_a_bcc_the_copy_is_what_is_sent():
+    made = build_message(ME, [ANN], text="Hi.")
+
+    assert made.copy_bytes() == made.as_bytes()
+
+
+# ----------------------------------------------------------------------------
+def test_someone_in_bcc_and_in_view_stays_in_view_and_gets_it_once():
+    """Red if they are in both, or are hidden from a line they are in."""
+    given = [
+        Address("ANN@shop.example"),
+        Address("Bob@shop.example"),
+        EVE,
+        Address("EVE@hidden.example"),
+    ]
+
+    for made in (
+        build_message(ME, [ANN], cc=[BOB], bcc=given, text="Hi."),
+        reply(ann("Cc: bob@shop.example"), to_all=True, bcc=given),
+    ):
+        assert [item.address for item in made.to] == [ANN.address]
+        assert made.cc == (BOB,)
+        assert made.bcc == (EVE,)
+        assert made.recipients == (ANN.address, BOB.address, EVE.address)
+
+
+# ----------------------------------------------------------------------------
+def test_a_message_to_bcc_alone_has_no_to_line():
+    made = build_message(ME, [], bcc=[EVE], text="Hi.")
+
+    assert made.recipients == (EVE.address,)
+    assert sent(made)["To"] is None
+    assert sent(made)["Cc"] is None
+
+
+# ----------------------------------------------------------------------------
+def test_added_headers_arrive_as_given_and_in_order():
+    """Each value reads back whole, whatever it needed to be sent. The
+    first = ends the name."""
+    link = f"<https://shop.example/{'x' * 300}?a=b>"
+    long = "word " * 60 + "ende für alle"
+    made = with_headers(
+        "X-Tag=one",
+        f"List-Unsubscribe={link}",
+        "x-tag=two = 2",
+        "X-Name=Zoë",
+        f"X-Long={long}",
+        "X-Tab=a\tb",
+        "X-Looks=a: b",
+    )
+    parsed = sent(made)
+
+    assert parsed.get_all("X-Tag") == ["one", "two = 2"]
+    assert parsed["X-Name"] == "Zoë"
+    assert parsed["X-Long"] == long
+    assert parsed["X-Tab"] == "a b"
+    assert parsed["X-Looks"] == "a: b"
+    # Whole, since what reads this header reads no encoded word.
+    assert f"List-Unsubscribe: {link}\r\n".encode() in made.as_bytes()
+    assert [header.value for header in made.headers][-2:] == ["a b", "a: b"]
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("size", [997, 5000, 60_000])
+@pytest.mark.parametrize("letter", ["x", "ü"])
+def test_a_long_value_makes_no_line_too_long(size, letter):
+    name, value = "X-" + "n" * 100, letter * size
+    made = with_headers(f"{name}={value}")
+
+    assert max(map(len, made.as_bytes().split(b"\r\n"))) <= 998
+    assert sent(made)[name] == value
+
+
+# ----------------------------------------------------------------------------
+def test_reply_to_is_read_as_addresses():
+    """A name outside ASCII is encoded apart from its address."""
+    made = with_headers("reply-to=Zoë <zoe@shop.example>; bob@shop.example")
+
+    assert made.headers[0].value == (
+        "Zoë <zoe@shop.example>, bob@shop.example"
+    )
+    assert listed(sent(made)["Reply-To"]) == [
+        "zoe@shop.example",
+        "bob@shop.example",
+    ]
+    assert b"<zoe@shop.example>, bob@shop.example" in made.as_bytes()
+
+
+# ----------------------------------------------------------------------------
+def test_an_encoded_word_in_a_value_is_sent_as_the_text_it_is():
+    """Red if a reader decodes it, here to a line break and a Bcc."""
+    trick = "=?utf-8?q?a=0D=0ABcc:_eve=40hidden.example?="
+    made = with_headers(f"X-Note={trick}")
+
+    assert trick.encode() not in made.as_bytes()
+    assert sent(made)["X-Note"] == trick
+    assert sent(made)["Bcc"] is None
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        (SENTINEL, "is not NAME=VALUE"),
+        ("", "is not NAME=VALUE"),
+        (f"={SENTINEL}", "has a name no header can have"),
+        (f"X {SENTINEL}=a", "has a name no header can have"),
+        (f"X:{SENTINEL}=a", "has a name no header can have"),
+        (f"X-Ü{SENTINEL}=a", "has a name no header can have"),
+        (f"X\r\nBcc: {SENTINEL}=a", "has a name no header can have"),
+        (f"X\x7f{SENTINEL}=a", "has a name no header can have"),
+        ("Bcc =a@b.example", "has a name no header can have"),
+        ("x" * 901 + "=a", "has a name no header can have"),
+        # What a base64 password given here by mistake looks like.
+        (f"{SENTINEL}=", "has no value"),
+        ("X-A= \t ", "has no value"),
+        (f"{SENTINEL}=a\rb", "has a line break or a control character"),
+        *(
+            (
+                f"X-A={SENTINEL}{end}Bcc: eve@hidden.example",
+                "has a line break or a control character",
+            )
+            for end in (
+                *("\r", "\n", "\r\n", "\r\n ", "\0", "\x0b", "\x0c"),
+                *("\x1b", "\x7f", "\x85", "\u2028", "\u2029"),
+            )
+        ),
+        (f"X-A={SENTINEL}\n", "has a line break or a control character"),
+        (f"Reply-To={SENTINEL}", "is a Reply-To with an unreadable address"),
+        ("Reply-To=a@b.example, ", "is a Reply-To with an unreadable"),
+    ],
+)
+def test_a_header_that_cannot_be_added_is_refused_unquoted(given, said):
+    with pytest.raises(MailctlError) as refused:
+        read_headers(["X-Fine=yes", given])
+
+    assert refused.value.code == "added_header_invalid"
+    assert refused.value.fields["place"] == 2
+    assert str(refused.value).startswith(f"added header 2 {said}")
+    assert SENTINEL not in f"{refused.value} {refused.value.fields}"
+    assert "eve" not in str(refused.value)
+
+
+# ----------------------------------------------------------------------------
+def test_a_second_reply_to_is_refused():
+    with pytest.raises(MailctlError) as refused:
+        read_headers(["Reply-To=a@b.example", "REPLY-TO=c@d.example"])
+
+    assert str(refused.value) == "added header 2 is a second Reply-To"
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "name",
+    [
+        *sorted(RESERVED_HEADERS),
+        *("Content-Type", "content-anything", "Resent-To", "ARC-Seal"),
+        *("BCC", "Message-ID", "MIME-Version", "DKIM-Signature"),
+    ],
+)
+def test_a_header_mailctl_or_a_server_writes_is_refused_by_name(name):
+    with pytest.raises(MailctlError) as refused:
+        read_headers([f"{name}={SENTINEL}"])
+
+    assert refused.value.code == "added_header_invalid"
+    assert refused.value.fields == {"place": 1, "name": name}
+    assert name in str(refused.value)
+    assert SENTINEL not in str(refused.value)
+
+
+# ----------------------------------------------------------------------------
+def test_every_header_mailctl_writes_is_one_that_cannot_be_added():
+    """Red when mailctl comes to write one more that a user could repeat."""
+    written = reply(ann("References: <r@x>"), cc=[BOB], bcc=[EVE]).copy_bytes()
+    names = email.message_from_bytes(written).keys()
+
+    assert {"From", "Bcc", "References", "Content-Type"} <= set(names)
+
+    for name in names:
+        assert HEADER_NAME.fullmatch(name)
+
+        with pytest.raises(MailctlError):
+            read_headers([f"{name}=x"])

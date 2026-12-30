@@ -3355,7 +3355,12 @@ def test_group_parameters_are_refused_as_parameters(start):
         ("mail.send.plan", {"to": ["ann@shop.example"], "subject": "Hi"}),
         ("mail.send.plan", {**NEW_MESSAGE, "to": "ann@shop.example"}),
         ("mail.send.plan", {**NEW_MESSAGE, "cc": [1]}),
-        ("mail.send.plan", {**NEW_MESSAGE, "bcc": ["bob@shop.example"]}),
+        ("mail.send.plan", {**NEW_MESSAGE, "bcc": "bob@shop.example"}),
+        ("mail.send.plan", {**NEW_MESSAGE, "headers": {"X-Tag": "a"}}),
+        ("mail.send.plan", {**NEW_MESSAGE, "headers": [{"X-Tag": "a"}]}),
+        ("mail.send.plan", {**NEW_MESSAGE, "header": ["X-Tag=a"]}),
+        ("mail.reply.plan", {"uid": 4, "text": "Hi.", "bcc": [1]}),
+        ("mail.reply.plan", {"uid": 4, "text": "Hi.", "headers": "X-Tag=a"}),
         ("mail.send.plan", {**NEW_MESSAGE, "uid": 4}),
         ("mail.move.plan", {"uid": 1}),
         ("mail.move.plan", {"destination": "INBOX.Lists"}),
@@ -6215,6 +6220,10 @@ def test_a_reply_is_sent_once_as_planned(start, extra, sender, cc):
         ({"uid": 1, "as_recipient": True}, "no_sender"),
         ({"to": [SENTINEL]}, "recipient_unreadable"),
         ({"cc": [f"bob@shop.example, {SENTINEL}"]}, "recipient_unreadable"),
+        ({"bcc": [f"b@c.example\r\nX: {SENTINEL}"]}, "recipient_unreadable"),
+        ({"headers": [f"X-A={SENTINEL}\r\nBcc: a"]}, "added_header_invalid"),
+        ({"headers": [f"X\nBcc: {SENTINEL}=a"]}, "added_header_invalid"),
+        ({"headers": [f"Bcc={SENTINEL}"]}, "added_header_invalid"),
         ({"to": []}, "no_recipients"),
         ({"text": "\n", "quote": False}, "text_empty"),
     ],
@@ -6943,6 +6952,10 @@ def test_a_new_message_is_sent_once_as_planned(start, sender):
         ({"to": []}, "no_recipients"),
         ({"to": [SENTINEL]}, "recipient_unreadable"),
         ({"cc": [f"bob@shop.example, {SENTINEL}"]}, "recipient_unreadable"),
+        ({"bcc": [f"b@c.example\r\nX: {SENTINEL}"]}, "recipient_unreadable"),
+        ({"headers": [f"X-A={SENTINEL}\r\nBcc: a"]}, "added_header_invalid"),
+        ({"headers": [f"X\nBcc: {SENTINEL}=a"]}, "added_header_invalid"),
+        ({"headers": [f"Bcc={SENTINEL}"]}, "added_header_invalid"),
         ({"to": ["ann@shop.example, "]}, "recipient_unreadable"),
     ],
 )
@@ -6963,10 +6976,52 @@ def test_a_recipient_that_cannot_be_read_is_named_by_its_place(start):
             **NEW_MESSAGE,
             "to": ["ann@shop.example, no", "bob@shop.example"],
             "cc": [""],
+            "bcc": ["carl@shop.example", "no"],
         },
     )
 
-    assert refusal(response)["fields"] == {"to": [2], "cc": [1]}
+    assert refusal(response)["fields"] == {"to": [2], "cc": [1], "bcc": [2]}
+
+
+# ----------------------------------------------------------------------------
+@pytest.mark.parametrize("command", ["mail.send", "mail.reply"])
+def test_bcc_and_headers_are_planned_sent_and_kept(start, command):
+    """Red if the plan does not show either, the bytes sent name whom Bcc
+    does, or the copy kept does not."""
+    client = initialized(start, **REPLYING)
+    extra = {"bcc": ["Eve <eve@hidden.example>"], "headers": ["X-Tag=für"]}
+    make = message_plan if command == "mail.send" else reply_plan
+    planned = make(client, **extra)
+    plan = planned["document"]["plan"]
+
+    assert plan["bcc"] == [{"name": "Eve", "address": "eve@hidden.example"}]
+    assert plan["headers"] == [{"name": "X-Tag", "value": "für"}]
+
+    done = client.request(
+        f"{command}.execute", {"plan_id": planned["plan_id"]}
+    )
+    recipients = ["ann@shop.example", "eve@hidden.example"]
+
+    assert done["result"]["result"]["recipients"] == recipients
+
+    state = client.read_state()
+    ((_, to, source),) = state["smtp_sent"]
+    kept = json.dumps(state["imap_writes"][0])
+
+    assert to == recipients
+    assert "X-Tag: =?utf-8?" in source
+    assert "hidden" not in source
+    assert "Bcc: Eve <eve@hidden.example>" in kept
+
+
+# ----------------------------------------------------------------------------
+def test_a_plan_without_bcc_or_headers_shows_none(start):
+    client = initialized(start, **REPLYING)
+
+    for made in (message_plan(client), reply_plan(client)):
+        plan = made["document"]["plan"]
+
+        assert (plan["bcc"], plan["headers"]) == ([], [])
 
 
 # ----------------------------------------------------------------------------
