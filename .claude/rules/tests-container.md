@@ -129,8 +129,11 @@ tests/container/test_image.py` ([#387][i387]).
   filter set runs ([#551 - activate a filter set][i551]).
 - **Submission** (`test_submission.py`, [#530 - submission server][i530]).
   Postfix, on 587 and 465, checks logins against this Dovecot and delivers
-  into it. These tests send with `smtplib`: they prove the server, not
-  mailctl. `test_send.py` ([#533 - the sending core][i533]) sends through
+  into it. Its `message_drop_headers` is empty, so that a `Bcc:` line mailctl
+  sent by mistake shows in what a recipient gets: by default Postfix drops the
+  line, which would hide the leak ([#785 - Bcc and added headers][i785]).
+  These tests send with `smtplib`: they prove the server, not mailctl.
+  `test_send.py` ([#533 - the sending core][i533]) sends through
   `utilities.send`, on both ports, and reads the message back. It also checks
   the copy ([#536 - the sent copy][i536]): one, marked read, goes in the
   folder the server marks `\Sent` or the one `sent_folder` names; where there
@@ -149,6 +152,9 @@ tests/container/test_image.py` ([#387][i387]).
   the original's folder, while the command waits at its question, the reply is
   still sent and the lost copy or mark is reported. A reply with `--to`,
   `--cc`, and `--no-quote` reaches the people named, and holds only the text.
+  One with `--bcc` reaches both the customer and the person in Bcc, whom only
+  the copy kept names. Where the original's author cannot be read and only
+  `--bcc` names anybody, nothing is sent, copied, or marked.
 - **Replying over the API** (`test_api_reply.py`, [#539 - API reply][i539]).
   The answer to `mail.reply.execute` matches what the servers hold: one reply
   delivered as planned, its copy kept, the original marked, and the password
@@ -164,7 +170,9 @@ tests/container/test_image.py` ([#387][i387]).
   caution shown, where the domain allows that sender. A sender the server
   refuses, a recipient that cannot be read, and a dry run each reach nobody
   and leave no copy. Over the API, `mail.send.execute` sends once what the
-  plan showed.
+  plan showed. A Bcc address gets the message, with or without a To, and only
+  the copy kept names it. Added headers arrive whole, and a refused one sends
+  nothing.
 - **A plan whose folder is remade** (`test_stale_plan.py`, [#773 - a stale
   plan's wrong message][i773]). Another client deletes the folder and makes it
   again between plan and execute, while mailctl's connection still has the old
@@ -302,3 +310,4 @@ tests/container/test_image.py` ([#387][i387]).
 [i694]: https://github.com/harleypig/mailctl/issues/694
 [i758]: https://github.com/harleypig/mailctl/issues/758
 [i773]: https://github.com/harleypig/mailctl/issues/773
+[i785]: https://github.com/harleypig/mailctl/issues/785

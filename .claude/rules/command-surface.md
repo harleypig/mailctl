@@ -142,10 +142,11 @@ original as answered. `--json` prints the plan, so it needs `--dry-run`. Both
 run through `send_once` in `cli.py`, so what follows holds for both except
 where it names one.
 
-- **`mail send` takes its recipients from `--to` and `--cc`**, each
+- **`mail send` takes its recipients from `--to`, `--cc`, and `--bcc`**, each
   repeatable, and each value one address or several separated by commas or
-  semicolons. `--to` is required. So is `--subject`, which may be empty.
-  `--from` defaults to the mailbox's own address.
+  semicolons. `--to` or `--bcc` is required; with neither, the command line is
+  refused, exit 2. `--subject` is required too, and may be empty. `--from`
+  defaults to the mailbox's own address.
 - **`mail reply` goes to whom the original names, unless `--to` or `--cc` says
   otherwise** ([#540 - TUI reply][i540]). Both are read as `mail send` reads
   them. Each takes the place of what the original would fill in, and everyone
@@ -153,6 +154,28 @@ where it names one.
   go together, since both say who is in Cc. `--to` and `--all` can: Cc is then
   everyone in the original's To and Cc, less the user's own addresses, the one
   the reply is from, and whoever `--to` names.
+- **`--bcc` sends the message to people whom it does not name** ([#785 - Bcc
+  and added headers][i785]). The review and the copy kept name them. Someone
+  also in To or Cc stays there and is not in Bcc.
+- **On a reply, `--bcc` adds people and never stands in for the person
+  answered.** With no `--to`, a reply that would have nobody in To or Cc is
+  refused, coded `no_recipients`, whoever is in Bcc: the original would be
+  marked as answered with nobody answered. An API client that gives `to` as
+  `[]` has chosen that, so it is allowed there with `bcc`.
+- **`--header NAME=VALUE` adds a header to either**, and is repeatable. The
+  first `=` ends the name. The review lists each one, and an added `Reply-To`
+  is shown again just before the question, because it changes where answers
+  go.
+- **A header that cannot be added is refused with exit 2**, coded
+  `added_header_invalid`, by `parse_command_line`, before the text is read or
+  a server asked. An address that cannot be read is exit 1. The error gives
+  the header's place (*added header 2*), and its name only where the whole
+  name is one mailctl knows. It never repeats the value or any other name,
+  because either may be a password that lost its option. A value of only `=`
+  signs is refused for the same reason: a base64 password ending in `==` would
+  otherwise be mailed as a header's name.
+- **Every plan of either command has `bcc` and `headers`**, in `--json` and in
+  the API, each an empty list where unused.
 - **`--no-quote` makes the text the whole reply.** A text that is only the
   quoted original is then refused, coded `text_empty`.
 - **Whom `--all` leaves out only because a header names them is shown, with
@@ -202,7 +225,8 @@ where it names one.
   `credential_file`, on standard input too, because the text is shown and
   sent. The path is checked before the file is opened, and the open file is
   checked again. No error quotes the value of `--text`, or an invalid
-  `--from`, `--to`, or `--cc`, since any of them may be a misplaced password.
+  `--from`, `--to`, `--cc`, or `--bcc`, since any of them may be a misplaced
+  password.
 
 **`folder rename` reports what it could not finish, and exits non-zero.** A
 subscription change that fails is reported and the next one tried. After a
@@ -288,3 +312,4 @@ stands, exit 2's usage block and error line end with a coded JSON line
 [i679]: https://github.com/harleypig/mailctl/issues/679
 [i680]: https://github.com/harleypig/mailctl/issues/680
 [i704]: https://github.com/harleypig/mailctl/issues/704
+[i785]: https://github.com/harleypig/mailctl/issues/785

@@ -78,12 +78,15 @@ the folder does not hold, `no_such_message` with the folder and the UIDs
 same for a new message** ([#541 - the send command][i541]). `initialize`'s
 capabilities carry `send`, and a client offers either only where it is true.
 `text` is the message's text, a string and never a path: nothing on the API's
-host is opened for it. Both plans take the lists `to` and `cc`, and each item
-in them is read the way the CLI reads a value of `--to`
-([command-surface.md](command-surface.md)). `mail.send.plan` also takes
-`subject`, which is required and may be empty. A plan made for one is refused
-by the other's execute, `plan_unknown`. `mail.view` carries `sent_to`, the
-addresses the message may have been sent to, so that a client can offer
+host is opened for it. Both plans take the lists `to`, `cc`, and `bcc`, and
+each item in them is read the way the CLI reads a value of `--to`
+([command-surface.md](command-surface.md)). Both also take `headers`, a list
+of strings, each read as a value of `--header` is and refused the same way,
+`added_header_invalid`. `mail.send.plan` requires `to`, which may be empty
+only where `bcc` names someone, or it is refused, `no_recipients`. It also
+takes `subject`, which is required and may be empty. A plan made for one is
+refused by the other's execute, `plan_unknown`. `mail.view` carries `sent_to`,
+the addresses the message may have been sent to, so that a client can offer
 `as_recipient` where it would work; only a reply takes it.
 
 - **`mail.reply.start` says how a reply would begin**, so that a client can
@@ -93,10 +96,13 @@ addresses the message may have been sent to, so that a client can offer
   invalid. It is never refused as `no_sender` or `no_recipients`, because the
   user can still give the address in the form.
 - **In `mail.reply.plan`, `to` and `cc` each replace the people the original
-  would fill in.** An empty `cc` means nobody; an empty `to` is
-  refused, `no_recipients`. `cc` with `to_all` is refused, `-32602`. With `to`
-  and `to_all`, Cc is everyone in the original's To and Cc, less the user's
-  own addresses, the one the reply is from, and whoever is in the new To.
+  would fill in.** An empty `cc` means nobody. An empty `to` is refused,
+  `no_recipients`, unless `bcc` names someone; the reply then goes to `cc` and
+  `bcc`. `bcc` takes nobody's place: where `to` is not given and nobody would
+  be in To or Cc, the plan is refused, `no_recipients`, whoever is in `bcc`.
+  `cc` with `to_all` is refused, `-32602`. With `to` and `to_all`, Cc is
+  everyone in the original's To and Cc, less the user's own addresses, the one
+  the reply is from, and whoever is in the new To.
 - **`quote` false makes `text` the whole reply.** A `text` that is only the
   quote `mail.reply.start` gave is then refused, `text_empty`.
 - **A reply's plan holds what the user should be told before it is sent**:

@@ -207,6 +207,10 @@ These entries belong to the unit tier's list
   recipient that cannot be read, giving its place and never quoting it; its
   execute marks no message; and neither it nor `mail.reply.execute` carries
   out the other's plan.
+  Bcc and added headers ([#785 - Bcc and added headers][i785]), for both: the
+  plan shows them, or an empty list for each; the bytes sent do not name whom
+  `bcc` does, and the copy does; a refusal quotes nothing; and `bcc` does not
+  stand in for whom a reply answers unless `to` is given as `[]`.
   And two structural checks. The method set matches the command tree
   both ways: every method but the protocol's own is a CLI command
   path, a `.plan` with its `.execute`, or a read that `READ_BEFORE_A_PLAN`
@@ -299,3 +303,4 @@ These entries belong to the unit tier's list
 [i599]: https://github.com/harleypig/mailctl/issues/599
 [i608]: https://github.com/harleypig/mailctl/issues/608
 [i704]: https://github.com/harleypig/mailctl/issues/704
+[i785]: https://github.com/harleypig/mailctl/issues/785
